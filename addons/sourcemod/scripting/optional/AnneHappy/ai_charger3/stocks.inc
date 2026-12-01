@@ -429,6 +429,9 @@ stock bool isTargetVulnerable(int client, int target) {
 * @param checkDist 检测距离
 * @return book, true 存在障碍, false 无障碍
 **/
+// 由 _EnumChargeHurtTrigger 写入: 下落线段是否穿过 trigger_hurt
+static bool g_bChargeHurtTriggerFound;
+
 stock bool isDirectionBlockedOrFall(int target, float ang[3], float checkDist) {
     if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
         return false;
@@ -463,23 +466,35 @@ stock bool isDirectionBlockedOrFall(int target, float ang[3], float checkDist) {
         delete hTrace;
         return true;
     }
-    static int hitEnt;
     static float endPos[3];
-    hitEnt = TR_GetEntityIndex(hTrace);
     TR_GetEndPosition(endPos, hTrace);
     delete hTrace;
 
     // 检查落点高度, 若距离目标当前位置高差大于阈值, 则允许冲锋
     if (targetPos[2] - endPos[2] > DROP_DOWN_THRESHOLD)
         return true;
-    // 检查落点是否有危险
-    static char clsName[64];
-    if (IsValidEntity(hitEnt)) {
-        GetEntityClassname(hitEnt, clsName, sizeof(clsName));
-        if (strcmp(clsName, "trigger_hurt", false) == 0)
-            return true;
-    }
+    // 检查下落路径上是否有 trigger_hurt: 射线 filter 会跳过所有 trigger_*,
+    // 打不到伤害体, 所以单独枚举这段下落线段上的 SOLID_TRIGGER 实体
+    g_bChargeHurtTriggerFound = false;
+    TR_EnumerateEntities(dir, endPos, PARTITION_TRIGGER_EDICTS, RayType_EndPoint, _EnumChargeHurtTrigger);
+    if (g_bChargeHurtTriggerFound)
+        return true;
 
+    return false;
+}
+
+stock bool _EnumChargeHurtTrigger(int entity, any data) {
+    if (entity <= MaxClients || !IsValidEntity(entity))
+        return true;
+    static char clsName[32];
+    GetEntityClassname(entity, clsName, sizeof(clsName));
+    if (strcmp(clsName, "trigger_hurt", false) != 0)
+        return true;
+    // 枚举按包围盒近似, 用当前射线复核确实穿过该伤害体
+    TR_ClipCurrentRayToEntity(MASK_ALL, entity);
+    if (!TR_DidHit())
+        return true;
+    g_bChargeHurtTriggerFound = true;
     return false;
 }
 
@@ -578,6 +593,13 @@ stock void clearChargerForcedTarget(int client) {
 
     g_iChargerForcedTarget[client] = 0;
     g_flChargerForcedTargetUntil[client] = 0.0;
+}
+
+stock int getChargerTarget(int client) {
+    int forcedTarget = getChargerForcedTarget(client);
+    if (forcedTarget > 0)
+        return forcedTarget;
+    return AnneTarget_GetVictimOrDefault(client, GetClientOfUserId(g_AiChargers[client].m_iTarget));
 }
 
 /**
@@ -973,38 +995,50 @@ stock bool isTargetWatchingCharger(int client, int target, float fovDeg = 60.0) 
         return false;
     if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
         return false;
-    
-    static float eyePos[3], vDir[3];
-    GetClientEyePosition(client, eyePos);
-    
-    static float targetEyePos[3], targetEyeAng[3], vFwd[3];
-    GetClientEyePosition(target, targetEyePos);
-    GetClientEyeAngles(target, targetEyeAng);
-    GetAngleVectors(targetEyeAng, vFwd, NULL_VECTOR, NULL_VECTOR);
-    NormalizeVector(vFwd, vFwd);
-    
-    MakeVectorFromPoints(targetEyePos, eyePos, vDir);
-    NormalizeVector(vDir, vDir);
 
-    float dot = GetVectorDotProduct(vFwd, vDir);
-    if (dot > 1.0) dot = 1.0;
-    else if (dot < -1.0) dot = -1.0;
-    float deg = RadToDeg(ArcCosine(dot));
-    
-    if (deg > fovDeg)
-        return false;
+    // 视线方向平滑 + 进出迟滞 + 驻留确认 (ai_watch_debounce.inc), 避免鼠标轻抖让结论每帧翻转。
+    // 不同调用点用不同 fov 时, 驻留状态按 (charger, target, fov) 分开保存, 见 isTargetWatchingChargerSlot。
+    return isTargetWatchingChargerSlot(client, target, fovDeg);
+}
 
-    /**
-    // 检测是否能够直视 charger (没有被障碍物挡住)
-    static Handle hTrace;
-    static bool visible;
-    hTrace = TR_TraceRayFilterEx(targetEyePos, eyePos, MASK_VISIBLE, RayType_EndPoint, _TraceRayFilterNoPlayer, target);
-    visible = !TR_DidHit(hTrace);
-    delete hTrace;
-    return visible;
-    **/
+// 同一只 Charger 对同一目标会以 22.5° (博弈/冲锋判定) 和 60° (近战距离控制) 两个半角查询;
+// 两个半角共用一个锁存会互相覆盖, 这里按 fov 拆成两个槽位: 0 = 窄 (<= 40°), 1 = 宽。
+static bool s_watchLatched[MAXPLAYERS + 1][MAXPLAYERS + 1][2];
+static bool s_watchCandidate[MAXPLAYERS + 1][MAXPLAYERS + 1][2];
+static float s_watchCandidateSince[MAXPLAYERS + 1][MAXPLAYERS + 1][2];
+static int s_watchUserId[MAXPLAYERS + 1][MAXPLAYERS + 1][2];
+static int s_watchChargerUserId[MAXPLAYERS + 1][MAXPLAYERS + 1][2];
 
-    return isSurvivorVisibleToCharger(client, target, targetEyePos);
+stock bool isTargetWatchingChargerSlot(int client, int target, float fovDeg) {
+    int slot = fovDeg <= 40.0 ? 0 : 1;
+    int userId = GetClientUserId(target);
+    int chargerUserId = GetClientUserId(client);
+    // 生还者换人或 Charger 重生后, 上一世的锁存不能继承
+    if (s_watchUserId[client][target][slot] != userId || s_watchChargerUserId[client][target][slot] != chargerUserId) {
+        s_watchUserId[client][target][slot] = userId;
+        s_watchChargerUserId[client][target][slot] = chargerUserId;
+        s_watchLatched[client][target][slot] = false;
+        s_watchCandidate[client][target][slot] = false;
+        s_watchCandidateSince[client][target][slot] = 0.0;
+    }
+
+    float limitDeg = s_watchLatched[client][target][slot] ? fovDeg + AI_WATCH_EXIT_MARGIN : fovDeg;
+    bool candidate = AIWatch_SmoothedAngle(client, target) <= limitDeg;
+    if (candidate) {
+        static float targetEyePos[3];
+        GetClientEyePosition(target, targetEyePos);
+        candidate = isSurvivorVisibleToCharger(client, target, targetEyePos);
+    }
+
+    float now = GetGameTime();
+    if (candidate != s_watchCandidate[client][target][slot]) {
+        s_watchCandidate[client][target][slot] = candidate;
+        s_watchCandidateSince[client][target][slot] = now;
+    }
+    if (candidate != s_watchLatched[client][target][slot]
+        && now - s_watchCandidateSince[client][target][slot] >= AI_WATCH_DWELL)
+        s_watchLatched[client][target][slot] = candidate;
+    return s_watchLatched[client][target][slot];
 }
 
 /**
@@ -1046,17 +1080,19 @@ stock int isAnySurvivorWatchingCharger(int client, int target, float fovDeg = 60
         if (!IsValidEntity(weapon))
             continue;
         GetEntityClassname(weapon, clsName, sizeof(clsName));
-        // 近战武器的情况
+        // 近战武器的情况: 只按近战距离判断, 不能再落到下面的枪械射程分支
+        // (近战武器读不到 Range 属性, -1 * -1 = 1 会把几乎所有近战旁观者排除)
         if (L4D2_GetMeleeWeaponIndex(clsName) > -1 || strcmp(clsName[7], "chainsaw", false) == 0) {
 		float meleeRange = cvMeleeRange != null ? cvMeleeRange.FloatValue : DEFAULT_MELEE_RANGE;
 		if (dist > meleeRange + g_cvMeleeBaitZoneMaxRange.FloatValue)
                 continue;
+        } else {
+            // 非近战武器的情况
+            weaponRange = L4D2_GetFloatWeaponAttribute(clsName, L4D2FWA_Range);
+            rangeModifier = L4D2_GetFloatWeaponAttribute(clsName, L4D2FWA_RangeModifier);
+            if (dist > (weaponRange * rangeModifier))
+                continue;
         }
-        // 非近战武器的情况
-        weaponRange = L4D2_GetFloatWeaponAttribute(clsName, L4D2FWA_Range);
-        rangeModifier = L4D2_GetFloatWeaponAttribute(clsName, L4D2FWA_RangeModifier);
-        if (dist > (weaponRange * rangeModifier))
-            continue;
 
         if (!isTargetWatchingCharger(client, i, fovDeg))
             continue;

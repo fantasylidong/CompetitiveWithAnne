@@ -228,7 +228,7 @@ static void SpawnTarget_EnsureCapacityCache()
     g_TargetCapCacheTime = now;
     g_TargetCapNativeOk = GetFeatureStatus(FeatureType_Native, "GetClientTargetLimit")
         == FeatureStatus_Available;
-    g_TargetLedgerNativeOk = GetFeatureStatus(FeatureType_Native, "L4D_TargetOverride_GetValue")
+    g_TargetLedgerNativeOk = GetFeatureStatus(FeatureType_Native, "AnneTarget_GetVictim")
         == FeatureStatus_Available;
     for (int i = 0; i <= MaxClients; i++)
     {
@@ -242,7 +242,7 @@ static bool SpawnTarget_IsReservationSettled(int siClient)
 {
     if (!g_TargetLedgerNativeOk)
         return false;
-    return L4D_TargetOverride_GetValue(siClient, VALUE_INDEX_VICTIM) > 0;
+    return AnneTarget_GetVictim(siClient) > 0;
 }
 
 static int SpawnTarget_CountPending(int target, float now)

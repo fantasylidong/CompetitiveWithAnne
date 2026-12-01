@@ -9,6 +9,9 @@
 #include <treeutil>
 #include <logger2>
 #include <actions>
+#undef REQUIRE_PLUGIN
+#include <l4d_target_override>
+#define REQUIRE_PLUGIN
 
 #define CVAR_FLAGS FCVAR_NONE
 // 将插件日志前缀改成自己插件的日志前缀
@@ -407,7 +410,7 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	}
 
 	static int target;
-	target = GetClientOfUserId(g_AiSmokers[client].m_iTarget);
+	target = getSmokerTarget(client);
 	if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
 		return Plugin_Continue;
 
@@ -792,6 +795,11 @@ stock bool nextTickPosCheck(int client, bool visible) {
 // ============================================================
 // 目标缓存
 // ============================================================
+int getSmokerTarget(int smoker) {
+	int target = GetClientOfUserId(g_AiSmokers[smoker].m_iTarget);
+	return g_AiSmokers[smoker].m_bIsMove2ChangeTar ? target : AnneTarget_GetVictimOrDefault(smoker, target);
+}
+
 public Action L4D2_OnChooseVictim(int smoker, int &curTarget) {
 	if (!isAiSmoker(smoker) || !IsValidSurvivor(curTarget))
 		return Plugin_Continue;
@@ -885,7 +893,7 @@ Action onSmokerRetreatOnUpdate(BehaviorAction action, int actor, float interval,
 		return Plugin_Continue;
 
 	static int target;
-	target = GetClientOfUserId(g_AiSmokers[actor].m_iTarget);
+	target = getSmokerTarget(actor);
 	if (!IsValidSurvivor(target)) {
 		g_AiSmokers[actor].m_bIsMove2ChangeTar = false;
 		return Plugin_Continue;
@@ -924,7 +932,7 @@ Action onMove2Change2Attack(BehaviorAction action, int actor, float interval, Ac
 		return Plugin_Continue;
 
 	static int target, nearestTar;
-	target = GetClientOfUserId(g_AiSmokers[actor].m_iTarget);
+	target = getSmokerTarget(actor);
 	// 当前目标 (无论是缓存的原目标, 还是更换的更近的目标) 一旦无效, 立即释放 m_bIsMove2ChangeTar, 让 L4D2_OnChooseVictim 选择目标
 	if (!IsValidSurvivor(target)) {
 		g_AiSmokers[actor].m_bIsMove2ChangeTar = false;

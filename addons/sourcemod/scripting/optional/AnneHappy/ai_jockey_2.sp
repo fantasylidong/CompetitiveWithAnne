@@ -6,6 +6,7 @@
 #include <sdktools>
 #include <left4dhooks>
 #include <treeutil>
+#include "ai_watch_debounce.inc"
 #undef REQUIRE_PLUGIN
 #include <si_target_limit>
 #define REQUIRE_PLUGIN
@@ -172,9 +173,9 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 				return Plugin_Changed;
 			}
 			// 如果目标正在看着 Jockey 没有在两次推之间，尝试骗推
-			if (getRandomIntInRange(0, 100) <= g_hSpecialJumpChance.IntValue && fDistance >= BACK_JUMP_DIST && (GetState(jockey, 0) & IN_JUMP))
+			if (getRandomIntInRange(1, 100) <= g_hSpecialJumpChance.IntValue && fDistance >= BACK_JUMP_DIST && (GetState(jockey, 0) & IN_JUMP))
 			{
-				int actionPercent = getRandomIntInRange(0, 100);
+				int actionPercent = getRandomIntInRange(1, 100);
 				// 概率冻结 Jockey，Jockey 解冻后仍然在地上，无需设置状态为 IN_ATTACK，进行其他操作
 				if (actionPercent <= g_iActionArray[ACTION_FROZEN]
 					&& g_fNoActionTime[jockey][0] == 0.0)
@@ -272,7 +273,7 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 	{
 		buttons &= ~IN_JUMP;
 		buttons &= ~IN_ATTACK;
-		if (GetState(jockey, 0) & IN_ATTACK && g_hBackVision.IntValue > 0 && getRandomIntInRange(0, 100) <= g_hBackVision.IntValue)
+		if (GetState(jockey, 0) & IN_ATTACK && g_hBackVision.IntValue > 0 && getRandomIntInRange(1, 100) <= g_hBackVision.IntValue)
 		{
 			#if DEBUG_ALL
 				PrintToConsoleAll("[Ai-Jockey]：获取到的概率在 g_hBackVision 之内，jockey 在空中允许向后看");
@@ -377,6 +378,7 @@ public Action evt_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 	if (!IsAiJockey(iSpawnPlayer)) { return Plugin_Continue; }
 	g_bCanAttackPinned[iSpawnPlayer] = false;
 	g_fShovedTime[iSpawnPlayer] = g_fNoActionTime[iSpawnPlayer][0] = g_fNoActionTime[iSpawnPlayer][1] = 0.0;
+	AIWatch_ResetAttacker(iSpawnPlayer);
 	SetState(iSpawnPlayer, 0, IN_JUMP);
 	return Plugin_Continue;
 }
@@ -421,10 +423,10 @@ void StumbleByStanders(int pinnedSurvivor, int pinner)
 			{
 				GetClientAbsOrigin(i, pos);
 				SubtractVectors(pos, pinnedSurvivorPos, dir);
-				if(GetVectorLength(dir) <= g_hJockeyStumbleRadius.FloatValue) 
+				if(GetVectorLength(dir) <= g_hJockeyStumbleRadius.FloatValue)
 				{
-					NormalizeVector(dir, dir); 
-					L4D_StaggerPlayer(i, pinnedSurvivor, dir);
+					// vecSource is a world position: stagger pushes bystanders away from the ridden survivor
+					L4D_StaggerPlayer(i, pinnedSurvivor, pinnedSurvivorPos);
 				}
 			}
 		} 
@@ -441,39 +443,17 @@ bool IsAiJockey(int client)
 		&& GetInfectedClass(client) == ZC_JOCKEY;
 }
 
+// 视线方向平滑 + 进出迟滞 + 驻留确认 (ai_watch_debounce.inc)：
+// 生还者鼠标轻抖不会让 Jockey 在"侧绕骗推"和"直接扑"之间每帧来回切。
 bool IsTargetWatchingAttacker(int attacker, int target, int offset)
 {
-	if (GetClientTeam(attacker) == TEAM_INFECTED && IsPlayerAlive(attacker))
-	{
-		if (IsValidSurvivor(target) && !IsClientPinned(target))
-		{
-			int iOffset = RoundToNearest(GetPlayerAimOffset(target, attacker));
-			return iOffset <= offset;
-		}
-	}
-	return false;
-}
-
-float GetPlayerAimOffset(int attacker, int target)
-{
-	if (IsClientConnected(attacker) && IsClientInGame(attacker) && IsPlayerAlive(attacker) && IsClientInGame(target) && IsPlayerAlive(target))
-	{
-		float fAttackerPos[3], fTargetPos[3], fAimVector[3], fDirectVector[3], fResultAngle;
-		GetClientEyeAngles(attacker, fAimVector);
-		fAimVector[0] = fAimVector[2] = 0.0;
-		GetAngleVectors(fAimVector, fAimVector, NULL_VECTOR, NULL_VECTOR);
-		NormalizeVector(fAimVector, fAimVector);
-		// 获取目标位置
-		GetClientAbsOrigin(target, fTargetPos);
-		GetClientAbsOrigin(attacker, fAttackerPos);
-		fAttackerPos[2] = fTargetPos[2] = 0.0;
-		MakeVectorFromPoints(fAttackerPos, fTargetPos, fDirectVector);
-		NormalizeVector(fDirectVector, fDirectVector);
-		// 计算角度
-		fResultAngle = RadToDeg(ArcCosine(GetVectorDotProduct(fAimVector, fDirectVector)));
-		return fResultAngle;
-	}
-	return -1.0;
+	if (GetClientTeam(attacker) != TEAM_INFECTED || !IsPlayerAlive(attacker))
+		return false;
+	if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
+		return false;
+	bool candidate = !IsClientPinned(target)
+		&& AIWatch_SmoothedAngle(attacker, target) <= AIWatch_LimitDeg(attacker, target, float(offset));
+	return AIWatch_Latch(attacker, target, candidate);
 }
 
 void SetState(int client, int no, int value)

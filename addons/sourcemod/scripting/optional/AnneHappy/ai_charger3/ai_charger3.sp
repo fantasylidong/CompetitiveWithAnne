@@ -15,6 +15,8 @@
 
 #include "./setup.inc"
 #include "../ai_path_movement.inc"
+#include "../ai_target_velocity.inc"
+#include "../ai_watch_debounce.inc"
 #include "./stocks.inc"
 #include "./state/state.inc"
 #undef REQUIRE_PLUGIN
@@ -266,7 +268,7 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	}
 	
 	static int target;
-	target = GetClientOfUserId(g_AiChargers[client].m_iTarget);
+	target = getChargerTarget(client);
 	if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
 		return ladderButtonsChanged ? Plugin_Changed : Plugin_Continue;
 
@@ -375,6 +377,7 @@ void evtPlayerSpawn(Event event, const char[] name, bool dontBroadcast) {
 	AIPathMovement_Reset(client);
 	AIPathMovement_ResetHopChain(client);
 	clearPathSnapshot(client);
+	AIWatch_ResetAttacker(client);
 	g_ChargerStateContext[client].init(client);
 	g_ChargerStateContext[client].transitionTo(CH_STATE_APPROACH);
 }
@@ -382,6 +385,12 @@ void evtPlayerSpawn(Event event, const char[] name, bool dontBroadcast) {
 public void OnMapStart() {
 	GetVectorShowSprite();
 	resetChargerClawRangeCache();
+	AITargetVel_ResetAll();
+	AIWatch_ResetAll();
+}
+
+public void OnGameFrame() {
+	AITargetVel_Tick();
 }
 
 public void OnMapEnd() {
@@ -398,13 +407,9 @@ public Action L4D2_OnChooseVictim(int client, int &curTarget) {
 	{
 		clearChargerForcedTarget(client);
 		g_AiChargers[client].m_iTarget = GetClientUserId(forcedTarget);
-		if (curTarget != forcedTarget)
-		{
-			curTarget = forcedTarget;
-			SITL_CommitVictim(client, forcedTarget);
-			return Plugin_Changed;
-		}
-		return Plugin_Continue;
+		curTarget = forcedTarget;
+		SITL_CommitVictim(client, forcedTarget);
+		return Plugin_Changed;
 	}
 
 	int selected = selectLegacyCompatibleTarget(client, curTarget);
@@ -673,7 +678,7 @@ stock void maintainEvadeMoveCommand(int client) {
 	}
 
 	static int target;
-	target = GetClientOfUserId(g_AiChargers[client].m_iTarget);
+	target = getChargerTarget(client);
 	if (!IsValidSurvivor(target) || !IsPlayerAlive(target)) {
 		stopEvadeMoveCommand(client, "target invalid");
 		return;
@@ -747,7 +752,7 @@ Action chargerEvade_OnUpdate(BehaviorAction action, int actor, float interval, A
 	}
 
 	static int target;
-	target = GetClientOfUserId(g_AiChargers[actor].m_iTarget);
+	target = getChargerTarget(actor);
 	if (!IsValidSurvivor(target) || !IsPlayerAlive(target)) {
 		return Plugin_Continue;
 	}
@@ -786,7 +791,7 @@ void issueEvadeMoveCommandNextFrame(any userId) {
 		return;
 	}
 
-	int target = GetClientOfUserId(g_AiChargers[actor].m_iTarget);
+	int target = getChargerTarget(actor);
 	if (!IsValidSurvivor(target) || !IsPlayerAlive(target)) {
 		clearEvadeMoveCommandTracking(actor);
 		return;

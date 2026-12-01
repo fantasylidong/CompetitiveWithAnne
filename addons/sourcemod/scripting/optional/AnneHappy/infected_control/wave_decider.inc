@@ -295,8 +295,11 @@ enum struct WaveDecider
         if (gST.siQueueCount > 0 || SpawnQueue_Length() > 0)
             return false;
 
-        // 条件1：本波已刷完且场上特感已降到当前难度的低压阈值
-        if (!DifficultyStrategy_IsLowSiPressure())
+        // 条件1：本波已刷完且场上特感已降到当前难度的低压阈值。
+        // 传送监督会先把 totalSI 减一再推进传送队列；排队重刷的特感仍是本波存活成员，
+        // 只是换位置，既不能当成已被击杀，也不能阻止提前开始，按存活计入。
+        int threshold = DifficultyStrategy_GetLowSiThreshold();
+        if (threshold <= 0 || gST.totalSI + TeleportQueue_Length() > threshold)
             return false;
 
         // 条件2：生还者状态良好

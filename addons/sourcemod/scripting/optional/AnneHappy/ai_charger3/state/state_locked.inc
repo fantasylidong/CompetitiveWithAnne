@@ -44,7 +44,7 @@ stock Action StateLocked_OnUpdate(int client, int& buttons, float vel[3], float 
         return Plugin_Continue;
     
     static int target, betterTarget;
-    target = GetClientOfUserId(g_AiChargers[client].m_iTarget);
+    target = getChargerTarget(client);
     betterTarget = GetClientOfUserId(g_AiChargers[client].m_iBetterTarget);
     // 检查更好的目标是否有效
     target = (IsValidSurvivor(betterTarget) && IsPlayerAlive(betterTarget)) ? betterTarget : target;

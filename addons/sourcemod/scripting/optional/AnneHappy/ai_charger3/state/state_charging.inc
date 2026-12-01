@@ -27,6 +27,7 @@
 #define CHARGE_DIR_EPSILON                       50.0   // XY 距离小于该值时认为水平冲锋方向退化
 #define CHARGE_COMMIT_GRACE_DIST                 10.0   // 最后一跳后落在 (commit range + 这个值) 的范围内时, 允许冲锋, 避免因为落在 commit range 外一点然后下一帧直接退回 Approach
 #define CHARGE_FINAL_HOP_GRACE_TIME              0.50   // 最后一跳预计落地时间后的额外等待时间, 然后再判断 dist > commit range
+#define CHARGE_FINAL_HOP_LAUNCH_GRACE            0.15   // 发出最后一跳后仍站在地上超过这个时间, 视为引擎拒跳 (头顶太矮 / 被推 / 能力冲突), 不再干等落地窗口
 #define CHARGING_LOST_SIGHT_GRACE                3.0    // 连续丢失目标视野超过该时间才退出 Charging
 
 enum struct ChargeMotion {
@@ -91,7 +92,7 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
         return Plugin_Continue;
     
     static int target, betterTarget;
-    target = GetClientOfUserId(g_AiChargers[client].m_iTarget);
+    target = getChargerTarget(client);
     betterTarget = GetClientOfUserId(g_AiChargers[client].m_iBetterTarget);
     // 检查更好的目标是否有效
     target = (IsValidSurvivor(betterTarget) && IsPlayerAlive(betterTarget)) ? betterTarget : target;
@@ -186,7 +187,7 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
     // 获取目标当前速度
     static float chargeSpeed, targetAbsVel[3];
     chargeSpeed = !cvChargeSpeed ? DEFAULT_CHARGE_SPEED : cvChargeSpeed.FloatValue;
-    GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", targetAbsVel);
+    AITargetVel_Get(target, targetAbsVel, false);
 
     /*
     * 计算 Charging 状态下真正允许冲锋的距离阈值
@@ -229,6 +230,21 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
             buttons &= ~IN_ATTACK;
             buttons &= ~IN_ATTACK2;
 
+            // 引擎拒跳: 跳键按出去后从没离开过地面, 这一跳不会落进 commit range, 干等只会在原地发呆。
+            // 已经离地再落地属于正常落地, 继续在等待窗口内等距离更新
+            if (!isOnGround)
+                g_AiChargers[client].m_bFinalBhopAirborne = true;
+            if (isOnGround && !g_AiChargers[client].m_bFinalBhopAirborne
+                && now - g_AiChargers[client].m_flFinalBhopStartTime > CHARGE_FINAL_HOP_LAUNCH_GRACE) {
+                stateLog.debugAndInfo("Charger (%N) final bhop was refused by the engine, dist %.2f, commitDist %.2f, abandon wait",
+                    client, dist, commitDist);
+                g_AiChargers[client].m_bBhopBeforeCharge = false;
+                g_AiChargers[client].m_flFinalBhopStartTime = 0.0;
+                g_AiChargers[client].m_iBetterTarget = 0;
+                leaveChargingAfterFailedHop(client, dist);
+                return Plugin_Continue;
+            }
+
             stateLog.debugAll("Charger (%N) waiting final bhop commit window, dist %.2f, commitDist %.2f, grace %.2f",
                 client, dist, commitDist, CHARGE_COMMIT_GRACE_DIST);
 
@@ -242,7 +258,7 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
             g_AiChargers[client].m_bBhopBeforeCharge = false;
             g_AiChargers[client].m_flFinalBhopStartTime = 0.0;
             g_AiChargers[client].m_iBetterTarget = 0;
-            g_ChargerStateContext[client].transitionTo(CH_STATE_APPROACH);
+            leaveChargingAfterFailedHop(client, dist);
             return Plugin_Continue;
         }
     }
@@ -293,6 +309,17 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
         return Plugin_Changed;
     }
     return Plugin_Continue;
+}
+
+/**
+* 最后一跳失败后的去向: 已经很近时回 Bait (挥爪/博弈), 否则回 Approach 重新接近。
+* 近距离一律回 Approach 会出现 "Approach -> Charging -> 最后一跳失败 -> Approach" 的循环。
+**/
+stock void leaveChargingAfterFailedHop(int client, float dist) {
+    if (dist <= g_cvBhopMinDist.FloatValue + STATE_TOLERANCE_DIST)
+        g_ChargerStateContext[client].transitionTo(CH_STATE_BAIT);
+    else
+        g_ChargerStateContext[client].transitionTo(CH_STATE_APPROACH);
 }
 
 bool shouldExitChargingState(int client, int target, float dist, bool visible, TargetThreatType threatType) {
@@ -647,6 +674,11 @@ stock Action performFinalBhopBeforeCharge(int client, const float pos[3], const 
     if (requiredSpeed <= 0.0)
         return Plugin_Continue;
 
+    // 为了精确落到 commit 距离而把速度压低, 等于冲锋前主动刹车, 给目标反应时间;
+    // 当前速度已经够了就不跳最后一跳, 交给 Approach 照常连跳过去
+    if (requiredSpeed < speed)
+        return Plugin_Continue;
+
     // 计算最后一跳的连跳速度, 最小不能小于 runTopSpeed, 最大不能大于 g_cvBhopMaxSpeed.FloatValue
     static float baseSpeed, maxHopSpeed;
     baseSpeed = SDKCall(g_hSdkGetRunTopSpeed, client);
@@ -688,6 +720,7 @@ stock Action performFinalBhopBeforeCharge(int client, const float pos[3], const 
     TeleportEntity(client, NULL_VECTOR, ang, dir);
     g_AiChargers[client].m_bBhopBeforeCharge = true;
     g_AiChargers[client].m_flFinalBhopStartTime = GetGameTime();
+    g_AiChargers[client].m_bFinalBhopAirborne = false;
     g_AiChargers[client].m_flLastHopSpeed = getVectorLength2D(dir);
     g_AiChargers[client].m_flLastAirVecModifyTime = GetEngineTime();
     // 消费掉本次落地加速授权, 引擎拒跳时下一帧不会重复领取

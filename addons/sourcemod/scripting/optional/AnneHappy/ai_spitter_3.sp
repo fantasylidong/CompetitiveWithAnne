@@ -19,6 +19,17 @@
 #define SPITTER_KILL_DELAY 10.0
 // 空中欠下的那一口吐痰最多保留多久 (比一跳滞空 ~0.77 秒稍长, 只认当前这一跳欠的)
 #define SPIT_OWE_TTL 1.0
+// 有界等待控手: 目标还能自由走动、但有控制类特感正扑向他时, 先压住这一口, 等对方控住再吐
+#define SPIT_HOLD_MAX_TIME 2.0				// 单次等待硬上限
+#define SPIT_HOLD_MIN_TIME 0.5				// 控手很近时也至少给这么久
+#define SPIT_HOLD_APPROACH_SPEED 220.0		// 估算控手到位时间用的接近速度
+#define SPIT_HOLD_COMMIT_RANGE 400.0		// 控手离目标多近才算"正扑向他"
+#define SPIT_HOLD_STALL_SCANS 5				// 控手连续这么多次扫描没有靠近就放弃等待
+#define SPIT_HOLD_SCAN_INTERVAL 0.1			// 等待期间的复查间隔
+// 自身安全门: 任一条件不满足时不开始等待, 已有的等待立即放弃
+#define SPIT_SAFE_HEALTH_RATIO 0.5
+#define SPIT_SAFE_NO_DAMAGE_TIME 1.5
+#define SPIT_SAFE_RANGE 300.0				// 能自由行动的生还者贴到这个距离内就不等
 
 public Plugin myinfo = 
 {
@@ -42,11 +53,23 @@ ConVar
 	g_hPinnedPriority,
 	g_hKilledAfterSpit,
 	g_hAirSpit,
+	g_hHoldForControl,
 	g_hSpitRange;
 float
 	clientDelay[MAXPLAYERS + 1][8],
 	// 空中被吃掉的那一口吐痰登记的时间, 0.0 = 没有欠着的
-	spitOweTime[MAXPLAYERS + 1];
+	spitOweTime[MAXPLAYERS + 1],
+	// 有界等待控手的状态
+	spitHoldUntil[MAXPLAYERS + 1],
+	spitHoldLastDist[MAXPLAYERS + 1],
+	spitHoldNextScan[MAXPLAYERS + 1],
+	spitLastHurtTime[MAXPLAYERS + 1];
+bool
+	spitHoldActive[MAXPLAYERS + 1],
+	// 这一口已经等过一次了: 等待结束后直接吐, 不再反复重新开始等待
+	spitHoldSpent[MAXPLAYERS + 1];
+int
+	spitHoldStallScans[MAXPLAYERS + 1];
 int
 	pinnedPriority[6] = {0},
 	pinnedTarget = -1,
@@ -76,9 +99,11 @@ public void OnPluginStart()
 	g_hPinnedPriority = CreateConVar("ai_SpitterPinnedPr", "6,3,1,5", "被控目标优先级（被控特感编号，逗号分隔）", CVAR_FLAG);
 	g_hKilledAfterSpit = CreateConVar("ai_SpiiterDieAfterSpit", "0", "是否开启 Spitter 吐完痰后处死功能", CVAR_FLAG, true, 0.0, true, 1.0);
 	g_hAirSpit = CreateConVar("ai_spitter3_air_spit", "0", "是否允许 AI Spitter 空中吐痰, 0=禁止, 1=允许", CVAR_FLAG, true, 0.0, true, 1.0);
+	g_hHoldForControl = CreateConVar("ai_spitter3_hold_for_control", "1", "目标还能自由走动、且有控制类特感正扑向他时, 是否先等对方控住再吐 (最多 2 秒, 自身危险时不等)", CVAR_FLAG, true, 0.0, true, 1.0);
 	// HookEvent
 	HookEvent("ability_use", abilityUseHandler);
 	HookEvent("player_spawn", playerSpawnHandler);
+	HookEvent("player_hurt", playerHurtHandler);
 	// AddChangeHook
 	g_hSpitRange = FindConVar("z_spit_range");
 	g_hPinnedPriority.AddChangeHook(pinnedPriorityCvarChangedHandler);
@@ -126,6 +151,7 @@ public void abilityUseHandler(Event event, const char[] name, bool dontBroadcast
 	if (!isAiSpitter(client)) { return; }
 	// 痰已经吐出去了, 欠账清掉
 	spitOweClear(client);
+	spitHoldReset(client);
 	if (!g_hKilledAfterSpit.BoolValue) { return; }
 	if (IsPlayerAlive(client)) { CreateTimer(SPITTER_KILL_DELAY, killSpitterHandler, userId, TIMER_FLAG_NO_MAPCHANGE); }
 }
@@ -189,6 +215,25 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 		}
 		return Plugin_Changed;
 	}
+	// 落地欠的一口和普通攻击输入都能进入等待。等待开始后每个可喷的地面帧继续检查，
+	// 避免引擎不再按攻击时，落地已消费的那一口不能在等待结束后补出。
+	bool landingSpit = owedSpit && hasSight && !g_hAirSpit.BoolValue;
+	bool waitingSpit = spitHoldActive[spitter];
+	if (onGround && ((buttons & IN_ATTACK) || landingSpit || waitingSpit) && spitReadyToFire(spitter))
+	{
+		if (spitHoldShouldSuppress(spitter))
+		{
+			buttons &= ~IN_ATTACK;
+			return Plugin_Changed;
+		}
+		if (landingSpit || (waitingSpit && hasSight))
+		{
+			AIPathMovement_Reset(spitter);
+			buttons |= IN_ATTACK;
+			buttons &= ~(IN_JUMP | IN_DUCK);
+			return Plugin_Changed;
+		}
+	}
 	if (buttons & IN_ATTACK)
 	{
 		if (!g_hAirSpit.BoolValue)
@@ -231,14 +276,6 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 		return Plugin_Continue;
 	}
 	AIPathMovement_Reset(spitter);
-	// 落地第一帧把空中欠下的那一口补按出去: 只有这一帧不起跳, 下一帧照常连跳。
-	// 离落地才 1 tick, 仍在 AI_PATH_MOVEMENT_LANDING_IMPULSE_WINDOW 内, 连跳链不断、推力照拿满。
-	if (!g_hAirSpit.BoolValue && owedSpit && hasSight && spitReadyToFire(spitter))
-	{
-		buttons |= IN_ATTACK;
-		buttons &= ~(IN_JUMP | IN_DUCK);
-		return Plugin_Changed;
-	}
 	if (curSpeed <= 150.0 || !g_hAllowBhop.BoolValue) { return Plugin_Continue; }
 	targetDist = GetClosestSurvivorDistFast(spitter);
 	if (targetDist < 0 || targetDist >= g_hBhopStartDistance.FloatValue) { return Plugin_Continue; }
@@ -313,6 +350,7 @@ public void OnClientDisconnect(int client)
 	AIPathMovement_Reset(client);
 	AIPathMovement_ResetHopChain(client);
 	spitOweClear(client);
+	spitHoldReset(client);
 }
 
 public void OnClientPutInServer(int client)
@@ -320,6 +358,15 @@ public void OnClientPutInServer(int client)
 	AIPathMovement_Reset(client);
 	AIPathMovement_ResetHopChain(client);
 	spitOweClear(client);
+	spitHoldReset(client);
+	spitLastHurtTime[client] = 0.0;
+}
+
+public void playerHurtHandler(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client >= 1 && client <= MaxClients && isAiSpitter(client))
+		spitLastHurtTime[client] = GetGameTime();
 }
 
 // 重生时清掉上一条命残留的落地授权, 与 Boomer / Charger 的 player_spawn 重置对齐
@@ -330,6 +377,8 @@ public void playerSpawnHandler(Event event, const char[] name, bool dontBroadcas
 		return;
 	AIPathMovement_ResetHopChain(client);
 	spitOweClear(client);
+	spitHoldReset(client);
+	spitLastHurtTime[client] = 0.0;
 }
 
 public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
@@ -559,4 +608,175 @@ int getCrowdTarget()
 int sortByDistanceAsc(int index1, int index2, ArrayList array, Handle hndl)
 {
 	return FloatCompare(array.Get(index1, 1), array.Get(index2, 1));
+}
+
+// ===================== 有界等待控手 =====================
+
+void spitHoldReset(int client)
+{
+	if (client < 1 || client > MaxClients) { return; }
+	spitHoldActive[client] = false;
+	spitHoldSpent[client] = false;
+	spitHoldUntil[client] = 0.0;
+	spitHoldLastDist[client] = 0.0;
+	spitHoldNextScan[client] = 0.0;
+	spitHoldStallScans[client] = 0;
+}
+
+// 结束这次等待并让这一口照常吐出去 (本口不再重新等)
+void spitHoldFinish(int client)
+{
+	spitHoldActive[client] = false;
+	spitHoldSpent[client] = true;
+}
+
+// 读 l4d_target_override 账本里某只特感当前登记的目标; 插件不可用时返回 0
+int spitLedgerVictim(int attacker)
+{
+	if (GetFeatureStatus(FeatureType_Native, "AnneTarget_GetVictim") != FeatureStatus_Available)
+		return 0;
+	return AnneTarget_GetVictim(attacker);
+}
+
+// 这一口打算吐谁: 优先账本里的目标, 取不到时退回最近的生还者
+int spitHoldGetTarget(int spitter)
+{
+	int target = spitLedgerVictim(spitter);
+	if (IsValidSurvivor(target) && IsPlayerAlive(target))
+		return target;
+	target = GetClosetSurvivor(spitter);
+	return (IsValidSurvivor(target) && IsPlayerAlive(target)) ? target : 0;
+}
+
+bool spitIsImmobilized(int client)
+{
+	return IsClientPinned(client) || IsClientIncapped(client) || IsClientHanging(client);
+}
+
+// 安全 = 血量够、最近没挨打、没有能自由行动的生还者贴脸。动不了的人威胁不到 Spitter, 不算贴脸。
+bool spitIsSafe(int spitter)
+{
+	int maxHealth = GetEntProp(spitter, Prop_Data, "m_iMaxHealth");
+	if (maxHealth <= 0 || float(GetClientHealth(spitter)) / float(maxHealth) < SPIT_SAFE_HEALTH_RATIO)
+		return false;
+	if (GetGameTime() - spitLastHurtTime[spitter] < SPIT_SAFE_NO_DAMAGE_TIME)
+		return false;
+	float selfPos[3], pos[3];
+	GetClientAbsOrigin(spitter, selfPos);
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || GetClientTeam(i) != TEAM_SURVIVOR || !IsPlayerAlive(i) || spitIsImmobilized(i))
+			continue;
+		GetClientAbsOrigin(i, pos);
+		if (GetVectorDistance(selfPos, pos, true) < SPIT_SAFE_RANGE * SPIT_SAFE_RANGE)
+			return false;
+	}
+	return true;
+}
+
+// 找正在扑向 target 的控制类 AI 特感 (账本登记的目标就是他、自己还没控人、距离够近), 返回最近的距离
+bool spitFindIncomingControl(int target, float &distOut)
+{
+	float targetPos[3], pos[3];
+	GetClientAbsOrigin(target, targetPos);
+	bool found = false;
+	distOut = 0.0;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || GetClientTeam(i) != TEAM_INFECTED || !IsPlayerAlive(i) || !IsFakeClient(i))
+			continue;
+		int zc = GetInfectedClass(i);
+		if (zc != ZC_SMOKER && zc != ZC_HUNTER && zc != ZC_JOCKEY && zc != ZC_CHARGER)
+			continue;
+		if (GetEntProp(i, Prop_Send, "m_isGhost") || IsPinningSurvivor(i))
+			continue;
+		if (spitLedgerVictim(i) != target)
+			continue;
+		GetClientAbsOrigin(i, pos);
+		float dist = GetVectorDistance(pos, targetPos);
+		if (dist > SPIT_HOLD_COMMIT_RANGE)
+			continue;
+		if (!found || dist < distOut)
+		{
+			distOut = dist;
+			found = true;
+		}
+	}
+	return found;
+}
+
+/**
+ * true = 这一帧先不吐。
+ * 只推迟不取消: 目标被控住、控手到不了、超时、停滞或自身危险时都立刻放行这一口。
+ */
+bool spitHoldShouldSuppress(int spitter)
+{
+	if (!g_hHoldForControl.BoolValue)
+	{
+		if (spitHoldActive[spitter]) { spitHoldFinish(spitter); }
+		return false;
+	}
+	if (spitHoldSpent[spitter])
+		return false;
+
+	int target = spitHoldGetTarget(spitter);
+	// 目标已经动不了 (被控 / 倒地 / 挂边), 现在吐正好
+	if (target <= 0 || spitIsImmobilized(target))
+	{
+		if (spitHoldActive[spitter]) { spitHoldFinish(spitter); }
+		return false;
+	}
+	if (!spitIsSafe(spitter))
+	{
+		if (spitHoldActive[spitter]) { spitHoldFinish(spitter); }
+		return false;
+	}
+
+	float now = GetGameTime();
+	if (!spitHoldActive[spitter])
+	{
+		float dist;
+		if (!spitFindIncomingControl(target, dist))
+			return false;
+		float wait = dist / SPIT_HOLD_APPROACH_SPEED;
+		if (wait < SPIT_HOLD_MIN_TIME) { wait = SPIT_HOLD_MIN_TIME; }
+		if (wait > SPIT_HOLD_MAX_TIME) { wait = SPIT_HOLD_MAX_TIME; }
+		spitHoldActive[spitter] = true;
+		spitHoldUntil[spitter] = now + wait;
+		spitHoldLastDist[spitter] = dist;
+		spitHoldNextScan[spitter] = now + SPIT_HOLD_SCAN_INTERVAL;
+		spitHoldStallScans[spitter] = 0;
+		return true;
+	}
+
+	if (now >= spitHoldUntil[spitter])
+	{
+		spitHoldFinish(spitter);
+		return false;
+	}
+	if (now < spitHoldNextScan[spitter])
+		return true;
+	spitHoldNextScan[spitter] = now + SPIT_HOLD_SCAN_INTERVAL;
+
+	float dist;
+	if (!spitFindIncomingControl(target, dist))
+	{
+		spitHoldFinish(spitter);
+		return false;
+	}
+	// 控手没有在靠近 (被挡住 / 在绕路), 连续几次就不等了
+	if (dist >= spitHoldLastDist[spitter] - 1.0)
+	{
+		if (++spitHoldStallScans[spitter] >= SPIT_HOLD_STALL_SCANS)
+		{
+			spitHoldFinish(spitter);
+			return false;
+		}
+	}
+	else
+	{
+		spitHoldStallScans[spitter] = 0;
+	}
+	spitHoldLastDist[spitter] = dist;
+	return true;
 }

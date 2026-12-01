@@ -58,7 +58,7 @@ stock Action StateApproach_OnUpdate(int client, int& buttons, float vel[3], floa
     // 数据收集 (Data Collection)
     // ============================================================
     static int target;
-    target = GetClientOfUserId(g_AiChargers[client].m_iTarget);
+    target = getChargerTarget(client);
     if (!IsValidSurvivor(target) || !IsPlayerAlive(target)) {
         stateLog.debugAll("(%s) Charger (%N)'s target %d is invalid", STATE_APPROACH_NAME, client, target);
         return Plugin_Continue;
@@ -1166,8 +1166,7 @@ stock int getChargeUnavoidableTarget(int client, int curTarget, float pos[3], fl
         static float timeToImpact;
         static float vTarVelVec[3], predictDist;
         timeToImpact = dist / chargeSpeed;
-        GetEntPropVector(i, Prop_Data, "m_vecVelocity", vTarVelVec);
-        vTarVelVec[2] = 0.0;
+        AITargetVel_Get(i, vTarVelVec);
         // 计算玩家在 charger 冲锋到此处的时间后的位置 (线性计算)
         ScaleVector(vTarVelVec, timeToImpact);
         predictDist = GetVectorLength(vTarVelVec);
@@ -1229,7 +1228,7 @@ stock bool preserveAirChargeLine(int client, int target, bool visible, int& butt
     L4D_GetEntityWorldSpaceCenter(client, pos);
     L4D_GetEntityWorldSpaceCenter(target, targetPos);
     GetEntPropVector(client, Prop_Data, "m_vecAbsVelocity", curVel);
-    GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", targetVel);
+    AITargetVel_Get(target, targetVel, false);
 
     setForwardBhopInput(buttons, false);
     buttons &= ~(IN_ATTACK | IN_ATTACK2);

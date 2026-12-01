@@ -190,6 +190,7 @@ enum struct AiCharger {
 	
 	float m_flLastHopSpeed;				// 上次起跳的速度
 	float m_flFinalBhopStartTime;		// 冲锋前最后一次连跳开始时间, 用于短暂等待落地/进入 commit range
+	bool m_bFinalBhopAirborne;			// 最后一跳发出后是否真的离开过地面, 用于区分引擎拒跳和正常落地
 	float m_flLastLookAheadTime;		// 上次节点前向遍历时间
 	float m_flLastAirVecModifyTime;		// 上次目标修正时间
 	float m_flLastProbChargeChkTime;	// 上次概率冲锋的检测时间
@@ -241,6 +242,7 @@ enum struct AiCharger {
 		this.m_iBetterTarget = -1;
 		this.m_flLastHopSpeed = 0.0;
 		this.m_flFinalBhopStartTime = 0.0;
+		this.m_bFinalBhopAirborne = false;
 		this.m_flLastLookAheadTime = 0.0;
 		this.m_flLastAirVecModifyTime = 0.0;
 		this.m_flLastProbChargeChkTime = 0.0;

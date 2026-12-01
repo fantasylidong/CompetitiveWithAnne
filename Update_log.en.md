@@ -968,6 +968,14 @@
 - These fixes come from upstream 1.7.4 and the fork maintained by HarryPotter (fbef0102). This repository's shared database connection, Traitor-mode bhop exemption, and default values are unchanged.
 - By default, an aimbot detection now counts toward a ban only when it has at least two kinds of evidence (angle repeat, aim snap, autoshoot, or excessive total turn). Detections with a single kind of evidence are still logged and still warn admins, but do not count, and are stored as `aimbot_weak` in the database. Replaying the last six months of live records, the old rule would have banned 26 players (25 were actually banned); the new rule would ban one of them. Added `lilac_aimbot_single_evidence` (default 0); set it to 1 to restore the old behavior.
 
+### November 27, 2026: Fix Several Checks in Jockey, Charger, and the Early Spawn Countdown
+
+- `ai_jockey_2.smx`: The stagger a Jockey applies to nearby survivors after riding someone passed a direction vector where the engine expects the source position, so bystanders were pushed toward an arbitrary direction near the world origin. The ridden survivor's position is now used as the source, so bystanders are pushed away from them.
+- `ai_jockey_2.smx`: `ai_JockeySpecialJumpChance`, `ai_jockeyNoActionChance`, and `ai_JockeyBackVision` still triggered about 1% of the time when set to 0. Now 0 means never and 100 means always.
+- `ai_charger3.smx`: When checking whether nearby survivors are watching the Charger, survivors holding melee weapons were checked against melee range and then also against gun range, so they were almost never counted. Melee holders are now checked only against melee range.
+- `ai_charger3.smx`: The check for a lethal area ahead of the target used a trace that skips every trigger, so the `trigger_hurt` branch never ran. The fall path is now checked separately for `trigger_hurt`.
+- `infected_control.smx`: When the teleport monitor removes an unseen Special Infected and queues it for respawn, it first lowers the live count, so the low-pressure check for starting the base countdown early treated infected being teleported as killed. Infected waiting in the teleport queue now still count as alive members of the wave for that threshold, so a teleport neither starts nor delays the countdown.
+
 ### November 27, 2026 — join: Players Whose SteamID Is Not Yet Verified Can Only Spectate
 
 - Until Steam verifies a player's SteamID (or while only a placeholder starting with `STEAM_ID_` is available), the player cannot join the survivor or infected team or take over a bot, and can only spectate. `!join`, `!inf`, `jointeam`, `chooseteam`, and bot takeover are all blocked with an explanation. If the engine or another plugin puts the player on a team directly, they are moved back to spectators immediately.
@@ -986,3 +994,28 @@
 - When a survivor an infected is locked onto gets pinned, incapacitated, or enters a saferoom, the infected stops holding that target and picks again right away. Infected that die, change team, or disconnect are removed from the lock count immediately.
 - Added the `AnneTarget_*` API. Control infected share one lock cap, pushed in a single call by `SI_Target_limit.smx` (2.0), and map changes or `sm_to_reload` no longer reset it. `SI_Target_limit`, `infected_control`, `ai_tank3`, `spechud`, and the special infected AI plugins now use the new API. The old API is kept so the 26-07/26-08 rollback versions keep working.
 - Added the admin command `sm_to_status`, which prints to console how many infected are locked onto each survivor, each infected's current target, and the caps.
+
+### November 28, 2026: AI Behavior Improvements for Charger, Jockey, Spitter, and Boomer
+
+- `ai_charger3.smx`: Charge lead, final-hop landing, and bait decisions now use the target's average velocity over the last 0.12 seconds instead of the engine's instantaneous velocity, so the aim point no longer jumps from side to side when a survivor makes small movement adjustments.
+- `ai_charger3.smx`, `ai_jockey_2.smx`: The "is this survivor looking at me" check now smooths the survivor's view direction, uses a wider exit threshold than entry threshold (8° extra), and requires the result to hold for 0.1 seconds before switching. Small mouse jitter no longer makes the Jockey flip between faking a shove and leaping, or the Charger flip between baiting and charging.
+- `ai_charger3.smx`: If the engine refuses the final hop before a charge (jump pressed but still on the ground after 0.15 seconds), the Charger stops waiting instead of standing still for most of a second. It no longer makes a final hop that would slow it down just to land precisely. When the final hop fails close to the target, it returns to baiting and clawing instead of looping back to approaching.
+- `ai_spitter_3.smx`: Added `ai_spitter3_hold_for_control` (default 1). When the target can still move freely and a control Special Infected is closing in on them, the Spitter waits for the capture before spitting, for at most 2 seconds; it spits immediately if the attacker stalls, leaves, or the target is already pinned. It does not wait when below half health, hit within the last 1.5 seconds, or when a free-moving survivor is within 300 units. Once a hold starts, it is checked whenever the Spitter can spit on the ground, even if the engine no longer presses attack. On release, it retries the spit if the target is still visible, including a shot deferred until landing.
+- `ai_boomer_3.smx`: The target queue is now built when the spray starts. Incapacitated and pinned survivors come first, the rest are ordered by angle from the current view, and survivors who are already biled are skipped. Added `ai_BoomerSprayTurnRate` (default 4, degrees per frame): the Boomer turns smoothly at this rate and sweeps across targets during the spray, checking for hits once aimed. After clearing the target queue, it holds its last aim until the spray ends. Set it to 0 to restore instant aiming.
+
+### November 28, 2026 — Hunter pounce direction
+
+- For ground pounces, `ai_hunter_2.smx` uses the target's horizontal velocity and elevation, server gravity, and the Hunter's current stamina to calculate the launch direction. `ai_hunter_intercept` defaults to `1`. Set it to `0` to restore the previous aiming behavior. The Hunter also uses the previous behavior for a pounce if it finds no feasible trajectory with a flight time of up to 1.2 seconds.
+- When a sideways pounce is allowed, `ai_hunter_intercept_side` sets the maximum lateral offset from the predicted target position. It defaults to `20` game units. Set it to `0` to aim directly at that position.
+
+### November 28, 2026 — Fix player combat stats, infected targeting, and admin notices
+
+- Smoker, Hunter, and Charger read the final target before pursuing or pouncing. Their behavior follows the registered target when an out-of-sight target is replaced.
+- Boomer checks for a fallback hit on the last frame spent aiming at a target during a sweep. `sm_boomer_human_vomit_status` always replies in the console.
+
+### November 30, 2026 — Fix the Charger final hop and infected target reads
+
+- `ai_charger3.smx`: A final hop that leaves the ground and lands normally is no longer treated as refused by the engine and no longer abandons the charge. Only a hop that never leaves the ground counts as refused, so a normal landing keeps the original landing wait window.
+- When the target override plugin has no record for a Smoker, Hunter, or Charger (for example right after a survivor changes team or a player takes over a bot), the AI uses its own cached target instead of skipping its pursuit and pounce logic.
+- `ai_spitter_3.smx`: Reads infected targets through the new targeting API while waiting for a control infected. Behavior is unchanged.
+- `ai_boomer_3.smx`: Incapacitated or pinned targets hidden behind cover are placed after every target the Boomer can hit directly, so it no longer starts a sweep by turning toward someone behind a wall.

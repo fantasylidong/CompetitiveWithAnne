@@ -54,7 +54,7 @@ stock Action StateBait_OnUpdate(int client, int& buttons, float vel[3], float an
         return Plugin_Continue;
     
     static int target;
-    target = GetClientOfUserId(g_AiChargers[client].m_iTarget);
+    target = getChargerTarget(client);
     if (!IsValidSurvivor(target) || !IsPlayerAlive(target)) {
         stateLog.debugAll("(%s) Charger (%N)'s target %d is invalid, transition to APPROACH STATE", STATE_BAIT_NAME, client, target);
         resetMeleeStalemate(client);
@@ -587,7 +587,7 @@ Action handleMeleeThreat(int client, int target, float dist, bool visible, bool 
     static float chargerPos[3], targetPos[3], targetVel[3], targetToCharger[3];
     GetClientAbsOrigin(client, chargerPos);
     GetClientAbsOrigin(target, targetPos);
-    GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", targetVel);
+    AITargetVel_Get(target, targetVel);
 
     MakeVectorFromPoints(targetPos, chargerPos, targetToCharger);
     targetToCharger[2] = 0.0;
@@ -1041,8 +1041,7 @@ bool canLandTwoChargerClaws(int client, int target, float dist, float clawRange)
     if (GetVectorDistance(pos, targetPos) > clawRange)
         return false;
 
-    GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", targetVel);
-    targetVel[2] = 0.0;
+    AITargetVel_Get(target, targetVel);
 
     MakeVectorFromPoints(pos, targetPos, awayDir);
     awayDir[2] = 0.0;

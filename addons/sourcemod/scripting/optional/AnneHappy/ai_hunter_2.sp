@@ -9,6 +9,8 @@
 #undef REQUIRE_PLUGIN
 #include <si_target_limit>
 #define REQUIRE_PLUGIN
+#include "ai_target_velocity.inc"
+#include "ai_hunter_intercept.inc"
 
 // ===== 兼容常量（若环境里已有则不会重复定义）=====
 #if !defined TEAM_SURVIVOR
@@ -42,6 +44,10 @@ public Plugin myinfo =
 // 起扑向量允许被改写的“离地宽限”：只有刚从地面蹬出去的飞扑才算数。
 // 超过这个时间还在空中就是飞行途中的二次起扑，必须放行给引擎，不能重算向量。
 #define GROUND_LUNGE_GRACE      0.25
+// 弹道反解：最长允许飞行时间（秒）。超过这个时长的弧实战里基本不兑现。
+#define INTERCEPT_MAX_FLIGHT    1.2
+// 瞄点高度：从目标 origin（脚底）抬到躯干中部，脚底瞄点会把弧压进地面。
+#define INTERCEPT_AIM_HEIGHT    36.0
 
 // ===== 基本 cvar =====
 ConVar
@@ -57,7 +63,9 @@ ConVar
     g_hMeleeFirst,
     g_hHighPounceHeight,
     g_hWallDetectDistance,
-    g_hAnglePounceCount;
+    g_hAnglePounceCount,
+    g_hInterceptEnable,
+    g_hInterceptSideOffset;
 
 // ===== 其他 cvar（只读/外部）=====
 ConVar
@@ -68,6 +76,8 @@ ConVar
     g_hPounceSilenceRange,
     g_hCommitAttackRange,
     g_hLungePower,
+    g_hLungeUp,
+    g_hGravity,
     g_hHunterPatchConvertLeap,
     g_hHunterPatchCrouchPounce;
 
@@ -145,6 +155,11 @@ public void OnPluginStart()
     g_hAnglePounceCount     = CreateConVar("ai_hunter_angle_diff", "3",
         "随机侧飞时左右累计次数差的上限", CVAR_FLAG, true, 0.0);
 
+    g_hInterceptEnable      = CreateConVar("ai_hunter_intercept", "1",
+        "1=按弹道反解起扑方向（算提前量、重力和高度差），0=沿用旧的直线+随机转角", CVAR_FLAG, true, 0.0, true, 1.0);
+    g_hInterceptSideOffset  = CreateConVar("ai_hunter_intercept_side", "20.0",
+        "开启反解时侧飞改为瞄目标身侧的最大横向偏移（单位），0=不侧飞", CVAR_FLAG, true, 0.0, true, 64.0);
+
     // ---- 监听变动 ----
     g_hMeleeFirst.AddChangeHook(meleeFirstRangeChangedHandler);
     g_hNoSightPounceRange.AddChangeHook(noSightPounceRangeChangedHandler);
@@ -159,6 +174,8 @@ public void OnPluginStart()
     g_hPounceSilenceRange  = FindConVar("z_pounce_silence_range");
     g_hCommitAttackRange   = FindConVar("hunter_committed_attack_range");
     g_hLungePower          = FindConVar("z_lunge_power");
+    g_hLungeUp             = FindConVar("z_lunge_up");
+    g_hGravity             = FindConVar("sv_gravity");
 
     // ---- 事件 ----
     HookEvent("player_spawn", playerSpawnHandler);
@@ -179,6 +196,12 @@ public void OnPluginEnd()
 public void OnMapEnd()
 {
     resetCanLungeTime();
+    AITargetVel_ResetAll();
+}
+
+public void OnGameFrame()
+{
+    AITargetVel_Tick();
 }
 
 public void OnAllPluginsLoaded()
@@ -252,7 +275,7 @@ public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3
     //      否则 hunter 还没选到目标时这个时间戳会一直是旧值。
     if (isOnGround(hunter)) lastGroundTime[hunter] = GetGameTime();
 
-    int target = hunterCurrentTarget[hunter];
+    int target = AnneTarget_GetVictimOrDefault(hunter, hunterCurrentTarget[hunter]);
     int ability = GetEntPropEnt(hunter, Prop_Send, "m_customAbility");
     if (!IsValidEntity(ability) || !IsValidEdict(ability) || !IsValidSurvivor(target))
         return Plugin_Continue;
@@ -459,7 +482,7 @@ public void hunterOnPounce(int hunter)
         delete ray;
     }
 
-    int target = hunterCurrentTarget[hunter];
+    int target = AnneTarget_GetVictimOrDefault(hunter, hunterCurrentTarget[hunter]);
     if (!IsValidSurvivor(target)) return;
 
     float targetPos[3];
@@ -469,6 +492,11 @@ public void hunterOnPounce(int hunter)
         isWatchingBy(hunter, target, CvarFloat(g_hAimOffset, 360.0)) &&
         (GetClientDistance(hunter, target) > g_hStraightPounceDistance.IntValue ||
          FloatAbs(targetPos[2] - selfPos[2]) < CvarFloat(g_hHighPounceHeight, 400.0));
+
+    // 弹道反解：算提前量、重力、高度差与耐力折减，侧飞改为瞄目标身侧一小段横向偏移。
+    // 反解失败（够不着 / 时间超限）时退回下面的旧逻辑。
+    if (g_hInterceptEnable.BoolValue && interceptLunge(hunter, target, lungeEntity, canSide))
+        return;
 
     if (canSide)
     {
@@ -646,6 +674,60 @@ void limitLungeVerticality(int ability)
     }
 
     SetEntPropVector(ability, Prop_Send, "m_queuedLunge", v);
+}
+
+// 弹道反解起扑：瞄目标躯干的预测位置，侧飞时按配置给瞄点加横向偏移。
+// 引擎在触发 ability_use 之前已写好 m_queuedLunge，这里覆写后由本次 DoJump 消费；
+// DoJump 会再加 z_lunge_up 并乘耐力折减 k，反解已经把这两项算进去，所以只写 forward × power。
+bool interceptLunge(int hunter, int target, int lungeEntity, bool canSide)
+{
+    if (!IsValidEntity(lungeEntity) || !IsValidEdict(lungeEntity)) return false;
+
+    float power = CvarFloat(g_hLungePower, 600.0);
+    float up    = CvarFloat(g_hLungeUp, 200.0);
+    float g     = CvarFloat(g_hGravity, 800.0);
+
+    float from[3], aim[3], aimVel[3];
+    GetClientAbsOrigin(hunter, from);
+    GetClientAbsOrigin(target, aim);
+    aim[2] += INTERCEPT_AIM_HEIGHT;
+    AITargetVel_Get(target, aimVel, true);
+
+    float side = 0.0;
+    float maxSide = CvarFloat(g_hInterceptSideOffset, 20.0);
+    if (canSide && maxSide > 0.0)
+    {
+        float dx = aim[0] - from[0], dy = aim[1] - from[1];
+        float h = SquareRoot(dx * dx + dy * dy);
+        if (h > 1.0)
+        {
+            // 左右平衡：差值超过阈值时强制换边
+            int diff = anglePounceCount[hunter][POUNCE_LEFT_IDX] - anglePounceCount[hunter][POUNCE_RIGHT_IDX];
+            int limit = g_hAnglePounceCount.IntValue;
+            bool left = GetRandomInt(0, 1) == 1;
+            if (diff > limit) left = false;
+            else if (-diff > limit) left = true;
+
+            side = GetRandomFloat(0.5, 1.0) * maxSide * (left ? 1.0 : -1.0);
+            aim[0] += -dy / h * side;
+            aim[1] +=  dx / h * side;
+        }
+    }
+
+    float dir[3], flight;
+    float k = HunterIntercept_GetZScale(hunter);
+    if (!HunterIntercept_Solve(from, aim, aimVel, k, power, up, g, INTERCEPT_MAX_FLIGHT, dir, flight))
+        return false;
+
+    ScaleVector(dir, power);
+    SetEntPropVector(lungeEntity, Prop_Send, "m_queuedLunge", dir);
+    if (side != 0.0)
+        anglePounceCount[hunter][side > 0.0 ? POUNCE_LEFT_IDX : POUNCE_RIGHT_IDX]++;
+
+    #if DEBUG
+        PrintToConsoleAll("[Ai-Hunter] 反解起扑 目标 %N 飞行 %.2fs k=%.2f 侧偏 %.1f", target, flight, k, side);
+    #endif
+    return true;
 }
 
 // 增加水平角度；若给定 hunter/target，则先将向量对准目标再旋转
