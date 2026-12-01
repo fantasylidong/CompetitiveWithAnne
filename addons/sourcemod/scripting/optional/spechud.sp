@@ -1219,8 +1219,8 @@ void FillCoopTankTargetInfo(Panel hSpecHud, int tank, int langclient = LANG_SERV
 	static char name[MAX_NAME_LENGTH];
 
 	int target;
-	if (GetFeatureStatus(FeatureType_Native, "L4D_TargetOverride_GetValue") == FeatureStatus_Available)
-		target = L4D_TargetOverride_GetValue(tank, VALUE_INDEX_VICTIM);
+	if (GetFeatureStatus(FeatureType_Native, "AnneTarget_GetVictim") == FeatureStatus_Available)
+		target = AnneTarget_GetVictim(tank);
 
 	// target_override has no record when other AI plugins rewrite the target
 	// through L4D2_OnChooseVictim, so fall back to our own cache.

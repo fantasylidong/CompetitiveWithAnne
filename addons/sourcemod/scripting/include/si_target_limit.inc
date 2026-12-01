@@ -65,8 +65,8 @@ stock bool SITL_TargetCapBlocks(int attacker, int victim)
 	if (!IsClassTargetLimited(GetEntProp(attacker, Prop_Send, "m_zombieClass")))
 		return false;
 	// Keeping the ledger's current victim is not a new slot, never block it
-	if (GetFeatureStatus(FeatureType_Native, "L4D_TargetOverride_GetValue") == FeatureStatus_Available
-		&& L4D_TargetOverride_GetValue(attacker, VALUE_INDEX_VICTIM) == victim)
+	if (GetFeatureStatus(FeatureType_Native, "AnneTarget_GetVictim") == FeatureStatus_Available
+		&& AnneTarget_GetVictim(attacker) == victim)
 	{
 		return false;
 	}
@@ -84,8 +84,8 @@ stock bool SITL_TargetCapBlocks(int attacker, int victim)
  */
 stock void SITL_CommitVictim(int attacker, int victim)
 {
-	if (GetFeatureStatus(FeatureType_Native, "L4D_TargetOverride_SetLastVictim") == FeatureStatus_Available)
-		L4D_TargetOverride_SetLastVictim(attacker, victim);
+	if (GetFeatureStatus(FeatureType_Native, "AnneTarget_SetVictim") == FeatureStatus_Available)
+		AnneTarget_SetVictim(attacker, victim);
 }
 
 // name 必须与插件里 RegPluginLibrary("si_target_limit") 完全一致（大小写敏感），

@@ -1559,3 +1559,14 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - 同一次连接里只要验证过一次，之后章节过关、换图都直接放行，不用重新等验证。SourceMod 每次换图都会清掉验证状态再重新验证，如果每次都拦，过关后会有一段时间进不了队伍。
 - 新增 `join_require_steam_auth`（默认 1）和 `join_steam_auth_timeout`（默认 60 秒，0 为只拦截不踢）。提示支持简中、繁中、英语、日语、韩语、越南语。
 - 原因：Little Anti-Cheat 过去半年有 141 条检测记录落在占位 SteamID `STEAM_ID_STOP_IGNORING_RETVALS` 上，对应 72 个不同 IP，封禁可能落到别人身上。
+
+### 2026年11月27日 重构目标选择插件 l4d_target_override（3.1），只在 Anne 系列模式加载
+
+- 重写 `optional/AnneHappy/l4d_target_override.smx`，只保留 Anne 实际用到的逻辑：去掉 L4D1 支持、模式开关和搜索方式等 cvar（`l4d_target_override_allow/modes/specials/type/team/forward` 等已删除，相关 `confogl_addcvar` 一并移除），固定为全职业接管、在特感可见范围内按距离挑人。各职业的选人顺序和数据配置 `data/l4d_target_override.cfg` 里用到的取值不变；Anne 配置没用到的选人顺序（6、8、9、11、13~17）和 `voms`、`range`、`incap 2` 已删除，配置里写了不支持的顺序会被忽略并记错误日志。架机枪的生还者不再被排除，按普通生还者参与选人。
+- 不再在普通战役、写实、`mutation4` 和 `purecoop` 模式加载，这些模式改回游戏原生选目标。Anne 系列（annehappy、hardcore、shotgun、alone、allcharger、hunters、witchparty）照常加载。
+- 生还者状态（被控、倒地、挂边、胆汁、安全屋）改为实时读取，不再依赖事件记录，避免事件没复位时把人误判成被控。修正“被控生还者”顺序的判断写错，原来没被控的人也可能被选中。
+- 特感看不见任何合适的人时（Anne 的特感大多刷在视线外），原来直接交给游戏原生选目标，被控、安全屋和锁定上限都不生效；现在先让游戏按寻路选，选中的人不符合规则或已锁满时，在全队里按同样规则重新挑。Tank 和 AI 插件已经改写过目标的情况不受影响。
+- 所有合适的人都已锁满时，分给超出上限最少（同数取最近）的人，不再全部叠到同一个人身上。
+- 特感已锁定的目标被控、倒地或进安全屋后，不再继续锁着这个人，会立即重新选；特感死亡、换队或断线时立刻从锁定计数里移除。
+- 新增 `AnneTarget_*` 接口：控制类特感共用一个锁定上限，由 `SI_Target_limit.smx`（2.0）一次推送，换图或 `sm_to_reload` 不会再把上限清零。`SI_Target_limit`、`infected_control`、`ai_tank3`、`spechud` 和各特感 AI 已改用新接口；旧接口保留，供 26-07/26-08 回滚版继续使用。
+- 新增管理员命令 `sm_to_status`，在控制台查看每个生还者被几只特感锁定、各特感当前目标和上限。

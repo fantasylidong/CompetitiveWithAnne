@@ -68,12 +68,12 @@ void Target_ReadOverrideOptions(int &pinnedMask, int &incapMode, bool &skipSafer
     pinnedMask = TARGET_PINNED_MASK_DEFAULT;
     incapMode = TARGET_INCAP_MODE_DEFAULT;
     skipSaferoom = true;
-    if (GetFeatureStatus(FeatureType_Native, "L4D_TargetOverride_GetOption") != FeatureStatus_Available)
+    if (GetFeatureStatus(FeatureType_Native, "AnneTarget_GetRule") != FeatureStatus_Available)
         return;
 
-    pinnedMask = view_as<int>(L4D_TargetOverride_GetOption(SI_TANK, INDEX_PINNED));
-    incapMode = view_as<int>(L4D_TargetOverride_GetOption(SI_TANK, INDEX_INCAP));
-    skipSaferoom = view_as<int>(L4D_TargetOverride_GetOption(SI_TANK, INDEX_SAFE)) != 0;
+    pinnedMask = view_as<int>(AnneTarget_GetRule(ZC_TANK, AnneTargetRule_Pinned));
+    incapMode = view_as<int>(AnneTarget_GetRule(ZC_TANK, AnneTargetRule_Incap));
+    skipSaferoom = view_as<int>(AnneTarget_GetRule(ZC_TANK, AnneTargetRule_Safe)) != 0;
 }
 
 // pinned 位：1=舌头 2=猎人 4=猴子 8=牛，与 target_override 一致

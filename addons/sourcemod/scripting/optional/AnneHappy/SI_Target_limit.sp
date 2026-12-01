@@ -25,9 +25,7 @@ char sLogFile[PLATFORM_MAX_PATH] = "addons/sourcemod/logs/SITargetLimit.txt";
 #include <l4d_target_override>
 
 
-#define PLUGIN_VERSION "1.9"
-// l4d_target_override 的 TARGET_SI_INDEX 数量（0=Tank，1..6=Smoker..Charger）
-#define TARGET_CLASS_COUNT 7
+#define PLUGIN_VERSION "2.0"
 
 ConVar	
 	g_hPluginEnable,
@@ -48,7 +46,7 @@ int
 	g_iSILimit = 0,
 	g_iFlowLeader = -1,
 	g_iRushMan = -1,
-	g_iBaseTargetLimit = 0;	// 当前推送到 l4d_target_override 职业级 "targeted" 的上限；0=未限制
+	g_iBaseTargetLimit = 0;	// 当前推送到 l4d_target_override 共享上限的值；0=未限制
 ConVar
 	g_hClassLimitCvars[8];
 
@@ -62,6 +60,11 @@ public Plugin myinfo =
 }
 /*
 Changelog
+2026.11.27
+2.0 适配 l4d_target_override 3.0 的 AnneTarget_* API：控制类上限改为一次性推送
+    共享上限（AnneTarget_SetSharedCap），不再逐职业改 targeted 选项；按人上限改用
+    AnneTarget_SetClientCap，计数改用 AnneTarget_CountOnVictim。共享上限是运行时
+    状态，sm_to_reload / 换图不会再把它清零，每秒校验只用于 target_override 重载后的恢复。
 2026.9.2
 1.9 修复与 infected_control 的跑男联动：OnDetectRushman(0) 表示跑男解除，此前
     刷特插件只在开启时通知，本插件会一直停留在“跑男放开上限”直到下一回合。
@@ -169,13 +172,10 @@ public void OnPluginEnd(){
 }
 
 public void clear_target_option(){
-		if(!TargetOverrideSetAvailable())
-			return;
-		for(int i = 0; i < TARGET_CLASS_COUNT; i++){
-			L4D_TargetOverride_SetOption(view_as<TARGET_SI_INDEX>(i), INDEX_TARGETED, 0);
-			L4D_TargetOverride_SetOption(view_as<TARGET_SI_INDEX>(i), INDEX_TARGETED_MASK, 0);
-		}
-	}
+	if(!TargetOverrideSetAvailable())
+		return;
+	AnneTarget_SetSharedCap(0, 0);
+}
 
 //创建Native函数给其他插件使用
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
@@ -247,17 +247,22 @@ bool BindSILimitConVar()
 
 bool TargetOverrideSetAvailable()
 {
-	return GetFeatureStatus(FeatureType_Native, "L4D_TargetOverride_SetOption") == FeatureStatus_Available;
+	return GetFeatureStatus(FeatureType_Native, "AnneTarget_SetSharedCap") == FeatureStatus_Available;
 }
 
 bool TargetOverrideGetAvailable()
 {
-	return GetFeatureStatus(FeatureType_Native, "L4D_TargetOverride_GetValue") == FeatureStatus_Available;
+	return GetFeatureStatus(FeatureType_Native, "AnneTarget_CountOnVictim") == FeatureStatus_Available;
 }
 
 bool TargetOverrideGetOptionAvailable()
 {
-	return GetFeatureStatus(FeatureType_Native, "L4D_TargetOverride_GetOption") == FeatureStatus_Available;
+	return GetFeatureStatus(FeatureType_Native, "AnneTarget_GetSharedCap") == FeatureStatus_Available;
+}
+
+bool TargetOverrideVictimAvailable()
+{
+	return GetFeatureStatus(FeatureType_Native, "AnneTarget_GetVictim") == FeatureStatus_Available;
 }
 
 // 限制是否处于生效状态：插件开启，且自动模式下能读到 l4d_infected_limit
@@ -270,7 +275,7 @@ bool LimitActive()
 	return true;
 }
 
-// 期望推送到 target_override 职业级 "targeted" 的值（0=不限制）
+// 期望推送到 target_override 共享上限的值（0=不限制）
 int ComputeClassTargetLimit()
 {
 	if(!LimitActive())
@@ -280,7 +285,7 @@ int ComputeClassTargetLimit()
 	return ComputeBaseTargetLimit();
 }
 
-// 统一入口：算一次上限，推一次职业级选项，再同步按人的 cap 覆盖。
+// 统一入口：算一次上限，推一次共享上限，再同步按人的 cap 覆盖。
 void RefreshTargetLimits(const char[] reason)
 {
 	g_iBaseTargetLimit = ComputeClassTargetLimit();
@@ -290,36 +295,29 @@ void RefreshTargetLimits(const char[] reason)
 	SyncClientCap(g_iRushMan);
 }
 
+// 控制类职业共用一个上限：掩码里的职业都计入同一个池，池满就不再选这个人
 void PushClassOptions()
 {
 	if(!TargetOverrideSetAvailable())
 		return;
 
-	bool active = g_iBaseTargetLimit > 0;
-	for(int i = 0; i < TARGET_CLASS_COUNT; i++){
-		if(active && CheckSIOption(i)){
-			L4D_TargetOverride_SetOption(view_as<TARGET_SI_INDEX>(i), INDEX_TARGETED, g_iBaseTargetLimit);
-			L4D_TargetOverride_SetOption(view_as<TARGET_SI_INDEX>(i), INDEX_TARGETED_MASK, g_iSI_enable_option);
-		}	
-		else{
-			L4D_TargetOverride_SetOption(view_as<TARGET_SI_INDEX>(i), INDEX_TARGETED, 0);
-			L4D_TargetOverride_SetOption(view_as<TARGET_SI_INDEX>(i), INDEX_TARGETED_MASK, 0);
-		}
-	}
+	if(g_iBaseTargetLimit > 0 && g_iSI_enable_option > 0)
+		AnneTarget_SetSharedCap(g_iSI_enable_option, g_iBaseTargetLimit);
+	else
+		AnneTarget_SetSharedCap(0, 0);
 }
 
-// target_override 重载配置（sm_to_reload / 换图）会把 targeted 归零；每秒对一次账。
+// 共享上限是 target_override 的运行时状态；只有它被重载时才会丢，每秒对一次账。
 bool ClassOptionsDrifted()
 {
 	if(!TargetOverrideGetOptionAvailable())
 		return false;
 
-	for(int i = 0; i < TARGET_CLASS_COUNT; i++){
-		int expected = (g_iBaseTargetLimit > 0 && CheckSIOption(i)) ? g_iBaseTargetLimit : 0;
-		if(L4D_TargetOverride_GetOption(view_as<TARGET_SI_INDEX>(i), INDEX_TARGETED) != expected)
-			return true;
-	}
-	return false;
+	int expectedMask = (g_iBaseTargetLimit > 0 && g_iSI_enable_option > 0) ? g_iSI_enable_option : 0;
+	int expectedCap = expectedMask ? g_iBaseTargetLimit : 0;
+	int mask;
+	int cap = AnneTarget_GetSharedCap(mask);
+	return cap != expectedCap || mask != expectedMask;
 }
 
 //API
@@ -338,7 +336,7 @@ public int Native_GetClientTargetNum(Handle plugin, int numParams)
 	
 	if(!TargetOverrideGetAvailable())
 		return 0;
-	return L4D_TargetOverride_GetValue(client, view_as<VALUE_OPTION_INDEX>(VALUE_INDEX_TOTAL));
+	return AnneTarget_CountOnVictim(client);
 }
 
 public int Native_IsClientReachLimit(Handle plugin, int numParams)
@@ -391,7 +389,7 @@ public Action Cmd_TargetLimitStatus(int client, int args)
 		if (!IsValidClient(i) || GetClientTeam(i) != 2 || !IsPlayerAlive(i))
 			continue;
 		int total = TargetOverrideGetAvailable()
-			? L4D_TargetOverride_GetValue(i, view_as<VALUE_OPTION_INDEX>(VALUE_INDEX_TOTAL)) : -1;
+			? AnneTarget_CountOnVictim(i) : -1;
 		ReplyToCommand(client, "  %N: targeted=%d limit=%d%s%s%s", i, total,
 			GetEffectiveTargetLimit(i),
 			i == g_iFlowLeader ? " [leader]" : "",
@@ -403,8 +401,7 @@ public Action Cmd_TargetLimitStatus(int client, int args)
 	{
 		if (!IsValidClient(i) || GetClientTeam(i) != 3 || !IsPlayerAlive(i))
 			continue;
-		int victim = TargetOverrideGetAvailable()
-			? L4D_TargetOverride_GetValue(i, view_as<VALUE_OPTION_INDEX>(VALUE_INDEX_VICTIM)) : 0;
+		int victim = TargetOverrideVictimAvailable() ? AnneTarget_GetVictim(i) : 0;
 		int zc = GetEntProp(i, Prop_Send, "m_zombieClass");
 		char victimName[64] = "none";
 		if (victim >= 1 && victim <= MaxClients && IsClientInGame(victim))
@@ -441,7 +438,7 @@ public Action Timer_UpdateFlowLeader(Handle timer)
 {
 	UpdateFlowLeader();
 
-	// 可动人数变化没有被事件覆盖到（如非常规复活）、或 target_override 重载了配置时自动纠正
+	// 可动人数变化没有被事件覆盖到（如非常规复活）、或 target_override 被重载时自动纠正
 	if (ComputeClassTargetLimit() != g_iBaseTargetLimit || ClassOptionsDrifted())
 		RefreshTargetLimits("periodic verify");
 	else
@@ -492,17 +489,14 @@ void SyncClientCap(int client)
 	PushTargetedCap(client, (effective != g_iBaseTargetLimit) ? effective : 0);
 }
 
-//把按玩家的 targeted 上限推给 l4d_target_override（native 不存在时静默跳过）
+//把按玩家的上限推给 l4d_target_override（native 不存在时静默跳过）
 void PushTargetedCap(int client, int cap)
 {
 	if (client < 1 || client > MaxClients || !IsClientConnected(client))
 		return;
-	if (GetFeatureStatus(FeatureType_Native, "L4D_TargetOverride_SetTargetedCap")
-		!= FeatureStatus_Available)
-	{
+	if (GetFeatureStatus(FeatureType_Native, "AnneTarget_SetClientCap") != FeatureStatus_Available)
 		return;
-	}
-	L4D_TargetOverride_SetTargetedCap(client, cap);
+	AnneTarget_SetClientCap(client, cap);
 }
 
 public void OnClientDisconnect(int client)
@@ -718,7 +712,7 @@ void BindClassLimitCvars()
 stock bool IsReachLimit(int client){
 			int limit = GetEffectiveTargetLimit(client);
 			return limit > 0 && TargetOverrideGetAvailable()
-				&& L4D_TargetOverride_GetValue(client, view_as<VALUE_OPTION_INDEX>(VALUE_INDEX_TOTAL)) >= limit;
+				&& AnneTarget_CountOnVictim(client) >= limit;
 		}
 
 stock void Debug_Print(char[] format, any ...)

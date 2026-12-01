@@ -475,7 +475,8 @@
 | `optional/AnneHappy/l4d_boss_vote.smx` | `sm_ftank` | 管理员 | ADMFLAG_GENERIC | 设置 Tank 刷新进度；`0` 禁刷仅限免疫等级高于 90 的管理员 | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `hunters`, `witchparty` |
 | `optional/AnneHappy/l4d_boss_vote.smx` | `sm_fwitch` | 管理员 | ADMFLAG_BAN | - | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `hunters`, `witchparty` |
 | `optional/AnneHappy/l4d_boss_vote.smx` | `sm_voteboss` | 玩家/控制台 | - | - | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `hunters`, `witchparty` |
-| `optional/AnneHappy/l4d_target_override.smx` | `sm_to_reload` | 管理员 | ADMFLAG_ROOT | Reloads the data config. | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `coop`, `hunters`, `realism`, `witchparty` |
+| `optional/AnneHappy/l4d_target_override.smx` | `sm_to_reload` | 管理员 | ADMFLAG_ROOT | Reloads the data config. | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `hunters`, `witchparty` |
+| `optional/AnneHappy/l4d_target_override.smx` | `sm_to_status` | 管理员 | ADMFLAG_ROOT | Shows the targeting ledger and caps. | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `hunters`, `witchparty` |
 | `optional/AnneHappy/l4d2_ai_ladder_boost.smx` | `sm_ladder_debug` | 管理员 | ADMFLAG_GENERIC | 显示插件调试信息 | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `hunters`, `witchparty` |
 | `optional/AnneHappy/l4d2_ai_ladder_boost.smx` | `sm_ladder_status` | 管理员 | ADMFLAG_GENERIC | 显示所有玩家状态 | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `hunters`, `witchparty` |
 | `optional/AnneHappy/l4d2_dirspawn.smx` | `sm_dirspawn_apply` | 管理员 | ADMFLAG_GENERIC | sm_dirspawn_apply [总特] [间隔] - 立即应用设置 | `coop`, `realism` |
