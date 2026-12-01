@@ -1019,6 +1019,7 @@
 - A grenade that hits counts as one successful shot, including after a weapon switch. When settings change while a grenade is in flight, its hits and damage in personal daily stats use the settings at launch.
 - Smoker, Hunter, and Charger read the final target before pursuing or pouncing. Their behavior follows the registered target when an out-of-sight target is replaced.
 - Boomer checks for a fallback hit on the last frame spent aiming at a target during a sweep. `sm_boomer_human_vomit_status` always replies in the console.
+- `join` stops checking for a timeout and shows the success notice only after the SteamID passes verification.
 - Little Anti-Cheat records weak aimbot evidence when local logging is enabled and sends localized notices to online admins when `lilac_cheat_warning` is enabled.
 
 ### November 30, 2026 — Fix the Charger final hop and infected target reads
@@ -1029,3 +1030,4 @@
 - Firearm Balance Stats: After midnight, grenade launcher stats in personal daily records use the current date instead of the date of the last grenade launch. A grenade launched before midnight that hits after midnight still uses its launch date.
 - `ai_spitter_3.smx`: Reads infected targets through the new targeting API while waiting for a control infected. Behavior is unchanged.
 - `ai_boomer_3.smx`: Incapacitated or pinned targets hidden behind cover are placed after every target the Boomer can hit directly, so it no longer starts a sweep by turning toward someone behind a wall.
+- `join.smx` (1.9.1): When a player connects, the chat immediately shows "Player xxx is joining the game" (previously "is crawling into the server"). After Steam validation and admin loading finish, an admin gets an extra notice: "Admin xxx has joined the game". Admins with only the `c` flag (the `ServerGuest` group, or an equivalent entry such as `"10:c"`) get no notice. Both notices are translated into Simplified Chinese, Traditional Chinese, English, Japanese, Korean, and Vietnamese.

@@ -2,7 +2,11 @@
 {
 	"Join_CrawlingServer"
 	{
-		"ko"		"{green} %N {olive}가 서버로 크롤링 중입니다."
+		"ko"		"{green}플레이어 %N {olive}님이 게임에 참가하는 중입니다"
+	}
+	"Join_AdminJoinedGame"
+	{
+		"ko"		"{green}관리자 %N {olive}님이 게임에 참가했습니다"
 	}
 	"Join_LeftGameReason"
 	{

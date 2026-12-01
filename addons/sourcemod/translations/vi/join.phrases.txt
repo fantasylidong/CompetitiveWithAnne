@@ -2,7 +2,11 @@
 {
 	"Join_CrawlingServer"
 	{
-		"vi"		"{green} %N {olive} đang thu thập dữ liệu vào máy chủ"
+		"vi"		"{green}Người chơi %N {olive}đang vào trò chơi"
+	}
+	"Join_AdminJoinedGame"
+	{
+		"vi"		"{green}Quản trị viên %N {olive}đã vào trò chơi"
 	}
 	"Join_LeftGameReason"
 	{

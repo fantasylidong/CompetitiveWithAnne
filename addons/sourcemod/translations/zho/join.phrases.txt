@@ -2,7 +2,11 @@
 {
 	"Join_CrawlingServer"
 	{
-		"zho"		"{green} %N {olive}正在爬進伺服器"
+		"zho"		"{green}玩家 %N {olive}正在加入遊戲"
+	}
+	"Join_AdminJoinedGame"
+	{
+		"zho"		"{green}管理員 %N {olive}已經加入遊戲"
 	}
 	"Join_LeftGameReason"
 	{

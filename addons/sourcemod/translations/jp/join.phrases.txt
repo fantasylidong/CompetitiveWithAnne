@@ -2,7 +2,11 @@
 {
 	"Join_CrawlingServer"
 	{
-		"jp"		"{green} %N {olive} がサーバーにクロールしています"
+		"jp"		"{green}プレイヤー %N {olive}がゲームに参加しています"
+	}
+	"Join_AdminJoinedGame"
+	{
+		"jp"		"{green}管理者 %N {olive}がゲームに参加しました"
 	}
 	"Join_LeftGameReason"
 	{

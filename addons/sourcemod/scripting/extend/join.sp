@@ -54,7 +54,7 @@ public Plugin myinfo =
 	name = "simple join",
 	author = "东",
 	description = "A plugin designed CompetitiveWithAnne package change player team.",
-	version = "1.9.0",
+	version = "1.9.1",
 	url = "https://github.com/fantasylidong/CompetitiveWithAnne"
 };
 #define AUTOUPDATE_URL_LENGTH 256
@@ -466,6 +466,18 @@ public void OnClientConnected(int client)
 	}
 }
 
+// 连接时还拿不到 SteamID，管理员身份要到这里（Steam 验证和管理员读取都完成后）才能确认。
+// 只有 c（ServerGuest 组或同级的 "10:c"）不算管理员，不提示。
+public void OnClientPostAdminCheck(int client)
+{
+	if(IsFakeClient(client))
+		return;
+
+	AdminId admin = GetUserAdmin(client);
+	if(admin != INVALID_ADMIN_ID && (GetAdminFlags(admin, Access_Effective) & ~ADMFLAG_KICK) != 0)
+		CPrintToChatAll("%t", "Join_AdminJoinedGame", client);
+}
+
 public Action PlayerDisconnect_Event(Handle event, const char[] name, bool dontBroadcast)
 {
     int client = GetClientOfUserId(GetEventInt(event,"userid"));
@@ -714,11 +726,10 @@ void StopSteamAuthWatch(int client)
 
 public void OnClientAuthorized(int client, const char[] auth)
 {
-	if(IsFakeClient(client))
+	if(IsFakeClient(client) || !HasValidSteamAuth(client))
 		return;
 
-	if(HasValidSteamAuth(client))
-		g_iSteamAuthVerifiedUserId[client] = GetClientUserId(client);
+	g_iSteamAuthVerifiedUserId[client] = GetClientUserId(client);
 
 	if(g_hSteamAuthTimer[client] == null)
 		return;
@@ -737,7 +748,7 @@ public Action Timer_SteamAuthWatch(Handle timer, int userid)
 	if(!IsSteamAuthBlocked(client))
 	{
 		g_hSteamAuthTimer[client] = null;
-		if(IsClientInGame(client) && g_bSteamAuthBlockNotified[client])
+		if(g_iSteamAuthVerifiedUserId[client] == userid && IsClientInGame(client) && g_bSteamAuthBlockNotified[client])
 			CPrintToChat(client, "%t", "Join_SteamAuthPassed");
 		return Plugin_Stop;
 	}

@@ -2,7 +2,11 @@
 {
 	"Join_CrawlingServer"
 	{
-		"chi"		"{green} %N {olive}正在爬进服务器"
+		"chi"		"{green}玩家 %N {olive}正在加入游戏"
+	}
+	"Join_AdminJoinedGame"
+	{
+		"chi"		"{green}管理员 %N {olive}已经加入游戏"
 	}
 	"Join_LeftGameReason"
 	{

@@ -2,7 +2,11 @@
 {
 	"Join_CrawlingServer"
 	{
-		"en"		"{green} %N {olive} is crawling into the server"
+		"en"		"{green}Player %N {olive}is joining the game"
+	}
+	"Join_AdminJoinedGame"
+	{
+		"en"		"{green}Admin %N {olive}has joined the game"
 	}
 	"Join_LeftGameReason"
 	{
