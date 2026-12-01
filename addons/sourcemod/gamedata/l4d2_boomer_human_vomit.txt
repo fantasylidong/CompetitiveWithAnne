@@ -1,0 +1,39 @@
+"Games"
+{
+	"left4dead2"
+	{
+		"MemPatches"
+		{
+			/*
+			 * CVomit::UpdateAbility branches on owner->IsBot() once per tick of the spray window:
+			 *   4d60da  call *0x778(%eax)      ; CBasePlayer::IsBot()
+			 *   4d60e0  test %al,%al
+			 *   4d60e2  jne  +0x6d0            ; bot -> CVomitParticle::Create (flying particles)
+			 * Falling through runs the human path: lag compensation, hardcoded 2100 range trace,
+			 * OnVomitCollide on the same tick. NOP-ing the jne sends AI Boomers down the human path.
+			 * Verified against server_srv.so md5 c42c28f2ee8743a0ef78d9fa4bf6740f (live, 2026-11)
+			 * and 5064a32101ee787ae4a162360ff65770; same offset and bytes in both.
+			 */
+			"CVomit::UpdateAbility::BotBranch"
+			{
+				"signature"	"CVomit::UpdateAbility"
+
+				"linux"
+				{
+					"offset"	"162h"
+					"verify"	"\x0F\x85\xD0\x06\x00\x00"
+					"patch"		"\x90\x90\x90\x90\x90\x90"
+				}
+			}
+		}
+
+		"Signatures"
+		{
+			"CVomit::UpdateAbility"
+			{
+				"library"	"server"
+				"linux"		"@_ZN6CVomit13UpdateAbilityEv"
+			}
+		}
+	}
+}

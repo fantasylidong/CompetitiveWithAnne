@@ -1523,6 +1523,13 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - 只给 `c` 的管理员（如 `"10:c"`）可以踢人、换图、移动 Tank/Witch 位置；免疫低于付费管理员时踢不了付费管理员，`sm_ftank 0`/`sm_fwitch 0` 关闭仍需免疫 90 以上。
 - `sbpp_main.smx` 撤销 SourceBans 已到期管理员时，保留只有 `c` 的身份，只撤销带其他权限位的。
 - `admin_groups.cfg` 新增 `ServerGuest` 组（只有 `c`，免疫 10），服主在 `admins_simple.ini` 写 `"STEAM_x:x:xxx" "@ServerGuest"` 即可分配上述权限。
+
+### 2026年11月27日 新增可选插件：AI Boomer 改走真人喷吐算法（默认关闭，未加入任何模式）
+
+- 新增 `optional/AnneHappy/l4d2_boomer_human_vomit.smx` 和 gamedata `l4d2_boomer_human_vomit.txt`。引擎 `CVomit::UpdateAbility` 对 AI Boomer 每 tick 生成一颗胆汁粒子，真人则当帧射线判定命中；开启后 AI Boomer 也走真人的判定，不再生成粒子实体。
+- 开关为 `l4d2_boomer_human_vomit`，默认 0（引擎原样）；卸载插件时自动还原。管理员可用 `sm_boomer_human_vomit_status` 查看补丁状态。服务端二进制更新导致字节校验失败时只记一条错误并保持原样，不影响加载。
+- 线上二进制实测：关闭时每口胆汁约生成 160 个粒子实体，开启后为 0；同一测试场景下，开启后喷吐全部命中，关闭时没有命中。开启后命中是当帧结算、没有飞行时间，AI Boomer 会明显变强，暂不加入任何模式。
+
 ### 2026年11月27日 修正枪械平衡统计（1.4.0）
 
 - 本版开始从每次持枪首次命中该 Tank 起计参战人秒，切枪、换目标、离场或战斗结束时结算。NewAnneWeb 同时显示同枪队伍 DPS、单人持枪 DPS 和参战人秒，历史记录仍可查看队伍 DPS。

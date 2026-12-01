@@ -939,6 +939,13 @@
 - An admin with only `c` (for example `"10:c"`) can kick players, change maps, and move the Tank/Witch spawn. With immunity below paid admins they cannot kick paid admins, and `sm_ftank 0`/`sm_fwitch 0` still need immunity above 90.
 - When `sbpp_main.smx` revokes admins that expired in SourceBans, it keeps identities that have only `c` and revokes those with any other flag.
 - `admin_groups.cfg` adds a `ServerGuest` group (flag `c` only, immunity 10). A server owner grants the permissions above with `"STEAM_x:x:xxx" "@ServerGuest"` in `admins_simple.ini`.
+
+### November 27, 2026: New Optional Plugin Makes AI Boomers Use the Human Vomit Path (Off by Default, Not Added to Any Mode)
+
+- Added `optional/AnneHappy/l4d2_boomer_human_vomit.smx` with gamedata `l4d2_boomer_human_vomit.txt`. The engine's `CVomit::UpdateAbility` spawns one bile particle per tick for AI Boomers, while human Boomers hit through an instant trace. When enabled, AI Boomers use the human trace and no longer spawn particle entities.
+- The switch is `l4d2_boomer_human_vomit`, default 0 (engine behavior); unloading the plugin restores the original bytes. Admins can check the patch with `sm_boomer_human_vomit_status`. If a server binary update breaks the byte check, the plugin logs one error and leaves the engine unchanged instead of failing to load.
+- Tested on the live binary: with the patch off, each spray created about 160 particle entities; with it on, none. In the same test setup, every spray hit with the patch on and none hit with it off. With the patch on, hits resolve on the same tick with no travel time, so AI Boomers become noticeably stronger; the plugin is not added to any mode yet.
+
 ### November 27, 2026 — Corrected Firearm Balance Statistics (1.4.0)
 
 - Shooter time starts when a player first hits that Tank with the equipped weapon. It stops on a weapon change, a target change, a player exit, or the end of the fight. NewAnneWeb displays same-weapon team DPS, DPS per shooter, and shooter-seconds. Historical records retain team DPS.
