@@ -109,4 +109,9 @@
 		"#format"	"{1:N},{2:s},{3:d}"
 		"chi"		"{1} 疑似使用 '{2}'（已检测 {3} 次）"
 	}
+	"admin_chat_warning_aimbot_weak"
+	{
+		"#format"	"{1:N}"
+		"chi"		"检测到 {1} 的单一自瞄证据，供人工复核。"
+	}
 }

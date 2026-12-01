@@ -109,4 +109,9 @@
 		"#format"	"{1:N},{2:s},{3:d}"
 		"vi"		"{1} bị nghi sử dụng '{2}' (Số lần phát hiện: {3})"
 	}
+	"admin_chat_warning_aimbot_weak"
+	{
+		"#format"	"{1:N}"
+		"vi"		"Phát hiện một loại dấu hiệu aimbot ở {1}. Hãy kiểm tra nếu cần."
+	}
 }

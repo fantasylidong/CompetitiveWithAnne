@@ -109,4 +109,9 @@
 		"#format"	"{1:N},{2:s},{3:d}"
 		"en"		"{1} is suspected of using '{2}' (Detections: {3})"
 	}
+	"admin_chat_warning_aimbot_weak"
+	{
+		"#format"	"{1:N}"
+		"en"		"Weak aimbot evidence for {1}. Review if needed."
+	}
 }

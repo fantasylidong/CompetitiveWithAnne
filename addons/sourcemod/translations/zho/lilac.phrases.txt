@@ -109,4 +109,9 @@
 		"#format"	"{1:N},{2:s},{3:d}"
 		"zho"		"{1} 疑似使用 '{2}'（已偵測 {3} 次）"
 	}
+	"admin_chat_warning_aimbot_weak"
+	{
+		"#format"	"{1:N}"
+		"zho"		"偵測到 {1} 的單一自瞄證據，供人工複核。"
+	}
 }

@@ -21,12 +21,16 @@ static int aimbot_autoshoot[MAXPLAYERS + 1];
 // 同一 tick 内同一攻击者只做一次瞄准检测（霰弹 / 穿透 / 爆炸一次打死多个目标时，
 // 旧版会对同一枪排多次检测，重复累计次数）。来自上游 1.7.4，按攻击者去重。
 static int aimbot_timertick[MAXPLAYERS + 1];
+// 单一证据提示的冷却：同一玩家在冷却内只提醒管理员一次，避免近距离急转身反复触发时刷屏。
+#define AIMBOT_WEAK_WARN_COOLDOWN 60.0
+static float aimbot_weak_warn_time[MAXPLAYERS + 1];
 
 void lilac_aimbot_reset_client(int client)
 {
 	aimbot_detection[client] = 0;
 	aimbot_autoshoot[client] = 0;
 	aimbot_timertick[client] = 0;
+	aimbot_weak_warn_time[client] = 0.0;
 }
 
 int lilac_aimbot_get_client_detections(int client)
@@ -315,6 +319,18 @@ static void lilac_detected_aimbot(int client, float delta, float td, int flags)
 	// 药役里近距离急转身打特感很容易单独触发。默认单一证据只记录、提醒管理员，不计入封禁次数。
 	if (!icvar[CVAR_AIMBOT_SINGLE_EVIDENCE] && aimbot_evidence_kinds(flags, td) < 2) {
 		lilac_forward_client_cheat(client, CHEAT_AIMBOT);
+		float now = GetEngineTime();
+		if (icvar[CVAR_CHEAT_WARN] && (aimbot_weak_warn_time[client] <= 0.0
+			|| now - aimbot_weak_warn_time[client] >= AIMBOT_WEAK_WARN_COOLDOWN)) {
+			aimbot_weak_warn_time[client] = now;
+			lilac_warn_admins(client, CHEAT_AIMBOT, 0);
+		}
+		if (icvar[CVAR_LOG]) {
+			lilac_log_setup_client(client);
+			Format(line, sizeof(line),
+				"%s aimbot_weak (Flags: %d | Delta: %.0f | TotalDelta: %.0f).", line, flags, delta, td);
+			lilac_log(true, false);
+		}
 		database_log(client, "aimbot_weak", DATABASE_LOG_ONLY, float(flags), td);
 		return;
 	}

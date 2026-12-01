@@ -110,7 +110,7 @@ void lilac_log_extra(int client)
 	lilac_log(false);
 }
 
-void lilac_log(bool cleanup)
+void lilac_log(bool cleanup, bool relay = true)
 {
 	Handle file = OpenFile(log_file, "a");
 
@@ -133,7 +133,7 @@ void lilac_log(bool cleanup)
 
 	WriteFileLine(file, "%s", line);
 	// Just echo log lines to SourceIRC
-	if (icvar[CVAR_SOURCEIRC] && NATIVE_EXISTS("IRC_MsgFlaggedChannels")) {
+	if (relay && icvar[CVAR_SOURCEIRC] && NATIVE_EXISTS("IRC_MsgFlaggedChannels")) {
 		// Note- SourceIRC Expects messages to be clean with no \r or \n, so clean it if not already done.
 		if (!cleanup) {
 			for (int i = 0; line[i]; i++) {
@@ -375,7 +375,10 @@ void lilac_warn_admins(int client, int cheat, int detections)
 	for (int i = 1; i <= MaxClients; i++) {
 		if (!is_player_valid(i) || IsFakeClient(i) || !is_player_admin(i))
 			continue;
-		PrintToChat(i, "[Lilac] %T", "admin_chat_warning_generic", i, client, type, detections);
+		if (cheat == CHEAT_AIMBOT && detections == 0)
+			PrintToChat(i, "[Lilac] %T", "admin_chat_warning_aimbot_weak", i, client);
+		else
+			PrintToChat(i, "[Lilac] %T", "admin_chat_warning_generic", i, client, type, detections);
 	}
 }
 

@@ -138,7 +138,7 @@ void lilac_config_setup()
 		"Whether an aimbot detection backed by only one kind of evidence (only Angle-Repeat, only Aim-Snap, only Autoshoot or only Total-Delta) counts toward the ban.\n0 = Log and warn only, do not count toward the ban.\n1 = Count it (original behavior).",
 		FCVAR_PROTECTED, true, 0.0, true, 1.0);
 	cvar[CVAR_CHEAT_WARN] = CreateConVar("lilac_cheat_warning", "1",
-		"Warn online admins in chat when a player is suspected of Aimbot, Aimlock or Bhop (from the 2nd detection on).\n0 = Disabled.\n1 = Enabled.",
+		"Warn online admins in chat about weak Aimbot evidence or from the second counted Aimbot, Aimlock or Bhop detection.\n0 = Disabled.\n1 = Enabled.",
 		FCVAR_PROTECTED, true, 0.0, true, 1.0);
 
 	for (int i = 0; i < CVAR_MAX; i++) {
