@@ -959,6 +959,11 @@
 - New switches: `sm_weapon_balance_player_enable` (default 1) and `sm_weapon_balance_player_min_shots` (default 20; rounds with fewer shots are not written to the round summary). The plugin only adds counters inside existing callbacks, adds no hooks, and writes through the existing asynchronous transaction and shared database connection.
 - Added the native `L4D2WBS_GetRoundUid` (`include/l4d2_weapon_balance_stats.inc`) so other plugins can read the same round ID used in `player_combat_rounds.round_uid`.
 
+### November 28, 2026 — Firearm Balance Stats Split Player Data by Weapon Config (1.5.1)
+
+- `player_weapon_daily` and `player_combat_rounds` gain a `weapon_config` column that records the active weapon config (`l4d2_player_attr_db_weapon_config`, e.g. AnneHappy, AnneHappyPlus, zonemod, Coop), and the per-player daily table includes it in its primary key. A player's accuracy and headshot rates under different weapon configs are tracked separately, so the website can filter by weapon config.
+- Tables already created by 1.5.0 get the column and the rebuilt primary key automatically when the plugin starts. Existing rows keep an empty weapon config (shown as unknown).
+
 ### November 27, 2026 — Little Anti-Cheat Merges Upstream Fixes and Adds Admin Warnings and an API
 
 - When one shotgun blast, penetrating bullet, or explosion kills several targets, the shot is now checked for aimbot only once. Previously each victim triggered its own check, which counted the same shot several times and made false bans more likely.
@@ -1010,6 +1015,8 @@
 
 ### November 28, 2026 — Fix player combat stats, infected targeting, and admin notices
 
+- Firearm Balance Stats 1.5.2 saves personal daily stats under the previous settings before difficulty or weapon config changes. Round totals merge reconnects by SteamID and apply the minimum shot count to the whole round. Settings that changed during the player's participation are recorded as unknown.
+- A grenade that hits counts as one successful shot, including after a weapon switch. When settings change while a grenade is in flight, its hits and damage in personal daily stats use the settings at launch.
 - Smoker, Hunter, and Charger read the final target before pursuing or pouncing. Their behavior follows the registered target when an out-of-sight target is replaced.
 - Boomer checks for a fallback hit on the last frame spent aiming at a target during a sweep. `sm_boomer_human_vomit_status` always replies in the console.
 
@@ -1017,5 +1024,6 @@
 
 - `ai_charger3.smx`: A final hop that leaves the ground and lands normally is no longer treated as refused by the engine and no longer abandons the charge. Only a hop that never leaves the ground counts as refused, so a normal landing keeps the original landing wait window.
 - When the target override plugin has no record for a Smoker, Hunter, or Charger (for example right after a survivor changes team or a player takes over a bot), the AI uses its own cached target instead of skipping its pursuit and pounce logic.
+- Firearm Balance Stats: After midnight, grenade launcher stats in personal daily records use the current date instead of the date of the last grenade launch. A grenade launched before midnight that hits after midnight still uses its launch date.
 - `ai_spitter_3.smx`: Reads infected targets through the new targeting API while waiting for a control infected. Behavior is unchanged.
 - `ai_boomer_3.smx`: Incapacitated or pinned targets hidden behind cover are placed after every target the Boomer can hit directly, so it no longer starts a sweep by turning toward someone behind a wall.

@@ -881,6 +881,7 @@ CREATE TABLE IF NOT EXISTS `player_weapon_daily` (
   `anne_version` varchar(64) NOT NULL DEFAULT '',
   `difficulty_type` varchar(16) CHARACTER SET ascii NOT NULL DEFAULT 'unknown',
   `difficulty` tinyint(3) unsigned NOT NULL DEFAULT '0',
+  `weapon_config` varchar(64) NOT NULL DEFAULT '',
   `weapon_key` varchar(32) CHARACTER SET ascii NOT NULL,
   `target_group` tinyint(3) unsigned NOT NULL,
   `shots_fired` int(10) unsigned NOT NULL DEFAULT '0',
@@ -895,7 +896,7 @@ CREATE TABLE IF NOT EXISTS `player_weapon_daily` (
   `headshot_kills` int(10) unsigned NOT NULL DEFAULT '0',
   `long_range_hits` int(10) unsigned NOT NULL DEFAULT '0',
   `dist_sum` bigint(20) unsigned NOT NULL DEFAULT '0',
-  PRIMARY KEY (`stat_date`,`steamid`,`ruleset_key`,`anne_version`,`difficulty_type`,`difficulty`,`weapon_key`,`target_group`),
+  PRIMARY KEY (`stat_date`,`steamid`,`ruleset_key`,`anne_version`,`difficulty_type`,`difficulty`,`weapon_config`,`weapon_key`,`target_group`),
   KEY `idx_pwd_player` (`steamid`,`stat_date`),
   KEY `idx_pwd_weapon` (`weapon_key`,`target_group`,`stat_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -914,6 +915,7 @@ CREATE TABLE IF NOT EXISTS `player_combat_rounds` (
   `difficulty` tinyint(3) unsigned NOT NULL DEFAULT '0',
   `si_count` smallint(5) unsigned NOT NULL DEFAULT '0',
   `si_spawn_time` smallint(5) unsigned NOT NULL DEFAULT '0',
+  `weapon_config` varchar(64) NOT NULL DEFAULT '',
   `shots_fired` int(10) unsigned NOT NULL DEFAULT '0',
   `pellets_fired` int(10) unsigned NOT NULL DEFAULT '0',
   `shots_hit` int(10) unsigned NOT NULL DEFAULT '0',

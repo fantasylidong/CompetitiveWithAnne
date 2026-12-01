@@ -13,12 +13,13 @@
 #include <l4d2_weapon_attributes>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "1.5.0"
+#define PLUGIN_VERSION "1.5.2"
 
 #define WBS_TEAM_SURVIVOR 2
 #define WBS_L4D2Team_Infected 3
 
 #define WEP_COUNT 19
+#define WEP_GRENADE_LAUNCHER 18
 #define TARGET_COUNT 9
 #define DIST_BUCKETS 5
 #define MOVE_STATES 4
@@ -313,14 +314,18 @@ int g_iEntityPreHp[MAX_TRACKED_EDICTS];
 int g_iEntityDamageAttacker[MAX_TRACKED_EDICTS];
 int g_iEntityDamageTick[MAX_TRACKED_EDICTS];
 bool g_bEntityIsGLProj[MAX_TRACKED_EDICTS];
-bool g_bEntityDamageIsGL[MAX_TRACKED_EDICTS];
+int g_iDamageGrenadeRef[MAX_TRACKED_EDICTS];
+int g_iGrenadeRound[MAX_TRACKED_EDICTS];
+int g_iGrenadeDailyContext[MAX_TRACKED_EDICTS];
+bool g_bGrenadeHit[MAX_TRACKED_EDICTS];
+bool g_bSpecialDamageHooked[MAXPLAYERS + 1];
 
 Handle g_hHoldTimer = null;
 Handle g_hSnapshotTimer = null;
 
 // ---------------------------------------------------------------------------
 // 个人分武器统计（1.5.0 起，写入 player_weapon_daily / player_combat_rounds）
-// 复用上面的命中判定，只在已有回调里做 O(1) 累加，不新增 hook、不做 trace。
+// 复用上面的命中判定，按 O(1) 累加。特感的伤害钩子只为记录榴弹实体。
 // target_group：0=该武器的使用数据（开枪、弹丸、命中射击、持有秒数），
 //               1=普感 2=特感 3=Tank 4=Witch（命中、爆头、伤害、击杀）。
 // 霰弹的 hits / headshots 按弹丸计；shots_hit 为至少命中一个目标的射击次数。
@@ -385,6 +390,7 @@ enum struct PlayerDailyRow
 	char anneVersion[64];
 	char difficultyType[16];
 	int difficulty;
+	char weaponConfig[64];
 	int weaponIdx;
 	int group;
 	int usage[PU_FIELDS];
@@ -405,6 +411,7 @@ enum struct PlayerRoundRow
 	int difficulty;
 	int siCount;
 	int siSpawnTime;
+	char weaponConfig[64];
 	int v[PR_FIELDS];
 }
 
@@ -417,9 +424,14 @@ int g_iPlayerCombat[MAXPLAYERS + 1][WEP_COUNT][PGROUP_COUNT - 1][PC_FIELDS];
 bool g_bPlayerDailyDirty[MAXPLAYERS + 1];
 int g_iPlayerRound[MAXPLAYERS + 1][PR_FIELDS];
 int g_iPlayerHitShotSeq[MAXPLAYERS + 1];
+char g_sPlayerStatsAuth[MAXPLAYERS + 1][32];
 int g_iRoundSerial = 0;
 char g_sRoundUid[40];
 int g_iRoundStartedAt = 0;
+StringMap g_hPlayerRoundStats;
+ArrayList g_hGrenadeDailyContexts;
+int g_iActiveGrenadeDailyContext;
+int g_iActiveGrenadeStatDate;
 ArrayList g_hPendingPlayerDaily = null;
 ArrayList g_hPendingPlayerRounds = null;
 bool g_bPlayerPendingFullLogged = false;
@@ -465,6 +477,8 @@ public void OnPluginStart()
 
 	FormatEx(g_sSessionId, sizeof(g_sSessionId), "%08x%08x", GetURandomInt(), GetURandomInt());
 	g_hPendingTanks = new ArrayList(sizeof(PendingTankFight));
+	g_hPlayerRoundStats = new StringMap();
+	g_hGrenadeDailyContexts = new ArrayList(sizeof(PlayerDailyRow));
 	g_hPendingPlayerDaily = new ArrayList(sizeof(PlayerDailyRow));
 	g_hPendingPlayerRounds = new ArrayList(sizeof(PlayerRoundRow));
 	g_hUploadBackups = new ArrayList();
@@ -500,8 +514,10 @@ public void OnAllPluginsLoaded()
 	{
 		for (int client = 1; client <= MaxClients; client++)
 		{
-			if (IsClientInGame(client) && !IsFakeClient(client))
+			if (!IsClientInGame(client)) continue;
+			if (!IsFakeClient(client))
 				SDKHook(client, SDKHook_WeaponSwitchPost, OnTankShooterWeaponSwitch);
+			if (GetClientTeam(client) == L4D2Team_Infected) HookSpecialDamage(client);
 		}
 		if (g_hHoldTimer == null) g_hHoldTimer = CreateTimer(1.0, Timer_SampleHoldSeconds, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 		GetCurrentMap(g_sCurrentMap, sizeof(g_sCurrentMap));
@@ -616,12 +632,20 @@ public void OnClientPutInServer(int client)
 		SDKHook(client, SDKHook_WeaponSwitchPost, OnTankShooterWeaponSwitch);
 }
 
+public void OnClientAuthorized(int client, const char[] auth)
+{
+	CachePlayerStatsAuth(client);
+}
+
 public void OnClientDisconnect(int client)
 {
 	FlushClientShotgunBurst(client);
 	EndTankShooter(client);
 	FinalizeTankFight(client, false);
 	StashPlayerStats(client, true);
+	g_sPlayerStatsAuth[client][0] = '\0';
+	g_bSpecialDamageHooked[client] = false;
+	g_iDamageGrenadeRef[client] = 0;
 	ResetClientState(client);
 }
 
@@ -641,7 +665,47 @@ public void OnEntityCreated(int entity, const char[] classname)
 	else if (classname[0] == 'g' && strcmp(classname, "grenade_launcher_projectile") == 0)
 	{
 		g_bEntityIsGLProj[entity] = true;
+		g_iGrenadeRound[entity] = 0;
+		g_iGrenadeDailyContext[entity] = 0;
+		g_bGrenadeHit[entity] = false;
+
+		if (g_bPlayerEnable && g_cvEnable.BoolValue)
+		{
+			if (!g_bRoundLive && L4D_HasAnySurvivorLeftSafeArea()) ActivateRoundLive();
+			if (g_bRoundLive && PrepareSampleContext() && HasEnoughHumanSurvivors())
+			{
+				RefreshGrenadeDailyContext();
+				g_iGrenadeRound[entity] = g_iRoundSerial;
+				g_iGrenadeDailyContext[entity] = g_iActiveGrenadeDailyContext;
+			}
+		}
 	}
+}
+
+static int GetGrenadeReference(int inflictor)
+{
+	if (inflictor <= MaxClients || inflictor >= MAX_TRACKED_EDICTS || !g_bEntityIsGLProj[inflictor])
+		return 0;
+	int reference = EntIndexToEntRef(inflictor);
+	return reference == INVALID_ENT_REFERENCE ? 0 : reference;
+}
+
+static void RefreshGrenadeDailyContext()
+{
+	// weapon_fire 与创建投射物都先更新日表维度，哪一个先触发都使用同一份快照。
+	int statDate = GetStatDateInt(GetTime());
+	if (g_iActiveGrenadeDailyContext != 0 && g_iActiveGrenadeStatDate == statDate) return;
+	if (g_iActiveGrenadeDailyContext != 0) StashAllPlayerStats(false);
+	PlayerDailyRow context;
+	FillPlayerDailyContext(context, "", statDate, WEP_GRENADE_LAUNCHER, PGROUP_USAGE);
+	g_iActiveGrenadeDailyContext = g_hGrenadeDailyContexts.PushArray(context, sizeof(context)) + 1;
+	g_iActiveGrenadeStatDate = statDate;
+}
+
+static void ReadGrenadeDailyContext(int client, int projectile, PlayerDailyRow row)
+{
+	g_hGrenadeDailyContexts.GetArray(g_iGrenadeDailyContext[projectile] - 1, row, sizeof(row));
+	strcopy(row.steamid, sizeof(row.steamid), g_sPlayerStatsAuth[client]);
 }
 
 // Entity health at FireEvent time is not guaranteed to be pre-damage health.
@@ -651,9 +715,27 @@ public Action OnInfectedTakeDamage(int victim, int &attacker, int &inflictor, fl
 	g_iEntityPreHp[victim] = 0;
 	if (!g_cvEnable.BoolValue || !g_bRoundLive || !IsValidHumanSurvivor(attacker)) return Plugin_Continue;
 	g_iEntityPreHp[victim] = GetEntProp(victim, Prop_Data, "m_iHealth");
-	g_bEntityDamageIsGL[victim] = inflictor > MaxClients && inflictor < MAX_TRACKED_EDICTS && g_bEntityIsGLProj[inflictor];
+	g_iDamageGrenadeRef[victim] = GetGrenadeReference(inflictor);
 	g_iEntityDamageAttacker[victim] = attacker;
 	g_iEntityDamageTick[victim] = GetGameTickCount();
+	return Plugin_Continue;
+}
+
+static void HookSpecialDamage(int client)
+{
+	if (g_bSpecialDamageHooked[client]) return;
+	g_bSpecialDamageHooked[client] = SDKHookEx(client, SDKHook_OnTakeDamage, OnSpecialTakeDamage);
+}
+
+// player_hurt 和 Tank 致死事件只给武器名。直击和溅射都从实际伤害的 inflictor 取得榴弹实体。
+public Action OnSpecialTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype)
+{
+	g_iDamageGrenadeRef[victim] = GetGrenadeReference(inflictor);
+	if (g_iDamageGrenadeRef[victim] != 0)
+	{
+		g_iEntityDamageAttacker[victim] = attacker;
+		g_iEntityDamageTick[victim] = GetGameTickCount();
+	}
 	return Plugin_Continue;
 }
 
@@ -681,6 +763,10 @@ public void OnEntityDestroyed(int entity)
 	g_iLastSgShot[entity] = 0;
 	g_iEntityPreHp[entity] = 0;
 	g_bEntityIsGLProj[entity] = false;
+	g_iDamageGrenadeRef[entity] = 0;
+	g_iGrenadeRound[entity] = 0;
+	g_iGrenadeDailyContext[entity] = 0;
+	g_bGrenadeHit[entity] = false;
 }
 
 public Action Timer_RefreshConfigSnapshot(Handle timer)
@@ -698,6 +784,14 @@ public Action Timer_SampleHoldSeconds(Handle timer)
 	if (!g_cvEnable.BoolValue || !g_bRoundLive)
 	{
 		return Plugin_Continue;
+	}
+
+	// 跨过零点：榴弹快照日期之前累计的个人日表先按旧日期结算，之后的榴弹枪数据按当天记录。
+	// 旧快照仍保留给飞行中的榴弹使用，它们的命中照旧归到发射时的日期。
+	if (g_iActiveGrenadeDailyContext != 0 && g_iActiveGrenadeStatDate != GetStatDateInt(GetTime()))
+	{
+		StashAllPlayerStats(false);
+		g_iActiveGrenadeDailyContext = 0;
 	}
 
 	if (!PrepareSampleContext() || !HasEnoughHumanSurvivors())
@@ -791,6 +885,7 @@ static void ActivateRoundLive()
 
 	if (!g_bRoundLive)
 	{
+		if (g_sRoundUid[0] != '\0') StashAllPlayerStats(true);
 		RefreshWeaponConfigSnapshot();
 		g_bRoundLive = true;
 		BeginPlayerRound();
@@ -866,6 +961,7 @@ public void Event_WeaponFire(Event event, const char[] name, bool dontBroadcast)
 
 	if (g_bPlayerEnable)
 	{
+		if (wepIdx == WEP_GRENADE_LAUNCHER) RefreshGrenadeDailyContext();
 		g_iPlayerUsage[client][wepIdx][PU_SHOTS]++;
 		g_iPlayerUsage[client][wepIdx][PU_PELLETS] += pellets;
 		g_iPlayerRound[client][PR_SHOTS]++;
@@ -977,6 +1073,8 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 		return;
 	}
 
+	HookSpecialDamage(client);
+	g_iDamageGrenadeRef[client] = 0;
 	int hp = GetClientHealth(client);
 	int maxHp = GetEntProp(client, Prop_Data, "m_iMaxHealth");
 	if (maxHp < hp)
@@ -1041,7 +1139,7 @@ public Action Event_PlayerHurt(Event event, const char[] name, bool dontBroadcas
 	char wepStr[48];
 	event.GetString("weapon", wepStr, sizeof(wepStr));
 	int wepIdx = LookupWeaponIdx(wepStr);
-	if (wepIdx < 0 || (!isBullet && !isBlast) || (isBlast && wepIdx != 18))
+	if (wepIdx < 0 || (!isBullet && !isBlast) || (isBlast && wepIdx != WEP_GRENADE_LAUNCHER))
 	{
 		if (killed && zClass == TARGET_TANK) FinalizeTankFight(victim, true);
 		return Plugin_Continue;
@@ -1139,6 +1237,16 @@ public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
 		EndTankShooter(client);
 		if (IsClientInGame(client) && !IsFakeClient(client)) StashPlayerStats(client, false);
 	}
+	if (team == L4D2Team_Infected && IsClientInGame(client))
+	{
+		HookSpecialDamage(client);
+	}
+	else if (g_bSpecialDamageHooked[client] && IsClientInGame(client))
+	{
+		SDKUnhook(client, SDKHook_OnTakeDamage, OnSpecialTakeDamage);
+		g_bSpecialDamageHooked[client] = false;
+		g_iDamageGrenadeRef[client] = 0;
+	}
 	if (team != L4D2Team_Infected && g_TankFight[client].active) FinalizeTankFight(client, false);
 }
 
@@ -1170,8 +1278,8 @@ static void RecordTankKillingBlow(Event event, int victim, bool hasDamageType)
 	char weapon[48];
 	event.GetString("weapon", weapon, sizeof(weapon));
 	int wepIdx = LookupWeaponIdx(weapon);
-	int type = hasDamageType ? event.GetInt("type") : (wepIdx == 18 ? DMG_BLAST : DMG_BULLET);
-	bool firearm = (type & (DMG_BULLET | DMG_BUCKSHOT)) != 0 || ((type & DMG_BLAST) != 0 && wepIdx == 18);
+	int type = hasDamageType ? event.GetInt("type") : (wepIdx == WEP_GRENADE_LAUNCHER ? DMG_BLAST : DMG_BULLET);
+	bool firearm = (type & (DMG_BULLET | DMG_BUCKSHOT)) != 0 || ((type & DMG_BLAST) != 0 && wepIdx == WEP_GRENADE_LAUNCHER);
 	if (!g_bClientDeathCounted[victim] && g_iClientLastHp[victim] > 0 && wepIdx >= 0 && firearm
 		&& g_cvEnable.BoolValue && g_bRoundLive && IsValidHumanSurvivor(attacker)
 		&& PrepareSampleContext() && HasEnoughHumanSurvivors())
@@ -1221,14 +1329,14 @@ public Action Event_InfectedHurt(Event event, const char[] name, bool dontBroadc
 	if (isBullet)
 	{
 		wepIdx = GetClientActiveWeaponIdxCached(attacker);
-		if (wepIdx == 18)
+		if (wepIdx == WEP_GRENADE_LAUNCHER)
 		{
 			wepIdx = -1;
 		}
 	}
-	else if (isBlast && g_bEntityDamageIsGL[victim])
+	else if (isBlast && g_iDamageGrenadeRef[victim] != 0)
 	{
-		wepIdx = 18;
+		wepIdx = WEP_GRENADE_LAUNCHER;
 	}
 
 	if (wepIdx < 0)
@@ -1317,7 +1425,7 @@ static void RecordHit(
 	{
 		TrackShotgunPellet(attacker, victim, wepIdx, targetClass, distBucket, moveState, tier, preHp, maxHp, postHp, killed);
 	}
-	else if (wepIdx != 18) // 非榴弹枪械：统计单发穿射收益与单发秒杀阈值
+	else if (wepIdx != WEP_GRENADE_LAUNCHER) // 非榴弹枪械：统计单发穿射收益与单发秒杀阈值
 	{
 		if (g_iBulletHitTargetsInSeq[attacker] == 0)
 		{
@@ -1351,7 +1459,7 @@ static void RecordHit(
 
 	if (g_bPlayerEnable)
 	{
-		RecordPlayerHit(attacker, wepIdx, targetClass, distSq, distBucket, headshot, rawDmg, effDmg, killed);
+		RecordPlayerHit(attacker, victim, wepIdx, targetClass, distSq, distBucket, headshot, rawDmg, effDmg, killed);
 	}
 }
 
@@ -1798,10 +1906,15 @@ static void RefreshLightContext()
 		|| g_iActiveSiSpawnTime != newSiSpawnTime
 	);
 
-	if (changed && !FlushAllStatsToDb())
+	if (changed)
 	{
-		g_bLightRefreshPending = true;
-		return;
+		StashAllPlayerStats(false);
+		if (!FlushAllStatsToDb())
+		{
+			g_bLightRefreshPending = true;
+			return;
+		}
+		g_iActiveGrenadeDailyContext = 0;
 	}
 	g_bLightRefreshPending = false;
 
@@ -1872,10 +1985,15 @@ static void RefreshWeaponConfigSnapshot()
 		|| g_iActiveSiSpawnTime != newSiSpawnTime
 	);
 
-	if (changed && !FlushAllStatsToDb())
+	if (changed)
 	{
-		g_bFullRefreshPending = true;
-		return;
+		StashAllPlayerStats(false);
+		if (!FlushAllStatsToDb())
+		{
+			g_bFullRefreshPending = true;
+			return;
+		}
+		g_iActiveGrenadeDailyContext = 0;
 	}
 	g_bLightRefreshPending = false;
 	g_bFullRefreshPending = false;
@@ -2607,6 +2725,7 @@ static void EnsureSchema()
 		... "`anne_version` varchar(64) NOT NULL DEFAULT '',"
 		... "`difficulty_type` varchar(16) CHARACTER SET ascii NOT NULL DEFAULT 'unknown',"
 		... "`difficulty` tinyint unsigned NOT NULL DEFAULT 0,"
+		... "`weapon_config` varchar(64) NOT NULL DEFAULT '',"
 		... "`weapon_key` varchar(32) CHARACTER SET ascii NOT NULL,"
 		... "`target_group` tinyint unsigned NOT NULL,"
 		... "`shots_fired` int unsigned NOT NULL DEFAULT 0,"
@@ -2621,7 +2740,7 @@ static void EnsureSchema()
 		... "`headshot_kills` int unsigned NOT NULL DEFAULT 0,"
 		... "`long_range_hits` int unsigned NOT NULL DEFAULT 0,"
 		... "`dist_sum` bigint unsigned NOT NULL DEFAULT 0,"
-		... "PRIMARY KEY (`stat_date`,`steamid`,`ruleset_key`,`anne_version`,`difficulty_type`,`difficulty`,`weapon_key`,`target_group`),"
+		... "PRIMARY KEY (`stat_date`,`steamid`,`ruleset_key`,`anne_version`,`difficulty_type`,`difficulty`,`weapon_config`,`weapon_key`,`target_group`),"
 		... "KEY `idx_pwd_player` (`steamid`,`stat_date`),"
 		... "KEY `idx_pwd_weapon` (`weapon_key`,`target_group`,`stat_date`)"
 		... ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
@@ -2643,6 +2762,7 @@ static void EnsureSchema()
 		... "`difficulty` tinyint unsigned NOT NULL DEFAULT 0,"
 		... "`si_count` smallint unsigned NOT NULL DEFAULT 0,"
 		... "`si_spawn_time` smallint unsigned NOT NULL DEFAULT 0,"
+		... "`weapon_config` varchar(64) NOT NULL DEFAULT '',"
 		... "`shots_fired` int unsigned NOT NULL DEFAULT 0,"
 		... "`pellets_fired` int unsigned NOT NULL DEFAULT 0,"
 		... "`shots_hit` int unsigned NOT NULL DEFAULT 0,"
@@ -2680,19 +2800,32 @@ public void OnSchemaTxnSuccess(Database db, any data, int numQueries, DBResultSe
 	FormatEx(tSwaps, sizeof(tSwaps), "%sweapon_balance_swaps_daily", g_sDbPrefix);
 	FormatEx(tTanks, sizeof(tTanks), "%sweapon_tank_fights", g_sDbPrefix);
 
-	char escDaily[192], escUsage[192], escSwaps[192], escTanks[192];
+	char tPlayerDaily[96], tPlayerRounds[96];
+	FormatEx(tPlayerDaily, sizeof(tPlayerDaily), "%splayer_weapon_daily", g_sDbPrefix);
+	FormatEx(tPlayerRounds, sizeof(tPlayerRounds), "%splayer_combat_rounds", g_sDbPrefix);
+
+	char escDaily[192], escUsage[192], escSwaps[192], escTanks[192], escPDaily[192], escPRounds[192];
 	g_hDb.Escape(tDaily, escDaily, sizeof(escDaily));
 	g_hDb.Escape(tUsage, escUsage, sizeof(escUsage));
 	g_hDb.Escape(tSwaps, escSwaps, sizeof(escSwaps));
 	g_hDb.Escape(tTanks, escTanks, sizeof(escTanks));
+	g_hDb.Escape(tPlayerDaily, escPDaily, sizeof(escPDaily));
+	g_hDb.Escape(tPlayerRounds, escPRounds, sizeof(escPRounds));
 
-	char checkQuery[2048];
+	// 1.5.1：个人表加入 weapon_config（个人日表还要进主键）。
+	char checkQuery[2560];
 	FormatEx(checkQuery, sizeof(checkQuery),
 		"SELECT 'col' AS kind, TABLE_NAME, COLUMN_NAME AS item_name "
 		... "FROM information_schema.COLUMNS "
 		... "WHERE TABLE_SCHEMA = DATABASE() "
-		... "AND TABLE_NAME IN ('%s','%s','%s','%s') "
-		... "AND COLUMN_NAME IN ('anne_version','difficulty_type','difficulty','si_count','si_spawn_time','near_full_hits','near_full_kills','weapon_shooter_ms') "
+		... "AND ((TABLE_NAME IN ('%s','%s','%s','%s') "
+		... "AND COLUMN_NAME IN ('anne_version','difficulty_type','difficulty','si_count','si_spawn_time','near_full_hits','near_full_kills','weapon_shooter_ms')) "
+		... "OR (TABLE_NAME IN ('%s','%s') AND COLUMN_NAME = 'weapon_config')) "
+		... "UNION ALL "
+		... "SELECT 'pk' AS kind, TABLE_NAME, COLUMN_NAME AS item_name "
+		... "FROM information_schema.STATISTICS "
+		... "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '%s' "
+		... "AND INDEX_NAME = 'PRIMARY' AND COLUMN_NAME = 'weapon_config' "
 		... "UNION ALL "
 		... "SELECT 'idx' AS kind, TABLE_NAME, CONCAT(INDEX_NAME, ':', COLUMN_NAME) AS item_name "
 		... "FROM information_schema.STATISTICS "
@@ -2702,6 +2835,8 @@ public void OnSchemaTxnSuccess(Database db, any data, int numQueries, DBResultSe
 		... "OR (INDEX_NAME IN ('idx_wbd_mode_diff','idx_wbud_mode_diff','idx_wbsd_mode_diff','idx_wtf_mode_diff') "
 		... "AND (SEQ_IN_INDEX = 1 OR COLUMN_NAME = 'anne_version')))",
 		escDaily, escUsage, escSwaps, escTanks,
+		escPDaily, escPRounds,
+		escPDaily,
 		escDaily, escUsage, escSwaps, escTanks
 	);
 	g_hDb.Query(OnSchemaVerifyDone, checkQuery, g_iDbGen);
@@ -2726,6 +2861,11 @@ public void OnSchemaVerifyDone(Database db, DBResultSet results, const char[] er
 	FormatEx(tSwaps, sizeof(tSwaps), "%sweapon_balance_swaps_daily", g_sDbPrefix);
 	FormatEx(tTanks, sizeof(tTanks), "%sweapon_tank_fights", g_sDbPrefix);
 
+	char tPlayerDaily[96], tPlayerRounds[96];
+	FormatEx(tPlayerDaily, sizeof(tPlayerDaily), "%splayer_weapon_daily", g_sDbPrefix);
+	FormatEx(tPlayerRounds, sizeof(tPlayerRounds), "%splayer_combat_rounds", g_sDbPrefix);
+	bool pDailyHasCfg = false, pDailyPkHasCfg = false, pRoundsHasCfg = false;
+
 	int colMask[4];
 	bool hasPk[4];
 	bool hasNewPk[4];
@@ -2738,6 +2878,18 @@ public void OnSchemaVerifyDone(Database db, DBResultSet results, const char[] er
 		results.FetchString(0, kind, sizeof(kind));
 		results.FetchString(1, tbl, sizeof(tbl));
 		results.FetchString(2, item, sizeof(item));
+
+		if (StrEqual(tbl, tPlayerDaily, false))
+		{
+			if (StrEqual(kind, "pk", false)) pDailyPkHasCfg = true;
+			else if (StrEqual(kind, "col", false)) pDailyHasCfg = true;
+			continue;
+		}
+		if (StrEqual(tbl, tPlayerRounds, false))
+		{
+			if (StrEqual(kind, "col", false)) pRoundsHasCfg = true;
+			continue;
+		}
 
 		int idx = -1;
 		if (StrEqual(tbl, tDaily, false)) idx = 0;
@@ -2892,6 +3044,28 @@ public void OnSchemaVerifyDone(Database db, DBResultSet results, const char[] er
 				FormatEx(alter[len], sizeof(alter) - len, "%sADD KEY `idx_wtf_mode_diff` (`ruleset_key`,`anne_version`,`difficulty_type`,`difficulty`,`si_count`,`si_spawn_time`,`weapon_config`,`config_hash`,`stat_date`)", first ? "" : ", ");
 		}
 
+		migrateTxn.AddQuery(alter);
+		migrateCount++;
+	}
+
+	// 1.5.0 建的个人表没有 weapon_config：旧行按空字符串（未知配置）保留。
+	if (!pDailyHasCfg || !pDailyPkHasCfg)
+	{
+		char alter[1024];
+		int len = FormatEx(alter, sizeof(alter), "ALTER TABLE `%s` ", tPlayerDaily);
+		if (!pDailyHasCfg)
+		{
+			len += FormatEx(alter[len], sizeof(alter) - len, "ADD COLUMN `weapon_config` varchar(64) NOT NULL DEFAULT '' AFTER `difficulty`, ");
+		}
+		FormatEx(alter[len], sizeof(alter) - len,
+			"DROP PRIMARY KEY, ADD PRIMARY KEY (`stat_date`,`steamid`,`ruleset_key`,`anne_version`,`difficulty_type`,`difficulty`,`weapon_config`,`weapon_key`,`target_group`)");
+		migrateTxn.AddQuery(alter);
+		migrateCount++;
+	}
+	if (!pRoundsHasCfg)
+	{
+		char alter[512];
+		FormatEx(alter, sizeof(alter), "ALTER TABLE `%s` ADD COLUMN `weapon_config` varchar(64) NOT NULL DEFAULT '' AFTER `si_spawn_time`", tPlayerRounds);
 		migrateTxn.AddQuery(alter);
 		migrateCount++;
 	}
@@ -3448,6 +3622,8 @@ static void BeginPlayerRound()
 	g_iRoundSerial++;
 	FormatEx(g_sRoundUid, sizeof(g_sRoundUid), "%s-%d", g_sSessionId, g_iRoundSerial);
 	g_iRoundStartedAt = GetTime();
+	g_iActiveGrenadeDailyContext = 0;
+	g_hGrenadeDailyContexts.Clear();
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		for (int f = 0; f < PR_FIELDS; f++)
@@ -3463,28 +3639,74 @@ static int TargetClassToPlayerGroup(int targetClass)
 	return PGROUP_SPECIAL;
 }
 
-static void RecordPlayerHit(int attacker, int wepIdx, int targetClass, float distSq, int distBucket, bool headshot, int rawDmg, int effDmg, bool killed)
+static void AddPlayerCombatHit(int combat[PC_FIELDS], float distSq, bool longRange, bool headshot, int rawDmg, int effDmg, bool killed)
 {
-	int g = TargetClassToPlayerGroup(targetClass) - 1;
-	g_iPlayerCombat[attacker][wepIdx][g][PC_HITS]++;
-	g_iPlayerCombat[attacker][wepIdx][g][PC_RAW_DMG] += rawDmg;
-	g_iPlayerCombat[attacker][wepIdx][g][PC_EFF_DMG] += effDmg;
-	g_iPlayerCombat[attacker][wepIdx][g][PC_DIST_SUM] += RoundToFloor(SquareRoot(distSq));
-	if (headshot) g_iPlayerCombat[attacker][wepIdx][g][PC_HEADSHOTS]++;
+	combat[PC_HITS]++;
+	combat[PC_RAW_DMG] += rawDmg;
+	combat[PC_EFF_DMG] += effDmg;
+	combat[PC_DIST_SUM] += RoundToFloor(SquareRoot(distSq));
+	if (headshot) combat[PC_HEADSHOTS]++;
 	if (killed)
 	{
-		g_iPlayerCombat[attacker][wepIdx][g][PC_KILLS]++;
-		if (headshot) g_iPlayerCombat[attacker][wepIdx][g][PC_HS_KILLS]++;
+		combat[PC_KILLS]++;
+		if (headshot) combat[PC_HS_KILLS]++;
 	}
-	bool longRange = distBucket >= LONG_RANGE_BUCKET;
-	if (longRange) g_iPlayerCombat[attacker][wepIdx][g][PC_LONG_HITS]++;
+	if (longRange) combat[PC_LONG_HITS]++;
+}
 
-	// 同一次射击（同一发子弹的穿透、同一枪霰弹的多颗弹丸、同一发榴弹）只记一次命中射击。
-	if (g_iPlayerHitShotSeq[attacker] != g_iShotSeq[attacker])
+static void RecordPlayerHit(int attacker, int victim, int wepIdx, int targetClass, float distSq, int distBucket, bool headshot, int rawDmg, int effDmg, bool killed)
+{
+	int grenade;
+	bool oldGrenadeContext;
+	bool newGrenadeHit;
+	bool longRange = distBucket >= LONG_RANGE_BUCKET;
+	int group = TargetClassToPlayerGroup(targetClass);
+	if (wepIdx == WEP_GRENADE_LAUNCHER)
+	{
+		// 每个投射物最多记一次命中射击，不消费攻击者当前子弹的编号。
+		if (g_iDamageGrenadeRef[victim] == 0 || g_iEntityDamageAttacker[victim] != attacker
+			|| g_iEntityDamageTick[victim] != GetGameTickCount())
+			return;
+		grenade = EntRefToEntIndex(g_iDamageGrenadeRef[victim]);
+		if (grenade <= MaxClients || grenade >= MAX_TRACKED_EDICTS || g_iGrenadeRound[grenade] != g_iRoundSerial)
+			return;
+		oldGrenadeContext = g_iGrenadeDailyContext[grenade] != g_iActiveGrenadeDailyContext;
+		newGrenadeHit = !g_bGrenadeHit[grenade];
+		if (newGrenadeHit)
+		{
+			g_bGrenadeHit[grenade] = true;
+			if (!oldGrenadeContext) g_iPlayerUsage[attacker][wepIdx][PU_SHOTS_HIT]++;
+			g_iPlayerRound[attacker][PR_SHOTS_HIT]++;
+		}
+	}
+	else if (g_iPlayerHitShotSeq[attacker] != g_iShotSeq[attacker])
 	{
 		g_iPlayerHitShotSeq[attacker] = g_iShotSeq[attacker];
 		g_iPlayerUsage[attacker][wepIdx][PU_SHOTS_HIT]++;
 		g_iPlayerRound[attacker][PR_SHOTS_HIT]++;
+	}
+
+	if (oldGrenadeContext)
+	{
+		if (CachePlayerStatsAuth(attacker) && PlayerPendingHasRoom())
+		{
+			PlayerDailyRow row;
+			ReadGrenadeDailyContext(attacker, grenade, row);
+			if (newGrenadeHit)
+			{
+				row.usage[PU_SHOTS_HIT] = 1;
+				g_hPendingPlayerDaily.PushArray(row, sizeof(row));
+				row.usage[PU_SHOTS_HIT] = 0;
+			}
+			row.group = group;
+			AddPlayerCombatHit(row.combat, distSq, longRange, headshot, rawDmg, effDmg, killed);
+			if (PlayerPendingHasRoom()) g_hPendingPlayerDaily.PushArray(row, sizeof(row));
+		}
+	}
+	else
+	{
+		AddPlayerCombatHit(g_iPlayerCombat[attacker][wepIdx][group - 1], distSq, longRange, headshot, rawDmg, effDmg, killed);
+		g_bPlayerDailyDirty[attacker] = true;
 	}
 
 	g_iPlayerRound[attacker][PR_HITS]++;
@@ -3492,27 +3714,29 @@ static void RecordPlayerHit(int attacker, int wepIdx, int targetClass, float dis
 	if (headshot) g_iPlayerRound[attacker][PR_HEADSHOTS]++;
 	if (killed) g_iPlayerRound[attacker][PR_KILLS]++;
 	if (longRange) g_iPlayerRound[attacker][PR_LONG_HITS]++;
-	if (g == PGROUP_SPECIAL - 1)
+	if (group == PGROUP_SPECIAL)
 	{
 		g_iPlayerRound[attacker][PR_SI_HITS]++;
 		g_iPlayerRound[attacker][PR_SI_EFF_DMG] += effDmg;
 		if (headshot) g_iPlayerRound[attacker][PR_SI_HEADSHOTS]++;
 		if (killed) g_iPlayerRound[attacker][PR_SI_KILLS]++;
 	}
-	else if (g == PGROUP_TANK - 1)
+	else if (group == PGROUP_TANK)
 	{
 		g_iPlayerRound[attacker][PR_TANK_DMG] += effDmg;
 	}
-	g_bPlayerDailyDirty[attacker] = true;
 }
 
-// 与 l4d_stats 的 players.steamid 使用相同的 AuthId_Engine 格式；局域网 / 未认证玩家不记录。
-static bool GetPlayerStatsAuth(int client, char[] auth, int maxlen)
+// 与 l4d_stats 使用相同的 AuthId_Engine。缓存同一连接的身份，供断线和换图结算。
+static bool CachePlayerStatsAuth(int client)
 {
-	if (!IsClientInGame(client) || IsFakeClient(client)) return false;
-	if (!GetClientAuthId(client, AuthId_Engine, auth, maxlen)) return false;
-	if (StrContains(auth, "STEAM_", false) != 0) return false;
-	if (StrEqual(auth, "STEAM_ID_LAN", false) || StrEqual(auth, "STEAM_ID_PENDING", false)) return false;
+	if (g_sPlayerStatsAuth[client][0] != '\0') return true;
+	if (!IsClientConnected(client) || IsFakeClient(client)) return false;
+
+	char auth[32];
+	if (!GetClientAuthId(client, AuthId_Engine, auth, sizeof(auth))) return false;
+	if (strncmp(auth, "STEAM_", 6) != 0 || strncmp(auth, "STEAM_ID_", 9) == 0) return false;
+	strcopy(g_sPlayerStatsAuth[client], sizeof(g_sPlayerStatsAuth[]), auth);
 	return true;
 }
 
@@ -3536,19 +3760,73 @@ static void StashAllPlayerStats(bool endRound)
 	{
 		if (IsClientInGame(i) && !IsFakeClient(i))
 		{
-			StashPlayerStats(i, endRound);
+			StashPlayerStats(i, true);
 		}
 	}
-	if (endRound)
+
+	if (!endRound) return;
+
+	StringMapSnapshot players = g_hPlayerRoundStats.Snapshot();
+	char auth[32];
+	PlayerRoundRow row;
+	for (int i = 0; i < players.Length; i++)
 	{
-		g_sRoundUid[0] = '\0';
+		players.GetKey(i, auth, sizeof(auth));
+		if (!g_hPlayerRoundStats.GetArray(auth, row, sizeof(row))
+			|| row.v[PR_SHOTS] <= 0 || row.v[PR_SHOTS] < g_cvPlayerMinShots.IntValue)
+			continue;
+		if (!PlayerPendingHasRoom()) break;
+		g_hPendingPlayerRounds.PushArray(row, sizeof(row));
 	}
+	delete players;
+	g_hPlayerRoundStats.Clear();
+	g_sRoundUid[0] = '\0';
 }
 
-// 把该玩家的每日分武器数据转入待写队列并清零。
-// endRound=true（回合结束、换图、断线）时同时生成本回合的 player_combat_rounds 行并清零回合计数；
-// endRound=false（闲置、换队）只转存每日数据，回合计数保留，回来后接着累计。
-static void StashPlayerStats(int client, bool endRound)
+// 回合分段仅在内存合并，直到整局结束才按总开枪数判断是否入库。
+static void MergePlayerRound(int client, const char[] auth, int now, int statDate)
+{
+	PlayerRoundRow row;
+	if (!g_hPlayerRoundStats.GetArray(auth, row, sizeof(row)))
+	{
+		strcopy(row.roundUid, sizeof(row.roundUid), g_sRoundUid);
+		strcopy(row.steamid, sizeof(row.steamid), auth);
+		row.startedAt = g_iRoundStartedAt;
+		strcopy(row.mapName, sizeof(row.mapName), g_sCurrentMap);
+		strcopy(row.rulesetKey, sizeof(row.rulesetKey), g_sActiveRuleset);
+		strcopy(row.anneVersion, sizeof(row.anneVersion), g_sActiveAnneVersion);
+		strcopy(row.difficultyType, sizeof(row.difficultyType), g_sActiveDifficultyType);
+		row.difficulty = g_iActiveDifficulty;
+		row.siCount = g_iActiveSiCount;
+		row.siSpawnTime = g_iActiveSiSpawnTime;
+		strcopy(row.weaponConfig, sizeof(row.weaponConfig), g_sActiveWeaponConfig);
+	}
+	else
+	{
+		// 一局仍只写一行，参与期间变过的维度用已有的未知值表示。
+		if (!StrEqual(row.rulesetKey, g_sActiveRuleset, false)) row.rulesetKey[0] = '\0';
+		if (!StrEqual(row.anneVersion, g_sActiveAnneVersion, false)) row.anneVersion[0] = '\0';
+		if (!StrEqual(row.weaponConfig, g_sActiveWeaponConfig, false)) row.weaponConfig[0] = '\0';
+		if (!StrEqual(row.difficultyType, g_sActiveDifficultyType, false) || row.difficulty != g_iActiveDifficulty)
+		{
+			strcopy(row.difficultyType, sizeof(row.difficultyType), "unknown");
+			row.difficulty = 0;
+		}
+		if (row.siCount != g_iActiveSiCount) row.siCount = 0;
+		if (row.siSpawnTime != g_iActiveSiSpawnTime) row.siSpawnTime = 0;
+	}
+	row.statDate = statDate;
+	row.endedAt = now;
+	for (int f = 0; f < PR_FIELDS; f++)
+	{
+		row.v[f] += g_iPlayerRound[client][f];
+		g_iPlayerRound[client][f] = 0;
+	}
+	g_hPlayerRoundStats.SetArray(auth, row, sizeof(row));
+}
+
+// 闲置、换队只转存日表。换配置、断线、回合结束还需保存当前回合分段。
+static void StashPlayerStats(int client, bool stashRound)
 {
 	if (client <= 0 || client > MaxClients)
 	{
@@ -3556,21 +3834,25 @@ static void StashPlayerStats(int client, bool endRound)
 	}
 	FlushClientShotgunBurst(client);
 
-	bool hasRound = endRound && g_sRoundUid[0] != '\0' && g_iPlayerRound[client][PR_SHOTS] > 0;
+	bool hasRound = false;
+	if (stashRound && g_sRoundUid[0] != '\0')
+	{
+		for (int f = 0; f < PR_FIELDS; f++)
+		{
+			if (g_iPlayerRound[client][f] <= 0) continue;
+			hasRound = true;
+			break;
+		}
+	}
 	if (!g_bPlayerDailyDirty[client] && !hasRound)
 	{
-		if (endRound)
-		{
-			for (int f = 0; f < PR_FIELDS; f++) g_iPlayerRound[client][f] = 0;
-		}
 		return;
 	}
 
-	char auth[32];
-	if (!GetPlayerStatsAuth(client, auth, sizeof(auth)))
+	if (!CachePlayerStatsAuth(client))
 	{
 		ClearPlayerDaily(client);
-		if (endRound)
+		if (stashRound)
 		{
 			for (int f = 0; f < PR_FIELDS; f++) g_iPlayerRound[client][f] = 0;
 		}
@@ -3579,11 +3861,15 @@ static void StashPlayerStats(int client, bool endRound)
 
 	int now = GetTime();
 	int statDate = GetStatDateInt(now);
+	char auth[32];
+	strcopy(auth, sizeof(auth), g_sPlayerStatsAuth[client]);
 
 	if (g_bPlayerDailyDirty[client])
 	{
 		for (int w = 0; w < WEP_COUNT; w++)
 		{
+			int weaponStatDate = w == WEP_GRENADE_LAUNCHER && g_iActiveGrenadeDailyContext != 0
+				? g_iActiveGrenadeStatDate : statDate;
 			bool hasUsage = false;
 			for (int f = 0; f < PU_FIELDS; f++)
 			{
@@ -3592,7 +3878,7 @@ static void StashPlayerStats(int client, bool endRound)
 			if (hasUsage && PlayerPendingHasRoom())
 			{
 				PlayerDailyRow row;
-				FillPlayerDailyContext(row, auth, statDate, w, PGROUP_USAGE);
+				FillPlayerDailyContext(row, auth, weaponStatDate, w, PGROUP_USAGE);
 				for (int f = 0; f < PU_FIELDS; f++) row.usage[f] = g_iPlayerUsage[client][w][f];
 				g_hPendingPlayerDaily.PushArray(row, sizeof(row));
 			}
@@ -3608,37 +3894,15 @@ static void StashPlayerStats(int client, bool endRound)
 					break;
 				}
 				PlayerDailyRow row;
-				FillPlayerDailyContext(row, auth, statDate, w, g + 1);
+				FillPlayerDailyContext(row, auth, weaponStatDate, w, g + 1);
 				for (int f = 0; f < PC_FIELDS; f++) row.combat[f] = g_iPlayerCombat[client][w][g][f];
 				g_hPendingPlayerDaily.PushArray(row, sizeof(row));
 			}
 		}
 	}
 
-	if (hasRound && g_iPlayerRound[client][PR_SHOTS] >= g_cvPlayerMinShots.IntValue && PlayerPendingHasRoom())
-	{
-		PlayerRoundRow row;
-		strcopy(row.roundUid, sizeof(row.roundUid), g_sRoundUid);
-		strcopy(row.steamid, sizeof(row.steamid), auth);
-		row.statDate = statDate;
-		row.startedAt = g_iRoundStartedAt;
-		row.endedAt = now;
-		strcopy(row.mapName, sizeof(row.mapName), g_sCurrentMap);
-		strcopy(row.rulesetKey, sizeof(row.rulesetKey), g_sActiveRuleset);
-		strcopy(row.anneVersion, sizeof(row.anneVersion), g_sActiveAnneVersion);
-		strcopy(row.difficultyType, sizeof(row.difficultyType), g_sActiveDifficultyType);
-		row.difficulty = g_iActiveDifficulty;
-		row.siCount = g_iActiveSiCount;
-		row.siSpawnTime = g_iActiveSiSpawnTime;
-		for (int f = 0; f < PR_FIELDS; f++) row.v[f] = g_iPlayerRound[client][f];
-		g_hPendingPlayerRounds.PushArray(row, sizeof(row));
-	}
-
+	if (hasRound) MergePlayerRound(client, auth, now, statDate);
 	ClearPlayerDaily(client);
-	if (endRound)
-	{
-		for (int f = 0; f < PR_FIELDS; f++) g_iPlayerRound[client][f] = 0;
-	}
 }
 
 static void ClearPlayerDaily(int client)
@@ -3662,6 +3926,7 @@ static void FillPlayerDailyContext(PlayerDailyRow row, const char[] auth, int st
 	strcopy(row.anneVersion, sizeof(row.anneVersion), g_sActiveAnneVersion);
 	strcopy(row.difficultyType, sizeof(row.difficultyType), g_sActiveDifficultyType);
 	row.difficulty = g_iActiveDifficulty;
+	strcopy(row.weaponConfig, sizeof(row.weaponConfig), g_sActiveWeaponConfig);
 	row.weaponIdx = wepIdx;
 	row.group = group;
 }
@@ -3678,7 +3943,7 @@ static void AppendPlayerDailyFlushQueries(Transaction txn, int &queryCount)
 	char header[512];
 	FormatEx(header, sizeof(header),
 		"INSERT INTO `%splayer_weapon_daily` "
-		... "(`stat_date`,`steamid`,`ruleset_key`,`anne_version`,`difficulty_type`,`difficulty`,`weapon_key`,`target_group`,"
+		... "(`stat_date`,`steamid`,`ruleset_key`,`anne_version`,`difficulty_type`,`difficulty`,`weapon_config`,`weapon_key`,`target_group`,"
 		... "`shots_fired`,`pellets_fired`,`shots_hit`,`hold_seconds`,"
 		... "`hits`,`headshots`,`raw_damage`,`effective_damage`,`kills`,`headshot_kills`,`long_range_hits`,`dist_sum`) VALUES ",
 		g_sDbPrefix);
@@ -3700,16 +3965,17 @@ static void AppendPlayerDailyFlushQueries(Transaction txn, int &queryCount)
 		PlayerDailyRow item;
 		g_hPendingPlayerDaily.GetArray(i, item, sizeof(item));
 
-		char escAuth[80], escRuleset[160], escAnneVer[160], escDiffType[40];
+		char escAuth[80], escRuleset[160], escAnneVer[160], escDiffType[40], escWepCfg[160];
 		g_hDb.Escape(item.steamid, escAuth, sizeof(escAuth));
 		g_hDb.Escape(item.rulesetKey, escRuleset, sizeof(escRuleset));
 		g_hDb.Escape(item.anneVersion, escAnneVer, sizeof(escAnneVer));
 		g_hDb.Escape(item.difficultyType, escDiffType, sizeof(escDiffType));
+		g_hDb.Escape(item.weaponConfig, escWepCfg, sizeof(escWepCfg));
 
-		char row[640];
+		char row[800];
 		int rowLen = FormatEx(row, sizeof(row),
-			"(%d,'%s','%s','%s','%s',%d,'%s',%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d)",
-			item.statDate, escAuth, escRuleset, escAnneVer, escDiffType, item.difficulty,
+			"(%d,'%s','%s','%s','%s',%d,'%s','%s',%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d)",
+			item.statDate, escAuth, escRuleset, escAnneVer, escDiffType, item.difficulty, escWepCfg,
 			g_sWeaponKeys[item.weaponIdx], item.group,
 			item.usage[PU_SHOTS], item.usage[PU_PELLETS], item.usage[PU_SHOTS_HIT], item.usage[PU_HOLD_SECONDS],
 			item.combat[PC_HITS], item.combat[PC_HEADSHOTS], item.combat[PC_RAW_DMG], item.combat[PC_EFF_DMG],
@@ -3756,7 +4022,7 @@ static void AppendPlayerRoundFlushQueries(Transaction txn, int &queryCount)
 	char header[640];
 	FormatEx(header, sizeof(header),
 		"INSERT IGNORE INTO `%splayer_combat_rounds` "
-		... "(`round_uid`,`steamid`,`stat_date`,`started_at`,`ended_at`,`map`,`ruleset_key`,`anne_version`,`difficulty_type`,`difficulty`,`si_count`,`si_spawn_time`,"
+		... "(`round_uid`,`steamid`,`stat_date`,`started_at`,`ended_at`,`map`,`ruleset_key`,`anne_version`,`difficulty_type`,`difficulty`,`si_count`,`si_spawn_time`,`weapon_config`,"
 		... "`shots_fired`,`pellets_fired`,`shots_hit`,`hits`,`headshots`,`si_hits`,`si_headshots`,`effective_damage`,`si_effective_damage`,`tank_damage`,"
 		... "`kills`,`si_kills`,`long_range_hits`,`alive_seconds`,`incaps`,`deaths`) VALUES ",
 		g_sDbPrefix);
@@ -3769,19 +4035,20 @@ static void AppendPlayerRoundFlushQueries(Transaction txn, int &queryCount)
 		PlayerRoundRow item;
 		g_hPendingPlayerRounds.GetArray(i, item, sizeof(item));
 
-		char escUid[96], escAuth[80], escMap[160], escRuleset[160], escAnneVer[160], escDiffType[40];
+		char escUid[96], escAuth[80], escMap[160], escRuleset[160], escAnneVer[160], escDiffType[40], escWepCfg[160];
 		g_hDb.Escape(item.roundUid, escUid, sizeof(escUid));
 		g_hDb.Escape(item.steamid, escAuth, sizeof(escAuth));
 		g_hDb.Escape(item.mapName, escMap, sizeof(escMap));
 		g_hDb.Escape(item.rulesetKey, escRuleset, sizeof(escRuleset));
 		g_hDb.Escape(item.anneVersion, escAnneVer, sizeof(escAnneVer));
 		g_hDb.Escape(item.difficultyType, escDiffType, sizeof(escDiffType));
+		g_hDb.Escape(item.weaponConfig, escWepCfg, sizeof(escWepCfg));
 
 		char row[1024];
 		int rowLen = FormatEx(row, sizeof(row),
-			"('%s','%s',%d,%d,%d,'%s','%s','%s','%s',%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d)",
+			"('%s','%s',%d,%d,%d,'%s','%s','%s','%s',%d,%d,%d,'%s',%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d)",
 			escUid, escAuth, item.statDate, item.startedAt, item.endedAt, escMap, escRuleset, escAnneVer, escDiffType,
-			item.difficulty, item.siCount, item.siSpawnTime,
+			item.difficulty, item.siCount, item.siSpawnTime, escWepCfg,
 			item.v[PR_SHOTS], item.v[PR_PELLETS], item.v[PR_SHOTS_HIT], item.v[PR_HITS], item.v[PR_HEADSHOTS],
 			item.v[PR_SI_HITS], item.v[PR_SI_HEADSHOTS], item.v[PR_EFF_DMG], item.v[PR_SI_EFF_DMG], item.v[PR_TANK_DMG],
 			item.v[PR_KILLS], item.v[PR_SI_KILLS], item.v[PR_LONG_HITS], item.v[PR_ALIVE_SECONDS], item.v[PR_INCAPS], item.v[PR_DEATHS]
@@ -3832,7 +4099,7 @@ static void BuildWeaponMaps()
 
 	g_smWeaponNameToIdx.SetValue("dual_pistols", 0);
 	g_smWeaponNameToIdx.SetValue("weapon_dual_pistol", 0);
-	g_smWeaponNameToIdx.SetValue("grenade_launcher_projectile", 18);
+	g_smWeaponNameToIdx.SetValue("grenade_launcher_projectile", WEP_GRENADE_LAUNCHER);
 }
 
 static void BindContextCvar(ConVar &cv, const char[] name, bool &hooked, bool isFull)
@@ -4052,6 +4319,10 @@ static void ClearEntityCaches()
 		g_iEntityPreHp[i] = 0;
 		g_iLastSgShot[i] = 0;
 		g_bEntityIsGLProj[i] = false;
+		g_iDamageGrenadeRef[i] = 0;
+		g_iGrenadeRound[i] = 0;
+		g_iGrenadeDailyContext[i] = 0;
+		g_bGrenadeHit[i] = false;
 	}
 }
 
