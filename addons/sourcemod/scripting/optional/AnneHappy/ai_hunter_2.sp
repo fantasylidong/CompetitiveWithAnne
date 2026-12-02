@@ -26,7 +26,7 @@ public Plugin myinfo =
     name        = "Ai Hunter 2.0 (fixed)",
     author      = "夜羽真白, patch by ChatGPT",
     description = "Ai Hunter 增强（修正若干编译/运行问题与健壮性）",
-    version     = "2025-09-24",
+    version     = "2026-12-02",
     url         = "https://steamcommunity.com/id/saku_ra/"
 };
 
@@ -718,6 +718,17 @@ bool interceptLunge(int hunter, int target, int lungeEntity, bool canSide)
     float k = HunterIntercept_GetZScale(hunter);
     if (!HunterIntercept_Solve(from, aim, aimVel, k, power, up, g, INTERCEPT_MAX_FLIGHT, dir, flight))
         return false;
+
+    // 仰角不得超过 ai_hunter_vertical_angle（与旧逻辑 limitLungeVerticality 同一口径），
+    // 超限说明要抛高弧才够得着，直接判反解失败，交回旧的平扑/侧飞逻辑，避免高飞。
+    float pitchDeg = RadToDeg(ArcSine(dir[2]));
+    if (FloatAbs(pitchDeg) > CvarFloat(g_hPounceVerticalAngle, 7.0))
+    {
+        #if DEBUG
+            PrintToConsoleAll("[Ai-Hunter] 反解仰角 %.1f° 超限，回退旧逻辑", pitchDeg);
+        #endif
+        return false;
+    }
 
     ScaleVector(dir, power);
     SetEntPropVector(lungeEntity, Prop_Send, "m_queuedLunge", dir);

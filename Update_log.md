@@ -1632,3 +1632,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - 刚进旁观时，默认看的那名活着的生还者就作为初始记忆。可用 `l4d2_spec_target_memory_enable 0` 关闭。
 - 切回时先让旁观者执行服务器端 `spec_player`，走游戏自己的观战对象检查和视野重置；没切过去才直接改观战目标。
 - 新增 `l4d2_spec_target_memory_debug 1`：把每次换人的判断（新旧对象及当时状态、判成自己切还是自动切走）、观战模式变化和切回结果写入 `logs/l4d2_spec_target_memory.log`，切回后马上又被改走会标记为疑似被游戏改回，用于在测试服核对。
+
+### 2026年12月2日 修复 Hunter 高飞
+
+- `ai_hunter_2.smx`（2026-12-02）：11月30日加入的弹道反解（`ai_hunter_intercept`）没有受 `ai_hunter_vertical_angle`（默认 7°）限制，中远距离会算出 15°–23° 的高弧，Hunter 变成高飞。现在反解出的仰角超过 `ai_hunter_vertical_angle` 时放弃反解，改用原来的平扑和侧飞，仰角仍限制在 7° 以内；近距离仰角不超限时继续按目标移动算提前量。

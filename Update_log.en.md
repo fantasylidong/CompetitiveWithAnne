@@ -1048,3 +1048,7 @@
 - When a player first becomes a spectator, the living survivor they are watching by default becomes the initial choice. Set `l4d2_spec_target_memory_enable 0` to turn the feature off.
 - To switch back, the plugin first runs the server-side `spec_player` command for the spectator, so the game's own observer-target check and FOV reset apply. Only if that does not move the camera does it set the observer target directly.
 - Added `l4d2_spec_target_memory_debug 1`: writes every camera-change decision (old and new target and their state, and whether it counted as the spectator's choice or an automatic switch), observer mode changes, and switch-back results to `logs/l4d2_spec_target_memory.log`. A camera that moves away right after a switch-back is flagged as a suspected game revert. Use it to check the behavior on a test server.
+
+### December 2, 2026 — Fixed high-arcing Hunter pounces
+
+- `ai_hunter_2.smx` (2026-12-02): the trajectory solver added on November 30 (`ai_hunter_intercept`) ignored `ai_hunter_vertical_angle` (default 7°), so at mid to long range it produced 15°–23° arcs and Hunters pounced high. When the solved pitch now exceeds `ai_hunter_vertical_angle`, the solver is skipped and the original flat and side pounces are used, still capped at 7°. At close range, where the pitch stays within the limit, the pounce still leads the target's movement.
