@@ -272,6 +272,13 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
         static Action finalBhopRes;
         // performFinalBhopBeforeCharge 成功返回 Plugin_Changed 然后立即结束这一帧的处理, 失败返回 Plugin_Continue
         finalBhopRes = performFinalBhopBeforeCharge(client, pos, targetPos, targetAbsVel, dist, commitDist, speed, recentlyVisible, buttons, ang);
+        if (finalBhopRes == Plugin_Handled) {
+            // 正以足够的速度朝目标跑, 不跳最后一跳, 留在 Charging 跑进 commit range 再冲。
+            // 不能退回 Approach: dist 已在 bhop_min_dist 附近, Approach 会立刻切回 Bait/Locked/Charging, 每帧来回切。
+            buttons &= ~IN_ATTACK;
+            buttons &= ~IN_ATTACK2;
+            return Plugin_Changed;
+        }
         if (finalBhopRes != Plugin_Continue)
             return finalBhopRes;
 
@@ -675,9 +682,14 @@ stock Action performFinalBhopBeforeCharge(int client, const float pos[3], const 
         return Plugin_Continue;
 
     // 为了精确落到 commit 距离而把速度压低, 等于冲锋前主动刹车, 给目标反应时间;
-    // 当前速度已经够了就不跳最后一跳, 交给 Approach 照常连跳过去
-    if (requiredSpeed < speed)
-        return Plugin_Continue;
+    // 朝目标方向的速度已经够了就不跳最后一跳, 返回 Plugin_Handled 让调用方留在 Charging 继续跑近。
+    // 只看朝目标的分量: 横移或后退时速度再大也不算 "够了", 仍按原逻辑尝试最后一跳。
+    static float curVel[3], closingSpeed;
+    GetEntPropVector(client, Prop_Data, "m_vecVelocity", curVel);
+    curVel[2] = 0.0;
+    closingSpeed = GetVectorDotProduct(curVel, dir);
+    if (requiredSpeed < closingSpeed)
+        return Plugin_Handled;
 
     // 计算最后一跳的连跳速度, 最小不能小于 runTopSpeed, 最大不能大于 g_cvBhopMaxSpeed.FloatValue
     static float baseSpeed, maxHopSpeed;

@@ -1052,3 +1052,15 @@
 ### December 2, 2026 — Fixed high-arcing Hunter pounces
 
 - `ai_hunter_2.smx` (2026-12-02): the trajectory solver added on November 30 (`ai_hunter_intercept`) ignored `ai_hunter_vertical_angle` (default 7°), so at mid to long range it produced 15°–23° arcs and Hunters pounced high. When the solved pitch now exceeds `ai_hunter_vertical_angle`, the solver is skipped and the original flat and side pounces are used, still capped at 7°. At close range, where the pitch stays within the limit, the pounce still leads the target's movement.
+
+### December 2, 2026 — Fixed Charger state flip-flopping before a charge and Boomer spray sweeps not running
+
+- `ai_charger3.smx` (1.0.1.19): after the November 30 change that skips the final hop when the Charger is already fast enough, the Charger was sent back to the approach state. It was only about 100 units from its target at that point, so approach immediately switched back to baiting and charging, and the states flipped every frame, delaying the charge by several frames. When it is fast enough, the Charger now stays in the charge state and keeps running in, charging once it is within charge range. "Fast enough" now counts only speed toward the target, so strafing or backing away still triggers the final hop as before.
+- `ai_boomer_3.smx` (3.0.11): the spray target queue was only cleared when the plugin itself pressed the vomit button. When the game's own AI made the Boomer vomit, the queue was left over, and the next vomit neither aimed at its first target nor swept across the other survivors. The queue is now rebuilt every time a vomit starts.
+- The three Anne pill modes (`annehappy`, `annehappy_hardcore`, `annehappy_shotgun`) now load `l4d2_boomer_human_vomit.smx` with `l4d2_boomer_human_vomit 1`. On the test server, AI Boomers used the engine's flying-particle vomit for bots and almost never hit, even when facing survivors 80–250 units away with nothing in between; the particles disappeared within 0.15 seconds. With the human instant-trace vomit, the same positions now hit normally. `cfg/vote/Anne/unloadall.cfg` unloads it when switching versions.
+
+### December 3, 2026 — Moved to the 2026-12 test release
+
+- Every Anne mode now sets `AnnePluginVersion` to `2026-12测试版`, and the latest-version label in the version vote menus reads "26-12月测试版". `infected_control.smx` is now version 2026-12-03.1 and its Nav cache version is 2026-12, so the cache is rebuilt once after a map change.
+- 2026-11 was a test release, so it was replaced directly with no 2026-11 rollback; the 2026-08 and 2026-07 rollbacks are unchanged.
+- The 2026-11 weapon balance statistics (`weapon_balance_*`, `weapon_tank_fights`, `player_weapon_daily`) and map records (`timedmaps`, `timedmap_runs`, `map_runs`, and the matching `map_run_players`) were cleared from the database, so 2026-12 data starts from zero. Personal combat round statistics (`player_combat_rounds`) were kept.

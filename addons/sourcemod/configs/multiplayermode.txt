@@ -22,7 +22,7 @@
 	{
 		"sm_fchmatch AnneHappy"
 		{
-			"message" "26-11月测试版"
+			"message" "26-12月测试版"
 		}
 		"exec vote/Anne/Anne26-08.cfg"
 		{

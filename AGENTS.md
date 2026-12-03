@@ -41,8 +41,9 @@ Treat the following as a behavioral contract when changing `infected_control`:
 SMX 兼容入口、引擎参数恢复、菜单/UI 同步及编译验证。普通调参不自动升版；
 线上更新另遵循 `anne-server-updating`。
 
-The active `infected_control.smx` release is 2026-11 (`AnnePluginVersion`
-`2026-11测试版` during testing). The rollback releases
+The active `infected_control.smx` release is 2026-12 (`AnnePluginVersion`
+`2026-12测试版` during testing). The 2026-11 test release was replaced in place
+and has no rollback archive. The rollback releases
 `infected_control26-08.smx` and `infected_control26-07.smx` preserve the
 2026-08 and 2026-07 spawning behavior. Their database quota integration may use
 the current optional `anne_traitor_quota` provider as long as the archived

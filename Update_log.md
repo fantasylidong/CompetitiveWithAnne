@@ -1636,3 +1636,15 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月2日 修复 Hunter 高飞
 
 - `ai_hunter_2.smx`（2026-12-02）：11月30日加入的弹道反解（`ai_hunter_intercept`）没有受 `ai_hunter_vertical_angle`（默认 7°）限制，中远距离会算出 15°–23° 的高弧，Hunter 变成高飞。现在反解出的仰角超过 `ai_hunter_vertical_angle` 时放弃反解，改用原来的平扑和侧飞，仰角仍限制在 7° 以内；近距离仰角不超限时继续按目标移动算提前量。
+
+### 2026年12月2日 修复 Charger 冲锋前来回切状态和 Boomer 扫喷失效
+
+- `ai_charger3.smx`（1.0.1.19）：11月30日改成"速度够了就不跳最后一跳"后，Charger 会被直接退回接近状态；这时它离目标只有约 100 单位，接近状态马上又切回博弈和冲锋，几种状态每帧来回切，冲锋要拖好几帧才出手。现在速度够时留在冲锋状态继续跑近，进入冲锋距离就冲。"速度够了"也改成只看朝目标方向的速度，横移或后退时仍会正常跳最后一跳。
+- `ai_boomer_3.smx`（3.0.11）：扫喷队列原来只在插件自己按喷吐键时才会被清空；Boomer 由游戏 AI 自己喷吐时，喷完队列不清，下一口喷吐既不会先对准目标，也不会依次扫过其他人。现在每次开始喷吐都重新建队列。
+- Anne 三个药役模式（`annehappy`、`annehappy_hardcore`、`annehappy_shotgun`）启用 `l4d2_boomer_human_vomit.smx`，并设 `l4d2_boomer_human_vomit 1`。测试服上 AI Boomer 原来走引擎给 bot 的飞行粒子喷吐：正对生还者、距离 80–250、中间无遮挡也几乎喷不中，粒子在 0.15 秒内就消失了。改走真人喷吐的即时判定后，同样的站位能正常喷中。切换版本时由 `cfg/vote/Anne/unloadall.cfg` 卸载。
+
+### 2026年12月3日 推进到 2026-12测试版
+
+- 所有 Anne 模式的 `AnnePluginVersion` 改为 `2026-12测试版`，版本投票菜单里的最新版本标签改为"26-12月测试版"。`infected_control.smx` 版本号改为 2026-12-03.1，Nav 缓存版本同步改为 2026-12，换图后会重建一次缓存。
+- 2026-11 本来就是测试版，这次直接替换，不提供 2026-11 回滚；2026-08 和 2026-07 回滚版不变。
+- 数据库里 2026-11 版本的武器平衡统计（`weapon_balance_*`、`weapon_tank_fights`、`player_weapon_daily`）和地图记录（`timedmaps`、`timedmap_runs`、`map_runs` 及对应的 `map_run_players`）已清除，2026-12 的数据从零开始统计。个人战斗回合统计（`player_combat_rounds`）保留。

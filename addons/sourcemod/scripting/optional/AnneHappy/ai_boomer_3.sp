@@ -41,7 +41,7 @@ public Plugin myinfo =
 		name 			= "Ai Boomer 3.0",
 	author 			= "夜羽真白",
 		description 	= "Ai Boomer 增强 3.0（anne_nextbot Path Follow）",
-		version 		= "3.0.10",
+		version 		= "3.0.11",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -326,7 +326,11 @@ Action BoomerRunCmd(int client, int &buttons, float angles[3])
 	{
 		GetClientEyeAngles(client, sprayAim[client]);
 		sprayTurnFrames[client] = 0;
-		if (g_hTurnVision.BoolValue && targetList[client] != null && targetList[client].Length < 1)
+		// 上一次喷吐的队列只在插件自己按喷吐键时由 Timer_ResetBile 清掉；引擎 AI 自己喷的那一次没有这个定时器，
+		// 残留的队列会让这一次既不初次对准（要求队列为空）也不扫喷（索引已走完）。每次喷吐开始都重建。
+		targetList[client].Clear();
+		bile_frame[client][0] = bile_frame[client][1] = 0;
+		if (g_hTurnVision.BoolValue)
 			BuildSprayQueue(client);
 	}
 

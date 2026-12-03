@@ -6,7 +6,7 @@
 #include <sourcemod>
 
 // AnnePluginVersion accepts legacy dates (21-7-7), release months (2026-08),
-// and suffixed test labels (2026-11测试版, 2026-11-beta).
+// and suffixed test labels (2026-12测试版, 2026-12-beta).
 stock int AnneAI_ParseVersionMonth(const char[] value)
 {
 	if (strlen(value) >= 64)
