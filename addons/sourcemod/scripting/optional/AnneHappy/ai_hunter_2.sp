@@ -26,7 +26,7 @@ public Plugin myinfo =
     name        = "Ai Hunter 2.0 (fixed)",
     author      = "夜羽真白, patch by ChatGPT",
     description = "Ai Hunter 增强（修正若干编译/运行问题与健壮性）",
-    version     = "2026-12-02",
+    version     = "2026-12-04",
     url         = "https://steamcommunity.com/id/saku_ra/"
 };
 
@@ -48,6 +48,10 @@ public Plugin myinfo =
 #define INTERCEPT_MAX_FLIGHT    1.2
 // 瞄点高度：从目标 origin（脚底）抬到躯干中部，脚底瞄点会把弧压进地面。
 #define INTERCEPT_AIM_HEIGHT    36.0
+// 目标比 Hunter 高出这么多才算"在上方"，才允许反解写入朝上的起扑方向
+#define INTERCEPT_UPHILL_RISE   48.0
+// 目标不在上方时，反解写入方向允许的最大仰角（度）
+#define INTERCEPT_FLAT_MAX_PITCH 0.0
 
 // ===== 基本 cvar =====
 ConVar
@@ -721,8 +725,14 @@ bool interceptLunge(int hunter, int target, int lungeEntity, bool canSide)
 
     // 仰角不得超过 ai_hunter_vertical_angle（与旧逻辑 limitLungeVerticality 同一口径），
     // 超限说明要抛高弧才够得着，直接判反解失败，交回旧的平扑/侧飞逻辑，避免高飞。
+    // 引擎 DoJump 还会再加一份 z_lunge_up，写入方向本身朝上时实际弧线会比写入角高出十度左右；
+    // 所以目标不在 Hunter 上方时，反解只能水平或朝下，需要朝上才够得着就回退旧逻辑（实测旧逻辑写入角不朝上）。
     float pitchDeg = RadToDeg(ArcSine(dir[2]));
-    if (FloatAbs(pitchDeg) > CvarFloat(g_hPounceVerticalAngle, 7.0))
+    float pitchLimit = CvarFloat(g_hPounceVerticalAngle, 7.0);
+    float targetRise = aim[2] - INTERCEPT_AIM_HEIGHT - from[2];
+    if (targetRise < INTERCEPT_UPHILL_RISE && pitchLimit > INTERCEPT_FLAT_MAX_PITCH)
+        pitchLimit = INTERCEPT_FLAT_MAX_PITCH;
+    if (pitchDeg > pitchLimit || pitchDeg < -CvarFloat(g_hPounceVerticalAngle, 7.0))
     {
         #if DEBUG
             PrintToConsoleAll("[Ai-Hunter] 反解仰角 %.1f° 超限，回退旧逻辑", pitchDeg);

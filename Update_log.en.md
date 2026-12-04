@@ -1064,3 +1064,7 @@
 - Every Anne mode now sets `AnnePluginVersion` to `2026-12测试版`, and the latest-version label in the version vote menus reads "26-12月测试版". `infected_control.smx` is now version 2026-12-03.1 and its Nav cache version is 2026-12, so the cache is rebuilt once after a map change.
 - 2026-11 was a test release, so it was replaced directly with no 2026-11 rollback; the 2026-08 and 2026-07 rollbacks are unchanged.
 - The 2026-11 weapon balance statistics (`weapon_balance_*`, `weapon_tank_fights`, `player_weapon_daily`) and map records (`timedmaps`, `timedmap_runs`, `map_runs`, and the matching `map_run_players`) were cleared from the database, so 2026-12 data starts from zero. Personal combat round statistics (`player_combat_rounds`) were kept.
+
+### December 4, 2026 — Fixed Hunters still pouncing high on flat ground at close range
+
+- `ai_hunter_2.smx` (2026-12-04): the December 2 fix only limited the lunge direction the plugin writes and ignored the extra `z_lunge_up` the engine adds on launch. On the test server, a direction written about 11° upward on flat ground at close range actually launched at around 23°. Unless the target is more than 48 units above the Hunter, the trajectory solver now only allows level or downward lunges and falls back to the original flat pounce when it would need to aim upward. In the same test, flat-ground lunges launching at 18° or more dropped from 7 of 106 to 1 of 125, matching the original flat pounce. Hunters can still aim upward at targets above them, capped by `ai_hunter_vertical_angle`.
