@@ -172,7 +172,6 @@ char g_sBucketCachePath[PLATFORM_MAX_PATH] = "";
 
 // —— 可选库可用性 —— 
 bool g_bPauseLib       = false;
-bool g_bSmokerLib      = false;
 bool g_bTargetLimitLib = false;
 bool g_bInfectedControlStarted = false;
 
@@ -355,7 +354,6 @@ public APLRes AskPluginLoad2(Handle plugin, bool late, char[] error, int err_max
 public void OnAllPluginsLoaded()
 {
     g_bTargetLimitLib = LibraryExists("si_target_limit");
-    g_bSmokerLib      = LibraryExists("ai_smoker_new");
     g_bPauseLib       = LibraryExists("pause");
     SpawnAccel_UpdateAvailability();
     EventPressure_SyncEqualiserState("horde_equaliser_all_plugins_loaded");
@@ -373,7 +371,6 @@ public void OnLibraryAdded(const char[] name)
     }
 
     if (StrEqual(name, "si_target_limit")) g_bTargetLimitLib = true;
-    else if (StrEqual(name, "ai_smoker_new")) g_bSmokerLib   = true;
     else if (StrEqual(name, "pause"))         g_bPauseLib    = true;
     else if (StrEqual(name, "l4d2_horde_equaliser"))
         EventPressure_SyncEqualiserState("horde_equaliser_library_added");
@@ -391,7 +388,6 @@ public void OnLibraryRemoved(const char[] name)
     }
 
     if (StrEqual(name, "si_target_limit")) g_bTargetLimitLib = false;
-    else if (StrEqual(name, "ai_smoker_new")) g_bSmokerLib   = false;
     else if (StrEqual(name, "pause"))         g_bPauseLib    = false;
     else if (StrEqual(name, "l4d2_horde_equaliser"))
         EventPressure_OnEqualiserLibraryRemoved();

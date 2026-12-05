@@ -99,6 +99,7 @@ bool
 	, LateLoaded
 	, AutoAdd
 	, g_bConnecting = false
+	, g_bAdminsLoadSucceeded = false
 	, requireSiteLogin = false /* Require a lastvisited from SB site */
 	, backupConfig = true
 	, enableAdmins = true
@@ -125,6 +126,7 @@ Handle
 	, PlayerRecheck[MAXPLAYERS + 1] =  { INVALID_HANDLE, ... } /* Datapack and Timer handles */
 	, PlayerDataPack[MAXPLAYERS + 1] =  { INVALID_HANDLE, ... }
 	, g_hAdminExpiryTimer = INVALID_HANDLE; /* 管理员到期后重建缓存 */
+StringMap g_hActiveSBAdmins = null; /* 当次 AdminsDone 加载到的有效管理员身份，防止历史过期记录误删现行权限 */
 
 public Plugin myinfo =
 {
@@ -166,6 +168,7 @@ public OnPluginStart()
 	LoadTranslations("sourcebans.phrases");
 	LoadTranslations("basebans.phrases");
 	loadAdmins = loadGroups = loadOverrides = false;
+	g_hActiveSBAdmins = new StringMap();
 
 	CvarHostIp = FindConVar("hostip");
 	CvarPort = FindConVar("hostport");
@@ -1058,14 +1061,14 @@ public void GotDatabase(Database db, const char[] error, any data)
 
 	if (loadOverrides)
 	{
-		Format(query, 1024, "SELECT type, name, flags FROM %s_overrides", DatabasePrefix);
+		Format(query, sizeof(query), "SELECT type, name, flags FROM %s_overrides", DatabasePrefix);
 		SQL_TQuery(DB, OverridesDone, query);
 		loadOverrides = false;
 	}
 
 	if (loadGroups && enableAdmins)
 	{
-		FormatEx(query, 1024, "SELECT name, flags, immunity, groups_immune   \
+		FormatEx(query, sizeof(query), "SELECT name, flags, immunity, groups_immune   \
 					FROM %s_srvgroups ORDER BY id", DatabasePrefix);
 		curLoading++;
 		SQL_TQuery(DB, GroupsDone, query);
@@ -1083,29 +1086,33 @@ public void GotDatabase(Database db, const char[] error, any data)
 		if (requireSiteLogin)
 			queryLastLogin = "lastvisit IS NOT NULL AND lastvisit != '' AND";
 
+		if (g_hActiveSBAdmins != null)
+			g_hActiveSBAdmins.Clear();
+		g_bAdminsLoadSucceeded = false;
+
 		if (serverID == -1)
 		{
-			FormatEx(query, 1024, "SELECT authid, srv_password, (SELECT name FROM %s_srvgroups WHERE name = srv_group AND flags != '') AS srv_group, srv_flags, user, immunity, MAX(a.expires) AS expires  \
+			FormatEx(query, sizeof(query), "SELECT authid, srv_password, (SELECT name FROM %s_srvgroups WHERE name = srv_group AND flags != '') AS srv_group, srv_flags, user, immunity, MAX(a.expires) AS expires  \
 						FROM %s_admins_servers_groups AS asg \
 						LEFT JOIN %s_admins AS a ON a.aid = asg.admin_id \
 						WHERE %s (a.expires IS NULL OR a.expires = 0 OR a.expires > UNIX_TIMESTAMP()) AND (server_id = (SELECT sid FROM %s_servers WHERE ip = '%s' AND port = '%s' LIMIT 0,1)  \
 						OR srv_group_id = ANY (SELECT group_id FROM %s_servers_groups WHERE server_id = (SELECT sid FROM %s_servers WHERE ip = '%s' AND port = '%s' LIMIT 0,1))) \
-						GROUP BY aid, authid, srv_password, srv_group, srv_flags, user",
+						GROUP BY aid, authid, srv_password, srv_group, srv_flags, user, immunity",
 				DatabasePrefix, DatabasePrefix, DatabasePrefix, queryLastLogin, DatabasePrefix, ServerIp, ServerPort, DatabasePrefix, DatabasePrefix, ServerIp, ServerPort);
 		} else {
-			FormatEx(query, 1024, "SELECT authid, srv_password, (SELECT name FROM %s_srvgroups WHERE name = srv_group AND flags != '') AS srv_group, srv_flags, user, immunity, MAX(a.expires) AS expires  \
+			FormatEx(query, sizeof(query), "SELECT authid, srv_password, (SELECT name FROM %s_srvgroups WHERE name = srv_group AND flags != '') AS srv_group, srv_flags, user, immunity, MAX(a.expires) AS expires  \
 						FROM %s_admins_servers_groups AS asg \
 						LEFT JOIN %s_admins AS a ON a.aid = asg.admin_id \
 						WHERE %s (a.expires IS NULL OR a.expires = 0 OR a.expires > UNIX_TIMESTAMP()) AND (server_id = %d  \
 						OR srv_group_id = ANY (SELECT group_id FROM %s_servers_groups WHERE server_id = %d)) \
-						GROUP BY aid, authid, srv_password, srv_group, srv_flags, user",
+						GROUP BY aid, authid, srv_password, srv_group, srv_flags, user, immunity",
 				DatabasePrefix, DatabasePrefix, DatabasePrefix, queryLastLogin, serverID, DatabasePrefix, serverID);
 		}
 		curLoading++;
 		SQL_TQuery(DB, AdminsDone, query);
 
 		// 其他来源（admins_simple.ini 等）可能仍授予已在 SourceBans 到期的管理员，加载后统一撤销。
-		FormatEx(query, sizeof(query), "SELECT authid FROM %s_admins WHERE expires > 0 AND expires <= UNIX_TIMESTAMP() AND authid IS NOT NULL AND authid != ''", DatabasePrefix);
+		FormatEx(query, sizeof(query), "SELECT DISTINCT authid FROM %s_admins WHERE expires > 0 AND expires <= UNIX_TIMESTAMP() AND authid IS NOT NULL AND authid != ''", DatabasePrefix);
 		curLoading++;
 		SQL_TQuery(DB, ExpiredAdminsDone, query);
 
@@ -1690,6 +1697,7 @@ public AdminsDone(Handle:owner, Handle:hndl, const String:error[], any:data)
 	new now = GetTime();
 	new expires;
 	new nextExpiry = 0;
+	g_bAdminsLoadSucceeded = true;
 
 	while (SQL_MoreRows(hndl))
 	{
@@ -1740,6 +1748,8 @@ public AdminsDone(Handle:owner, Handle:hndl, const String:error[], any:data)
 
 			if (expires > 0)
 				KvSetNum(adminsKV, "expires", expires);
+			else
+				KvDeleteKey(adminsKV, "expires");
 
 			KvRewind(adminsKV);
 		}
@@ -1851,6 +1861,7 @@ public AdminsDone(Handle:owner, Handle:hndl, const String:error[], any:data)
 
 			SetAdminFlag(curAdm, g_FlagLetters[flags[i]-'a'], true);
 		}
+		MarkActiveSBAdminIdentity(identity);
 		++admCount;
 	}
 
@@ -1878,6 +1889,14 @@ public ExpiredAdminsDone(Handle:owner, Handle:hndl, const String:error[], any:da
 		return;
 	}
 
+	if (!g_bAdminsLoadSucceeded)
+	{
+		LogToFile(logFile, "Skipped revoking expired admins because active admin load did not succeed.");
+		--curLoading;
+		CheckLoadAdmins();
+		return;
+	}
+
 	decl String:identity[66];
 	new removed = 0;
 	while (SQL_FetchRow(hndl))
@@ -1894,8 +1913,54 @@ public ExpiredAdminsDone(Handle:owner, Handle:hndl, const String:error[], any:da
 	CheckLoadAdmins();
 }
 
+stock void MarkActiveSBAdminIdentity(const char[] identity)
+{
+	if (g_hActiveSBAdmins == null || identity[0] == '\0')
+		return;
+
+	if (strncmp(identity, "STEAM_", 6) == 0 && strlen(identity) >= 9)
+	{
+		char steamIdKey[66];
+		strcopy(steamIdKey, sizeof(steamIdKey), identity);
+		steamIdKey[6] = '0';
+		g_hActiveSBAdmins.SetValue(steamIdKey, 1, true);
+		steamIdKey[6] = '1';
+		g_hActiveSBAdmins.SetValue(steamIdKey, 1, true);
+		return;
+	}
+
+	g_hActiveSBAdmins.SetValue(identity, 1, true);
+}
+
+stock bool IsActiveSBAdminIdentity(const char[] identity)
+{
+	if (g_hActiveSBAdmins == null || identity[0] == '\0')
+		return false;
+
+	int dummy;
+	if (g_hActiveSBAdmins.GetValue(identity, dummy))
+		return true;
+
+	if (strncmp(identity, "STEAM_", 6) == 0 && strlen(identity) >= 9)
+	{
+		char steamIdKey[66];
+		strcopy(steamIdKey, sizeof(steamIdKey), identity);
+		for (int universe = 0; universe <= 1; universe++)
+		{
+			steamIdKey[6] = view_as<char>('0' + universe);
+			if (g_hActiveSBAdmins.GetValue(steamIdKey, dummy))
+				return true;
+		}
+	}
+	return false;
+}
+
 stock int RemoveAdminByAnySteamUniverse(const char[] identity)
 {
+	// 同一玩家在 %s_admins 另有未到期/永久记录时保留现行管理员权限，避免历史过期记录误删。
+	if (IsActiveSBAdminIdentity(identity))
+		return 0;
+
 	// SteamID2 的 universe 位在 SourceBans（STEAM_0）与 admins_simple.ini（常写 STEAM_1）之间不统一，两种都撤销。
 	if (strncmp(identity, "STEAM_", 6) != 0 || strlen(identity) < 9)
 		return 0;

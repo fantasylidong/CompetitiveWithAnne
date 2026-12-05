@@ -1073,3 +1073,13 @@
 ### 2026년 12월 4일 슬롯 투표 플러그인 상주화 및 콘솔 실행 지원 개선
 
 - `slots_vote.smx`(1.1): `optional/`에서 플러그인 루트 경로로 옮기고 `cfg/sharedplugins.cfg`에서 전역 상주 로드하도록 통합했으며, 12개 모드 설정의 중복 로드를 제거했습니다. 엄격한 10진 정수 검증(비숫자 혼입 및 오버플로 거부), 서버 콘솔 / RCON(`client == 0`) 실행 결과 출력, `sv_maxplayers` / `sv_visiblemaxplayers` 지연 재탐색, 매치 모드 외 환경에서의 `survivor_limit` 널 안전 폴백을 추가했습니다.
+
+
+### 2026년 12월 4일 특수 감염자 타겟팅·스킬 연동 오류 및 서버 유틸리티 플러그인 문제 수정
+
+- `l4d_target_override.cfg` 및 `l4d_target_override.smx`: `tank`, `smoker`, `hunter`, `jockey`, `charger`의 `voms2`가 잘못 `0`으로 설정되어 담즙에 맞은 생존자를 제어형 특감이 피하던 문제를 수정(`1`로 통일)했습니다. `smoker`, `hunter`, `charger`의 `order` 우선순위를 조정해 부활 중인 생존자(`order 12`)가 일반 대상에 가려지지 않게 하고, Charger가 이미 잡힌 생존자를 우선 노리지 않도록 바꿨습니다. 사용자 설정에서 `voms2 0`일 때 전원 담즙 상황에서도 안전실·다운·중복 제압·최대 표적 수 규칙을 유지하도록 폴백 처리를 추가했습니다.
+- `ai_hunter_2.smx`(2026-12-04.1) 및 `ai_target_velocity.inc`: 탄도 역산과 기존 덮치기가 동적 난이도에서 조절되는 `hunter_pounce_air_speed`(700–900)를 읽도록 바꿔 `z_lunge_power`(600)로 공속이 고정되던 문제를 해결했습니다. 평지·완만한 경사에서는 0° 수평 윈도우 역산을 우선 적용하고 폴백 덮치기에도 수평 이동 예측을 보강했으며, `canSide` `||` 단락 오류, 5개 모드 설정의 구 ConVar 이름 `ai_hunter_no_sign_pounce_range` 호환, 스폰 시 표적 미초기화를 수정했습니다. 속도 평활화에는 `userid` 추적과 텔레포트 급변 필터를 추가했습니다.
+- `ai_boomer_3.smx`(3.0.12): 수동 배열 `isInBileState`를 엔진 `m_itTimer` 판정으로 대체해 부머 자폭 튐이나 트레이터 구토 후 생존자가 영구 제외되던 버그를 해결했습니다. `l4d2_boomer_human_vomit` 활성화 시 기존 파티클용 `-5°` 상향 고정 보정을 건너뛰고 몸통 중앙을 조준하며, `z_vomit_maxdamagedist` 사거리 정렬, `AnneTarget_GetVictimOrDefault` 연동, 안전한 타이머 정리, 배열 초기화 및 낭떠러지 판정 시작점 0벡터 오류를 수정했습니다.
+- `ai_charger3.smx`(1.0.1.20): `state_charging.inc`에서 `!isOnGround` 조기 반환 뒤에 있어 실행되지 않던 `m_bFinalBhopAirborne` 기록을 수정했습니다. 근접 대치 시 벽·낙사 판정이 대상 시선 기준으로 180° 반대로 나가던 문제를 Charger의 실제 돌진 방향 기준으로 바로잡고, 비활성화되었거나 피해량이 0 이하인 `trigger_hurt`를 제외했습니다.
+- `ai_spitter_3.smx`(3.0.12), `ai_jockey_2.smx`(2026.12.04) 및 `infected_control.smx`: `ai_spitter_3`에서 제압된 생존자가 없을 때 표적 선택권을 `l4d_target_override`에 돌려주고 실시간 제압 판정을 적용했으며, Charger가 안고 돌진 중인 대상(`m_carryAttacker`)은 내려찍을 때까지 대기하고 인간 트레이터 제압도 대기 대상에 포함했습니다. `ai_jockey_2`에 `AnneTarget_GetVictimOrDefault`와 `versus_coop_mode` 판정을 연동했습니다. `infected_control`에서 폐기된 `ai_smoker_new` 라이브러리 조건을 제거해 Smoker 쿨타임 텔레포트 방지를 복구했고, 저압력 보조 함수와 `anne_ai_version.inc` 버전 기준(`202612`)을 맞췄습니다.
+- `extend/anne_team_preset.smx` 추가 및 서버 유틸리티 수정: `anne_team_preset`에 동일 모드 내 `[map]` 맵 전환, `allcharger`/`hunters`/`alone`/`coop`/`mutation4` 특감 수 설정, 없는 맵 거부 및 안전한 타이머 정리를 보완했습니다. `sbpp_main.smx`에서 활성 관리자 목록을 기록해 과거 만료 이력이 현재 유효한 관리자 권한을 지우지 않도록 막고 쿼리 버퍼 길이를 수정했습니다. `l4d2_weapon_spawn_variety.smx`에서 지연 결정 스포너의 후반 라운드 MP5 확률 조정 누락과 전·후반 무기 일치를 수정했습니다.

@@ -398,7 +398,7 @@ stock bool isTargetVulnerable(int client, int target) {
         health = GetEntProp(client, Prop_Data, "m_iHealth");
 		meleeDamageCharger = getLegacyMeleeDamage();
         if (health > meleeDamageCharger) {
-            stockLog.debugAll("Charger (%N)'s target (%N) is holding melee weapon %s, charger health %d is greater than melee damage charger %.2f, can charge",
+            stockLog.debugAll("Charger (%N)'s target (%N) is holding melee weapon %s, charger health %d is greater than melee damage charger %d, can charge",
                 client, target, weaponName, health, meleeDamageCharger);
             return true;
         }
@@ -410,13 +410,19 @@ stock bool isTargetVulnerable(int client, int target) {
         return true;
     }
 
-    // 进阶检查, 检查朝着目标方向冲撞位置后若干距离是否有墙体或向下是否有足够高差或必杀
-    static float eyeAng[3];
-	GetClientEyeAngles(target, eyeAng);
-    if (isDirectionBlockedOrFall(target, eyeAng, TARGET_VULNERABLE_ADV_CHECK_DIST)) {
-        stockLog.debugAll("Ahead charger (%N)'s target (%N)'s direction %.2f distance, will hit wall or fall down, can charge",
-            client, target, TARGET_VULNERABLE_ADV_CHECK_DIST);
-        return true;
+    // 进阶检查, 检查沿着 Charger->目标 的实际冲锋方向，目标身后是否有墙体或向下是否有足够高差或必杀
+    static float chargerPos[3], targetOrigin[3], chargeDir[3], chargeAng[3];
+    GetClientAbsOrigin(client, chargerPos);
+    GetClientAbsOrigin(target, targetOrigin);
+    SubtractVectors(targetOrigin, chargerPos, chargeDir);
+    chargeDir[2] = 0.0;
+    if (GetVectorLength(chargeDir, true) > 1.0) {
+        GetVectorAngles(chargeDir, chargeAng);
+        if (isDirectionBlockedOrFall(target, chargeAng, TARGET_VULNERABLE_ADV_CHECK_DIST)) {
+            stockLog.debugAll("Ahead charger (%N)'s target (%N)'s direction %.2f distance, will hit wall or fall down, can charge",
+                client, target, TARGET_VULNERABLE_ADV_CHECK_DIST);
+            return true;
+        }
     }
 
     return false;
@@ -489,6 +495,10 @@ stock bool _EnumChargeHurtTrigger(int entity, any data) {
     static char clsName[32];
     GetEntityClassname(entity, clsName, sizeof(clsName));
     if (strcmp(clsName, "trigger_hurt", false) != 0)
+        return true;
+    if (HasEntProp(entity, Prop_Data, "m_bDisabled") && GetEntProp(entity, Prop_Data, "m_bDisabled") != 0)
+        return true;
+    if (HasEntProp(entity, Prop_Data, "m_flDamage") && GetEntPropFloat(entity, Prop_Data, "m_flDamage") <= 0.0)
         return true;
     // 枚举按包围盒近似, 用当前射线复核确实穿过该伤害体
     TR_ClipCurrentRayToEntity(MASK_ALL, entity);

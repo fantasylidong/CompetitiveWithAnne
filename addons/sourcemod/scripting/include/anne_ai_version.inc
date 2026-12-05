@@ -84,12 +84,12 @@ stock int AnneAI_GetVersionMonth()
 stock bool AnneAI_IsArchivedVersion()
 {
 	int version = AnneAI_GetVersionMonth();
-	return version >= 202206 && version < 202611;
+	return version >= 202206 && version < 202612;
 }
 
 stock bool AnneAI_IsDynamicDifficultyAvailable()
 {
-	if (AnneAI_GetVersionMonth() < 202611
+	if (AnneAI_GetVersionMonth() < 202612
 		|| !LibraryExists("annehappy_dynamic_ai_difficulty"))
 		return false;
 	Handle plugin = FindPluginByFile("optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx");

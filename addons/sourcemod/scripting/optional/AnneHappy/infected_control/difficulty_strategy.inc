@@ -57,7 +57,7 @@ stock int DifficultyStrategy_GetLowSiThreshold()
 stock bool DifficultyStrategy_IsLowSiPressure()
 {
     int threshold = DifficultyStrategy_GetLowSiThreshold();
-    return threshold > 0 && gST.totalSI <= threshold;
+    return threshold > 0 && (gST.totalSI + TeleportQueue_Length()) <= threshold;
 }
 
 float DifficultyStrategy_GetDistSweetOffset()

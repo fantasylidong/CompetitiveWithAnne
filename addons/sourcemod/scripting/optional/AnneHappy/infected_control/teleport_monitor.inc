@@ -125,7 +125,7 @@ Action Timer_TeleportTick(Handle timer)
         float invisibleSecs = TeleportMonitor_AccumulateInvisibleTime(c, now);
 
         int zc = GetInfectedClass(c);
-        if (zc == view_as<int>(SI_Smoker) && g_bSmokerLib)
+        if (zc == view_as<int>(SI_Smoker))
         {
             if (!IsSmokerReadyToAttack(c))
             {

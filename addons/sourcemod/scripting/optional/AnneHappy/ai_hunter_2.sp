@@ -26,7 +26,7 @@ public Plugin myinfo =
     name        = "Ai Hunter 2.0 (fixed)",
     author      = "夜羽真白, patch by ChatGPT",
     description = "Ai Hunter 增强（修正若干编译/运行问题与健壮性）",
-    version     = "2026-12-04",
+    version     = "2026-12-04.1",
     url         = "https://steamcommunity.com/id/saku_ra/"
 };
 
@@ -79,6 +79,7 @@ ConVar
     g_hPounceGiveUpRange,
     g_hPounceSilenceRange,
     g_hCommitAttackRange,
+    g_hPounceAirSpeed,
     g_hLungePower,
     g_hLungeUp,
     g_hGravity,
@@ -120,6 +121,13 @@ static void CvarRestoreSafe(ConVar c)
 {
     if (c != null) c.RestoreDefault();
 }
+static float getHunterLungeSpeed()
+{
+    float airSpeed = CvarFloat(g_hPounceAirSpeed, 0.0);
+    if (airSpeed > 0.0)
+        return airSpeed;
+    return CvarFloat(g_hLungePower, 600.0);
+}
 
 // ===== 生命周期 =====
 public void OnPluginStart()
@@ -138,10 +146,11 @@ public void OnPluginStart()
     g_hAimOffset            = CreateConVar("ai_hunter_aim_offset", "360.0",
         "与目标水平角度在这一范围内且在直扑范围外，ht 不会直扑", CVAR_FLAG, true, 0.0, true, 360.0);
 
-    // 正名：no_sight；同时尝试兼容旧名 no_sign
+    // 正名：no_sight；同时创建空默认值的旧名兼容旧 cfg
     g_hNoSightPounceRange   = CreateConVar("ai_hunter_no_sight_pounce_range", "300.0,250.0",
         "不可见目标允许飞扑的范围（水平,垂直；0 代表该维度禁用）", CVAR_FLAG);
-    g_hNoSightPounceRangeLegacy = FindConVar("ai_hunter_no_sign_pounce_range"); // 兼容
+    g_hNoSightPounceRangeLegacy = CreateConVar("ai_hunter_no_sign_pounce_range", "",
+        "兼容旧名（非空时覆盖 ai_hunter_no_sight_pounce_range）", CVAR_FLAG);
 
     g_hBackVision           = CreateConVar("ai_hunter_back_vision", "25",
         "hunter 在空中背对生还者视角的概率(%)，0=禁用", CVAR_FLAG, true, 0.0, true, 100.0);
@@ -177,6 +186,7 @@ public void OnPluginStart()
     g_hPounceGiveUpRange   = FindConVar("hunter_leap_away_give_up_range");
     g_hPounceSilenceRange  = FindConVar("z_pounce_silence_range");
     g_hCommitAttackRange   = FindConVar("hunter_committed_attack_range");
+    g_hPounceAirSpeed      = FindConVar("hunter_pounce_air_speed");
     g_hLungePower          = FindConVar("z_lunge_power");
     g_hLungeUp             = FindConVar("z_lunge_up");
     g_hGravity             = FindConVar("sv_gravity");
@@ -412,6 +422,7 @@ public void playerSpawnHandler(Event event, const char[] name, bool dontBroadcas
     lastGroundTime[client]      = 0.0;
     anglePounceCount[client][POUNCE_LEFT_IDX]  = 0;
     anglePounceCount[client][POUNCE_RIGHT_IDX] = 0;
+    hunterCurrentTarget[client] = 0;
 }
 
 public void abilityUseHandler(Event event, const char[] name, bool dontBroadcast)
@@ -494,8 +505,8 @@ public void hunterOnPounce(int hunter)
 
     bool canSide =
         isWatchingBy(hunter, target, CvarFloat(g_hAimOffset, 360.0)) &&
-        (GetClientDistance(hunter, target) > g_hStraightPounceDistance.IntValue ||
-         FloatAbs(targetPos[2] - selfPos[2]) < CvarFloat(g_hHighPounceHeight, 400.0));
+        GetClientDistance(hunter, target) > g_hStraightPounceDistance.IntValue &&
+        FloatAbs(targetPos[2] - selfPos[2]) < CvarFloat(g_hHighPounceHeight, 400.0);
 
     // 弹道反解：算提前量、重力、高度差与耐力折减，侧飞改为瞄目标身侧一小段横向偏移。
     // 反解失败（够不着 / 时间超限）时退回下面的旧逻辑。
@@ -529,6 +540,10 @@ public void hunterOnPounce(int hunter)
         #if DEBUG
             PrintToConsoleAll("[Ai-Hunter] 最终侧飞角度: %d°", angle);
         #endif
+    }
+    else
+    {
+        limitLungeVerticality(lungeEntity);
     }
 }
 
@@ -687,21 +702,20 @@ bool interceptLunge(int hunter, int target, int lungeEntity, bool canSide)
 {
     if (!IsValidEntity(lungeEntity) || !IsValidEdict(lungeEntity)) return false;
 
-    float power = CvarFloat(g_hLungePower, 600.0);
+    float power = getHunterLungeSpeed();
     float up    = CvarFloat(g_hLungeUp, 200.0);
     float g     = CvarFloat(g_hGravity, 800.0);
 
-    float from[3], aim[3], aimVel[3];
+    float from[3], aimFoot[3], aimVel[3];
     GetClientAbsOrigin(hunter, from);
-    GetClientAbsOrigin(target, aim);
-    aim[2] += INTERCEPT_AIM_HEIGHT;
+    GetClientAbsOrigin(target, aimFoot);
     AITargetVel_Get(target, aimVel, true);
 
     float side = 0.0;
     float maxSide = CvarFloat(g_hInterceptSideOffset, 20.0);
     if (canSide && maxSide > 0.0)
     {
-        float dx = aim[0] - from[0], dy = aim[1] - from[1];
+        float dx = aimFoot[0] - from[0], dy = aimFoot[1] - from[1];
         float h = SquareRoot(dx * dx + dy * dy);
         if (h > 1.0)
         {
@@ -713,31 +727,49 @@ bool interceptLunge(int hunter, int target, int lungeEntity, bool canSide)
             else if (-diff > limit) left = true;
 
             side = GetRandomFloat(0.5, 1.0) * maxSide * (left ? 1.0 : -1.0);
-            aim[0] += -dy / h * side;
-            aim[1] +=  dx / h * side;
+            aimFoot[0] += -dy / h * side;
+            aimFoot[1] +=  dx / h * side;
         }
     }
 
     float dir[3], flight;
     float k = HunterIntercept_GetZScale(hunter);
-    if (!HunterIntercept_Solve(from, aim, aimVel, k, power, up, g, INTERCEPT_MAX_FLIGHT, dir, flight))
-        return false;
+    float targetRise = aimFoot[2] - from[2];
+    bool solved = false;
+    bool flatSolved = false;
 
-    // 仰角不得超过 ai_hunter_vertical_angle（与旧逻辑 limitLungeVerticality 同一口径），
-    // 超限说明要抛高弧才够得着，直接判反解失败，交回旧的平扑/侧飞逻辑，避免高飞。
-    // 引擎 DoJump 还会再加一份 z_lunge_up，写入方向本身朝上时实际弧线会比写入角高出十度左右；
-    // 所以目标不在 Hunter 上方时，反解只能水平或朝下，需要朝上才够得着就回退旧逻辑（实测旧逻辑写入角不朝上）。
-    float pitchDeg = RadToDeg(ArcSine(dir[2]));
-    float pitchLimit = CvarFloat(g_hPounceVerticalAngle, 7.0);
-    float targetRise = aim[2] - INTERCEPT_AIM_HEIGHT - from[2];
-    if (targetRise < INTERCEPT_UPHILL_RISE && pitchLimit > INTERCEPT_FLAT_MAX_PITCH)
-        pitchLimit = INTERCEPT_FLAT_MAX_PITCH;
-    if (pitchDeg > pitchLimit || pitchDeg < -CvarFloat(g_hPounceVerticalAngle, 7.0))
+    // 目标不在高处时先试 0° 纯水平反解（落在躯干高度窗口内即可命中且带提前量，绝不抬高弧）
+    if (targetRise < INTERCEPT_UPHILL_RISE)
     {
-        #if DEBUG
-            PrintToConsoleAll("[Ai-Hunter] 反解仰角 %.1f° 超限，回退旧逻辑", pitchDeg);
-        #endif
-        return false;
+        flatSolved = HunterIntercept_SolveFlat(from, aimFoot, aimVel, k, power, up, g,
+            0.0, INTERCEPT_AIM_HEIGHT, INTERCEPT_MAX_FLIGHT, dir, flight);
+        solved = flatSolved;
+    }
+
+    if (!solved)
+    {
+        float aim[3];
+        aim[0] = aimFoot[0];
+        aim[1] = aimFoot[1];
+        aim[2] = aimFoot[2] + INTERCEPT_AIM_HEIGHT;
+        if (!HunterIntercept_Solve(from, aim, aimVel, k, power, up, g, INTERCEPT_MAX_FLIGHT, dir, flight))
+            return false;
+
+        // 仰角不得超过 ai_hunter_vertical_angle（与旧逻辑 limitLungeVerticality 同一口径），
+        // 超限说明要抛高弧才够得着，直接判反解失败，交回旧的平扑/侧飞逻辑，避免高飞。
+        // 引擎 DoJump 还会再加一份 z_lunge_up，写入方向本身朝上时实际弧线会比写入角高出十度左右；
+        // 所以目标不在 Hunter 上方时，反解只能水平或朝下，需要朝上才够得着就回退旧逻辑。
+        float pitchDeg = RadToDeg(ArcSine(dir[2]));
+        float pitchLimit = CvarFloat(g_hPounceVerticalAngle, 7.0);
+        if (targetRise < INTERCEPT_UPHILL_RISE && pitchLimit > INTERCEPT_FLAT_MAX_PITCH)
+            pitchLimit = INTERCEPT_FLAT_MAX_PITCH;
+        if (pitchDeg > pitchLimit || pitchDeg < -CvarFloat(g_hPounceVerticalAngle, 7.0))
+        {
+            #if DEBUG
+                PrintToConsoleAll("[Ai-Hunter] 反解仰角 %.1f° 超限，回退旧逻辑", pitchDeg);
+            #endif
+            return false;
+        }
     }
 
     ScaleVector(dir, power);
@@ -746,12 +778,12 @@ bool interceptLunge(int hunter, int target, int lungeEntity, bool canSide)
         anglePounceCount[hunter][side > 0.0 ? POUNCE_LEFT_IDX : POUNCE_RIGHT_IDX]++;
 
     #if DEBUG
-        PrintToConsoleAll("[Ai-Hunter] 反解起扑 目标 %N 飞行 %.2fs k=%.2f 侧偏 %.1f", target, flight, k, side);
+        PrintToConsoleAll("[Ai-Hunter] 反解起扑(%s) 目标 %N 飞行 %.2fs k=%.2f 侧偏 %.1f", flatSolved ? "flat" : "3d", target, flight, k, side);
     #endif
     return true;
 }
 
-// 增加水平角度；若给定 hunter/target，则先将向量对准目标再旋转
+// 增加水平角度；若给定 hunter/target，则先将向量对准目标（带水平提前量）再旋转
 void angleLunge(int hunter, int target, int lungeEntity, float turnAngle)
 {
     if (!IsValidEntity(lungeEntity) || !IsValidEdict(lungeEntity)) return;
@@ -761,12 +793,21 @@ void angleLunge(int hunter, int target, int lungeEntity, float turnAngle)
 
     if (isValidHunter(hunter) && IsValidSurvivor(target) && IsPlayerAlive(target))
     {
-        float selfPos[3], targetPos[3];
+        float selfPos[3], targetPos[3], targetVel[3];
         GetClientAbsOrigin(hunter, selfPos);
         GetEntPropVector(target, Prop_Send, "m_vecOrigin", targetPos);
+        AITargetVel_Get(target, targetVel, true);
+
+        float power = getHunterLungeSpeed();
+        float leadT = GetVectorDistance(selfPos, targetPos) / power;
+        if (leadT > 0.35)
+            leadT = 0.35;
+        targetPos[0] += targetVel[0] * leadT;
+        targetPos[1] += targetVel[1] * leadT;
+
         SubtractVectors(targetPos, selfPos, lungeVec);
         NormalizeVector(lungeVec, lungeVec);
-        ScaleVector(lungeVec, CvarFloat(g_hLungePower, 400.0)); // SAFE 默认
+        ScaleVector(lungeVec, power);
     }
 
     float r = DegToRad(turnAngle);
@@ -831,10 +872,12 @@ void getHunterMeleeFirstRange()
 void getNoSightPounceRange()
 {
     char cvarStr[64];
+    cvarStr[0] = '\0';
 
-    g_hNoSightPounceRange.GetString(cvarStr, sizeof(cvarStr));
-    if (IsNullString(cvarStr) && g_hNoSightPounceRangeLegacy != null)
-        g_hNoSightPounceRangeLegacy.GetString(cvarStr, sizeof(cvarStr)); // 兼容旧名
+    if (g_hNoSightPounceRangeLegacy != null)
+        g_hNoSightPounceRangeLegacy.GetString(cvarStr, sizeof(cvarStr));
+    if (IsNullString(cvarStr))
+        g_hNoSightPounceRange.GetString(cvarStr, sizeof(cvarStr));
 
     if (IsNullString(cvarStr))
     {

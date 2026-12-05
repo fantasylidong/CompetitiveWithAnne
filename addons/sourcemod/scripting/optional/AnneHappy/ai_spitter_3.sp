@@ -36,7 +36,7 @@ public Plugin myinfo =
 		name 			= "Ai Spitter 3.0",
 	author 			= "夜羽真白",
 		description 	= "Ai Spitter 增强 3.0（anne_nextbot Path Follow）",
-		version 		= "3.0.11",
+		version 		= "3.0.12",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -72,7 +72,6 @@ int
 	spitHoldStallScans[MAXPLAYERS + 1];
 int
 	pinnedPriority[6] = {0},
-	pinnedTarget = -1,
 	crowdedTarget = -1;
 Handle
 	checkPinnedTimer = null;
@@ -399,12 +398,13 @@ public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
 		}
 		case PINNED_TARGET:
 		{
-			if (IsValidSurvivor(pinnedTarget) && IsPlayerAlive(pinnedTarget))
+			int livePinned = getTargetByPriority();
+			if (IsValidSurvivor(livePinned) && IsPlayerAlive(livePinned))
 			{
-				GetEntPropVector(pinnedTarget, Prop_Send, "m_vecOrigin", targetPos);
+				GetEntPropVector(livePinned, Prop_Send, "m_vecOrigin", targetPos);
 				if (GetVectorDistance(selfPos, targetPos) > g_hSpitRange.FloatValue) { return Plugin_Continue; }
-				curTarget = pinnedTarget;
-				SITL_CommitVictim(specialInfected, pinnedTarget);
+				curTarget = livePinned;
+				SITL_CommitVictim(specialInfected, livePinned);
 				return Plugin_Changed;
 			}
 		}
@@ -501,8 +501,8 @@ void getPinnedPriority()
 
 public Action checkPinnedAndCrowdTargetHandler(Handle timer)
 {
-	pinnedTarget = getTargetByPriority();
-	crowdedTarget = getCrowdTarget();
+	if (g_hTargetPolicy.IntValue == CROWDED_TARGET)
+		crowdedTarget = getCrowdTarget();
 	return Plugin_Continue;
 }
 
@@ -544,11 +544,10 @@ int getTargetByPriority()
 			continue;
 		}
 	}
-	// 没有人被控，选取路程最高的玩家
+	// 没有人被控：若 l4d_target_override 在场则把选靶权交还账本（优先胆汁/倒地），否则选路程最高生还者
 	if (!IsValidSurvivor(pummelTarget) && !IsValidSurvivor(pouncedTarget) && !IsValidSurvivor(pulledTarget) && !IsValidSurvivor(jockedTarget))
 	{
-		// 没有活着的生还者，返回 -1
-		if (flowList.Length < 1)
+		if (LibraryExists("l4d_target_override") || flowList.Length < 1)
 		{
 			delete flowList;
 			return -1;
@@ -650,10 +649,15 @@ int spitHoldGetTarget(int spitter)
 
 bool spitIsImmobilized(int client)
 {
-	return IsClientPinned(client) || IsClientIncapped(client) || IsClientHanging(client);
+	return GetEntPropEnt(client, Prop_Send, "m_pummelAttacker") > 0
+		|| GetEntPropEnt(client, Prop_Send, "m_pounceAttacker") > 0
+		|| GetEntPropEnt(client, Prop_Send, "m_tongueOwner") > 0
+		|| GetEntPropEnt(client, Prop_Send, "m_jockeyAttacker") > 0
+		|| IsClientIncapped(client)
+		|| IsClientHanging(client);
 }
 
-// 安全 = 血量够、最近没挨打、没有能自由行动的生还者贴脸。动不了的人威胁不到 Spitter, 不算贴脸。
+// 安全 = 血量够、最近没挨打、没有能自由行动的生还者贴脸。动不了或正在被牛抱走的人威胁不到 Spitter, 不算贴脸。
 bool spitIsSafe(int spitter)
 {
 	int maxHealth = GetEntProp(spitter, Prop_Data, "m_iMaxHealth");
@@ -665,7 +669,8 @@ bool spitIsSafe(int spitter)
 	GetClientAbsOrigin(spitter, selfPos);
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (!IsClientInGame(i) || GetClientTeam(i) != TEAM_SURVIVOR || !IsPlayerAlive(i) || spitIsImmobilized(i))
+		if (!IsClientInGame(i) || GetClientTeam(i) != TEAM_SURVIVOR || !IsPlayerAlive(i) || spitIsImmobilized(i)
+			|| GetEntPropEnt(i, Prop_Send, "m_carryAttacker") > 0)
 			continue;
 		GetClientAbsOrigin(i, pos);
 		if (GetVectorDistance(selfPos, pos, true) < SPIT_SAFE_RANGE * SPIT_SAFE_RANGE)
@@ -674,23 +679,29 @@ bool spitIsSafe(int spitter)
 	return true;
 }
 
-// 找正在扑向 target 的控制类 AI 特感 (账本登记的目标就是他、自己还没控人、距离够近), 返回最近的距离
+// 找正在扑向 target 的控制类特感 (AI 看账本对齐且没控人、真人内鬼只看距离与未控人), 或正在抱人冲锋中的 Charger
 bool spitFindIncomingControl(int target, float &distOut)
 {
+	if (GetEntPropEnt(target, Prop_Send, "m_carryAttacker") > 0)
+	{
+		distOut = 0.0;
+		return true;
+	}
+
 	float targetPos[3], pos[3];
 	GetClientAbsOrigin(target, targetPos);
 	bool found = false;
 	distOut = 0.0;
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (!IsClientInGame(i) || GetClientTeam(i) != TEAM_INFECTED || !IsPlayerAlive(i) || !IsFakeClient(i))
+		if (!IsClientInGame(i) || GetClientTeam(i) != TEAM_INFECTED || !IsPlayerAlive(i))
 			continue;
 		int zc = GetInfectedClass(i);
 		if (zc != ZC_SMOKER && zc != ZC_HUNTER && zc != ZC_JOCKEY && zc != ZC_CHARGER)
 			continue;
 		if (GetEntProp(i, Prop_Send, "m_isGhost") || IsPinningSurvivor(i))
 			continue;
-		if (spitLedgerVictim(i) != target)
+		if (IsFakeClient(i) && spitLedgerVictim(i) != target)
 			continue;
 		GetClientAbsOrigin(i, pos);
 		float dist = GetVectorDistance(pos, targetPos);

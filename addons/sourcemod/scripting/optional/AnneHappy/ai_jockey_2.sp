@@ -38,7 +38,7 @@ public Plugin myinfo =
 	name 			= "Ai_Jockey 2.0 版本",
 	author 			= "Breezy，High Cookie，Standalone，Newteee，cravenge，Harry，Sorallll，PaimonQwQ，夜羽真白",
 	description 	= "觉得Ai猴子太弱了？ Try this！",
-	version 		= "2026.08.29",
+	version 		= "2026.12.04",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -127,7 +127,7 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 	float fCurrentSpeed = SquareRoot(fSpeed[0] * fSpeed[0] + fSpeed[1] * fSpeed[1]);
 	if (fCurrentSpeed <= 130.0) { return Plugin_Continue; }
 
-	int iTarget = g_bCanAttackPinned[jockey] ? GetClientAimTarget(jockey, true) : GetClosestMobileSurvivorFast(jockey);
+	int iTarget = g_bCanAttackPinned[jockey] ? GetClientAimTarget(jockey, true) : AnneTarget_GetVictimOrDefault(jockey, GetClosestMobileSurvivorFast(jockey));
 	if (!IsValidSurvivor(iTarget) || !IsPlayerAlive(iTarget)) { return Plugin_Continue; }
 
 	// 当前 Jockey 有效，目标有效，进行其他操作
@@ -405,6 +405,8 @@ public void evt_JockeyRide(Event event, const char[] name, bool dontBroadcast)
 
 bool IsCoop()
 {
+	if (LibraryExists("versus_coop_mode"))
+		return true;
 	static char sGameMode[16];
 	sGameMode[0] = 0;
 	FindConVar("mp_gamemode").GetString(sGameMode, sizeof(sGameMode));

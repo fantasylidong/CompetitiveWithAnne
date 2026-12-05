@@ -413,6 +413,8 @@ MRESReturn ChooseVictim_Pre(int attacker, DHookReturn hReturn)
 	int overflow, newOrder;
 
 	int count = GatherCandidates(attacker, cls, allIncap, true, candidates, overflow);
+	if( !g_Rule[cls].voms2 && count == 0 && overflow == 0 )
+		count = GatherCandidates(attacker, cls, allIncap, true, candidates, overflow, true);
 	int newVictim = PickByOrder(attacker, cls, allIncap, candidates, count, newOrder);
 
 	// 可见范围内没有合适人选：先让游戏按自己的寻路逻辑选，post detour 再按规则和上限校验
@@ -440,6 +442,8 @@ int PickFallback(int attacker, int cls, int gameVictim, int &pickedOrder)
 	int candidates[MAXPLAYERS + 1];
 	int overflow;
 	int count = GatherCandidates(attacker, cls, allIncap, false, candidates, overflow);
+	if( !g_Rule[cls].voms2 && count == 0 && overflow == 0 )
+		count = GatherCandidates(attacker, cls, allIncap, false, candidates, overflow, true);
 	int victim = PickByOrder(attacker, cls, allIncap, candidates, count, pickedOrder);
 	if( victim )
 		return victim;
@@ -483,8 +487,9 @@ void ScanTeam(int cls, bool &allIncap, bool &allPinned)
 
 // 收集通过职业规则、未锁满的生还者，按直线距离由近到远排列。
 // 锁满的人里记下超出上限最少（同数取最近）的一个到 overflow，用于全员锁满时分流。
-int GatherCandidates(int attacker, int cls, bool allIncap, bool visibleOnly, int[] candidates, int &overflow)
+int GatherCandidates(int attacker, int cls, bool allIncap, bool visibleOnly, int[] candidates, int &overflow, bool ignoreBile = false)
 {
+	overflow = 0;
 	float vEye[3], vPos[3];
 	GetClientEyePosition(attacker, vEye);
 
@@ -511,7 +516,7 @@ int GatherCandidates(int attacker, int cls, bool allIncap, bool visibleOnly, int
 	for( int i = 0; i < poolCount; i++ )
 	{
 		int victim = pool[i];
-		if( victim == attacker || !IsAliveSurvivor(victim) || !PassesRules(cls, victim, allIncap) )
+		if( victim == attacker || !IsAliveSurvivor(victim) || !PassesRules(cls, victim, allIncap, ignoreBile) )
 			continue;
 
 		GetClientAbsOrigin(victim, vPos);
@@ -672,9 +677,9 @@ MRESReturn ChooseVictim_Post(int attacker, DHookReturn hReturn)
 //					RULES
 // ====================================================================================================
 // 职业规则：胆汁、安全屋、倒地、被控。allIncap=全员倒地（incap 3 此时才允许打倒地的人）。
-bool PassesRules(int cls, int victim, bool allIncap)
+bool PassesRules(int cls, int victim, bool allIncap, bool ignoreBile = false)
 {
-	if( !g_Rule[cls].voms2 && IsBiled(victim) )
+	if( !ignoreBile && !g_Rule[cls].voms2 && IsBiled(victim) )
 		return false;
 
 	if( g_Rule[cls].safe && IsInSaferoom(victim) )

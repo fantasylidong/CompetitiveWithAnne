@@ -18,11 +18,13 @@
  */
 
 #define AI_TARGET_VEL_WINDOW 0.12
+#define AI_TARGET_VEL_MAX_SPEED 1200.0
 
 static float s_aiTargetVelSamplePos[MAXPLAYERS + 1][3];
 static float s_aiTargetVelSampleTime[MAXPLAYERS + 1];
 static float s_aiTargetVelValue[MAXPLAYERS + 1][3];
 static bool  s_aiTargetVelValid[MAXPLAYERS + 1];
+static int   s_aiTargetVelUserId[MAXPLAYERS + 1];
 static int   s_aiTargetVelLastTick = -1;
 
 stock void AITargetVel_Reset(int client)
@@ -31,6 +33,7 @@ stock void AITargetVel_Reset(int client)
 		return;
 	s_aiTargetVelSampleTime[client] = 0.0;
 	s_aiTargetVelValid[client] = false;
+	s_aiTargetVelUserId[client] = 0;
 }
 
 stock void AITargetVel_ResetAll()
@@ -55,14 +58,17 @@ stock void AITargetVel_Tick()
 		{
 			s_aiTargetVelSampleTime[client] = 0.0;
 			s_aiTargetVelValid[client] = false;
+			s_aiTargetVelUserId[client] = 0;
 			continue;
 		}
 
 		GetClientAbsOrigin(client, pos);
+		int userId = GetClientUserId(client);
 		float since = now - s_aiTargetVelSampleTime[client];
-		// 首次采样、换图后 GameTime 回卷、或长时间没采样（复活/传送）都重新起窗
-		if (s_aiTargetVelSampleTime[client] <= 0.0 || since < 0.0 || since > 1.0)
+		// 首次采样、换人占槽、换图后 GameTime 回卷、或长时间没采样（复活/传送）都重新起窗
+		if (userId != s_aiTargetVelUserId[client] || s_aiTargetVelSampleTime[client] <= 0.0 || since < 0.0 || since > 1.0)
 		{
+			s_aiTargetVelUserId[client] = userId;
 			s_aiTargetVelSamplePos[client] = pos;
 			s_aiTargetVelSampleTime[client] = now;
 			s_aiTargetVelValid[client] = false;
@@ -70,6 +76,15 @@ stock void AITargetVel_Tick()
 		}
 		if (since < AI_TARGET_VEL_WINDOW)
 			continue;
+
+		// 过滤单窗超距瞬移（传送/拉回），避免污染平滑速度
+		if (GetVectorDistance(pos, s_aiTargetVelSamplePos[client]) / since > AI_TARGET_VEL_MAX_SPEED)
+		{
+			s_aiTargetVelSamplePos[client] = pos;
+			s_aiTargetVelSampleTime[client] = now;
+			s_aiTargetVelValid[client] = false;
+			continue;
+		}
 
 		for (int axis = 0; axis < 3; axis++)
 			s_aiTargetVelValue[client][axis] = (pos[axis] - s_aiTargetVelSamplePos[client][axis]) / since;

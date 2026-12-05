@@ -1657,3 +1657,13 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月4日 人数上限投票插件迁为全局常驻并完善控制台调用
 
 - `slots_vote.smx`（1.1）：从 `optional/` 迁至插件根目录并由 `cfg/sharedplugins.cfg` 全局常驻加载，移除 12 个模式配置中的重复加载；新增十进制严格整数校验（拒绝夹带非数字或溢出的参数）、服务端控制台与 RCON（`client == 0`）执行结果回显、`sv_maxplayers` / `sv_visiblemaxplayers` 按需重查，以及未加载比赛配置时 `survivor_limit` 的空指针兜底。
+
+
+### 2026年12月4日 修复特感选靶与技能联动缺陷及服务端插件问题
+
+- `l4d_target_override.cfg` 与 `l4d_target_override.smx`：修复 `tank`、`smoker`、`hunter`、`jockey`、`charger` 因 `voms2` 误设为 `0` 导致被喷生还者被控制类特感避开的问题（现统一改为 `1`）；调整 `smoker`、`hunter` 与 `charger` 的目标顺序，让 `order 12`（正在扶人）不再被普通目标屏蔽，并禁止 Charger 优先锁定已被控生还者；当自定义配置关闭 `voms2` 且全队均中胆汁时，兜底回退忽略胆汁限制并继续保留安全屋、倒地、防叠控和单人锁定上限。
+- `ai_hunter_2.smx`（2026-12-04.1）与 `ai_target_velocity.inc`：弹道反解与平扑改为读取动态难度实际调节的 `hunter_pounce_air_speed`（700–900），不再误用 `z_lunge_power`（600）抹平各难度空速差异；平地与缓坡优先使用 0° 纯水平窗口反解并补充回退平扑的水平速度提前量，修复 `canSide` 逻辑或短路导致近距直扑门限失效、无视野起扑 ConVar 旧拼写 `ai_hunter_no_sign_pounce_range` 失效及重生目标未清零的问题；平滑速度采样按客户端 `userid` 隔离并在单窗超距瞬移时重置。
+- `ai_boomer_3.smx`（3.0.12）：改用实体原生 `m_itTimer` 判断生还者胆汁状态，根治 Boomer 死亡爆炸溅射或内鬼喷吐后状态卡死并永久跳过该生还者的问题；在启用 `l4d2_boomer_human_vomit` 时跳过旧版粒子重力抬仰角补偿与 `-5°` 仰角钳制、直瞄躯干中心并对齐 `z_vomit_maxdamagedist` 扫描范围；统一接入 `l4d_target_override` 选靶账本，清理裸槽位定时器串号、阵亡清定时器、数组初始化及悬崖射线起点漏赋值问题。
+- `ai_charger3.smx`（1.0.1.20）：修复 `state_charging.inc` 中最后一跳离地标记 `m_bFinalBhopAirborne` 位于 `!isOnGround` 提前返回之后的死代码问题；修正近战博弈背后墙体/坠落检测方向反转 180° 的错误，改成沿 Charger 实际冲锋方向检测，并过滤已禁用或非正伤害的 `trigger_hurt`。
+- `ai_spitter_3.smx`（3.0.12）、`ai_jockey_2.smx`（2026.12.04）与 `infected_control.smx`：`ai_spitter_3` 无人被控时交还 `l4d_target_override` 选靶权、控人选择改为实时计算，并将 `m_carryAttacker` 携行冲锋期与真人内鬼控手纳入等待控手逻辑而不提前在半路吐酸；`ai_jockey_2` 接入 `AnneTarget_GetVictimOrDefault` 并适配 `versus_coop_mode` 模式判定；`infected_control` 移除失效的 `ai_smoker_new` 库名守卫使 Smoker 冷却防重传重新生效，同步低压辅助口径，并将 `anne_ai_version.inc` 版本阈值更新到 `202612`。
+- 新增 `extend/anne_team_preset.smx` 并修复扩展与通用插件问题：补全 `anne_team_preset` 同模式指定 `[map]` 切图、`allcharger`/`hunters`/`alone`/`coop`/`mutation4` 特感人数设置、缺失地图拦截与安全定时器生命周期管理；`sbpp_main.smx` 加载有效管理员身份集合以防历史过期记录误删同一玩家的现行管理员权限并修正缓冲区长度；`l4d2_weapon_spawn_variety.smx` 修复延迟决议刷新点在下半场误标记保留而跳过 MP5 降权与上下半场同步的问题。

@@ -1073,3 +1073,13 @@
 ### 2026年12月4日 スロット投票プラグインの常駐化とコンソール実行対応の改善
 
 - `slots_vote.smx`（1.1）：`optional/` からプラグインルートへ移動し、`cfg/sharedplugins.cfg` で常駐読み込みに統一して 12 個のモード設定から重複読み込みを削除しました。厳密な 10 進整数検証（数字以外の混在やオーバーフローを拒否）、サーバーコンソール / RCON（`client == 0`）実行時の結果出力、`sv_maxplayers` / `sv_visiblemaxplayers` の遅延再取得、およびマッチモード外での `survivor_limit` 未定義時のフォールバックを追加しました。
+
+
+### 2026年12月4日 特殊感染者の標的選択・スキル連携の不具合およびサーバー管理プラグインの問題を修正
+
+- `l4d_target_override.cfg` と `l4d_target_override.smx`：`tank`、`smoker`、`hunter`、`jockey`、`charger` で `voms2` が誤って `0` になっており、胆汁を受けた生存者を拘束系感染者が避けてしまう問題を修正（すべて `1` に変更）しました。`smoker`・`hunter`・`charger` の `order` を調整して蘇生中の生存者（`order 12`）が通常対象に隠れないようにし、Charger がすでに拘束中の生存者を優先しないよう修正しました。カスタム設定で `voms2 0` かつ全員が胆汁状態の場合も、胆汁制限のみをフォールバックで無視しつつセーフルーム・ダウン・重複拘束・上限ルールを維持します。
+- `ai_hunter_2.smx`（2026-12-04.1）と `ai_target_velocity.inc`：弾道逆算とフォールバック計算で `z_lunge_power`（600）ではなく動的難易度が調整する `hunter_pounce_air_speed`（700–900）を参照するよう修正しました。平地・緩斜面向けの 0° 水平ウィンドウ逆算とフォールバック時の水平移動予測を追加し、`canSide` の `||` 短絡、5 モード設定における旧 ConVar 名 `ai_hunter_no_sign_pounce_range` 互換、スポーン時の標的未初期化を修正しました。速度平滑化では `userid` 単位の追跡とテレポート急変の除外を追加しました。
+- `ai_boomer_3.smx`（3.0.12）：手動フラグ `isInBileState` を廃し、ネイティブの `m_itTimer` 判定に統一して死亡爆発やトレイターの裏切り嘔吐後に生存者が永久除外される不具合を解消しました。`l4d2_boomer_human_vomit` 有効時は旧粒子向けの上向き `-5°` 補正を無効化し、胴体中心を狙い `z_vomit_maxdamagedist` に合わせた掃射範囲と `AnneTarget_GetVictimOrDefault` 連携、安全なタイマー管理、配列初期化、崖判定の起点ゼロ化を修正しました。
+- `ai_charger3.smx`（1.0.1.20）：`state_charging.inc` で `!isOnGround` の早期リターン後に置かれて到達不能だった `m_bFinalBhopAirborne` 設定を修正しました。近接牽制時の壁・落下判定が目標視点基準で 180° 逆向きになっていた問題を Charger の突進方向基準に直し、無効またはダメージ 0 以下の `trigger_hurt` を除外しました。
+- `ai_spitter_3.smx`（3.0.12）・`ai_jockey_2.smx`（2026.12.04）・`infected_control.smx`：`ai_spitter_3` で誰も拘束されていない時の標的選択権を `l4d_target_override` に戻し、拘束判定をリアルタイム化するとともに Charger 運搬中（`m_carryAttacker`）の早撃ちを防止し、人間のトレイター待機にも対応しました。`ai_jockey_2` を共通標的台帳と `versus_coop_mode` 判定に対応させました。`infected_control` から旧 `ai_smoker_new` ライブラリ依存を削除して Smoker のクールダウン中テレポート抑止を復旧し、低圧判定の補助関数と `anne_ai_version.inc` のバージョン境界（`202612`）を同期しました。
+- `extend/anne_team_preset.smx` を追加し管理系プラグインを修正：`anne_team_preset` に同モード内 `[map]` 指定切替、`allcharger`/`hunters`/`alone`/`coop`/`mutation4` の特殊感染者数適用、存在しないマップの拒否、安全なタイマー破棄を実装しました。`sbpp_main.smx` で有効な管理者集合を保持して過去の期限切れレコードによる現役権限の誤削除を防ぎ、クエリバッファ長を修正しました。`l4d2_weapon_spawn_variety.smx` で遅延決定スポナーの後半ラウンドにおける MP5 確率調整スキップと整合不具合を修正しました。

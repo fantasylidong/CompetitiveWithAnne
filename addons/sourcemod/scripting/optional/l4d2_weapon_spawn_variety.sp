@@ -46,7 +46,7 @@ public void OnMapStart()
 
 public void OnEntityCreated(int entity, const char[] classname)
 {
-	if (IsWeaponSpawnerClass(classname))
+	if (entity > 0 && entity < sizeof(g_bManaged) && IsWeaponSpawnerClass(classname))
 	{
 		g_bManaged[entity] = false;
 		g_bPool[entity] = false;
@@ -116,7 +116,7 @@ void OnSpawnerSpawnPostFrame(int ref)
 	int resolved = GetEntProp(entity, Prop_Send, "m_weaponID");
 	int stored;
 
-	if (InSecondHalfOfRound() && g_hSpawnResults.GetValue(key, stored))
+	if (InSecondHalfOfRound() && g_hSpawnResults.GetValue(key, stored) && stored != 0)
 	{
 		// The first half already settled this spot, keep-roll included.
 		if (stored != resolved)
@@ -163,17 +163,35 @@ Action Timer_RollLateMP5(Handle timer)
 			continue;
 
 		int resolved = GetEntProp(entity, Prop_Send, "m_weaponID");
-		if (resolved != WEPID_SMG_MP5)
+		if (resolved == 0)
 			continue;
 
 		GetEntPropVector(entity, Prop_Send, "m_vecOrigin", origin);
 		FormatEx(key, sizeof(key), "%.0f_%.0f_%.0f", origin[0], origin[1], origin[2]);
 
-		// A spot settled as MP5 in the first half stays MP5 in the second half.
-		int stored;
-		if (InSecondHalfOfRound() && g_hSpawnResults.GetValue(key, stored) && stored == WEPID_SMG_MP5)
+		if (resolved != WEPID_SMG_MP5)
 		{
-			g_bMP5Kept[entity] = true;
+			if (!InSecondHalfOfRound())
+			{
+				g_hSpawnResults.SetValue(key, resolved, true);
+			}
+			else
+			{
+				int stored;
+				if (g_hSpawnResults.GetValue(key, stored) && stored != 0 && stored != resolved)
+					ConvertWeaponSpawn(entity, stored);
+			}
+			continue;
+		}
+
+		// A spot settled in the first half stays aligned in the second half.
+		int stored;
+		if (InSecondHalfOfRound() && g_hSpawnResults.GetValue(key, stored) && stored != 0)
+		{
+			if (stored == WEPID_SMG_MP5)
+				g_bMP5Kept[entity] = true;
+			else
+				ConvertWeaponSpawn(entity, stored);
 			continue;
 		}
 

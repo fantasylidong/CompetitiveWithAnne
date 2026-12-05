@@ -146,6 +146,9 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
     * 然后重新走 Path/Direct 连跳, 可能朝错误的 goal 加速
     */
     if (!isOnGround) {
+        if (g_AiChargers[client].m_bBhopBeforeCharge) {
+            g_AiChargers[client].m_bFinalBhopAirborne = true;
+        }
         /*
         * 是否允许进行空中速度方向修正
         * 有时候 Charger 飞到目标背后会导致 visible=false, 但二者之间其实没有障碍, 因此 visible 不是硬条件

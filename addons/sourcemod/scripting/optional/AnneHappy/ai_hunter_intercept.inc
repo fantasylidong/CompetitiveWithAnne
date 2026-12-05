@@ -115,6 +115,77 @@ stock bool HunterIntercept_Solve(const float from[3], const float aim[3], const 
 }
 
 /**
+ * 纯水平起扑（fz = 0）弹道反解：
+ * 平地与缓坡下先以 0° 水平速度求解二维追击时间 t，只要落高落在目标碰撞盒允许窗口
+ * [minHitHeight, maxHitHeight] 内即返回，同时保留移动提前量且绝不抛高弧。
+ */
+stock bool HunterIntercept_SolveFlat(const float from[3], const float aim[3], const float aimVel[3],
+	float k, float power, float up, float gravity, float minHitHeight, float maxHitHeight,
+	float maxT, float outDir[3], float &outT)
+{
+	if (power <= 0.0 || gravity <= 0.0 || k <= 0.0 || maxT <= 0.0)
+		return false;
+
+	float dx = aim[0] - from[0];
+	float dy = aim[1] - from[1];
+	float vx = aimVel[0];
+	float vy = aimVel[1];
+
+	float a = vx * vx + vy * vy - power * power;
+	float b = 2.0 * (dx * vx + dy * vy);
+	float c = dx * dx + dy * dy;
+
+	float bestT = -1.0;
+	if (c <= 1.0)
+	{
+		bestT = 0.01;
+	}
+	else if (FloatAbs(a) < 0.0001)
+	{
+		if (b < -0.0001)
+		{
+			float t = -c / b;
+			if (t > 0.001 && t <= maxT)
+				bestT = t;
+		}
+	}
+	else
+	{
+		float disc = b * b - 4.0 * a * c;
+		if (disc >= 0.0)
+		{
+			float sqrtDisc = SquareRoot(disc);
+			float denom = 2.0 * a;
+			float t1 = (-b - sqrtDisc) / denom;
+			float t2 = (-b + sqrtDisc) / denom;
+			if (t1 > 0.001 && t1 <= maxT && (bestT < 0.0 || t1 < bestT))
+				bestT = t1;
+			if (t2 > 0.001 && t2 <= maxT && (bestT < 0.0 || t2 < bestT))
+				bestT = t2;
+		}
+	}
+
+	if (bestT <= 0.0)
+		return false;
+
+	float relZ = (from[2] - aim[2]) + k * up * bestT - 0.5 * gravity * bestT * bestT;
+	if (relZ < minHitHeight || relZ > maxHitHeight)
+		return false;
+
+	float px = dx + vx * bestT;
+	float py = dy + vy * bestT;
+	float len = SquareRoot(px * px + py * py);
+	if (len <= 0.001)
+		return false;
+
+	outDir[0] = px / len;
+	outDir[1] = py / len;
+	outDir[2] = 0.0;
+	outT = bestT;
+	return true;
+}
+
+/**
  * 读取 DoJump 用的竖直折减系数 k。m_flStamina 不可用时返回 1.0（首扑值）。
  */
 stock float HunterIntercept_GetZScale(int hunter)
