@@ -1667,3 +1667,11 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `ai_charger3.smx`（1.0.1.20）：修复 `state_charging.inc` 中最后一跳离地标记 `m_bFinalBhopAirborne` 位于 `!isOnGround` 提前返回之后的死代码问题；修正近战博弈背后墙体/坠落检测方向反转 180° 的错误，改成沿 Charger 实际冲锋方向检测，并过滤已禁用或非正伤害的 `trigger_hurt`。
 - `ai_spitter_3.smx`（3.0.12）、`ai_jockey_2.smx`（2026.12.04）与 `infected_control.smx`：`ai_spitter_3` 无人被控时交还 `l4d_target_override` 选靶权、控人选择改为实时计算，并将 `m_carryAttacker` 携行冲锋期与真人内鬼控手纳入等待控手逻辑而不提前在半路吐酸；`ai_jockey_2` 接入 `AnneTarget_GetVictimOrDefault` 并适配 `versus_coop_mode` 模式判定；`infected_control` 移除失效的 `ai_smoker_new` 库名守卫使 Smoker 冷却防重传重新生效，同步低压辅助口径，并将 `anne_ai_version.inc` 版本阈值更新到 `202612`。
 - 新增 `extend/anne_team_preset.smx` 并修复扩展与通用插件问题：补全 `anne_team_preset` 同模式指定 `[map]` 切图、`allcharger`/`hunters`/`alone`/`coop`/`mutation4` 特感人数设置、缺失地图拦截与安全定时器生命周期管理；`sbpp_main.smx` 加载有效管理员身份集合以防历史过期记录误删同一玩家的现行管理员权限并修正缓冲区长度；`l4d2_weapon_spawn_variety.smx` 修复延迟决议刷新点在下半场误标记保留而跳过 MP5 降权与上下半场同步的问题。
+
+
+### 2026年12月5日 按观战目标接管生还者 Bot，管理员开局角色互换与换模并入 join
+
+- `join.smx`（1.9.4）：旁观玩家输入 `!join` 时优先接管正在观看的可用生还者 Bot，否则从可用 Bot 中随机选择；其他玩家闲置占用的 Bot、死亡和待踢的 Bot 不参与选择。
+- 生还者模型管理并入 `join.smx` 并移除 `duoren/survivor_chat_select.smx`，同时取消公开选模菜单、角色名与单字母换模指令，以及出生时自动恢复个人换模偏好。
+- 每回合第一名生还者离开起始区域前，管理员可通过 `!c` 打开角色管理菜单，或直接用 `!swapchar` 与符合条件的普通玩家及免疫等级更低的管理员互换角色（选中时二次校验；任一方被控、受击起身、倒地、挂边或等待 `!away` 切换时禁止互换），也可在启用模型选择时通过 `!c`、`!csc` 或管理员菜单更换一、二代生还者外观；换模复用原装备实体并保留弹匣、备弹与原角色编号（`m_survivorCharacter`），互换角色保留被接管角色的模型与编号，防止破坏按角色槽运行的复活与计分逻辑。
+- 按 `userid` 去重管理员入服广播，避免过关换图重复提示，并修正进服前 5 秒内未验证拦截后的状态标记。

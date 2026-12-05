@@ -208,6 +208,142 @@
 	{
 		"en"		"{green}[Join]{default} You are getting up and cannot switch to spectators. No team switch is scheduled."
 	}
+	"Join_NoAvailableSurvivorBot"
+	{
+		"en"		"No living survivor bot is available to take over."
+		"chi"		"当前没有可接管的存活生还者 Bot。"
+		"zho"		"目前沒有可接管的存活倖存者 Bot。"
+		"jp"		"引き継げる生存者 Bot がいません。"
+		"ko"		"조종할 수 있는 살아 있는 생존자 봇이 없습니다."
+		"vi"		"Hiện không có bot sống sót còn sống để tiếp quản."
+	}
+	"Join_SurvivorBotTakeoverFailed"
+	{
+		"en"		"Could not take over that survivor bot."
+		"chi"		"未能接管该生还者 Bot。"
+		"zho"		"未能接管該倖存者 Bot。"
+		"jp"		"その生存者 Bot を引き継げませんでした。"
+		"ko"		"해당 생존자 봇을 조종할 수 없습니다."
+		"vi"		"Không thể tiếp quản bot sống sót đó."
+	}
+	"Join_CharacterAdminTitle"
+	{
+		"en"		"Survivor character management"
+		"chi"		"生还者角色管理"
+		"zho"		"倖存者角色管理"
+		"jp"		"生存者キャラクターの管理"
+		"ko"		"생존자 캐릭터 관리"
+		"vi"		"Quản lý nhân vật sống sót"
+	}
+	"Join_CharacterAdminSwap"
+	{
+		"en"		"Swap characters with a player"
+		"chi"		"与玩家互换角色"
+		"zho"		"與玩家互換角色"
+		"jp"		"プレイヤーとキャラクターを交換"
+		"ko"		"플레이어와 캐릭터 교환"
+		"vi"		"Đổi nhân vật với người chơi"
+	}
+	"Join_SwapCharMenuTitle"
+	{
+		"en"		"Choose a player to swap characters with"
+		"chi"		"选择要互换角色的玩家"
+		"zho"		"選擇要互換角色的玩家"
+		"jp"		"キャラクターを交換する相手を選択"
+		"ko"		"캐릭터를 교환할 플레이어 선택"
+		"vi"		"Chọn người chơi để đổi nhân vật"
+	}
+	"Join_SwapCharTooLate"
+	{
+		"en"		"Character swaps are only available before the first survivor leaves the starting area."
+		"chi"		"只能在本回合首名生还者离开起始区域前互换角色。"
+		"zho"		"只能在本回合首名倖存者離開起始區域前互換角色。"
+		"jp"		"キャラクター交換ができるのは、最初の生存者が開始エリアを出るまでです。"
+		"ko"		"첫 생존자가 시작 구역을 벗어나기 전에만 캐릭터를 교환할 수 있습니다."
+		"vi"		"Chỉ có thể đổi nhân vật trước khi người sống sót đầu tiên rời khu vực bắt đầu."
+	}
+	"Join_SwapCharInvalidState"
+	{
+		"en"		"You can only swap characters as a living survivor who can move freely."
+		"chi"		"只有存活且能自由行动的生还者才能互换角色。"
+		"zho"		"只有存活且能自由行動的倖存者才能互換角色。"
+		"jp"		"キャラクターを交換できるのは、自由に動ける生存者だけです。"
+		"ko"		"살아 있고 자유롭게 움직일 수 있는 생존자만 캐릭터를 교환할 수 있습니다."
+		"vi"		"Chỉ người sống sót còn sống và có thể di chuyển tự do mới được đổi nhân vật."
+	}
+	"Join_SwapCharNoTargets"
+	{
+		"en"		"No eligible survivor to swap characters with."
+		"chi"		"当前没有符合条件的生还者可以互换角色。"
+		"zho"		"目前沒有符合條件的倖存者可以互換角色。"
+		"jp"		"キャラクターを交換できる相手がいません。"
+		"ko"		"캐릭터를 교환할 수 있는 생존자가 없습니다."
+		"vi"		"Không có người sống sót nào đủ điều kiện để đổi nhân vật."
+	}
+	"Join_SwapCharTargetUnavailable"
+	{
+		"en"		"You can no longer swap characters with that player."
+		"chi"		"该玩家现在无法与你互换角色。"
+		"zho"		"該玩家現在無法與你互換角色。"
+		"jp"		"そのプレイヤーとは現在キャラクターを交換できません。"
+		"ko"		"현재 해당 플레이어와 캐릭터를 교환할 수 없습니다."
+		"vi"		"Hiện không thể đổi nhân vật với người chơi đó."
+	}
+	"Join_SwapCharFailed"
+	{
+		"en"		"The character swap could not be completed."
+		"chi"		"未能完成角色互换。"
+		"zho"		"未能完成角色互換。"
+		"jp"		"キャラクターを交換できませんでした。"
+		"ko"		"캐릭터 교환을 완료하지 못했습니다."
+		"vi"		"Không thể hoàn tất việc đổi nhân vật."
+	}
+	"Join_SwapCharDone"
+	{
+		"#format"	"{1:N}"
+		"en"		"You swapped characters with {1}."
+		"chi"		"你已与 {1} 互换角色。"
+		"zho"		"你已與 {1} 互換角色。"
+		"jp"		"{1} とキャラクターを交換しました。"
+		"ko"		"{1}님과 캐릭터를 교환했습니다."
+		"vi"		"Bạn đã đổi nhân vật với {1}."
+	}
+	"Join_ModelChoiceTitle"
+	{
+		"en"		"Choose a survivor model"
+		"chi"		"选择生还者模型"
+		"zho"		"選擇倖存者模型"
+		"jp"		"生存者モデルを選択"
+		"ko"		"생존자 모델 선택"
+		"vi"		"Chọn mẫu nhân vật sống sót"
+	}
+	"Join_ModelTargetTitle"
+	{
+		"en"		"Choose a survivor to change their model"
+		"chi"		"选择要更换模型的生还者"
+		"zho"		"選擇要更換模型的倖存者"
+		"jp"		"モデルを変更する生存者を選択"
+		"ko"		"모델을 변경할 생존자 선택"
+		"vi"		"Chọn người sống sót cần đổi mẫu nhân vật"
+	}
+	"Join_ModelAdminItem"
+	{
+		"en"		"Change a survivor's model"
+		"chi"		"更换生还者模型"
+		"zho"		"更換倖存者模型"
+		"jp"		"生存者モデルを変更"
+		"ko"		"생존자 모델 변경"
+		"vi"		"Đổi mẫu nhân vật sống sót"
+	}
+	"Join_ModelTooLate"
+	{
+		"en"		"Models can only be changed before the first survivor leaves the starting area."
+		"chi"		"只能在本回合首名生还者离开起始区域前更换模型。"
+		"zho"		"只能在本回合首名倖存者離開起始區域前更換模型。"
+		"jp"		"モデルを変更できるのは、最初の生存者が開始エリアを出るまでです。"
+		"ko"		"첫 생존자가 시작 구역을 벗어나기 전에만 모델을 변경할 수 있습니다."
+		"vi"		"Chỉ có thể đổi mẫu trước khi người sống sót đầu tiên rời khu vực bắt đầu."
+	}
 	"Join_SteamAuthPending"
 	{
 		"en"		"{green}[Join]{default} Your SteamID has not been verified by Steam yet. You can only spectate until it is. If it does not clear within a minute, reconnect."

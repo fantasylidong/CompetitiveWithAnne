@@ -15,17 +15,17 @@
 ## 统计
 
 - 当前模式配置引用插件：329 个。
-- 主表已抽取命令/监听入口：454 条。
-- 对抗通用：387 条。
+- 主表已抽取命令/监听入口：461 条。
+- 对抗通用：394 条。
 - Anne 模式专用：67 条。
-- 启用目录存在但当前模式配置未加载的插件命令：70 条。
+- 启用目录存在但当前模式配置未加载的插件命令：30 条。
 - 未找到源码的未加载启用目录插件：16 个。
 - 配置引用但 `addons/sourcemod/plugins/` 启用目录未找到同路径二进制：1 个。
   - `playercommands.smx`；当前仓库里可见的位置是 `addons/sourcemod/plugins/disabled/playercommands.smx`。
 
 ## 对抗通用命令
 
-共 389 条命令/监听入口。
+共 394 条命令/监听入口。
 
 | 插件 | 命令 | 类型 | 权限 | 说明 | 出现模式 |
 | --- | --- | --- | --- | --- | --- |
@@ -105,6 +105,8 @@
 | `extend/hextags.smx` | `sm_toggletags` | 管理员 | ADMFLAG_GENERIC | Toggle the visibility of your tags. | 34 个模式 |
 | `extend/join.smx` | `sm_afk` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_away` | 玩家/控制台 | - | - | 34 个模式 |
+| `extend/join.smx` | `sm_c` | 管理员 | ADMFLAG_GENERIC | 打开角色管理菜单，可在开局互换角色或更换模型 | 34 个模式 |
+| `extend/join.smx` | `sm_csc` | 管理员 | ADMFLAG_GENERIC | 开局为符合目标权限的生还者更换外观 | 启用模型选择时 |
 | `extend/join.smx` | `sm_donate` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_donate_reload` | 管理员 | ADMFLAG_CONFIG | Reload donate amount config | 34 个模式 |
 | `extend/join.smx` | `sm_finish` | 玩家/控制台 | - | - | 34 个模式 |
@@ -112,13 +114,14 @@
 | `extend/join.smx` | `sm_infected` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_ip` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_jg` | 玩家/控制台 | - | - | 34 个模式 |
-| `extend/join.smx` | `sm_join` | 玩家/控制台 | - | - | 34 个模式 |
+| `extend/join.smx` | `sm_join` | 玩家 | - | 优先接管正在观战的可用 Bot，否则从可用 Bot 中随机选择 | 34 个模式 |
 | `extend/join.smx` | `sm_joingame` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_joininfected` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_restartmap` | 管理员 | ADMFLAG_ROOT | restarts map | 34 个模式 |
 | `extend/join.smx` | `sm_s` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_spec` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_survivor` | 玩家/控制台 | - | - | 34 个模式 |
+| `extend/join.smx` | `sm_swapchar` | 管理员 | ADMFLAG_GENERIC | 打开开局角色互换菜单 | 34 个模式 |
 | `extend/join.smx` | `sm_team2` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_team3` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_wanchen` | 玩家/控制台 | - | - | 34 个模式 |
@@ -604,7 +607,7 @@ sm_pwa_clear "#userid"
 
 ## 附录：未被当前模式配置加载的启用目录插件命令
 
-共 70 条命令/监听入口。
+共 30 条命令/监听入口。
 
 | 插件 | 命令 | 类型 | 权限 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -627,24 +630,6 @@ sm_pwa_clear "#userid"
 | `basevotes.smx` | `sm_votemap` | 管理员 | ADMFLAG_VOTE\|ADMFLAG_CHANGEMAP | sm_votemap <mapname> [mapname2] ... [mapname5] |
 | `clientprefs.smx` | `sm_cookies` | 玩家/控制台 | - | sm_cookies <name> [value] |
 | `clientprefs.smx` | `sm_settings` | 玩家/控制台 | - | - |
-| `duoren/survivor_chat_select.smx` | `sm_b` | 玩家/控制台 | - | Changes your survivor character into Bill |
-| `duoren/survivor_chat_select.smx` | `sm_bill` | 玩家/控制台 | - | Changes your survivor character into Bill |
-| `duoren/survivor_chat_select.smx` | `sm_c` | 玩家/控制台 | - | Changes your survivor character into Coach |
-| `duoren/survivor_chat_select.smx` | `sm_coach` | 玩家/控制台 | - | Changes your survivor character into Coach |
-| `duoren/survivor_chat_select.smx` | `sm_csc` | 管理员 | ADMFLAG_GENERIC | Brings up a menu to select a client's character |
-| `duoren/survivor_chat_select.smx` | `sm_csm` | 玩家/控制台 | - | Brings up a menu to select a client's character |
-| `duoren/survivor_chat_select.smx` | `sm_e` | 玩家/控制台 | - | Changes your survivor character into Ellis |
-| `duoren/survivor_chat_select.smx` | `sm_ellis` | 玩家/控制台 | - | Changes your survivor character into Ellis |
-| `duoren/survivor_chat_select.smx` | `sm_f` | 玩家/控制台 | - | Changes your survivor character into Francis |
-| `duoren/survivor_chat_select.smx` | `sm_francis` | 玩家/控制台 | - | Changes your survivor character into Francis |
-| `duoren/survivor_chat_select.smx` | `sm_l` | 玩家/控制台 | - | Changes your survivor character into Louis |
-| `duoren/survivor_chat_select.smx` | `sm_louis` | 玩家/控制台 | - | Changes your survivor character into Louis |
-| `duoren/survivor_chat_select.smx` | `sm_n` | 玩家/控制台 | - | Changes your survivor character into Nick |
-| `duoren/survivor_chat_select.smx` | `sm_nick` | 玩家/控制台 | - | Changes your survivor character into Nick |
-| `duoren/survivor_chat_select.smx` | `sm_r` | 玩家/控制台 | - | Changes your survivor character into Rochelle |
-| `duoren/survivor_chat_select.smx` | `sm_rochelle` | 玩家/控制台 | - | Changes your survivor character into Rochelle |
-| `duoren/survivor_chat_select.smx` | `sm_z` | 玩家/控制台 | - | Changes your survivor character into Zoey |
-| `duoren/survivor_chat_select.smx` | `sm_zoey` | 玩家/控制台 | - | Changes your survivor character into Zoey |
 | `optional/AnneHappy/ai_tank_2.smx` | `sm_checkladder` | 管理员 | ADMFLAG_ROOT | 测试当前地图有多少个梯子 |
 | `optional/AnneHappy/ai_tank_new.smx` | `sm_con` | 管理员 | ADMFLAG_BAN | - |
 | `optional/code_patcher.smx` | `codepatch_list` | 服务器配置 | - | - |

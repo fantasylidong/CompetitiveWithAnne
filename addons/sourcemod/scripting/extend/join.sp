@@ -33,10 +33,10 @@
 #include <infected_control>
 #include <SteamWorks>
 #include <confogl>
+#include <adminmenu>
 
 #define IsValidClient(%1)		(1 <= %1 <= MaxClients && IsClientInGame(%1))
 #define IsValidAliveClient(%1)	(1 <= %1 <= MaxClients && IsClientInGame(%1) && IsPlayerAlive(%1))
-#define GETBOTINTERVAL 3.0
 #define DONATE_CONFIG_FILE "configs/anne_donate.cfg"
 #define DONATE_MAX_OPTIONS 16
 #define DONATE_HINT_INTERVAL 4.0
@@ -47,6 +47,8 @@
 #define TEAM_SPECTATOR 1
 #define TEAM_SURVIVOR_ID 2
 #define TEAM_INFECTED 3
+#define OBS_MODE_IN_EYE 4
+#define OBS_MODE_CHASE 5
 #define ZC_TANK 8
 
 public Plugin myinfo =
@@ -54,7 +56,7 @@ public Plugin myinfo =
 	name = "simple join",
 	author = "东",
 	description = "A plugin designed CompetitiveWithAnne package change player team.",
-	version = "1.9.1",
+	version = "1.9.4",
 	url = "https://github.com/fantasylidong/CompetitiveWithAnne"
 };
 #define AUTOUPDATE_URL_LENGTH 256
@@ -67,7 +69,6 @@ public Plugin myinfo =
 #define INFECTED_CONTROL_PLUGIN "optional/AnneHappy/infected_control.smx"
 
 bool  
-	g_bEnableGetbotCommand[MAXPLAYERS + 1] = { false },
 	g_bUpdateSystemAvailable = false, 
 	g_bGroupSystemAvailable = false,
 	g_bInfectedControlAvailable = false,
@@ -93,6 +94,7 @@ bool
 
 int
 	g_iSteamAuthVerifiedUserId[MAXPLAYERS + 1] = { 0 },
+	g_iAdminJoinAnnouncedUserId[MAXPLAYERS + 1] = { 0 },
 	g_iDonateOptionCount = 0,
 	g_iDonateRemindTicks[MAXPLAYERS + 1] = { 0 };
 
@@ -117,10 +119,12 @@ ConVar
 	hCvarRequireSteamAuth,
 	hCvarSteamAuthTimeout;
 
+#include "join_character_select.inc"
 
 public void OnPluginStart()
 {
 	LoadTranslations("join.phrases");
+	InitSurvivorModelSelection();
 	hCvarEnableInf = CreateConVar("join_enable_inf", "1", "是否可以开启加入特感", _, true, 0.0, true, 1.0);
 	hCvarRequireSteamAuth = CreateConVar("join_require_steam_auth", "1", "SteamID 通过 Steam 验证前禁止加入生还者或特感队伍（只能旁观）", _, true, 0.0, true, 1.0);
 	hCvarSteamAuthTimeout = CreateConVar("join_steam_auth_timeout", "60", "进服多少秒后仍未通过 Steam 验证就踢出并提示重连；0 = 只拦截不踢。服务器自身连不上 Steam 时不踢", _, true, 0.0, true, 600.0);
@@ -147,6 +151,9 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_afk", AFKTurnClientToSpe);
 	RegConsoleCmd("sm_spec", AFKTurnClientToSpe);
 	RegConsoleCmd("sm_s", AFKTurnClientToSpe);
+	RegAdminCmd("sm_swapchar", Command_SwapCharacter, ADMFLAG_GENERIC, "Open the survivor character swap menu");
+	RegConsoleCmd("sm_c", Command_SwapCharacterAlias, "Open the admin survivor character menu");
+	AddCommandListener(Listen_SwapCharacterAlias, "sm_c");
 	RegConsoleCmd("sm_joininfected", TurnClientToInfected);
 	RegConsoleCmd("sm_team3", TurnClientToInfected);
 	RegConsoleCmd("sm_inf", TurnClientToInfected);
@@ -168,7 +175,6 @@ public void OnPluginStart()
 	AddCommandListener(Command_Setinfo1, "chooseteam");
 	RegConsoleCmd("sm_ip", ShowAnneServerIP);
 	RegConsoleCmd("sm_web", ShowAnneServerWeb);
-	//RegConsoleCmd("sm_getbot", GetBot);
 	RegAdminCmd("sm_restartmap", RestartMap, ADMFLAG_ROOT, "restarts map");
 	HookEvent("player_disconnect", PlayerDisconnect_Event, EventHookMode_Pre);
 	HookEvent("player_team", Event_PlayerTeam);
@@ -279,6 +285,11 @@ public void OnLibraryRemoved(const char[] name)
 	{
 		g_bInfectedControlAvailable = false;
 		hCvarTraitorEnable = null;
+	}
+	else if (StrEqual(name, "adminmenu"))
+	{
+		g_ModelAdminMenu = null;
+		g_ModelAdminItem = INVALID_TOPMENUOBJECT;
 	}
 }
 
@@ -473,9 +484,16 @@ public void OnClientPostAdminCheck(int client)
 	if(IsFakeClient(client))
 		return;
 
+	int userId = GetClientUserId(client);
+	if(g_iAdminJoinAnnouncedUserId[client] == userId)
+		return;
+
 	AdminId admin = GetUserAdmin(client);
 	if(admin != INVALID_ADMIN_ID && (GetAdminFlags(admin, Access_Effective) & ~ADMFLAG_KICK) != 0)
+	{
+		g_iAdminJoinAnnouncedUserId[client] = userId;
 		CPrintToChatAll("%t", "Join_AdminJoinedGame", client);
+	}
 }
 
 public Action PlayerDisconnect_Event(Handle event, const char[] name, bool dontBroadcast)
@@ -701,6 +719,7 @@ void NotifySteamAuthBlocked(int client)
 {
 	if(!IsValidClient(client))
 		return;
+	g_bSteamAuthBlockNotified[client] = true;
 	CPrintToChat(client, "%t", "Join_SteamAuthPending");
 }
 
@@ -812,7 +831,6 @@ public void OnClientPutInServer(int client)
 	{
 		//ServerCommand("sm_addbot2");
 		CreateTimer(3.0, Timer_CheckDetay, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
-		g_bEnableGetbotCommand[client] = true;
 	}
 
 	QueueJoinMotd(client);
@@ -853,6 +871,7 @@ public void OnClientDisconnect(int client)
 {
 	if(1 <= client <= MaxClients)
 	{
+		g_iAdminJoinAnnouncedUserId[client] = 0;
 		CancelAwayTimer(client);
 		ResetDonateClientState(client);
 		StopSteamAuthWatch(client);
@@ -936,7 +955,7 @@ void checkbot(){
 
 public Action TurnClientToSurvivors(int client, int args)
 { 
-	if(!IsValidClient(client))
+	if(!IsValidClient(client) || IsFakeClient(client) || IsClientInKickQueue(client))
 		return Plugin_Handled;
 
 	if(CancelAwayTimer(client))
@@ -951,6 +970,19 @@ public Action TurnClientToSurvivors(int client, int args)
 		return Plugin_Handled;
 	}
 
+	if(IsSurvivor(client))
+		return Plugin_Handled;
+
+	if(GetClientTeam(client) == TEAM_SPECTATOR)
+	{
+		int bot = FindSurvivorJoinBot(client);
+		if(bot == 0)
+			CPrintToChat(client, "%t", "Join_NoAvailableSurvivorBot");
+		else if(!TakeOverSurvivorJoinBot(client, bot) && IsValidPlayerInTeam(client, TEAM_SPECTATOR))
+			CPrintToChat(client, "%t", "Join_SurvivorBotTakeoverFailed");
+		return Plugin_Handled;
+	}
+
 	checkbot();
 	if(!IsSuivivorTeamFull())
 	{
@@ -958,6 +990,59 @@ public Action TurnClientToSurvivors(int client, int args)
 		ClientCommand(client, "jointeam survivor");
 	}
 	return Plugin_Handled;
+}
+
+int FindSurvivorJoinBot(int client)
+{
+	int watched;
+	int observerMode = GetEntProp(client, Prop_Send, "m_iObserverMode");
+	if(observerMode == OBS_MODE_IN_EYE || observerMode == OBS_MODE_CHASE)
+		watched = GetEntPropEnt(client, Prop_Send, "m_hObserverTarget");
+
+	int bots[MAXPLAYERS + 1], count, humans;
+	for(int candidate = 1; candidate <= MaxClients; candidate++)
+	{
+		if(!IsSurvivor(candidate))
+			continue;
+		if(!IsFakeClient(candidate))
+			humans++;
+		else if(CanAssignSurvivorBot(client, candidate))
+			bots[count++] = candidate;
+	}
+
+	if(humans >= FindConVar("survivor_limit").IntValue)
+		return 0;
+	if(CanAssignSurvivorBot(client, watched))
+		return watched;
+	return count > 0 ? bots[GetRandomInt(0, count - 1)] : 0;
+}
+
+bool TakeOverSurvivorJoinBot(int client, int bot)
+{
+	int userid = GetClientUserId(client);
+	int botId = GetClientUserId(bot);
+	int previousBot = L4D_GetBotOfIdlePlayer(client);
+	int previousBotId = previousBot > 0 ? GetClientUserId(previousBot) : 0;
+	int observer = GetEntPropEnt(client, Prop_Send, "m_hObserverTarget");
+	int observerRef = observer > 0 ? EntIndexToEntRef(observer) : INVALID_ENT_REFERENCE;
+
+	if(AssignSurvivorBot(client, botId) && ResumeIdleCharacter(client, botId))
+		return true;
+
+	client = GetClientOfUserId(userid);
+	if(!IsValidPlayerInTeam(client, TEAM_SPECTATOR))
+		return false;
+
+	if(previousBotId != botId)
+	{
+		bot = GetClientOfUserId(botId);
+		if(IsSurvivor(bot) && IsFakeClient(bot) && L4D_GetIdlePlayerOfBot(bot) == client)
+			SetEntProp(bot, Prop_Send, "m_humanSpectatorUserID", 0);
+		if(previousBotId > 0)
+			AssignSurvivorBot(client, previousBotId);
+	}
+	SetEntPropEnt(client, Prop_Send, "m_hObserverTarget", EntRefToEntIndex(observerRef));
+	return false;
 }
 
 public Action AFKTurnClientToSpe(int client, int args) 
@@ -991,6 +1076,263 @@ public Action AFKTurnClientToSpe(int client, int args)
 	g_hAwayTimer[client] = CreateTimer(3.0, Timer_MoveClientToSpectator, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 	CPrintToChat(client, "%t", "Join_AwayScheduled");
 	return Plugin_Handled;
+}
+
+public Action Listen_SwapCharacterAlias(int client, const char[] command, int args)
+{
+	// Give authorized swaps priority over other plugins that already use sm_c.
+	return Command_SwapCharacterAlias(client, args);
+}
+
+public Action Command_SwapCharacterAlias(int client, int args)
+{
+	bool canSwap = HasCharacterSwapPermission(client);
+	bool canChangeModel = IsSurvivorModelSelectionEnabled() && CanUseAdminSurvivorModelMenu(client);
+	if(!canSwap || !canChangeModel)
+	{
+		if(canSwap)
+			Command_SwapCharacter(client, args);
+		else if(canChangeModel)
+			Command_AdminSurvivorModelMenu(client, args);
+		else
+			return Plugin_Continue;
+		return Plugin_Stop;
+	}
+
+	Menu menu = new Menu(CharacterAdminMenuHandler);
+	menu.SetTitle("%T", "Join_CharacterAdminTitle", client);
+	char label[96];
+	FormatEx(label, sizeof(label), "%T", "Join_CharacterAdminSwap", client);
+	menu.AddItem("swap", label);
+	FormatEx(label, sizeof(label), "%T", "Join_ModelAdminItem", client);
+	menu.AddItem("model", label);
+	menu.Display(client, 20);
+	return Plugin_Stop;
+}
+
+int CharacterAdminMenuHandler(Menu menu, MenuAction action, int client, int item)
+{
+	if(action == MenuAction_End)
+		delete menu;
+	else if(action == MenuAction_Select)
+	{
+		char choice[8];
+		if(menu.GetItem(item, choice, sizeof(choice)))
+		{
+			if(StrEqual(choice, "swap"))
+				Command_SwapCharacter(client, 0);
+			else
+				Command_AdminSurvivorModelMenu(client, 0);
+		}
+	}
+	return 0;
+}
+
+public Action Command_SwapCharacter(int client, int args)
+{
+	if(!CheckCharacterSwapAccess(client))
+		return Plugin_Handled;
+
+	Menu menu = new Menu(CharacterSwapMenuHandler);
+	menu.SetTitle("%T", "Join_SwapCharMenuTitle", client);
+	char userid[12], name[MAX_NAME_LENGTH];
+	for(int target = 1; target <= MaxClients; target++)
+	{
+		if(!CanTargetCharacterSwap(client, target))
+			continue;
+
+		IntToString(GetClientUserId(target), userid, sizeof(userid));
+		GetClientName(target, name, sizeof(name));
+		menu.AddItem(userid, name);
+	}
+
+	if(menu.ItemCount == 0)
+	{
+		delete menu;
+		CPrintToChat(client, "%t", "Join_SwapCharNoTargets");
+	}
+	else
+		menu.Display(client, 20);
+
+	return Plugin_Handled;
+}
+
+public int CharacterSwapMenuHandler(Menu menu, MenuAction action, int client, int item)
+{
+	if(action == MenuAction_End)
+		delete menu;
+	else if(action == MenuAction_Select && CheckCharacterSwapAccess(client))
+	{
+		char userid[12];
+		if(!menu.GetItem(item, userid, sizeof(userid)))
+			return 0;
+		int target = GetClientOfUserId(StringToInt(userid));
+		if(!CanTargetCharacterSwap(client, target))
+		{
+			CPrintToChat(client, "%t", "Join_SwapCharTargetUnavailable");
+			return 0;
+		}
+
+		bool swapped = SwapSurvivorCharacters(client, target);
+		if(swapped)
+		{
+			LogAction(client, target, "\"%L\" swapped survivor characters with \"%L\"", client, target);
+			CPrintToChat(client, "%t", "Join_SwapCharDone", target);
+			CPrintToChat(target, "%t", "Join_SwapCharDone", client);
+		}
+		else if(IsValidClient(client))
+			CPrintToChat(client, "%t", "Join_SwapCharFailed");
+	}
+	return 0;
+}
+
+bool HasCharacterSwapPermission(int client)
+{
+	return IsValidClient(client) && !IsFakeClient(client) && GetUserAdmin(client) != INVALID_ADMIN_ID
+		&& CheckCommandAccess(client, "sm_swapchar", ADMFLAG_GENERIC);
+}
+
+bool CheckCharacterSwapAccess(int client)
+{
+	if(!HasCharacterSwapPermission(client))
+		return false;
+
+	if(L4D_HasAnySurvivorLeftSafeArea())
+	{
+		CPrintToChat(client, "%t", "Join_SwapCharTooLate");
+		return false;
+	}
+
+	if(!CanSwapCharacter(client))
+	{
+		CPrintToChat(client, "%t", "Join_SwapCharInvalidState");
+		return false;
+	}
+	return true;
+}
+
+bool CanTargetCharacterSwap(int client, int target)
+{
+	if(client == target || !CanSwapCharacter(target))
+		return false;
+
+	return CanTargetSurvivorCharacter(client, target);
+}
+
+bool CanTargetSurvivorCharacter(int client, int target)
+{
+	AdminId admin = GetUserAdmin(client);
+	AdminId other = GetUserAdmin(target);
+	return other == INVALID_ADMIN_ID
+		|| (admin != INVALID_ADMIN_ID && admin.ImmunityLevel > other.ImmunityLevel && admin.CanTarget(other));
+}
+
+bool CanSwapCharacter(int client)
+{
+	return CanChangeSurvivorState(client) && !IsFakeClient(client);
+}
+
+bool CanChangeSurvivorState(int client)
+{
+	return IsSurvivor(client) && IsPlayerAlive(client) && !IsClientInKickQueue(client)
+		&& g_hAwayTimer[client] == null && !IsSteamAuthBlocked(client)
+		&& !L4D_IsPlayerIncapacitated(client) && !L4D_IsPlayerHangingFromLedge(client)
+		&& !IsPinned(client) && !IsGettingUp(client);
+}
+
+bool SwapSurvivorCharacters(int client, int target)
+{
+	int clientBotId = IdleCharacterForSwap(client);
+	if(clientBotId == 0)
+		return false;
+
+	int targetBotId = IdleCharacterForSwap(target);
+	if(AssignSurvivorBot(client, targetBotId, target)
+		&& AssignSurvivorBot(target, clientBotId, client)
+		&& ResumeIdleCharacter(target, clientBotId))
+	{
+		if(ResumeIdleCharacter(client, targetBotId) && IsSurvivor(target))
+			return true;
+
+		// Put the initiating player's original character back under bot control for rollback.
+		clientBotId = IdleCharacterForSwap(target);
+	}
+
+	if(AssignSurvivorBot(client, clientBotId, target))
+		ResumeIdleCharacter(client, clientBotId);
+	if(AssignSurvivorBot(target, targetBotId, client))
+		ResumeIdleCharacter(target, targetBotId);
+	return false;
+}
+
+int IdleCharacterForSwap(int client)
+{
+	if(!CanSwapCharacter(client))
+		return 0;
+
+	int character = GetEntProp(client, Prop_Send, "m_survivorCharacter");
+	char model[PLATFORM_MAX_PATH];
+	GetClientModel(client, model, sizeof(model));
+
+	L4D_GoAwayFromKeyboard(client);
+	int bot = IsValidClient(client) ? L4D_GetBotOfIdlePlayer(client) : -1;
+	if(bot <= 0 || IsClientInKickQueue(bot))
+		return 0;
+
+	RestoreSurvivorSwapIdentity(bot, character, model);
+	return GetClientUserId(bot);
+}
+
+bool CanAssignSurvivorBot(int client, int bot, int other = 0)
+{
+	if(!IsSurvivor(bot) || !IsFakeClient(bot) || !IsPlayerAlive(bot)
+		|| GetClientHealth(bot) < 1 || IsClientInKickQueue(bot)
+		|| !HasEntProp(bot, Prop_Send, "m_humanSpectatorUserID"))
+		return false;
+
+	int owner = L4D_GetIdlePlayerOfBot(bot);
+	return owner <= 0 || owner == client || owner == other;
+}
+
+bool AssignSurvivorBot(int client, int botId, int other = 0)
+{
+	int bot = GetClientOfUserId(botId);
+	if(!IsValidPlayerInTeam(client, TEAM_SPECTATOR) || !CanAssignSurvivorBot(client, bot, other))
+		return false;
+
+	if(L4D_GetIdlePlayerOfBot(bot) != client)
+	{
+		// TakeOverBot should see only the intended bot assigned to this player.
+		ReleaseSurvivorBotOwnership(client);
+		SetEntProp(bot, Prop_Send, "m_humanSpectatorUserID", 0);
+		L4D_SetHumanSpec(bot, client);
+		if(L4D_GetIdlePlayerOfBot(bot) != client)
+			return false;
+	}
+
+	SetEntPropEnt(client, Prop_Send, "m_hObserverTarget", bot);
+	return true;
+}
+
+bool ResumeIdleCharacter(int client, int botId)
+{
+	if(!IsValidPlayerInTeam(client, TEAM_SPECTATOR))
+		return false;
+
+	int bot = L4D_GetBotOfIdlePlayer(client);
+	if(bot <= 0 || GetClientUserId(bot) != botId || IsClientInKickQueue(bot))
+		return false;
+
+	int character = GetEntProp(bot, Prop_Send, "m_survivorCharacter");
+	char model[PLATFORM_MAX_PATH];
+	GetClientModel(bot, model, sizeof(model));
+
+	L4D_TakeOverBot(client);
+	if(!IsSurvivor(client) || !IsPlayerAlive(client))
+		return false;
+
+	RestoreSurvivorSwapIdentity(client, character, model);
+	return true;
 }
 
 void MoveClientToSpectator(int client, bool forcedTeamCleanup = false, bool preserveControlledInfected = false)
@@ -1877,89 +2219,6 @@ stock void UrlEncode(const char[] input, char[] output, int maxlen)
 	}
 	output[written] = '\0';
 }
-
-public Action GetBot(int client, int args) 
-{
-	if(!IsValidClient(client))
-		return Plugin_Handled;
-	if(!g_bEnableGetbotCommand[client]){
-		CPrintToChat(client, "%t", "Join_UseCommandsTooFast");
-	}
-	else if(IsSuivivorTeamFull()){
-		CPrintToChat(client, "%t", "Join_SurvivorTeamFullNoOther");
-	}else{
-		DrawSwitchCharacterMenu(client);
-		g_bEnableGetbotCommand[client] = false;
-		CreateTimer(GETBOTINTERVAL, ReEnableGetbotCommand, client);
-	}
-	return Plugin_Handled;
-}
-
-public Action ReEnableGetbotCommand(Handle timer, int client)
-{
-	g_bEnableGetbotCommand[client] = true;
-	return Plugin_Stop;
-}
-
-public void DrawSwitchCharacterMenu(int client)
-{
-	Menu menu = new Menu(SwitchCharacterMenuHandler);
-	menu.SetTitle("请选择喜欢的人物：");
-	// 添加 Bot 到菜单中
-	int menuindex = 0;
-	for (int bot = 1; bot <= MaxClients; bot++)
-	{
-		if (IsClientInGame(bot))
-		{
-			char botid[32], botname[32], menuitem[8];
-			GetClientName(bot, botname, sizeof(botname));
-			GetClientAuthId(bot, AuthId_Steam2, botid, sizeof(botid));
-			if (strcmp(botid, "BOT") == 0 && GetClientTeam(bot) == 2)
-			{
-				GetClientName(bot, botname, sizeof(botname));
-				IntToString(menuindex, menuitem, sizeof(menuitem));
-				menu.AddItem(menuitem, botname);
-				menuindex++;
-			}
-		}
-	}
-	menu.ExitButton = true;
-	menu.Display(client, 20);
-}
-
-public int SwitchCharacterMenuHandler(Menu menu, MenuAction action, int param1, int param2)
-{
-	if (action == MenuAction_Select)
-	{
-		char botname[32];
-		GetMenuItem(menu, param2, botname, sizeof(botname), _, botname, sizeof(botname));
-		ChangeClientTeam(param1, 1);
-		ClientCommand(param1, "jointeam survivor %s", botname);
-		//DataPack  dp;
-		//dp.WriteCell(param1);
-		//dp.WriteString(botname);
-		//CreateTimer(1.0, ChangeTeam, dp);
-	}
-	else if (action == MenuAction_Cancel)
-	{
-		delete menu;
-	}
-	else if (action == MenuAction_End)
-	{
-		delete menu;
-	}
-	return 0;
-}
-/*
-public Action ChangeTeam(Handle timer, DataPack  dp){
-	dp.Reset();
-	char botname[32];
-	int client = dp.ReadCell();
-	dp.ReadString(botname, 32);
-	ClientCommand(client, "jointeam survivor %s", botname);
-	return Plugin_Continue;
-}
-*/
 
 //判断特感是否已经满人
 stock bool IsInfectTeamFull() 
