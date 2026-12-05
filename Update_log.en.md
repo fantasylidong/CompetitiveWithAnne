@@ -1068,3 +1068,8 @@
 ### December 4, 2026 — Fixed Hunters still pouncing high on flat ground at close range
 
 - `ai_hunter_2.smx` (2026-12-04): the December 2 fix only limited the lunge direction the plugin writes and ignored the extra `z_lunge_up` the engine adds on launch. On the test server, a direction written about 11° upward on flat ground at close range actually launched at around 23°. Unless the target is more than 48 units above the Hunter, the trajectory solver now only allows level or downward lunges and falls back to the original flat pounce when it would need to aim upward. In the same test, flat-ground lunges launching at 18° or more dropped from 7 of 106 to 1 of 125, matching the original flat pounce. Hunters can still aim upward at targets above them, capped by `ai_hunter_vertical_angle`.
+
+
+### December 4, 2026 — Made slot voter resident globally and improved console support
+
+- `slots_vote.smx` (1.1): moved out of `optional/` to the root plugins directory and loaded globally from `cfg/sharedplugins.cfg`, removing duplicate loads across 12 mode configs; added strict decimal integer validation (rejecting mixed non-digit or overflowing inputs), server console / RCON (`client == 0`) usage and status output, lazy re-lookup of `sv_maxplayers` / `sv_visiblemaxplayers`, and a null-safe `survivor_limit` fallback outside match modes.

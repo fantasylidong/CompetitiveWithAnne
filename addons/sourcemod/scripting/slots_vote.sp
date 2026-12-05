@@ -19,7 +19,7 @@ public Plugin myinfo =
 	name        = "Slots?! Voter",
 	description = "Slots Voter",
 	author      = "Sir",
-	version     = "1.0",
+	version     = "1.1",
 	url         = "https://github.com/SirPlease/L4D2-Competitive-Rework/"
 };
 
@@ -39,41 +39,77 @@ public void OnPluginStart()
 
 Action SlotsRequest(int client, int args)
 {
+	int iMaxSlots = GetAllowedMaxSlots();
 
 	if (args == 1)
 	{
 		char sSlots[64];
 		GetCmdArg(1, sSlots, sizeof(sSlots));
-		int Int = StringToInt(sSlots);
-		bool bAdmin = client == 0 || CheckCommandAccess(client, "", ADMFLAG_GENERIC);
-		int iMaxSlots = GetAllowedMaxSlots();
+		TrimString(sSlots);
 
-		if (Int < 1)
+		int Int = 0;
+		bool bValidInt = ParseStrictSlotInt(sSlots, Int);
+		bool bAdmin = client == 0 || CheckCommandAccess(client, "", ADMFLAG_GENERIC);
+
+		if (!bValidInt || Int < 1)
 		{
-			CPrintToChat(client, "%t %t", "Tag", "InvalidSlots", iMaxSlots);
+			if (client == 0)
+			{
+				PrintToServer("[Slots] Invalid slots '%s': must be an integer between 1 and %d.", sSlots, iMaxSlots);
+			}
+			else
+			{
+				CPrintToChat(client, "%t %t", "Tag", "InvalidSlots", iMaxSlots);
+			}
 		}
 		else if (Int > iMaxSlots)
 		{
-			CPrintToChat(client, "%t %t", "Tag", "LimitSlotsAbove", iMaxSlots, MaxSlots);
+			if (client == 0)
+			{
+				PrintToServer("[Slots] Invalid slots %d: exceeds max %d (slots_max_slots=%d, hard_cap=%d).", Int, iMaxSlots, MaxSlots, SLOT_HARD_MAX);
+			}
+			else
+			{
+				CPrintToChat(client, "%t %t", "Tag", "LimitSlotsAbove", iMaxSlots, MaxSlots);
+			}
 		}
 		else if (bAdmin)
 		{
 			char sName[MAX_NAME_LENGTH];
-			if(client == 0)
-				sName="远程管理员";
+			if (client == 0)
+			{
+				strcopy(sName, sizeof(sName), "远程管理员");
+			}
 			else
+			{
 				GetClientName(client, sName, sizeof(sName));
+			}
+
+			bool bApplied = ApplySlots(Int);
 			CPrintToChatAll("%t %t", "Tag", "LimitedSlotsTo", sName, Int);
-			ApplySlots(Int);
+			if (client == 0)
+			{
+				if (bApplied)
+				{
+					PrintToServer("[Slots] Slots set to %d (max=%d).", Int, iMaxSlots);
+				}
+				else
+				{
+					PrintToServer("[Slots] Warning: sv_maxplayers/sv_visiblemaxplayers unavailable; requested slots=%d.", Int);
+				}
+			}
 		}
-		else{
-			if(Int < NonAdminMinSlots)
+		else
+		{
+			if (Int < NonAdminMinSlots)
 			{
 				CPrintToChat(client, "%t %t", "Tag", "SlotsVote_AdminOnlyBelowMinimumSlots", NonAdminMinSlots);
 			}
 			else
 			{
-				if (Int < GetConVarInt(FindConVar("survivor_limit")))
+				ConVar hSurvivorLimit = FindConVar("survivor_limit");
+				int iSurvivorLimit = hSurvivorLimit != null ? hSurvivorLimit.IntValue : 4;
+				if (Int < iSurvivorLimit)
 				{
 					CPrintToChat(client, "%t %t", "Tag", "RequiredPlayers");
 				}
@@ -84,11 +120,17 @@ Action SlotsRequest(int client, int args)
 				}
 			}
 		}
-		
 	}
 	else
 	{
-		CPrintToChat(client, "%t %t", "Tag", "SlotsUsage");
+		if (client == 0)
+		{
+			PrintToServer("[Slots] Usage: sm_slots <1-%d>", iMaxSlots);
+		}
+		else
+		{
+			CPrintToChat(client, "%t %t", "Tag", "SlotsUsage");
+		}
 	}
 	return Plugin_Handled;
 }
@@ -186,11 +228,62 @@ int GetAllowedMaxSlots()
 	return MaxSlots < SLOT_HARD_MAX ? MaxSlots : SLOT_HARD_MAX;
 }
 
-void ApplySlots(int slots)
+bool ParseStrictSlotInt(const char[] sValue, int &iOut)
 {
+	int iLen = strlen(sValue);
+	if (iLen <= 0)
+	{
+		return false;
+	}
+
+	int iStart = 0;
+	if (sValue[0] == '-' || sValue[0] == '+')
+	{
+		if (iLen == 1)
+		{
+			return false;
+		}
+		iStart = 1;
+	}
+
+	for (int i = iStart; i < iLen; i++)
+	{
+		if (sValue[i] < '0' || sValue[i] > '9')
+		{
+			return false;
+		}
+	}
+
+	int iParsed = 0;
+	if (StringToIntEx(sValue, iParsed, 10) != iLen)
+	{
+		return false;
+	}
+
+	iOut = iParsed;
+	return true;
+}
+
+bool ApplySlots(int slots)
+{
+	if (hSvMaxPlayers == null)
+		hSvMaxPlayers = FindConVar("sv_maxplayers");
+
+	if (hVisibleMaxPlayers == null)
+		hVisibleMaxPlayers = FindConVar("sv_visiblemaxplayers");
+
+	bool bApplied = false;
 	if (hSvMaxPlayers != null)
+	{
 		hSvMaxPlayers.IntValue = slots;
+		bApplied = true;
+	}
 
 	if (hVisibleMaxPlayers != null)
+	{
 		hVisibleMaxPlayers.IntValue = slots;
+		bApplied = true;
+	}
+
+	return bApplied;
 }

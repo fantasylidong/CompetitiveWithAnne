@@ -395,7 +395,6 @@
 | `optional/readyup.smx` | `sm_show` | 玩家/控制台 | - | Shows a hidden ready-up panel | 34 个模式 |
 | `optional/readyup.smx` | `sm_toggleready` | 玩家/控制台 | - | Toggle your ready status | 34 个模式 |
 | `optional/readyup.smx` | `sm_unready` | 玩家/控制台 | - | Mark yourself as not ready if you have set yourself as ready | 34 个模式 |
-| `optional/slots_vote.smx` | `sm_slots` | 玩家/控制台 | - | - | 33 个模式 |
 | `optional/spechud.smx` | `finale_tank_default` | 服务器配置 | - | - | 32 个模式 |
 | `optional/spechud.smx` | `sm_spechud` | 玩家/控制台 | - | - | 32 个模式 |
 | `optional/spechud.smx` | `sm_tankhud` | 玩家/控制台 | - | - | 32 个模式 |
@@ -419,6 +418,7 @@
 | `playercommands.smx` | `sm_rename` | 管理员 | ADMFLAG_SLAY | sm_rename <#userid\|name> | 34 个模式 |
 | `playercommands.smx` | `sm_slap` | 管理员 | ADMFLAG_SLAY | sm_slap <#userid\|name> [damage] | 34 个模式 |
 | `playercommands.smx` | `sm_slay` | 管理员 | ADMFLAG_SLAY | sm_slay <#userid\|name> | 34 个模式 |
+| `slots_vote.smx` | `sm_slots` | 玩家/控制台 | - | 投票或管理员/控制台调整房间最大人数上限（sm_slots <1-31>） | 34 个模式 |
 
 ## Anne 模式专用命令
 
