@@ -26,7 +26,7 @@ public Plugin myinfo =
     name        = "Ai Hunter 2.0 (fixed)",
     author      = "夜羽真白, patch by ChatGPT",
     description = "Ai Hunter 增强（修正若干编译/运行问题与健壮性）",
-    version     = "2026-12-04.1",
+    version     = "2026-12-05",
     url         = "https://steamcommunity.com/id/saku_ra/"
 };
 
@@ -541,10 +541,6 @@ public void hunterOnPounce(int hunter)
             PrintToConsoleAll("[Ai-Hunter] 最终侧飞角度: %d°", angle);
         #endif
     }
-    else
-    {
-        limitLungeVerticality(lungeEntity);
-    }
 }
 
 // ===== 射线过滤：不穿透自己/玩家/部分实体 =====
@@ -874,12 +870,17 @@ void getNoSightPounceRange()
     char cvarStr[64];
     cvarStr[0] = '\0';
 
+    // IsNullString 只认 NULL_STRING，本地空串必须看首字符，否则空的旧名会覆盖正名
     if (g_hNoSightPounceRangeLegacy != null)
         g_hNoSightPounceRangeLegacy.GetString(cvarStr, sizeof(cvarStr));
-    if (IsNullString(cvarStr))
+    TrimString(cvarStr);
+    if (cvarStr[0] == '\0')
+    {
         g_hNoSightPounceRange.GetString(cvarStr, sizeof(cvarStr));
+        TrimString(cvarStr);
+    }
 
-    if (IsNullString(cvarStr))
+    if (cvarStr[0] == '\0')
     {
         noSightPounceRange  = 300.0;
         noSightPounceHeight = 250.0;
