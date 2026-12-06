@@ -1095,3 +1095,7 @@
 ### 2026년 12월 5일 Hunter 시야 밖 덮치기 범위 무효화 및 고공 덮치기 평탄화 수정
 
 - `ai_hunter_2.smx`(2026-12-05): 12-04의 옛 이름 `ai_hunter_no_sign_pounce_range` 호환 처리가 빈 문자열 판정에 `IsNullString`을 사용해 항상 빈 옛 이름 값을 읽으면서 `ai_hunter_no_sight_pounce_range`(각 모드 `800,0`)가 무효화되고 시야 밖에서도 거리 제한 없이 덮치던 문제를 수정했습니다. 또한 12-04에서 측면 덮치기가 아닌 경우에 추가한 `ai_hunter_vertical_angle` 앙각 제한을 되돌려, 높이 차가 `ai_hunter_high_pounce`를 넘는 목표와 근거리 직선 덮치기에서 다시 기본 덮치기 방향을 사용하도록 하여 Hunter가 높은 곳의 목표에 닿지 못하던 문제를 수정했습니다.
+
+### 2026년 12월 6일 Hunter 덮치기 초속을 엔진 기본 z_lunge_power로 되돌림
+
+- `ai_hunter_2.smx`(2026-12-06): 12-04에 도입한 `hunter_pounce_air_speed`(700–900) 기반 덮치기 속도 계산을 되돌리고, 엔진 `CLunge::ActivateAbility`가 실제로 사용하는 `z_lunge_power`(기본 600)로 탄도 역산·이동 예측 및 `m_queuedLunge` 기록을 다시 통일해 전 난이도에서 Hunter 비행 속도가 과도하게 빨라지던 문제를 수정했습니다.

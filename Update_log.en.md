@@ -1095,3 +1095,7 @@
 ### December 5, 2026 — Fixed Hunter no-sight pounce range and flattened high pounces
 
 - `ai_hunter_2.smx` (2026-12-05): fixed the 12-04 legacy-name support for `ai_hunter_no_sign_pounce_range`, which checked for an empty string with `IsNullString` and therefore always read the empty legacy value, disabling `ai_hunter_no_sight_pounce_range` (`800,0` in each mode) and letting Hunters pounce without sight at any distance; reverted the `ai_hunter_vertical_angle` pitch clamp that 12-04 added to non-side pounces, so targets more than `ai_hunter_high_pounce` above or below and close-range straight pounces use the native pounce direction again and Hunters can reach elevated targets.
+
+### December 6, 2026 — Reverted Hunter lunge speed to native z_lunge_power
+
+- `ai_hunter_2.smx` (2026-12-06): reverted the 12-04 change that scaled `m_queuedLunge` by `hunter_pounce_air_speed` (700–900) and switched trajectory solving, lead prediction, and lunge launch scaling back to `z_lunge_power` (default 600), matching `CLunge::ActivateAbility` in the engine and fixing unexpectedly fast Hunter pounces across all difficulty tiers.

@@ -1679,3 +1679,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月5日 修复 Hunter 无视野起扑范围失效与高扑被压平
 
 - `ai_hunter_2.smx`（2026-12-05）：修复 12-04 兼容旧名 `ai_hunter_no_sign_pounce_range` 时用 `IsNullString` 判断空字符串导致永远读取空的旧名、`ai_hunter_no_sight_pounce_range`（各模式 `800,0`）失效并使无视野起扑不限距离的问题；撤销 12-04 新增的非侧飞起扑 `ai_hunter_vertical_angle` 仰角限制，恢复高差超过 `ai_hunter_high_pounce` 的目标与近距直扑使用原生起扑方向，修复 Hunter 扑不上高处目标的问题。
+
+### 2026年12月6日 回退 Hunter 飞扑初速至引擎原生 z_lunge_power
+
+- `ai_hunter_2.smx`（2026-12-06）：回退 12-04 将起扑初速改为读取 `hunter_pounce_air_speed`（700–900）的改动，重新统一使用引擎 `CLunge::ActivateAbility` 实际采用的 `z_lunge_power`（默认 600）计算弹道反解、提前量并写入 `m_queuedLunge`，修复全难度下 Hunter 飞扑速度异常加快的问题。

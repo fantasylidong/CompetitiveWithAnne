@@ -26,7 +26,7 @@ public Plugin myinfo =
     name        = "Ai Hunter 2.0 (fixed)",
     author      = "夜羽真白, patch by ChatGPT",
     description = "Ai Hunter 增强（修正若干编译/运行问题与健壮性）",
-    version     = "2026-12-05",
+    version     = "2026-12-06",
     url         = "https://steamcommunity.com/id/saku_ra/"
 };
 
@@ -79,7 +79,6 @@ ConVar
     g_hPounceGiveUpRange,
     g_hPounceSilenceRange,
     g_hCommitAttackRange,
-    g_hPounceAirSpeed,
     g_hLungePower,
     g_hLungeUp,
     g_hGravity,
@@ -123,10 +122,10 @@ static void CvarRestoreSafe(ConVar c)
 }
 static float getHunterLungeSpeed()
 {
-    float airSpeed = CvarFloat(g_hPounceAirSpeed, 0.0);
-    if (airSpeed > 0.0)
-        return airSpeed;
-    return CvarFloat(g_hLungePower, 600.0);
+    // 引擎 CLunge::ActivateAbility 仅使用 z_lunge_power（默认 600）；
+    // hunter_pounce_air_speed 在 server_srv.so 中未被读取，不可用于缩放 m_queuedLunge。
+    float power = CvarFloat(g_hLungePower, 600.0);
+    return (power > 0.0) ? power : 600.0;
 }
 
 // ===== 生命周期 =====
@@ -186,7 +185,6 @@ public void OnPluginStart()
     g_hPounceGiveUpRange   = FindConVar("hunter_leap_away_give_up_range");
     g_hPounceSilenceRange  = FindConVar("z_pounce_silence_range");
     g_hCommitAttackRange   = FindConVar("hunter_committed_attack_range");
-    g_hPounceAirSpeed      = FindConVar("hunter_pounce_air_speed");
     g_hLungePower          = FindConVar("z_lunge_power");
     g_hLungeUp             = FindConVar("z_lunge_up");
     g_hGravity             = FindConVar("sv_gravity");

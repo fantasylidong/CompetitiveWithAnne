@@ -1095,3 +1095,7 @@
 ### 2026年12月5日 Hunter の視界外飛びかかり範囲の無効化と高所への飛びかかりの平坦化を修正
 
 - `ai_hunter_2.smx`（2026-12-05）：12-04 の旧名 `ai_hunter_no_sign_pounce_range` 互換処理が空文字列の判定に `IsNullString` を使っていたため常に空の旧名を読み込み、`ai_hunter_no_sight_pounce_range`（各モード `800,0`）が無効になって視界外でも距離無制限で飛びかかる問題を修正しました。また 12-04 で横跳び以外の飛びかかりに追加した `ai_hunter_vertical_angle` の仰角制限を取り消し、高低差が `ai_hunter_high_pounce` を超える目標や近距離の直線飛びかかりでネイティブの方向を使うよう戻し、Hunter が高所の目標に届かない問題を修正しました。
+
+### 2026年12月6日 Hunter の飛びかかり初速をエンジン標準の z_lunge_power に戻す
+
+- `ai_hunter_2.smx`（2026-12-06）：12-04 で導入した `hunter_pounce_air_speed`（700–900）基準の飛びかかり速度計算を取り消し、エンジンの `CLunge::ActivateAbility` が実際に使用する `z_lunge_power`（既定 600）で弾道逆算・移動予測・`m_queuedLunge` 書き込みを行うよう戻しました。全難易度で Hunter の飛行速度が異常に速くなっていた問題を修正します。
