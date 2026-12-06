@@ -29,6 +29,11 @@ def git(commit: str, path: str) -> str:
     return subprocess.check_output(['git', 'show', commit + ':' + path], cwd=ROOT).decode('utf-8-sig')
 
 
+def ensure_reachable(commit: str) -> None:
+    if subprocess.run(['git', 'merge-base', '--is-ancestor', commit, 'HEAD'], cwd=ROOT).returncode != 0:
+        raise FreezeError(f'Pinned commit {commit} is not an ancestor of HEAD')
+
+
 def function_span(source: str, name: str) -> tuple[int, int]:
     tokens = lex(source)
     for i, token in enumerate(tokens):
@@ -227,6 +232,8 @@ def generate(check=False):
     outputs = {}
     manifest = {'schema': 1, 'profiles': {}}
     for profile, data in spec['profiles'].items():
+        if data['commit']:
+            ensure_reachable(data['commit'])
         dest = DEST / profile
         record = {k: data[k] for k in ('commit', 'basis', 'versions', 'compatibility_plugins', 'load_order', 'adaptations')}
         record['plugins'] = []

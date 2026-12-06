@@ -1792,7 +1792,7 @@
       "adaptations": []
     },
     "22-11": {
-      "commit": "3c89805957b3717e571ee25717cdc9282a1d77d8",
+      "commit": "f155da70f53e549fe56d7fd200476f5a2e650bf2",
       "basis": "既有刷特归档SMX匹配区间内的配置/源码快照",
       "versions": [
         "Anne22-11.cfg"

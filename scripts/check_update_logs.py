@@ -36,8 +36,13 @@ TRIGGER_PATHS = (
 )
 
 
+IGNORED_PATHS = {
+    "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/manifest.json",
+}
+
+
 def is_trigger_path(rel_path: str) -> bool:
-    if rel_path.lower().endswith(".md"):
+    if rel_path.lower().endswith(".md") or rel_path in IGNORED_PATHS:
         return False
     return any(
         rel_path == entry if not entry.endswith("/") else rel_path.startswith(entry)
