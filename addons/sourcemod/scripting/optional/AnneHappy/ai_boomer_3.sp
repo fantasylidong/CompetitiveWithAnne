@@ -19,10 +19,12 @@
 #define FALL_DETECT_HEIGHT 120.0
 #define COMMAND_INTERVAL 1.0
 #define PLAYER_HEIGHT 72.0
-#define TURN_ANGLE_DIVIDE 3.0
-// 平滑转身：对准判定容差与单个目标最多占用的帧数（转不到就换下一个）
+// 平滑转身：对准判定容差、单个目标最长转向时间与对准后最长停留时间（秒，独立于服务器 tickrate）
 #define SPRAY_ALIGN_TOLERANCE 2.0
-#define SPRAY_TURN_MAX_FRAMES 40
+#define SPRAY_TURN_MAX_TIME 1.2
+#define SPRAY_DWELL_HUMAN_TIME 0.10
+#define SPRAY_DWELL_PARTICLE_TIME 0.35
+#define SHOVE_SUPPRESS_TIME 1.5
 // 排序键偏移：普通目标整体后移一圈，倒地 / 被控目标恒排在前面
 #define SPRAY_HELPLESS_SORT_OFFSET 360.0
 // 被挡住的倒地 / 被控目标再后移一圈：先扫能直接喷到的人，最后再试这些人
@@ -41,7 +43,7 @@ public Plugin myinfo =
 		name 			= "Ai Boomer 3.0",
 	author 			= "夜羽真白",
 		description 	= "Ai Boomer 增强 3.0（anne_nextbot Path Follow）",
-		version 		= "3.0.12",
+		version 		= "3.0.13",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -57,39 +59,31 @@ ConVar
 	g_hPathLaneOffset,
 	g_hUpVision,
 	g_hTurnVision,
-	g_hForceBile,
 	g_hBileFindRange,
 	g_hVomitRange,
 	g_hVomitMaxDmgDist,
 	g_hHumanVomit,
-	g_hVomitDuration,
-	g_hVomitInterval,
 	g_hTurnInterval,
-	g_hAllowInDegreeForceBile,
 	g_hAllowAutoFrame,
 	g_hSprayTurnRate;
 
-// Bools
+// 上一帧是否在喷吐，用来识别喷吐开始与结束的边沿
 bool
-	can_bile[MAXPLAYERS + 1] = { true, ... },
-	in_bile_interval[MAXPLAYERS + 1] = { false, ... },
-	// 上一帧是否在喷吐，用来识别喷吐开始的那一帧
 	wasSpraying[MAXPLAYERS + 1] = { false, ... };
 
-// 按槽位跟踪 Boomer 定时器，防止死亡后同槽位新 Boomer 被前世定时器干扰
-Handle
-	g_hBileTimer[MAXPLAYERS + 1] = { null, ... },
-	g_hAbilityTimer[MAXPLAYERS + 1] = { null, ... };
+// 被推后的短暂抑制截止时间（独立于引擎 z_vomit_interval 冷却，不覆盖自然冷却）
+float
+	g_fShoveSuppressUntil[MAXPLAYERS + 1] = { 0.0, ... };
 
-// 喷吐期间插件自己维护的视角（不读 bot 每帧被 AI 改写的眼角），以及当前目标已转向的帧数
-float sprayAim[MAXPLAYERS + 1][3];
-int sprayTurnFrames[MAXPLAYERS + 1];
+// 喷吐期间插件自己维护的视角（不读 bot 每帧被 AI 改写的眼角），以及当前目标已转向/停留的时间（秒）
+float
+	sprayAim[MAXPLAYERS + 1][3],
+	sprayTurnElapsed[MAXPLAYERS + 1],
+	sprayDwellElapsed[MAXPLAYERS + 1];
 
-// Ints，bile_frame 0 位：当前目标索引，1 位：循环次数
+// 当前扫喷目标队列索引
 int
-	bile_frame[MAXPLAYERS + 1][2],
-	/* 第二次强制喷吐检测，0位：当前检测帧数，1位：目标检测帧数 */
-	secondCheckFrame[MAXPLAYERS + 1];
+	sprayTargetIndex[MAXPLAYERS + 1];
 
 // Lists
 ArrayList
@@ -129,21 +123,18 @@ public void OnPluginStart()
 	g_hUpVision = CreateConVar("ai_BoomerUpVision", "1", "Boomer 喷吐时是否上抬视角", CVAR_FLAG, true, 0.0, true, 1.0);
 	g_hTurnVision = CreateConVar("ai_BoomerTurnVision", "1", "Boomer 喷吐时是否旋转视角", CVAR_FLAG, true, 0.0, true, 1.0);
 
-	// 注意：保持默认 0（关闭），以符合“不要打开强制胆汁”的要求
-	g_hForceBile = CreateConVar("ai_BoomerForceBile", "0", "是否开启生还者到 Boomer 喷吐范围内强制被喷", CVAR_FLAG, true, 0.0, true, 1.0);
+	// 保留旧强喷 ConVar 仅作配置兼容；禁止脚本直接给生还者刷胆汁状态，命中完全交给引擎喷吐判定
+	CreateConVar("ai_BoomerForceBile", "0", "保留兼容旧配置（已废弃，不再强制给生还者刷胆汁状态）", CVAR_FLAG, true, 0.0, true, 1.0);
 
 	g_hBileFindRange = CreateConVar("ai_BoomerBileFindRange", "300", "在这个距离内有被控或倒地的生还 Boomer 会优先攻击，0 = 禁用", CVAR_FLAG, true, 0.0);
-	g_hTurnInterval = CreateConVar("ai_BoomerTurnInterval", "15", "Boomer 喷吐旋转视角时每隔多少帧转移一个目标", CVAR_FLAG, true, 0.0);
-	// 在角度内是否允许强制喷吐
-	g_hAllowInDegreeForceBile = CreateConVar("ai_BoomerDegreeForceBile", "10", "是否允许目标和 Boomer 视角处在这个角度内且能看到目标头部强制喷吐，0 = 禁用", CVAR_FLAG, true, 0.0);
-	g_hAllowAutoFrame = CreateConVar("ai_BoomerAutoFrame", "1", "是否允许 Boomer 根据目标的角度自动计算视野在下一个目标的帧数", CVAR_FLAG, true, 0.0, true, 1.0);
-	g_hSprayTurnRate = CreateConVar("ai_BoomerSprayTurnRate", "4.0", "喷吐时每帧最多转多少度，像真人一样依次扫过目标；0 = 直接对准（旧行为）", CVAR_FLAG, true, 0.0, true, 180.0);
+	g_hTurnInterval = CreateConVar("ai_BoomerTurnInterval", "15", "ai_BoomerSprayTurnRate = 0 且关闭自动计算时，按 30 tick 折算每个目标的停留帧数", CVAR_FLAG, true, 0.0);
+	CreateConVar("ai_BoomerDegreeForceBile", "0", "保留兼容旧配置（已废弃，不再强制给生还者刷胆汁状态）", CVAR_FLAG, true, 0.0);
+	g_hAllowAutoFrame = CreateConVar("ai_BoomerAutoFrame", "1", "ai_BoomerSprayTurnRate = 0 时是否按夹角自动计算停留时间", CVAR_FLAG, true, 0.0, true, 1.0);
+	g_hSprayTurnRate = CreateConVar("ai_BoomerSprayTurnRate", "120.0", "喷吐时每秒最多转多少度（按 tick 时间步进），像真人一样依次扫过目标；0 = 直接对准", CVAR_FLAG, true, 0.0, true, 720.0);
 
 	/* 其他 Cvar */
 	g_hVomitRange = FindConVar("z_vomit_range");
 	g_hVomitMaxDmgDist = FindConVar("z_vomit_maxdamagedist");
-	g_hVomitDuration = FindConVar("z_vomit_duration");
-	g_hVomitInterval = FindConVar("z_vomit_interval");
 
 	// HookEvents
 	HookEvent("player_spawn", evt_PlayerSpawn);
@@ -176,7 +167,7 @@ public void OnConfigsExecuted()
 public void OnMapEnd()
 {
 	for (int i = 0; i <= MaxClients; i++)
-		ClearBoomerTimers(i);
+		ResetBoomerState(i);
 }
 
 public void OnPluginEnd()
@@ -189,7 +180,7 @@ public void OnPluginEnd()
 	FindConVar("boomer_vomit_delay").RestoreDefault();
 	for (int i = 0; i < MAXPLAYERS + 1; i++)
 	{
-		ClearBoomerTimers(i);
+		ResetBoomerState(i);
 		delete targetList[i];
 		targetList[i] = null;
 	}
@@ -197,7 +188,7 @@ public void OnPluginEnd()
 
 public void OnClientDisconnect(int client)
 {
-	ClearBoomerTimers(client);
+	ResetBoomerState(client);
 	AIPathMovement_Reset(client);
 	AIPathMovement_ResetHopChain(client);
 }
@@ -208,16 +199,12 @@ public void AnneNextBot_OnBoomerPathSnapshotUpdated(int client)
         AIPathMovement_Reset(client);
 }
 
-/* 回合开始，重置状态与定时器 */
+/* 回合开始，重置状态 */
 public void evt_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
 	for (int i = 0; i < MAXPLAYERS + 1; i++)
 	{
-		ClearBoomerTimers(i);
-		can_bile[i] = true;
-		in_bile_interval[i] = false;
-		wasSpraying[i] = false;
-		secondCheckFrame[i] = 0;
+		ResetBoomerState(i);
 		cachedClosestTarget[i] = 0;
 		nextClosestTargetRefresh[i] = 0.0;
 		AIPathMovement_Reset(i);
@@ -229,7 +216,7 @@ public void evt_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if (client >= 1 && client <= MaxClients)
-		ClearBoomerTimers(client);
+		ResetBoomerState(client);
 }
 
 public void evt_PlayerShoved(Event event, const char[] name, bool dontBroadcast)
@@ -237,62 +224,39 @@ public void evt_PlayerShoved(Event event, const char[] name, bool dontBroadcast)
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if (!IsBoomer(client)) { return; }
 	AIPathMovement_Reset(client);
-	in_bile_interval[client] = true;
-	ScheduleAbilityTimer(client, 1.5);
+	// 被推立刻中止本次扫喷状态，仅记录独立短抑制窗口，不覆盖引擎 z_vomit_interval 自然冷却
+	ResetSprayQueue(client);
+	wasSpraying[client] = false;
+	g_fShoveSuppressUntil[client] = GetGameTime() + SHOVE_SUPPRESS_TIME;
 }
 
 public void evt_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if (!IsBoomer(client)) { return; }
-	ClearBoomerTimers(client);
-	can_bile[client] = true;
-	in_bile_interval[client] = false;
+	ResetBoomerState(client);
 	AIPathMovement_Reset(client);
 	AIPathMovement_ResetHopChain(client);
-	bile_frame[client][0] = bile_frame[client][1] = 0;
-	wasSpraying[client] = false;
-	sprayTurnFrames[client] = 0;
 	// Build ArrayList
 	if (targetList[client] != null) { targetList[client].Clear(); }
 	else { targetList[client] = new ArrayList(2); }
 }
 
-void ClearBoomerTimers(int client)
+void ResetSprayQueue(int client)
 {
 	if (client < 0 || client > MaxClients) { return; }
-	if (g_hBileTimer[client] != null)
-	{
-		delete g_hBileTimer[client];
-		g_hBileTimer[client] = null;
-	}
-	if (g_hAbilityTimer[client] != null)
-	{
-		delete g_hAbilityTimer[client];
-		g_hAbilityTimer[client] = null;
-	}
+	if (targetList[client] != null) { targetList[client].Clear(); }
+	sprayTargetIndex[client] = 0;
+	sprayTurnElapsed[client] = 0.0;
+	sprayDwellElapsed[client] = 0.0;
 }
 
-void ScheduleBileTimer(int client, float delay)
+void ResetBoomerState(int client)
 {
-	if (client < 1 || client > MaxClients) { return; }
-	if (g_hBileTimer[client] != null)
-	{
-		delete g_hBileTimer[client];
-		g_hBileTimer[client] = null;
-	}
-	g_hBileTimer[client] = CreateTimer(delay, Timer_ResetBile, GetClientUserId(client));
-}
-
-void ScheduleAbilityTimer(int client, float delay)
-{
-	if (client < 1 || client > MaxClients) { return; }
-	if (g_hAbilityTimer[client] != null)
-	{
-		delete g_hAbilityTimer[client];
-		g_hAbilityTimer[client] = null;
-	}
-	g_hAbilityTimer[client] = CreateTimer(delay, Timer_ResetAbility, GetClientUserId(client));
+	if (client < 0 || client > MaxClients) { return; }
+	ResetSprayQueue(client);
+	wasSpraying[client] = false;
+	g_fShoveSuppressUntil[client] = 0.0;
 }
 
 bool IsHumanVomitActive()
@@ -300,12 +264,40 @@ bool IsHumanVomitActive()
 	return g_hHumanVomit != null && g_hHumanVomit.BoolValue;
 }
 
+bool IsVomitAbilityReady(int ability)
+{
+	return IsValidEntity(ability) && GetGameTime() >= GetEntPropFloat(ability, Prop_Send, "m_nextActivationTimer", 1);
+}
+
+bool IsBoomerSpraying(int client)
+{
+	if (!IsBoomer(client) || !IsPlayerAlive(client) || L4D_IsPlayerStaggering(client))
+		return false;
+	int ability = GetEntPropEnt(client, Prop_Send, "m_customAbility");
+	return IsValidEntity(ability) && GetEntProp(ability, Prop_Send, "m_isSpraying") != 0;
+}
+
+bool IsShoveSuppressed(int client)
+{
+	return g_fShoveSuppressUntil[client] > GetGameTime();
+}
+
 float GetEffectiveSprayRange()
 {
 	float range = (g_hVomitRange != null) ? g_hVomitRange.FloatValue : 300.0;
-	if (IsHumanVomitActive() && g_hVomitMaxDmgDist != null && g_hVomitMaxDmgDist.FloatValue > range)
+	if (IsHumanVomitActive() && g_hVomitMaxDmgDist != null && g_hVomitMaxDmgDist.FloatValue > 0.0)
 		return g_hVomitMaxDmgDist.FloatValue;
 	return range;
+}
+
+float GetSprayDwellTime(float turnAngle)
+{
+	if (g_hSprayTurnRate.FloatValue > 0.0)
+		return IsHumanVomitActive() ? SPRAY_DWELL_HUMAN_TIME : SPRAY_DWELL_PARTICLE_TIME;
+
+	float dwell = g_hAllowAutoFrame.BoolValue ? (turnAngle / 90.0) : (g_hTurnInterval.FloatValue / 30.0);
+	float minDwell = IsHumanVomitActive() ? SPRAY_DWELL_HUMAN_TIME : SPRAY_DWELL_PARTICLE_TIME;
+	return (dwell > minDwell) ? dwell : minDwell;
 }
 
 bool IsSurvivorBiledNow(int client)
@@ -349,7 +341,8 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 Action BoomerRunCmd(int client, int &buttons, float angles[3])
 {
 	float self_pos[3], self_eye_pos[3], targetPos[3], target_eye_pos[3], vec_speed[3], aim_angles[3], vel_buffer[3], targetDist, cur_speed;
-	int flags, target, ability, isAbilityUsing, i;
+	int flags, target, ability, isAbilityUsing;
+	int oldButtons = buttons;
 	bool has_sight;
 
 	flags = GetEntityFlags(client);
@@ -364,6 +357,7 @@ Action BoomerRunCmd(int client, int &buttons, float angles[3])
 	ability = GetEntPropEnt(client, Prop_Send, "m_customAbility");
 	if (!IsValidEntity(ability))
 	{
+		ResetSprayQueue(client);
 		wasSpraying[client] = false;
 		return Plugin_Continue;
 	}
@@ -371,12 +365,17 @@ Action BoomerRunCmd(int client, int &buttons, float angles[3])
 
 	has_sight = view_as<bool>(GetEntProp(client, Prop_Send, "m_hasVisibleThreats"));
 	isAbilityUsing = GetEntProp(ability, Prop_Send, "m_isSpraying");
+	bool staggering = L4D_IsPlayerStaggering(client);
+	bool sprayingNow = (isAbilityUsing != 0) && !staggering;
+	bool abilityReady = !sprayingNow && IsVomitAbilityReady(ability);
+	bool shoveSuppressed = IsShoveSuppressed(client);
+	float dt = GetTickInterval();
 
 	GetEntPropVector(client, Prop_Data, "m_vecVelocity", vec_speed);
 	cur_speed = SquareRoot(Pow(vec_speed[0], 2.0) + Pow(vec_speed[1], 2.0));
 	if (onGround || onLadder)
 		AIPathMovement_Reset(client);
-	else if (isAbilityUsing || (buttons & (IN_ATTACK | IN_ATTACK2)))
+	else if (sprayingNow || (buttons & (IN_ATTACK | IN_ATTACK2)))
 		AIPathMovement_Reset(client);
 	bool pathAirFacing = AIPathMovement_IsPathHopActive(client) && !onGround && !onLadder;
 	if (pathAirFacing)
@@ -393,19 +392,20 @@ Action BoomerRunCmd(int client, int &buttons, float angles[3])
 	GetClientAbsOrigin(client, self_pos);
 	GetClientEyePosition(client, self_eye_pos);
 
-	// 喷吐开始的那一帧：从当前视角起步，并立刻建好本次喷吐的目标队列（不再等第一发命中后才建）
-	bool sprayStarted = isAbilityUsing && !wasSpraying[client];
-	wasSpraying[client] = isAbilityUsing != 0;
+	// 跟踪真实喷吐起止边沿：开始时重建队列，结束或被打断时立刻清空，彻底杜绝非喷吐期残留队列接管视角
+	bool sprayStarted = sprayingNow && !wasSpraying[client];
+	bool sprayEnded = !sprayingNow && wasSpraying[client];
+	wasSpraying[client] = sprayingNow;
 	if (sprayStarted)
 	{
 		GetClientEyeAngles(client, sprayAim[client]);
-		sprayTurnFrames[client] = 0;
-		// 上一次喷吐的队列只在插件自己按喷吐键时由 Timer_ResetBile 清掉；引擎 AI 自己喷的那一次没有这个定时器，
-		// 残留的队列会让这一次既不初次对准（要求队列为空）也不扫喷（索引已走完）。每次喷吐开始都重建。
-		targetList[client].Clear();
-		bile_frame[client][0] = bile_frame[client][1] = 0;
+		ResetSprayQueue(client);
 		if (g_hTurnVision.BoolValue)
 			BuildSprayQueue(client);
+	}
+	else if (sprayEnded)
+	{
+		ResetSprayQueue(client);
 	}
 
 	if (IsValidSurvivor(target)) {
@@ -414,143 +414,105 @@ Action BoomerRunCmd(int client, int &buttons, float angles[3])
 		targetDist = GetVectorDistance(self_pos, targetPos);
 	}
 
-	// === 初次对准 + 贴脸仰角兜底（修正 C） =========================================
-	if (!pathAirFacing && has_sight && IsValidSurvivor(target) && !in_bile_interval[client] && targetList[client].Length < 1)
+	float effectiveRange = GetEffectiveSprayRange();
+
+	// === 喷吐前预瞄 / 关闭扫喷时的单目标跟踪（不强制刷胆汁，仅调整视角） ==========
+	if (!pathAirFacing && has_sight && IsValidSurvivor(target) && !shoveSuppressed && targetDist <= effectiveRange)
 	{
-		if (targetDist <= GetEffectiveSprayRange())
+		bool shouldAimPrimary = (!sprayingNow && abilityReady && !staggering)
+			|| (sprayingNow && (!g_hTurnVision.BoolValue || targetList[client].Length < 1));
+		if (shouldAimPrimary)
 		{
 			ComputeAimAngles(client, target, aim_angles, AimEye);
 
 			// 粒子模式保留喷吐仰角补偿；真人直线射线模式无重力下坠，不强抬仰角
 			if (g_hUpVision.BoolValue && !IsHumanVomitActive())
 				LiftVomitAim(aim_angles[0], targetDist, self_eye_pos[2] - target_eye_pos[2]);
-			ApplySprayAim(client, aim_angles, isAbilityUsing != 0);
-
-			/* 判断第一个目标是否需要强行被喷，boomer 能力使用后过一个目标帧数延时再做一次检测 */
-			if (g_hAllowInDegreeForceBile.BoolValue && isInAimOffset(client, target, g_hAllowInDegreeForceBile.FloatValue) && !IsSurvivorBiledNow(target) && isAbilityUsing)
-			{
-				if (secondCheckFrame[target] < g_hTurnInterval.IntValue) { secondCheckFrame[target]++; }
-				else if (secondCheck(client, target))
-				{
-					#if DEBUG_ALL
-						PrintToConsoleAll("[Ai-Boomer]：%N 第一个目标是：%N 二次检测通过，强制被喷", client, target);
-					#endif
-					L4D_CTerrorPlayer_OnVomitedUpon(target, client);
-					secondCheckFrame[target] = 0;
-				}
-			}
+			ApplySprayAim(client, aim_angles, sprayingNow);
 		}
 	}
 
-	// === 旋转多目标（修正 B：重算距离 + 眼睛高度差 + 贴脸仰角兜底） =================
-	if (!pathAirFacing && targetList[client].Length >= 1 && !in_bile_interval[client] && g_hTurnVision.BoolValue)
+	// === 喷吐中多目标平滑扫喷（仅在真实喷吐期间运行，完全交由引擎判定命中） ==========
+	if (!pathAirFacing && sprayingNow && targetList[client].Length >= 1 && g_hTurnVision.BoolValue)
 	{
-		/* 当前喷吐目标索引小于胖子目标数 */
-		if (bile_frame[client][0] < targetList[client].Length)
+		while (sprayTargetIndex[client] < targetList[client].Length)
 		{
-			/* 获得下一个要转向的目标 */
-			int turnTarget = targetList[client].Get(bile_frame[client][0], 1);
-			float turnAngle = targetList[client].Get(bile_frame[client][0], 0);
+			int turnTarget = targetList[client].Get(sprayTargetIndex[client], 1);
+			float turnAngle = targetList[client].Get(sprayTargetIndex[client], 0);
 			// 排序键里普通目标带了一圈偏移，这里还原成真实夹角
 			while (turnAngle >= SPRAY_HELPLESS_SORT_OFFSET) { turnAngle -= SPRAY_HELPLESS_SORT_OFFSET; }
 
-			if (!IsValidSurvivor(turnTarget) || !IsPlayerAlive(turnTarget))
+			if (!IsValidSurvivor(turnTarget) || !IsPlayerAlive(turnTarget) || IsSurvivorBiledNow(turnTarget))
 			{
-				bile_frame[client][0] += 1;
-				bile_frame[client][1] = 0;
-				return Plugin_Continue;
+				#if DEBUG_ALL
+					if (IsValidSurvivor(turnTarget) && IsSurvivorBiledNow(turnTarget))
+						PrintToConsoleAll("[Ai-Boomer]：目标：%N 已在喷吐状态，切下一个", turnTarget);
+				#endif
+				sprayTargetIndex[client] += 1;
+				sprayTurnElapsed[client] = 0.0;
+				sprayDwellElapsed[client] = 0.0;
+				continue;
 			}
 
 			float turnTargetPos[3], turnTargetEye[3];
 			GetClientAbsOrigin(turnTarget, turnTargetPos);
 			GetClientEyePosition(turnTarget, turnTargetEye);
+			if (GetVectorDistance(self_eye_pos, turnTargetEye) > effectiveRange)
+			{
+				sprayTargetIndex[client] += 1;
+				sprayTurnElapsed[client] = 0.0;
+				sprayDwellElapsed[client] = 0.0;
+				continue;
+			}
 			float turnDist = GetVectorDistance(self_pos, turnTargetPos);
 
 			/* 视野转向 & 上抬 */
 			ComputeAimAngles(client, turnTarget, aim_angles, AimEye);
 			if (g_hUpVision.BoolValue && !IsHumanVomitActive())
 				LiftVomitAim(aim_angles[0], turnDist, self_eye_pos[2] - turnTargetEye[2]);
-			// 每帧最多转 ai_BoomerSprayTurnRate 度；还没转到位时只转身，不计停留帧、不判强制喷吐
-			if (!ApplySprayAim(client, aim_angles, isAbilityUsing != 0))
-			{
-				if (++sprayTurnFrames[client] >= SPRAY_TURN_MAX_FRAMES)
-				{
-					sprayTurnFrames[client] = 0;
-					bile_frame[client][0] += 1;
-					bile_frame[client][1] = 0;
-				}
-				return Plugin_Continue;
-			}
-			sprayTurnFrames[client] = 0;
 
-			/* 强制喷吐检测，帧数确认 */
-			// 平滑转身时转向本身已经花了时间，对准后只需短暂停留；直接对准时沿用按夹角折算帧数的旧逻辑
-			int targetFrame;
-			if (g_hSprayTurnRate.FloatValue > 0.0) { targetFrame = 2; }
-			else { targetFrame = g_hAllowAutoFrame.BoolValue ? RoundToNearest(turnAngle / TURN_ANGLE_DIVIDE) : g_hTurnInterval.IntValue; }
+			// 按每秒 ai_BoomerSprayTurnRate 度平滑转过去；未对准前只转身、不计停留时间
+			if (!ApplySprayAim(client, aim_angles, true))
+			{
+				sprayTurnElapsed[client] += dt;
+				if (sprayTurnElapsed[client] >= SPRAY_TURN_MAX_TIME)
+				{
+					sprayTurnElapsed[client] = 0.0;
+					sprayDwellElapsed[client] = 0.0;
+					sprayTargetIndex[client] += 1;
+				}
+				break;
+			}
+			sprayTurnElapsed[client] = 0.0;
+
+			// 已对准目标：短暂停留等待引擎真实喷吐命中（被掩体或队友挡住则超时后切下一个，绝不强制刷状态）
+			float dwellLimit = GetSprayDwellTime(turnAngle);
 			#if DEBUG_ALL
-				PrintToConsoleAll("[Ai-Boomer]：下一个目标是：%N，角度：%.2f°，检测帧数：%d", turnTarget, turnAngle, targetFrame);
+				PrintToConsoleAll("[Ai-Boomer]：下一个目标是：%N，角度：%.2f°，检测帧数：%d", turnTarget, turnAngle, RoundToNearest(dwellLimit / dt));
 			#endif
-
-			/* 当前 targetFrame = 0，代表目标就在面前，无需再次检测，直接强制被喷即可 */
-			if (g_hAllowInDegreeForceBile.BoolValue && g_hAllowAutoFrame.BoolValue && targetFrame == 0)
+			sprayDwellElapsed[client] += dt;
+			if (sprayDwellElapsed[client] >= dwellLimit)
 			{
-				if (!IsSurvivorBiledNow(turnTarget))
-					L4D_CTerrorPlayer_OnVomitedUpon(turnTarget, client);
-				secondCheckFrame[turnTarget] = 0;
-				bile_frame[client][0] += 1;
-				return Plugin_Continue;
+				sprayTargetIndex[client] += 1;
+				sprayDwellElapsed[client] = 0.0;
 			}
-
-			if (bile_frame[client][1] < targetFrame)
-			{
-				bile_frame[client][1] += 1;
-				if (g_hAllowInDegreeForceBile.BoolValue)
-				{
-					if (IsSurvivorBiledNow(turnTarget))
-					{
-						#if DEBUG_ALL
-							PrintToConsoleAll("[Ai-Boomer]：目标：%N 已在喷吐状态，切下一个", turnTarget);
-						#endif
-						bile_frame[client][1] = secondCheckFrame[turnTarget] = 0;
-						bile_frame[client][0] += 1;
-						return Plugin_Continue;
-					}
-
-					// 用当前 Boomer 的停留帧，在切下一个目标之前做补判。
-					if (bile_frame[client][1] == targetFrame && secondCheck(client, turnTarget))
-					{
-						#if DEBUG_ALL
-							PrintToConsoleAll("[Ai-Boomer]：%N 当前目标：%N，二次检测通过，强制被喷", client, turnTarget);
-						#endif
-						L4D_CTerrorPlayer_OnVomitedUpon(turnTarget, client);
-						secondCheckFrame[turnTarget] = 0;
-					}
-				}
-			}
-			/* 没喷完，但是一个目标帧数满了，目标索引 + 1，继续喷下一个目标 */
-			else
-			{
-				bile_frame[client][0] += 1;
-				bile_frame[client][1] = 0;
-			}
+			break;
 		}
 	}
 
 	// 默认只允许落地主动喷吐；音理开关仅解除空中限制，不改变连跳决策和触发距离。
 	bool validVomitTarget = IsValidSurvivor(target) && has_sight;
 	bool canUseVomitHere = onGround || g_hJumpVomit.BoolValue;
-	if (validVomitTarget && canUseVomitHere && targetDist <= 0.8 * g_hVomitRange.FloatValue
-		&& !in_bile_interval[client] && can_bile[client])
+	float vomitRange = (g_hVomitRange != null) ? g_hVomitRange.FloatValue : 300.0;
+	if (validVomitTarget && canUseVomitHere && !staggering && !shoveSuppressed && abilityReady
+		&& targetDist <= 0.8 * vomitRange)
 	{
 		buttons |= IN_FORWARD;
 		buttons |= IN_ATTACK;
-		ScheduleBileTimer(client, g_hVomitDuration.FloatValue);
-		can_bile[client] = false;
 	}
 
-	// === 倒地/被控近战：有条件触发；若本帧喷吐则清掉右键（修正 A） ================
-	if (IsValidSurvivor(target) && (IsClientIncapped(target) || IsClientPinned(target)) && targetDist <= 80.0)
+	// === 倒地/被控近战：有条件触发；若正在喷吐或本帧喷吐则清掉右键（修正 A） =========
+	if (!sprayingNow && IsValidSurvivor(target) && (IsClientIncapped(target) || IsClientPinned(target)) && targetDist <= 80.0)
 	{
 		if (FloatAbs(self_pos[2] - targetPos[2]) <= PLAYER_HEIGHT)
 		{
@@ -558,8 +520,8 @@ Action BoomerRunCmd(int client, int &buttons, float angles[3])
 			GetClientEyePosition(target, tgtEye);
 			if (L4D2_IsVisibleToPlayer(client, TEAM_INFECTED, 0, 0, tgtEye))
 			{
-				// 只有喷吐不可用（在CD/被推）或当前没视线时，才允许右键
-				if (!can_bile[client] || in_bile_interval[client] || !has_sight)
+				// 只有喷吐不可用（在引擎 CD/被推）或当前没视线时，才允许右键
+				if (!abilityReady || shoveSuppressed || !has_sight)
 				{
 					buttons |= IN_ATTACK2;
 				}
@@ -568,40 +530,16 @@ Action BoomerRunCmd(int client, int &buttons, float angles[3])
 	}
 
 	// 若已决定喷吐，则强制取消右键，避免动画被抢（修正 A 兜底）
-	if (buttons & IN_ATTACK)
+	if (sprayingNow || (buttons & IN_ATTACK))
 	{
 		buttons &= ~IN_ATTACK2;
-	}
-
-	// === 强行被喷（保持存在，但默认 Cvar=0 不会生效；你说“不要打开”） ============
-	if (g_hForceBile.BoolValue && (buttons & IN_ATTACK) && !in_bile_interval[client] && IsValidSurvivor(target))
-	{
-		in_bile_interval[client] = true;
-		for (i = 1; i <= MaxClients; i++)
-		{
-			if (!IsClientInGame(i) || GetClientTeam(i) != TEAM_SURVIVOR || !IsPlayerAlive(i)) { continue; }
-			float target_eye_pos2[3];
-			GetClientEyePosition(i, target_eye_pos2);
-			if (GetVectorDistance(self_eye_pos, target_eye_pos2) > g_hVomitRange.FloatValue) { continue; }
-			Handle trace = TR_TraceRayFilterEx(self_eye_pos, target_eye_pos2, MASK_VISIBLE, RayType_EndPoint, TR_VomitClientFilter, client);
-			if (!TR_DidHit(trace) || TR_GetEntityIndex(trace) == i)
-			{
-				#if DEBUG_ALL
-					PrintToConsoleAll("[Ai-Boomer]：开启强制被喷：目标：%N，强制被喷", i);
-				#endif
-				delete trace;
-				L4D_CTerrorPlayer_OnVomitedUpon(i, client);
-			}
-			delete trace;
-		}
-		ScheduleAbilityTimer(client, g_hVomitInterval.FloatValue);
 	}
 
 	// 有有效路径时允许在拐角等无直视场景继续沿 PathFollower 连跳。
 	// 上次起跳安全检查因地形失败且仍在冷却期内时跳过尝试，避免受阻时每帧重复整套 trace。
 	bool canUsePath = g_hPathBhop.BoolValue && AIPathSnapshot_IsReady(client) && !AIPathSnapshot_HasSpecialMoveAhead(client, 2);
-	if (g_hAllowBhop.BoolValue && IsValidSurvivor(target) && (has_sight || canUsePath) && (flags & FL_ONGROUND)
-		&& ((0.5 * g_hVomitRange.FloatValue) < targetDist && targetDist < g_hBhopStartDistance.FloatValue)
+	if (!sprayingNow && g_hAllowBhop.BoolValue && IsValidSurvivor(target) && (has_sight || canUsePath) && (flags & FL_ONGROUND)
+		&& ((0.5 * vomitRange) < targetDist && targetDist < g_hBhopStartDistance.FloatValue)
 		&& cur_speed > 160.0 && !AIPathMovement_IsRouteCheckThrottled(client))
 	{
 		float bhopTarget[3];
@@ -627,7 +565,7 @@ Action BoomerRunCmd(int client, int &buttons, float angles[3])
 			if (!pathGuided || !has_sight)
 			{
 				AIPathMovement_MarkRouteCheckFailure(client);
-				return pathAirFacing ? Plugin_Changed : Plugin_Continue;
+				return (pathAirFacing || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
 			}
 
 			bhopTarget = targetPos;
@@ -637,7 +575,7 @@ Action BoomerRunCmd(int client, int &buttons, float angles[3])
 			if (!AIPathMovement_IsJumpRouteSafe(client, proposedVelocity, airTime, 56.0, true, 89.0))
 			{
 				AIPathMovement_MarkRouteCheckFailure(client);
-				return pathAirFacing ? Plugin_Changed : Plugin_Continue;
+				return (pathAirFacing || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
 			}
 		}
 		if (pathGuided)
@@ -669,26 +607,7 @@ Action BoomerRunCmd(int client, int &buttons, float angles[3])
 		buttons &= ~IN_JUMP;
 		buttons &= ~IN_DUCK;
 	}
-	return pathAirFacing ? Plugin_Changed : Plugin_Continue;
-}
-
-bool secondCheck(int client, int target)
-{
-	if (!IsBoomer(client) || !IsPlayerAlive(client) || !IsValidSurvivor(target) || !IsPlayerAlive(target)) { return false; }
-	/* 目标有效，检测角度，可见性，距离 */
-	float selfPos[3] = {0.0}, targetPos[3] = {0.0}, dist;
-	GetClientEyePosition(client, selfPos);
-	GetClientEyePosition(target, targetPos);
-	dist = GetVectorDistance(selfPos, targetPos);
-	if (dist > GetEffectiveSprayRange() || !isInAimOffset(client, target, g_hAllowInDegreeForceBile.FloatValue) || IsSurvivorBiledNow(target)) { return false; }
-	Handle trace = TR_TraceRayFilterEx(selfPos, targetPos, MASK_VISIBLE, RayType_EndPoint, TR_VomitClientFilter, client);
-	if (!TR_DidHit(trace) || TR_GetEntityIndex(trace) == target)
-	{
-		delete trace;
-		return true;
-	}
-	delete trace;
-	return false;
+	return (pathAirFacing || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
 }
 
 bool TR_VomitClientFilter(int entity, int contentsMask, int self)
@@ -696,37 +615,6 @@ bool TR_VomitClientFilter(int entity, int contentsMask, int self)
 	/* 被喷的玩家，射线可以通过 */
 	if (IsSurvivorBiledNow(entity)) { return false; }
 	return entity != self;
-}
-
-// 重置胖子能力使用限制
-public Action Timer_ResetAbility(Handle timer, int userId)
-{
-	int client = GetClientOfUserId(userId);
-	if (client >= 1 && client <= MaxClients && g_hAbilityTimer[client] == timer)
-		g_hAbilityTimer[client] = null;
-	if (IsBoomer(client) && IsPlayerAlive(client))
-	{
-		can_bile[client] = true;
-		in_bile_interval[client] = false;
-	}
-	return Plugin_Stop;
-}
-
-public Action Timer_ResetBile(Handle timer, int userId)
-{
-	int client = GetClientOfUserId(userId);
-	if (client >= 1 && client <= MaxClients && g_hBileTimer[client] == timer)
-		g_hBileTimer[client] = null;
-	if (IsBoomer(client) && IsPlayerAlive(client))
-	{
-		can_bile[client] = false;
-		in_bile_interval[client] = true;
-		// 喷吐时间过后，清除目标集合数据
-		if (targetList[client] != null) targetList[client].Clear();
-		bile_frame[client][0] = bile_frame[client][1] = 0;
-		ScheduleAbilityTimer(client, g_hVomitInterval.FloatValue);
-	}
-	return Plugin_Stop;
 }
 
 // 获取目标
@@ -766,17 +654,15 @@ public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
 	return Plugin_Continue;
 }
 
-// 当生还被胖子喷中时，开始计算范围内的玩家
+// 当生还被胖子喷中时，若本次喷吐尚未建队列则按同一规则补建
 public Action L4D_OnVomitedUpon(int victim, int &attacker, bool &boomerExplosion)
 {
-	// attacker 可能为 0（胆汁弹、Boomer 爆炸溅射），无效或非 AI Boomer 不构建转喷队列
-	if (attacker < 1 || attacker > MaxClients || !IsClientInGame(attacker) || !IsBoomer(attacker)) { return Plugin_Continue; }
-	/* 每次喷吐排除当前被喷目标与已经被喷了的目标，选择最近目标继续喷吐 */
+	// 排除爆炸溅射、无效攻击者以及非喷吐期延迟命中，防止喷吐结束后重建残留队列
+	if (boomerExplosion || attacker < 1 || attacker > MaxClients || !IsClientInGame(attacker) || !IsBoomerSpraying(attacker)) { return Plugin_Continue; }
+	if (!g_hTurnVision.BoolValue) { return Plugin_Continue; }
 	if (targetList[attacker] == null) { targetList[attacker] = new ArrayList(2); }
-	// 已存在转喷队列时不重复构建，防止强喷同步触发本 forward 时目标重复膨胀
 	if (targetList[attacker].Length > 0) { return Plugin_Continue; }
 
-	// 当前 Boomer 目标集合中没有目标（例如喷吐开始时射程内没人），按同一规则补建
 	BuildSprayQueue(attacker);
 	return Plugin_Continue;
 }
@@ -952,14 +838,6 @@ void LiftVomitAim(float &pitch, float distance, float eyeHeightDelta)
 		pitch = -5.0;
 }
 
-static bool isInAimOffset(int attacker, int target, float offset)
-{
-	if (!IsBoomer(attacker) || !IsPlayerAlive(attacker) || !IsValidSurvivor(target) || !IsPlayerAlive(target)) { return false; }
-	static float angle;
-	angle = getSelfTargetAngle(attacker, target);
-	return angle != -1.0 && angle <= offset;
-}
-
 static float getSelfTargetAngle(int attacker, int target)
 {
 	if (!IsBoomer(attacker) || !IsPlayerAlive(attacker) || !IsValidSurvivor(target) || !IsPlayerAlive(target)) { return -1.0; }
@@ -969,16 +847,19 @@ static float getSelfTargetAngle(int attacker, int target)
 	GetClientEyePosition(target, targetEyePos);
 	selfEyePos[2] = targetEyePos[2] = 0.0;
 	MakeVectorFromPoints(selfEyePos, targetEyePos, resultPos);
-	NormalizeVector(resultPos, resultPos);
+	if (NormalizeVector(resultPos, resultPos) <= 0.0) { return 0.0; }
 	// 自己眼睛看的方向向量
 	GetClientEyeAngles(attacker, selfEyePos);
 	selfEyePos[0] = selfEyePos[2] = 0.0;
 	GetAngleVectors(selfEyePos, selfEyeVector, NULL_VECTOR, NULL_VECTOR);
 	NormalizeVector(selfEyeVector, selfEyeVector);
-	return RadToDeg(ArcCosine(GetVectorDotProduct(selfEyeVector, resultPos)));
+	float dot = GetVectorDotProduct(selfEyeVector, resultPos);
+	if (dot > 1.0) { dot = 1.0; }
+	else if (dot < -1.0) { dot = -1.0; }
+	return RadToDeg(ArcCosine(dot));
 }
 
-// 把视角写到 aim；喷吐中且开了限速时每帧最多转 ai_BoomerSprayTurnRate 度。
+// 把视角写到 aim；喷吐中且开了限速时按每秒 ai_BoomerSprayTurnRate 度步进（独立于 tickrate）。
 // 返回是否已经对准（限速关闭或不在喷吐时总是 true）。
 bool ApplySprayAim(int client, const float aim[3], bool spraying)
 {
@@ -996,14 +877,15 @@ bool ApplySprayAim(int client, const float aim[3], bool spraying)
 		return true;
 	}
 
+	float maxStep = rate * GetTickInterval();
 	bool aligned = true;
 	for (int axis = 0; axis < 2; axis++)
 	{
 		float delta = NormalizeSprayAngle(aim[axis] - sprayAim[client][axis]);
 		if (FloatAbs(delta) > SPRAY_ALIGN_TOLERANCE)
 			aligned = false;
-		if (delta > rate) { delta = rate; }
-		else if (delta < -rate) { delta = -rate; }
+		if (delta > maxStep) { delta = maxStep; }
+		else if (delta < -maxStep) { delta = -maxStep; }
 		sprayAim[client][axis] = NormalizeSprayAngle(sprayAim[client][axis] + delta);
 	}
 	sprayAim[client][2] = 0.0;

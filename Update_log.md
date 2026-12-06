@@ -1683,3 +1683,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月6日 回退 Hunter 飞扑初速至引擎原生 z_lunge_power
 
 - `ai_hunter_2.smx`（2026-12-06）：回退 12-04 将起扑初速改为读取 `hunter_pounce_air_speed`（700–900）的改动，重新统一使用引擎 `CLunge::ActivateAbility` 实际采用的 `z_lunge_power`（默认 600）计算弹道反解、提前量并写入 `m_queuedLunge`，修复全难度下 Hunter 飞扑速度异常加快的问题。
+
+### 2026年12月6日 移除 Boomer 脚本强制刷胆汁并修复扫喷状态机与 Charger 冷却提前重置
+
+- `ai_boomer_3.smx`（3.0.13）：彻底移除所有通过脚本调用 `L4D_CTerrorPlayer_OnVomitedUpon` 强制给生还者刷胆汁状态的路径（`ai_BoomerForceBile`、`ai_BoomerDegreeForceBile` 仅保留作兼容空开关，默认 `0`），命中判定完全交给引擎原生 / `l4d2_boomer_human_vomit` 真人喷吐逻辑；扫喷队列严格绑定 `m_isSpraying` 起止边沿与引擎 `m_nextActivationTimer` 冷却，修复引擎自喷结束后非喷吐期残留队列接管视角、被推打断覆盖 15 秒自然冷却以及爆炸/延迟命中重建队列的问题；将 `ai_BoomerSprayTurnRate` 改为按秒步进（默认 `120°/s`，独立于服务器 tickrate，并在 `dynamic_ai_difficulty.cfg` 按难度 1–6 分档为 `90–220°/s`），同时将极限/音理档的 `z_vomit_maxdamagedist` 由 `500` 收紧至 `350` / `400`，并把动态难度与 `hard_off.cfg` / `hard_on.cfg` 中的 `ai_BoomerDegreeForceBile` 统一置 `0`。
+- `ai_charger3.smx`（1.0.1.21）：修复 `setChargerAbilityCooldown` 在自然冷却剩余 ≤1 秒时误将其标记为人为延迟并提前重置 `m_timestamp` 起冲的缺陷；新增 `m_flChargeDelayedUntil` 校核、`ability_use`（`ability_charge`）与原生运动态同步清标、以及 `AiCharger::init()` 完整复位，防止自然冷却被人为延迟标记掩盖；同时修复 `StateCharging` 计算 `commitDist` 失败清除按键后漏返回 `Plugin_Changed` 与退出状态误清延迟标记的问题。

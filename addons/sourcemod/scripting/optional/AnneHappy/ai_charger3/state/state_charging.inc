@@ -202,7 +202,7 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
         buttons &= ~IN_ATTACK;
         buttons &= ~IN_ATTACK2;
         setChargerAbilityCooldown(client, 1.0);
-        return Plugin_Continue;
+        return Plugin_Changed;
     }
 
     /*
@@ -760,8 +760,8 @@ stock Action performFinalBhopBeforeCharge(int client, const float pos[3], const 
 // ============================================================
 stock void StateCharging_OnExit(int client) {
     stateLog.debugAll("\n========== Charger (%N) State Charging On Exit ===========", client);
-    // 再次重置人为冲锋延迟标记
-    g_AiChargers[client].m_bChargeDelayed = false;
+    // 不在此处盲清 m_bChargeDelayed：若因未起冲而中止 Charging，保留延迟标记与 m_timestamp 一致；
+    // 若已真实起冲，setChargerAbilityCooldown(-1.0)、ability_use 与原生运动态会自动清零。
     g_AiChargers[client].m_bBhopBeforeCharge = false;
     g_AiChargers[client].m_flFinalBhopStartTime = 0.0;
     g_AiChargers[client].m_iBetterTarget = 0;

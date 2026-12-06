@@ -1099,3 +1099,8 @@
 ### 2026년 12월 6일 Hunter 덮치기 초속을 엔진 기본 z_lunge_power로 되돌림
 
 - `ai_hunter_2.smx`(2026-12-06): 12-04에 도입한 `hunter_pounce_air_speed`(700–900) 기반 덮치기 속도 계산을 되돌리고, 엔진 `CLunge::ActivateAbility`가 실제로 사용하는 `z_lunge_power`(기본 600)로 탄도 역산·이동 예측 및 `m_queuedLunge` 기록을 다시 통일해 전 난이도에서 Hunter 비행 속도가 과도하게 빨라지던 문제를 수정했습니다.
+
+### 2026년 12월 6일 Boomer 스크립트 강제 담즙 부여 제거 및 분사 상태 머신·Charger 쿨타임 조기 초기화 수정
+
+- `ai_boomer_3.smx`(3.0.13): 스크립트에서 `L4D_CTerrorPlayer_OnVomitedUpon`을 호출해 생존자에게 강제로 담즙 상태를 부여하던 경로를 모두 제거(`ai_BoomerForceBile`, `ai_BoomerDegreeForceBile`은 기존 설정 호환용 무동작 ConVar로 기본값 `0` 유지)하여 명중 판정을 엔진 기본 / `l4d2_boomer_human_vomit` 플레이어 분사 로직에 완전히 맡겼습니다. 회전 분사 대기열을 `m_isSpraying` 시작·종료 시점과 엔진의 `m_nextActivationTimer` 쿨타임에 연동해 분사 종료 후 잔류 대기열이 시점을 탈취하는 문제, 밀치기 중단이 15초 자연 쿨타임을 덮어쓰는 문제, 폭발·지연 명중이 비분사 중 대기열을 재생성하는 문제를 수정했습니다. `ai_BoomerSprayTurnRate`를 서버 tickrate와 무관한 초당 회전 속도(기본 `120°/s`, `dynamic_ai_difficulty.cfg` 난이도 1–6에서 `90–220°/s` 단계 설정)로 변경하고, Extreme / Neri 단계의 `z_vomit_maxdamagedist`를 `500`에서 `350` / `400`으로 조정했으며, 동적 난이도와 `hard_off.cfg` / `hard_on.cfg`의 `ai_BoomerDegreeForceBile`을 `0`으로 통일했습니다.
+- `ai_charger3.smx`(1.0.1.21): `setChargerAbilityCooldown`이 자연 쿨타임 잔여 ≤1초 구간을 인위 지연으로 오인해 `m_timestamp`를 앞당겨 초기화하던 버그를 수정했습니다. `m_flChargeDelayedUntil` 검증, `ability_use`(`ability_charge`) 및 네이티브 동작 중 플래그 해제, `AiCharger::init()` 완전 초기화를 추가해 자연 쿨타임이 인위 지연 플래그로 가려지지 않도록 막았으며, `resolveChargeCommitDist` 실패 시 버튼 해제에 `Plugin_Changed`를 반환하고 `StateCharging_OnExit`에서 `m_timestamp`를 복원하지 않고 지연 플래그만 지우던 문제도 함께 수정했습니다.

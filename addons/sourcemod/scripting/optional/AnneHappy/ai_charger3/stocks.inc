@@ -209,6 +209,18 @@ stock bool isChargerClawInRange(int client, int target) {
     return GetVectorDistance(pos, targetPos) <= getChargerClawRange();
 }
 
+stock void syncChargeDelayFlag(int client, float timestamp, float gameTime) {
+    if (!g_AiChargers[client].m_bChargeDelayed)
+        return;
+
+    // 若 m_timestamp 高于本插件写入的人为延迟截止时间（引擎或外部插件写入了新的真实冷却），
+    // 或人为延迟已经到期，立即清掉人为延迟标记，避免掩盖自然冷却。
+    if (timestamp <= gameTime || timestamp > g_AiChargers[client].m_flChargeDelayedUntil + 0.05) {
+        g_AiChargers[client].m_bChargeDelayed = false;
+        g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
+    }
+}
+
 /**
 * 检查 Charger 冲撞能力是否就绪
 * @param client 客户端索引
@@ -223,15 +235,17 @@ stock bool isChargeAbilityReady(int client) {
     if (!IsValidEdict(ability))
         return false;
     
-    static float timestamp;
+    static float timestamp, now;
     timestamp = GetEntPropFloat(ability, Prop_Send, "m_timestamp");
+    now = GetGameTime();
+    syncChargeDelayFlag(client, timestamp, now);
     // ============================================================
-    // 1. 如果技能就绪时刻大于当前时刻, 且是人为延时, 则说明技能其实可以准备就绪, 允许冲锋
-    // 2. 如果技能就绪时刻小于当前时刻, 允许冲锋
+    // 1. 技能就绪时刻已过，允许冲锋
+    // 2. 仍在有效人为延迟窗口内，说明真实冷却已结束，允许冲锋
     // ============================================================
-    if (timestamp > GetGameTime() && g_AiChargers[client].m_bChargeDelayed)
+    if (timestamp <= now)
         return true;
-    if (timestamp <= GetGameTime())
+    if (g_AiChargers[client].m_bChargeDelayed)
         return true;
     
     return false;
@@ -283,7 +297,7 @@ stock bool isChargeTargetHeightReachable(int client, int target, float threshold
 * @return void
 **/
 stock void setChargerAbilityCooldown(int client, float duration) {
-    if (!isAiCharger(client))
+    if (!isAiCharger(client) || isChargerInNativeMotion(client))
         return;
     
     static int ability;
@@ -297,19 +311,21 @@ stock void setChargerAbilityCooldown(int client, float duration) {
         return;
     
     // =========================================================================
-    // 检查能力冷却时间, 若能力就绪时间大于当前时间, 且无论 duration > 0.0 还是小于 0.0
-    // 则说明还在冷却, 不处理, 避免能力还没就绪就直接设置为 GetGameTime() ± 0.1 导致能力立即就绪
+    // 检查能力冷却时间：只要仍在自然冷却期内（timestamp > gameTime 且非人为延迟），
+    // 无论 duration > 0 还是 <= 0 均直接返回，禁止把自然冷却最后 duration 秒误标为
+    // 人为延迟后提前重置起冲。
     // =========================================================================
     static float timestamp, gameTime;
     timestamp = GetEntPropFloat(ability, Prop_Send, "m_timestamp");
     gameTime = GetGameTime();
+    syncChargeDelayFlag(client, timestamp, gameTime);
     if (duration > 0.0) {
-        // 如果当前已经处在自然冷却时间, 且 timestamp 远大于 gametime + duration, 返回
-        if (timestamp > gameTime + duration && !g_AiChargers[client].m_bChargeDelayed)
+        if (timestamp > gameTime && !g_AiChargers[client].m_bChargeDelayed)
             return;
-        // 可以进行人为延迟, 进行标记
-        SetEntPropFloat(ability, Prop_Send, "m_timestamp", gameTime + duration);
+        float delayedUntil = gameTime + duration;
+        SetEntPropFloat(ability, Prop_Send, "m_timestamp", delayedUntil);
         g_AiChargers[client].m_bChargeDelayed = true;
+        g_AiChargers[client].m_flChargeDelayedUntil = delayedUntil;
     } else {
         // 如果是自然冷却, 不能重置
         if (timestamp > gameTime && !g_AiChargers[client].m_bChargeDelayed)
@@ -317,6 +333,7 @@ stock void setChargerAbilityCooldown(int client, float duration) {
         // 只有是人为延迟的，或者已经就绪的，才允许重置, 并重置标记
         SetEntPropFloat(ability, Prop_Send, "m_timestamp", gameTime + duration);
         g_AiChargers[client].m_bChargeDelayed = false;
+        g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
     }
 }
 

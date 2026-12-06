@@ -1099,3 +1099,8 @@
 ### 2026年12月6日 Hunter の飛びかかり初速をエンジン標準の z_lunge_power に戻す
 
 - `ai_hunter_2.smx`（2026-12-06）：12-04 で導入した `hunter_pounce_air_speed`（700–900）基準の飛びかかり速度計算を取り消し、エンジンの `CLunge::ActivateAbility` が実際に使用する `z_lunge_power`（既定 600）で弾道逆算・移動予測・`m_queuedLunge` 書き込みを行うよう戻しました。全難易度で Hunter の飛行速度が異常に速くなっていた問題を修正します。
+
+### 2026年12月6日 Boomer のスクリプト強制胆汁を削除し、掃射状態遷移と Charger クールダウン早期リセットを修正
+
+- `ai_boomer_3.smx`（3.0.13）：スクリプトから `L4D_CTerrorPlayer_OnVomitedUpon` を呼んで強制的に胆汁状態を付与する処理（`ai_BoomerForceBile` / `ai_BoomerDegreeForceBile` は後方互換の無効 ConVar として既定値 `0` で保持）をすべて削除し、命中判定をエンジン標準 / `l4d2_boomer_human_vomit` のプレイヤー噴吐ロジックへ完全委譲しました。掃射キューを `m_isSpraying` の開始・終了エッジとエンジンの `m_nextActivationTimer` クールダウンへ厳密に連動させ、非噴吐時に残留キューで視点を奪う問題、殴り中断で 15 秒の自然クールダウンが上書きされる問題、爆発や遅延命中でキューが再構築される問題を修正しました。`ai_BoomerSprayTurnRate` をサーバー tickrate に依存しない秒間角速度（既定 `120°/s`、`dynamic_ai_difficulty.cfg` の難易度 1–6 で `90–220°/s` に段階設定）へ改め、Extreme / Neri の `z_vomit_maxdamagedist` を `500` から `350` / `400` へ引き下げ、動的難易度と `hard_off.cfg` / `hard_on.cfg` の `ai_BoomerDegreeForceBile` を `0` に統一しました。
+- `ai_charger3.smx`（1.0.1.21）：`setChargerAbilityCooldown` が自然クールダウン残り 1 秒以下を人為遅延と誤認して `m_timestamp` を前倒しリセットしてしまう不具合を修正しました。`m_flChargeDelayedUntil` による検証、`ability_use`（`ability_charge`）およびネイティブ動作中のフラグ解除、`AiCharger::init()` の完全初期化を追加して自然クールダウンの誤上書きを防ぎ、あわせて `resolveChargeCommitDist` 失敗時のボタン解除で `Plugin_Changed` を返すようにし、`StateCharging_OnExit` で `m_timestamp` を戻さずに遅延フラグだけ消す問題も修正しました。

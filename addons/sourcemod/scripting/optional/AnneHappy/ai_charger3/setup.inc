@@ -183,6 +183,7 @@ enum struct AiCharger {
 	int m_iTarget;						// 当前目标 userId
 	int m_iBetterTarget;				// 更好的目标 userId
 	bool m_bChargeDelayed;				// 目前冲撞能力是否被人为延时
+	float m_flChargeDelayedUntil;		// 最近一次人为延时写入的 m_timestamp，用于识别引擎自然冷却覆写
 	bool m_bHasAirBreaked;				// 在空中时是否急停过了
 	bool m_bBhopBeforeCharge;			// 冲锋之前是否进行了最后一次连跳
 	bool m_bEvadeMoveCommandActive;	// ChargerEvade 是否已经下发 BOT_CMD_MOVE 追击命令
@@ -240,6 +241,10 @@ enum struct AiCharger {
 	void init() {
 		this.m_iTarget = -1;
 		this.m_iBetterTarget = -1;
+		this.m_bChargeDelayed = false;
+		this.m_flChargeDelayedUntil = 0.0;
+		this.m_bHasAirBreaked = false;
+		this.m_bBhopBeforeCharge = false;
 		this.m_flLastHopSpeed = 0.0;
 		this.m_flFinalBhopStartTime = 0.0;
 		this.m_bFinalBhopAirborne = false;

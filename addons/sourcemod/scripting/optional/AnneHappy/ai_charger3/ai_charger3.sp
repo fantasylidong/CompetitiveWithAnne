@@ -40,7 +40,7 @@ public Plugin myinfo =
 	name 			= "Ai-Charger 3.0",
 	author 			= "夜羽真白",
 	description 	= "Ai Charger 增强 3.0 版本",
-	version 		= "1.0.1.20",
+	version 		= "1.0.1.21",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -145,6 +145,7 @@ public void OnPluginStart() {
 	HookEvent("round_start", evtRoundStart);
 	HookEvent("round_end", evtRoundEnd);
 	HookEvent("player_spawn", evtPlayerSpawn);
+	HookEvent("ability_use", evtAbilityUse);
 
 	log = new Logger(PLUGIN_PREFIX, g_cvLogLevel.IntValue);
 
@@ -251,13 +252,17 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 		return ladderButtonsChanged ? Plugin_Changed : Plugin_Continue;
 	static bool isCharging;
 	isCharging = view_as<bool>(GetEntProp(ability, Prop_Send, "m_isCharging"));
-	if (isCharging && g_AiChargers[client].m_bChargeDelayed)
+	if (isCharging && g_AiChargers[client].m_bChargeDelayed) {
 		g_AiChargers[client].m_bChargeDelayed = false;
+		g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
+	}
 
 	// 所有状态统一让出原生冲锋、控人及撞停硬直；不能让 Bait 走位或空中修正绕过保护。
 	if (isChargerInNativeMotion(client)) {
 		AIPathMovement_Reset(client);
 		AIPathMovement_ResetHopChain(client);
+		g_AiChargers[client].m_bChargeDelayed = false;
+		g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
 		g_AiChargers[client].m_BhopType = BhopType_None;
 		g_AiChargers[client].m_AirStrafe.init();
 		ZeroVector(g_AiChargers[client].m_vecAirCorrGoal);
@@ -380,6 +385,19 @@ void evtPlayerSpawn(Event event, const char[] name, bool dontBroadcast) {
 	AIWatch_ResetAttacker(client);
 	g_ChargerStateContext[client].init(client);
 	g_ChargerStateContext[client].transitionTo(CH_STATE_APPROACH);
+}
+
+void evtAbilityUse(Event event, const char[] name, bool dontBroadcast) {
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (!isAiCharger(client))
+		return;
+
+	char abilityName[32];
+	event.GetString("ability", abilityName, sizeof(abilityName));
+	if (strcmp(abilityName, "ability_charge", false) == 0) {
+		g_AiChargers[client].m_bChargeDelayed = false;
+		g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
+	}
 }
 
 public void OnMapStart() {
