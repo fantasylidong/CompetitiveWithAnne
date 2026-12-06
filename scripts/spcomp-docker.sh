@@ -104,8 +104,9 @@ include_args=(
 )
 
 mkdir -p "$(dirname "$output")"
-tmp_output="$(mktemp "${TMPDIR:-/tmp}/spcomp.XXXXXX.smx")"
-trap 'rm -f "$tmp_output"' EXIT
+tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/spcomp.XXXXXX")"
+tmp_output="$tmp_dir/out.smx"
+trap 'rm -rf "$tmp_dir"' EXIT
 
 # Runs on the remote side with the scripting tarball on stdin. Extracts into a
 # throwaway dir that is bind-independent: paths are rewritten so "/work" in the
@@ -160,5 +161,6 @@ fi
 
 chmod 644 "$tmp_output"
 mv "$tmp_output" "$output"
+rm -rf "$tmp_dir"
 trap - EXIT
 echo "Wrote $output" >&2

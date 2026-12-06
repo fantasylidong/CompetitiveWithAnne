@@ -5,22 +5,32 @@ on:
     paths:
       - 'addons/sourcemod/scripting/**/*.sp'
       - 'addons/sourcemod/scripting/**/*.inc'
-      - 'scripts/check_convar_visibility.py'
-      - 'scripts/query_a2s_rules.py'
-      - 'scripts/check_charger_doors.py'
-      - 'scripts/check_ai_landing_path.py'
-      - 'scripts/check_anne_entity_cleaner.py'
+      - 'addons/sourcemod/plugins/**/*.smx'
+      - 'addons/sourcemod/configs/**'
+      - 'addons/sourcemod/translations/**'
+      - 'cfg/**'
+      - 'extensions/**'
+      - 'scripts/*.py'
+      - 'scripts/anne_ai_profiles.json'
+      - 'scripts/stripper/**'
+      - 'Update_log*.md'
+      - '.github/workflows/check_plugins.yml'
     branches:
       - master
   push:
     paths:
       - 'addons/sourcemod/scripting/**/*.sp'
       - 'addons/sourcemod/scripting/**/*.inc'
-      - 'scripts/check_convar_visibility.py'
-      - 'scripts/query_a2s_rules.py'
-      - 'scripts/check_charger_doors.py'
-      - 'scripts/check_ai_landing_path.py'
-      - 'scripts/check_anne_entity_cleaner.py'
+      - 'addons/sourcemod/plugins/**/*.smx'
+      - 'addons/sourcemod/configs/**'
+      - 'addons/sourcemod/translations/**'
+      - 'cfg/**'
+      - 'extensions/**'
+      - 'scripts/*.py'
+      - 'scripts/anne_ai_profiles.json'
+      - 'scripts/stripper/**'
+      - 'Update_log*.md'
+      - '.github/workflows/check_plugins.yml'
     branches:
       - master
   workflow_dispatch:
@@ -45,14 +55,51 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
-      - name: Check ConVar visibility policy and helper scripts
+        with:
+          fetch-depth: 0
+      - name: Check Python syntax and repository policy
         run: |
-          python3 -m py_compile scripts/check_convar_visibility.py scripts/query_a2s_rules.py
-          python3 scripts/check_convar_visibility.py
-      - name: Check Charger door behavior
-        run: python3 scripts/check_charger_doors.py
-      - name: Check Anne entity cleaner safety
-        run: python3 scripts/check_anne_entity_cleaner.py
+          python3 -m py_compile scripts/*.py
+          python3 scripts/check_repo_policy.py
+      - name: Check Update_log diff synchronization
+        run: |
+          set -euo pipefail
+          BASE_SHA=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            BASE_SHA="${{ github.event.before }}"
+          fi
+          if [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            python3 scripts/check_update_logs.py --diff "$BASE_SHA"
+          else
+            echo "No valid PR/push base SHA available; skipping diff-based Update_log check."
+          fi
+      - name: Check infected wave timing and Anne AI archive
+        run: |
+          python3 scripts/check_infected_wave_timing.py
+          python3 scripts/check_anne_ai_archive.py
+          python3 scripts/build_anne_ai_archive.py --check
+      - name: Run plugin regression checks and unit tests
+        run: |
+          set -euo pipefail
+          for script in \
+            scripts/check_anne_entity_cleaner.py \
+            scripts/check_charger_doors.py \
+            scripts/check_coop_medkits.py \
+            scripts/check_coop_versus_compat.py \
+            scripts/check_rock_godframes.py \
+            scripts/check_tank_throw.py \
+            scripts/test_astt_timer_lifecycle.py \
+            scripts/test_crash_pointer_lifetimes.py \
+            scripts/test_lerpmonitor.py \
+            scripts/test_map_vote_recipients.py \
+            scripts/test_pill_ammo_clearance.py \
+            scripts/test_pill_fill_gaps.py \
+            scripts/test_readyup_coinflip.py; do
+            echo "=== Running $script ==="
+            python3 "$script"
+          done
       - name: Set environment variables
         run: |
           echo "SCRIPTS_PATH=$GITHUB_WORKSPACE/addons/sourcemod/scripting" >> $GITHUB_ENV

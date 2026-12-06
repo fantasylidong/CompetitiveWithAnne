@@ -39,7 +39,7 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory docs
 | 骑头 | `overhead.inc`；`combat.inc` 向上扫拳 | 2.0 打不到时原地投石 |
 | 移动目标投石 | `combat.inc` 石头出手钩子、低抛与提前量 | 2.0 真实出手点、统一目标和零水平距离兜底 |
 
-源码目录：[ai_tank3](../../addons/sourcemod/scripting/optional/AnneHappy/ai_tank3/)。当前参数说明：[动态 AI 难度](../annehappy_dynamic_ai_difficulty.md)。历史图解：[1.x / 2.0 情景图鉴](../ai_tank3_scenarios_2026-09-14.html)。
+源码目录：[ai_tank3](../../addons/sourcemod/scripting/optional/AnneHappy/ai_tank3/)。当前动态难度源码：[annehappy_dynamic_ai_difficulty.sp](../../addons/sourcemod/scripting/optional/AnneHappy/annehappy_dynamic_ai_difficulty.sp)。历史图解：[1.x / 2.0 情景图鉴](../ai_tank3_scenarios_2026-09-14.html)。
 
 ## 模型边界
 
