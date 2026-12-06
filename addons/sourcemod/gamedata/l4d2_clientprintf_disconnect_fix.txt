@@ -1,0 +1,100 @@
+"Games"
+{
+	"left4dead2"
+	{
+		"MemPatches"
+		{
+			/*
+			 * CBaseClient::ClientPrintf(const char *fmt, ...) loads m_NetChannel at 0xe8(%esi)
+			 * into %eax and dereferences it unconditionally at +0xdd:
+			 *   e76cd: 8b 10                   mov    (%eax), %edx
+			 *   e76cf: c7 44 24 0c 00 00 00 00 movl   $0x0, 0xc(%esp)
+			 *   e76d7: c7 44 24 08 00 00 00 00 movl   $0x0, 0x8(%esp)
+			 *   e76df: 89 4c 24 04             mov    %ecx, 0x4(%esp)
+			 *   e76e3: 89 04 24                mov    %eax, (%esp)
+			 *   e76e6: ff 92 a8 00 00 00       call   *0xa8(%edx)
+			 *   e76ec: 8b 45 f4                mov    -0xc(%ebp), %eax  ; epilogue
+			 *
+			 * Calling ClientPrintf on a fake client (or any client with m_NetChannel == NULL)
+			 * causes an immediate SIGSEGV at 0x0. Replace the two 8-byte movl $0 instructions
+			 * with xor %edx,%edx + two 4-byte stores to make room for an in-place null check
+			 * jumping straight to the stack-canary epilogue at e76ec:
+			 *   e76cd: 85 c0                   test   %eax, %eax
+			 *   e76cf: 74 1b                   je     0xe76ec
+			 *   e76d1: 31 d2                   xor    %edx, %edx
+			 *   e76d3: 89 54 24 0c             mov    %edx, 0xc(%esp)
+			 *   e76d7: 89 54 24 08             mov    %edx, 0x8(%esp)
+			 *   e76db: 89 4c 24 04             mov    %ecx, 0x4(%esp)
+			 *   e76df: 89 04 24                mov    %eax, (%esp)
+			 *   e76e2: 8b 10                   mov    (%eax), %edx
+			 *   e76e4: ff 92 a8 00 00 00       call   *0xa8(%edx)
+			 *   e76ea: 66 90                   xchg   %ax, %ax
+			 *
+			 * Verified against engine_srv.so md5 cdc5d70fd8d4560c6a87468bb07a7baf
+			 * (sha256 5fa15f2820ab67b955ff227a20dbb3fda54d463f3799f33d71b6fd6f38e309b7).
+			 */
+			"CBaseClient::ClientPrintf::NullNetChannel"
+			{
+				"signature"	"CBaseClient::ClientPrintf"
+
+				"linux"
+				{
+					"offset"	"DDh"
+					"verify"	"\x8B\x10\xC7\x44\x24\x0C\x00\x00\x00\x00\xC7\x44\x24\x08\x00\x00\x00\x00\x89\x4C\x24\x04\x89\x04\x24\xFF\x92\xA8\x00\x00\x00"
+					"patch"		"\x85\xC0\x74\x1B\x31\xD2\x89\x54\x24\x0C\x89\x54\x24\x08\x89\x4C\x24\x04\x89\x04\x24\x8B\x10\xFF\x92\xA8\x00\x00\x00\x66\x90"
+				}
+			}
+
+			/*
+			 * CGameServer::RemoveClientFromGame(CBaseClient *client) checks pClient->IsSpawned()
+			 * (vtable+0x70, m_nSignonState > 2) before firing ClientDisconnect(edict):
+			 *   1eba08: 8b 03       mov    (%ebx), %eax
+			 *   1eba0a: 89 1c 24    mov    %ebx, (%esp)
+			 *   1eba0d: ff 50 70    call   *0x70(%eax)   ; CBaseClient::IsSpawned()
+			 *
+			 * When a client disconnects or reconnects from the same IP:port during
+			 * SIGNONSTATE_CONNECTED (2) — after CheckConnect()/ClientConnect() has marked
+			 * SourceMod's CPlayer[slot] as connected (m_bConnected=true, m_bFakeClient=false)
+			 * and before SendServerInfo() advances m_nSignonState to SIGNONSTATE_NEW (3) —
+			 * IsSpawned() returns false and skips ClientDisconnect(). The engine then frees
+			 * the slot, leaving SourceMod's CPlayer stale. Any bot that later reuses the slot
+			 * via CreateFakeClient() is misclassified as a real player (IsFakeClient() == false),
+			 * causing sendtable.ext.so (and any caller trusting IsFakeClient) to invoke
+			 * ClientPrintf on the bot.
+			 *
+			 * Patching vtable+0x70 (IsSpawned) to vtable+0x6c (IsConnected, m_nSignonState > 1)
+			 * ensures ClientDisconnect() is fired for SIGNONSTATE_CONNECTED disconnects too.
+			 * SourceMod PlayerManager::OnClientDisconnect, CServerGameClients::ClientDisconnect,
+			 * and FreeContainingEntity all guard against unconnected/entity-less edicts.
+			 *
+			 * Verified against engine_srv.so md5 cdc5d70fd8d4560c6a87468bb07a7baf.
+			 */
+			"CGameServer::RemoveClientFromGame::ConnectedCheck"
+			{
+				"signature"	"CGameServer::RemoveClientFromGame"
+
+				"linux"
+				{
+					"offset"	"18h"
+					"verify"	"\x8B\x03\x89\x1C\x24\xFF\x50\x70"
+					"patch"		"\x8B\x03\x89\x1C\x24\xFF\x50\x6C"
+				}
+			}
+		}
+
+		"Signatures"
+		{
+			"CBaseClient::ClientPrintf"
+			{
+				"library"	"engine"
+				"linux"		"@_ZN11CBaseClient12ClientPrintfEPKcz"
+			}
+
+			"CGameServer::RemoveClientFromGame"
+			{
+				"library"	"engine"
+				"linux"		"@_ZN11CGameServer20RemoveClientFromGameEP11CBaseClient"
+			}
+		}
+	}
+}
