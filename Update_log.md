@@ -1692,3 +1692,12 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月6日 修复反复进退握手阶段断连触发 CBaseClient::ClientPrintf 空指针崩服
 
 - 新增 `fixes/l4d2_clientprintf_disconnect_fix.smx`（`addons/sourcemod/scripting/fixes/l4d2_clientprintf_disconnect_fix.sp`、`addons/sourcemod/gamedata/l4d2_clientprintf_disconnect_fix.txt`，并在 `cfg/generalfixes.cfg` 加载）：在 `engine_srv.so!CBaseClient::ClientPrintf` 解引用 `m_NetChannel` 前加入空指针保护，并在 `CGameServer::RemoveClientFromGame` 中将 `pClient->IsSpawned()`（`m_nSignonState > 2`）改为 `pClient->IsConnected()`（`m_nSignonState > 1`），修复客户端在 `SIGNONSTATE_CONNECTED` 阶段断连或同端重连跳过 `ClientDisconnect` 导致 SourceMod 槽位状态残留、后续复用的特感 Bot 被误判为真人并在 `sendtable.ext.so` 调用 `ClientPrintf` 时触发 `SIGSEGV` 崩服的问题。
+
+### 2026年12月6日 特感刷点与 anne_spawn_accel 引擎级优化
+
+- `infected_control.smx`（2026-12-06.1）与 `anne_spawn_accel`（1.6.0，`addons/sourcemod/gamedata/anne_spawn_accel.games.txt`、`addons/sourcemod/extensions/anne_spawn_accel.ext.2.l4d2.{so,dll}`）：
+  - 新增 `CNavArea::CompleteSurvivorVisibility`（偏移 `126`）与 `AnneSpawn_IsAreaCompletelyVisible`（结合生还者 `CTerrorPlayer::m_fog` 及 `m_PlayerFog.m_hCtrl -> CFogController` 双路径雾距保护），在采样随机点与消耗昂贵预算前 O(1) 剪枝整块完全暴露的 Nav 区域，并通过 `inf_spawn_accel_area_complete_vis`（默认 `1`）提供热开关。
+  - 新增 `AnneSpawn_TestPointSafetyEx` 与 SourcePawn 回退 `Visibility_TestPointSafetyEx`，复刻引擎 `DropToGround` 单次向下 `36u` `MASK_ZOMBIESOLID` Hull 扫描同时判定卡体/悬空并返回精确 `landingPos`，消除多高度冗余落点探测，同时拦截穿透单面地形 displacement 落入地图底板（如 `c14m1_junkyard` 触发 `c14_kill_cheaters`）及头部浸没深水/毒液（`CONTENTS_WATER | CONTENTS_SLIME`）的异常落点；垂直落差在 `24u–36u` 时自动清空旧 `navArea` 并复核落点最小距离与分散度，避免跨层 Nav PVS 误短路。
+  - 对齐引擎真实碰撞与视线掩码：卡体检测改用 `MASK_ZOMBIESOLID` 并同时过滤不挡 AI 特感的 `env_physics_blocker` / `env_player_blocker`；视线检查改以 `modifiers=0x7` 调用 `IsVisibleToPlayer` 检查头/胸，肩部射线改用 `MASK_L4D_VISION`（修复原掩码穿透灌木树叶的问题）并在 C++ 与 SourcePawn 两侧统一启用双路径生还者雾距短路。
+  - 候选快照输出跳过 `NAV_MESH_CROUCH | NAV_MESH_JUMP | NAV_TANK_ONLY | NAV_MOB_ONLY` 区域但保留其图边作寻路中转，`IsValidFlags` 同步拒绝 `TERROR_NAV_PLAYER_START`。
+  - 复用候选构建期已算出的单目标/团队反向可达性层写入 `g_ReachabilityCache`（容量 8→16，并在 `AnneSpawn_NavGraphCollectRange` 按需惰性构建排序索引避免空返回），并将 C++/SP 路径缓存升级为精确单调上下界 `[maxFailedLength, minPassedLength]`（限制 `maxPathLength > 0` 并保持 1s blocker epoch 刷新），同时在 `PathPenalty_NoBuildFromStart` 优先走 `L4D2Direct_GetTerrorNavArea` 网格直查；保留旧版 `AnneSpawn_TestPointSafety` 与 `inf_spawn_accel_native_safety 0` 兼容路径。

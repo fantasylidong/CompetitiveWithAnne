@@ -41,6 +41,11 @@
                 "linux"  "127"
                 "windows" "127"
             }
+            "CNavArea::CompleteSurvivorVisibility"
+            {
+                "linux"  "126"
+                "windows" "126"
+            }
             "CNavArea::Attributes"
             {
                 "linux"  "84"

@@ -164,6 +164,15 @@ static bool SpawnCore_EvaluateNavCandidate(int zc,
         return false;
     }
 
+    // 1.5) 引擎预计算的 m_completeSurvivorVisibility 区域级 O(1) 剪枝：
+    //      在 GetRandomPoint 和 usedExpensive 预算之前直接剔除整块完全暴露的区域。
+    if (Visibility_IsAreaCompletelyVisibleFast(areaAddr, teleportMode))
+    {
+        stats.visibility++;
+        SpawnPerf_RecordFilterByVisibility();
+        return false;
+    }
+
     int candidateBucket = knownBucket;
     float flow = 0.0;
     bool flowLoaded = false;
@@ -303,9 +312,12 @@ static bool SpawnCore_EvaluateNavCandidate(int zc,
     // 8) 有向图已经按 candidate -> survivor 路径距离筛出连通候选。
     //    Flow 已在廉价阶段执行 dF<-8 硬拒绝；允许范围内继续参与评分。
     //    卡壳、可见性、路径都是昂贵检查，必须排在轻量过滤之后。
+    //    单次 DropToGround Hull 扫描同时返回精确落地坐标 landingPos，避免重复
+    //    的 SourcePawn 多高度可见性探测。
     usedExpensive = true;
-    AnneSpawnSafetyResult safety = Visibility_TestPointSafety(
-        pos, teleportMode, visibilityRayMode);
+    float landingPos[3];
+    AnneSpawnSafetyResult safety = Visibility_TestPointSafetyEx(
+        pos, areaAddr, teleportMode, visibilityRayMode, landingPos);
 
     if (safety == AnneSpawnSafety_Stuck)
     {
@@ -319,13 +331,15 @@ static bool SpawnCore_EvaluateNavCandidate(int zc,
         SpawnPerf_RecordFilterByVisibility();
         return false;
     }
-    if (IsPredictedSpawnLandingVisible(pos, teleportMode, visibilityRayMode))
+    if (pos[2] - landingPos[2] > MAX_SAME_AREA_DROP_Z
+        && (GetMinEyeDistSquaredToAnySurvivor(landingPos) < directExclusionSq
+            || !PassMinSeparation(landingPos)))
     {
-        stats.visibility++;
-        SpawnPerf_RecordFilterByVisibility();
+        stats.distance++;
+        SpawnPerf_RecordFilterByDist();
         return false;
     }
-    if (IsPredictedSpawnLandingInHurtTrigger(pos))
+    if (IsSpawnPointInHurtTrigger(landingPos))
     {
         stats.position++;
         SpawnPerf_RecordFilterByPosition();
@@ -334,7 +348,7 @@ static bool SpawnCore_EvaluateNavCandidate(int zc,
     float minPathRange = navDistance < 0.0 && dTargetEye < minRange
         ? minRange : 0.0;
     if (PathPenalty_NoBuildFromStart(
-            pos, navStart, searchRange + navHighGroundComp,
+            landingPos, navStart, searchRange + navHighGroundComp,
             gCV.fSpawnMax, minPathRange) != 0.0)
     {
         stats.path++;

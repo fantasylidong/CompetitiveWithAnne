@@ -544,6 +544,59 @@ long Percentile(std::vector<long> values, double percentile)
         --index;
     return values[std::min(index, values.size() - 1)];
 }
+void TestIneligibleAttributesTransitButDoNotSpawn()
+{
+    AnneNavGraphMetadata metadata;
+    metadata.mapName = "ineligible_attr_test";
+    metadata.navIds = {10, 20, 30, 40, 50};
+    metadata.centers = {
+        0.0f, 0.0f, 0.0f,      // 0: target
+        300.0f, 0.0f, 0.0f,    // 1: CROUCH bridge
+        600.0f, 0.0f, 0.0f,    // 2: valid beyond CROUCH
+        900.0f, 0.0f, 0.0f,    // 3: MOB_ONLY
+        1200.0f, 0.0f, 0.0f,   // 4: TANK_ONLY
+    };
+    metadata.flowDistances = {0.0f, 300.0f, 600.0f, 900.0f, 1200.0f};
+    metadata.areaAttributes = {0u, 0x1u, 0u, 0x20000u, 0x10000u};
+    metadata.maxFlowDistance = 1200.0f;
+    std::vector<AnneNavGraphInputEdge> edges = {
+        {1, 0, AnneNavEdgeType::Floor},
+        {2, 1, AnneNavEdgeType::Floor},
+        {3, 2, AnneNavEdgeType::Floor},
+        {4, 3, AnneNavEdgeType::Floor},
+    };
+    std::string error;
+    std::shared_ptr<AnneNavGraph> graph =
+        AnneBuildNavGraph(metadata, std::move(edges), true, error);
+    assert(graph && error.empty());
+
+    std::vector<std::uint8_t> blocked(5, 0);
+    std::vector<float> survivorEyes = {0.0f, 0.0f, 64.0f};
+    std::vector<std::uint32_t> candidates;
+    std::vector<float> candDists;
+    std::vector<float> allDists;
+    std::vector<std::uint8_t> special;
+    assert(AnneBuildNavCandidateSnapshot(
+        *graph, 0, 3000.0f, blocked, survivorEyes, 250.0f,
+        candidates, candDists, allDists, special));
+    assert(candidates.size() == 1 && candidates[0] == 2);
+    assert(std::fabs(candDists[0] - 600.0f) <= 0.01f);
+
+    std::vector<AnneNavSearchTarget> targets = {{0, 1}};
+    std::vector<int> owners;
+    std::vector<float> perTarget;
+    std::vector<std::vector<float>> distLayers;
+    std::vector<std::vector<std::uint8_t>> specialLayers;
+    assert(AnneBuildTeamNavCandidateSnapshot(
+        *graph, targets, 3000.0f, blocked, survivorEyes, 250.0f,
+        candidates, candDists, owners, allDists, special,
+        &perTarget, &distLayers, &specialLayers));
+    assert(candidates.size() == 1 && candidates[0] == 2);
+    assert(distLayers.size() == 1 && distLayers[0].size() == 5);
+    assert(specialLayers.size() == 1 && specialLayers[0].size() == 5);
+    assert(std::fabs(distLayers[0][2] - 600.0f) <= 0.01f);
+    assert(specialLayers[0][2] == 0);
+}
 }
 
 int main()
@@ -556,6 +609,7 @@ int main()
     TestTopologyIssueCompletenessAndCache();
     TestGenericTopologyVariantCachesCoexist();
     TestCacheIoLifecycle();
+    TestIneligibleAttributesTransitButDoNotSpawn();
     constexpr std::uint32_t areaCount = 10000;
     constexpr std::uint32_t edgesPerArea = 6;
     const std::string cachePath = "/tmp/anne_spawn_accel_nav_graph_test.anvg";

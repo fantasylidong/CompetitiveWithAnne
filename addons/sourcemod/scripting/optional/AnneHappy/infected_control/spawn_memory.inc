@@ -325,7 +325,7 @@ bool IsValidFlags(int iFlags, bool bFinaleArea)
     if (bFinaleArea && (iFlags & TERROR_NAV_FINALE) == 0)
         return false;
 
-    return (iFlags & (TERROR_NAV_RESCUE_CLOSET | TERROR_NAV_RESCUE_VEHICLE | TERROR_NAV_CHECKPOINT)) == 0;
+    return (iFlags & (TERROR_NAV_PLAYER_START | TERROR_NAV_RESCUE_CLOSET | TERROR_NAV_RESCUE_VEHICLE | TERROR_NAV_CHECKPOINT)) == 0;
 }
 
 stock void ShuffleArrayList(ArrayList L)

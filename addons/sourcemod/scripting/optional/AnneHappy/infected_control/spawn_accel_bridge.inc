@@ -17,6 +17,8 @@ bool g_bSpawnAccelGraphReady;
 bool g_bSpawnAccelGraphCandidatesAvailable;
 bool g_bSpawnAccelAvailabilityKnown;
 bool g_bSpawnAccelNativeSafetyAvailable;
+bool g_bSpawnAccelNativeSafetyExAvailable;
+bool g_bSpawnAccelAreaCompleteVisAvailable;
 bool g_bSpawnAccelRankedNativesAvailable;
 bool g_bSpawnAccelTeamNativesAvailable;
 // 扩展 >= 1.5.0：CollectTeamEx 可在不重建快照的情况下把“已满”的生还者排除出
@@ -84,6 +86,18 @@ stock bool SpawnAccel_CanUseNativeSafety()
 {
     return g_bSpawnAccelNativeSafetyAvailable
         && gCV.bSpawnAccelNativeSafety;
+}
+
+stock bool SpawnAccel_CanUseNativeSafetyEx()
+{
+    return g_bSpawnAccelNativeSafetyExAvailable
+        && gCV.bSpawnAccelNativeSafety;
+}
+
+stock bool SpawnAccel_CanUseAreaCompleteVis()
+{
+    return g_bSpawnAccelAreaCompleteVisAvailable
+        && gCV.bSpawnAccelAreaCompleteVis;
 }
 
 stock bool SpawnAccel_CanUseGraphCandidates()
@@ -163,6 +177,12 @@ stock void SpawnAccel_UpdateAvailability(bool forceLog = false)
     g_bSpawnAccelNativeSafetyAvailable = available
         && GetFeatureStatus(FeatureType_Native, "AnneSpawn_TestPointSafety")
             == FeatureStatus_Available;
+    g_bSpawnAccelNativeSafetyExAvailable = available
+        && GetFeatureStatus(FeatureType_Native, "AnneSpawn_TestPointSafetyEx")
+            == FeatureStatus_Available;
+    g_bSpawnAccelAreaCompleteVisAvailable = available
+        && GetFeatureStatus(FeatureType_Native, "AnneSpawn_IsAreaCompletelyVisible")
+            == FeatureStatus_Available;
     g_bSpawnAccelRankedNativesAvailable = available
         && GetFeatureStatus(FeatureType_Native, "AnneSpawn_NavCandidatesPrepareRanked")
             == FeatureStatus_Available
@@ -186,8 +206,11 @@ stock void SpawnAccel_UpdateAvailability(bool forceLog = false)
         if (!available)
             SpawnAccel_LogUnavailableReason();
         else
-            Debug_Print("[SPAWN ACCEL] native safety traces %s",
-                        SpawnAccel_CanUseNativeSafety() ? "enabled" : "disabled (SourcePawn fallback)");
+            Debug_Print("[SPAWN ACCEL] native safety traces %s (ex=%d completeVis=%d/%d)",
+                        SpawnAccel_CanUseNativeSafety() ? "enabled" : "disabled (SourcePawn fallback)",
+                        g_bSpawnAccelNativeSafetyExAvailable ? 1 : 0,
+                        g_bSpawnAccelAreaCompleteVisAvailable ? 1 : 0,
+                        gCV.bSpawnAccelAreaCompleteVis ? 1 : 0);
     }
 }
 

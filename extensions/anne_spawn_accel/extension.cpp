@@ -171,6 +171,7 @@ struct ReachabilityResult
     int team = 0;
     bool ignoreNavBlockers = false;
     int blockedEpoch = -1;
+    bool reachablePopulated = false;
     std::vector<float> distances;
     std::vector<std::uint8_t> usesSpecialEdge;
     std::vector<std::uint32_t> reachable;
@@ -212,6 +213,9 @@ struct NavCandidateResult
     // Team snapshots only: row-major [row * targetClients.size() + t] directed
     // distance from the candidate to each target; +inf when unreachable.
     std::vector<float> perTargetDistances;
+    // Per-target full reverse reachability layers already computed during
+    // snapshot build; published into g_ReachabilityCache for zero-cost PathExists.
+    std::vector<std::shared_ptr<ReachabilityResult>> derivedReachability;
 };
 
 struct NavCandidateRequest
@@ -259,14 +263,13 @@ struct SurvivorSnapshot
     Vector eyes;
     Vector eyesLeft;
     Vector eyesRight;
+    float fogEndSq = 0.0f;
 };
 
 struct PathCacheKey
 {
     std::uint32_t goalId;
     std::uint32_t startId;
-    std::int32_t quantizedLength;
-    std::int32_t exactLengthBits;
     std::int32_t blockedEpoch;
     std::int16_t team;
     bool ignoreNavBlockers;
@@ -274,11 +277,15 @@ struct PathCacheKey
     bool operator==(const PathCacheKey &other) const
     {
         return goalId == other.goalId && startId == other.startId &&
-               quantizedLength == other.quantizedLength &&
-               exactLengthBits == other.exactLengthBits &&
                blockedEpoch == other.blockedEpoch && team == other.team &&
                ignoreNavBlockers == other.ignoreNavBlockers;
     }
+};
+
+struct PathCacheBounds
+{
+    float minPassedLength = std::numeric_limits<float>::infinity();
+    float maxFailedLength = -1.0f;
 };
 
 struct PathCacheKeyHash
@@ -287,8 +294,6 @@ struct PathCacheKeyHash
     {
         std::size_t value = static_cast<std::size_t>(key.goalId);
         value = value * 16777619u ^ static_cast<std::size_t>(key.startId);
-        value = value * 16777619u ^ static_cast<std::uint32_t>(key.quantizedLength);
-        value = value * 16777619u ^ static_cast<std::uint32_t>(key.exactLengthBits);
         value = value * 16777619u ^ static_cast<std::uint32_t>(key.blockedEpoch);
         value = value * 16777619u ^ static_cast<std::uint16_t>(key.team);
         return value * 16777619u ^ static_cast<std::size_t>(key.ignoreNavBlockers);
@@ -309,13 +314,22 @@ void *g_TheNavAreas = nullptr;
 std::array<SurvivorSnapshot, kMaxSnapshotClients> g_Survivors{};
 std::size_t g_SurvivorCount = 0;
 std::uint64_t g_SurvivorSpatialKey = 0;
-std::unordered_map<PathCacheKey, bool, PathCacheKeyHash> g_PathCache;
+float g_MinSurvivorFogEndSq = 0.0f;
+std::unordered_map<PathCacheKey, PathCacheBounds, PathCacheKeyHash> g_PathCache;
 int g_PathCacheEpoch = -1;
-int g_BlockTypeOffset = -1;
+int g_PhysicsBlockTypeOffset = -1;
+int g_PlayerBlockTypeOffset = -1;
+int g_FogEnableOffset = -1;
+int g_FogEndOffset = -1;
+int g_PlayerFogCtrlOffset = -1;
+int g_CtrlFogEnableOffset = -1;
+int g_CtrlFogEndOffset = -1;
+bool g_FogOffsetsResolved = false;
 int g_NavAreaIdOffset = -1;
 int g_NavAreaCenterOffset = -1;
 int g_NavAreaFlowOffset = -1;
 int g_NavAreaBlockedBitsOffset = -1;
+int g_NavAreaCompleteVisOffset = -1;
 int g_NavAreaAttributesOffset = -1;
 int g_NavAreaConnectionsOffset = -1;
 int g_NavAreaLaddersOffset = -1;
@@ -681,6 +695,7 @@ std::shared_ptr<AnneNavGraphMetadata> CaptureNavMetadata(
     metadata->navIds.reserve(areaCount);
     metadata->centers.reserve(static_cast<std::size_t>(areaCount) * 3);
     metadata->flowDistances.reserve(areaCount);
+    metadata->areaAttributes.reserve(areaCount);
     metadata->maxFlowDistance = maxFlowDistance;
     metadata->navAreasListPointer = reinterpret_cast<std::uintptr_t>(areaList);
     metadata->areaPointers.reserve(areaCount);
@@ -712,6 +727,7 @@ std::shared_ptr<AnneNavGraphMetadata> CaptureNavMetadata(
         metadata->centers.push_back(center.y);
         metadata->centers.push_back(center.z);
         metadata->flowDistances.push_back(ReadField<float>(area, g_NavAreaFlowOffset));
+        metadata->areaAttributes.push_back(attributes);
         metadata->areaPointers.push_back(reinterpret_cast<std::uintptr_t>(area));
         HashBytes(fingerprint, &id, sizeof(id));
         HashBytes(fingerprint, &center, sizeof(center));
@@ -1484,7 +1500,7 @@ void PublishPendingResults()
         g_ReachabilityCache.push_back(std::move(result));
     }
     g_PendingReachability.clear();
-    while (g_ReachabilityCache.size() > 8)
+    while (g_ReachabilityCache.size() > 16)
         g_ReachabilityCache.erase(g_ReachabilityCache.begin());
 
     for (std::shared_ptr<NavCandidateResult> &result : g_PendingNavCandidates)
@@ -1504,6 +1520,45 @@ void PublishPendingResults()
             ++g_NavCandidatePerf.staleDrops;
             continue;
         }
+
+        for (std::shared_ptr<ReachabilityResult> &derived : result->derivedReachability)
+        {
+            if (!derived || derived->generation != g_NavGraphGeneration.load() ||
+                derived->blockedEpoch != g_BlockedStateVersion)
+                continue;
+            bool coveredByPopulated = false;
+            for (const std::shared_ptr<ReachabilityResult> &cached : g_ReachabilityCache)
+            {
+                if (cached->generation == derived->generation &&
+                    cached->targetId == derived->targetId &&
+                    cached->team == derived->team &&
+                    cached->ignoreNavBlockers == derived->ignoreNavBlockers &&
+                    cached->blockedEpoch == derived->blockedEpoch &&
+                    cached->maxDistance + 0.01f >= derived->maxDistance &&
+                    cached->reachablePopulated)
+                {
+                    coveredByPopulated = true;
+                    break;
+                }
+            }
+            if (coveredByPopulated)
+                continue;
+            g_ReachabilityCache.erase(
+                std::remove_if(
+                    g_ReachabilityCache.begin(), g_ReachabilityCache.end(),
+                    [&derived](const std::shared_ptr<ReachabilityResult> &cached) {
+                        return cached->targetId == derived->targetId &&
+                               cached->team == derived->team &&
+                               cached->ignoreNavBlockers == derived->ignoreNavBlockers &&
+                               cached->blockedEpoch == derived->blockedEpoch &&
+                               cached->maxDistance <= derived->maxDistance;
+                    }),
+                g_ReachabilityCache.end());
+            g_ReachabilityCache.push_back(std::move(derived));
+        }
+        result->derivedReachability.clear();
+        while (g_ReachabilityCache.size() > 16)
+            g_ReachabilityCache.erase(g_ReachabilityCache.begin());
 
         g_NavCandidateCache.erase(
             std::remove_if(g_NavCandidateCache.begin(), g_NavCandidateCache.end(),
@@ -1903,6 +1958,7 @@ bool PrepareReachability(std::uint32_t targetId, float maxDistance,
                               return result->distances[left] < result->distances[right];
                           return left < right;
                       });
+            result->reachablePopulated = true;
 
             if (g_NavGraphGeneration.load() != generation)
                 return;
@@ -2065,6 +2121,21 @@ int PrepareNavCandidates(int targetClient, std::uint32_t targetId,
                 result->pathDistances.clear();
                 result->rankDistances.clear();
             }
+            else if (allPathDistances.size() == graph->navIds.size() &&
+                     specialEdges.size() == graph->navIds.size())
+            {
+                auto reach = std::make_shared<ReachabilityResult>();
+                reach->generation = request.generation;
+                reach->serial = 0;
+                reach->targetId = request.targetId;
+                reach->maxDistance = request.maxPathDistance;
+                reach->team = kTeamInfected;
+                reach->ignoreNavBlockers = false;
+                reach->blockedEpoch = request.blockedEpoch;
+                reach->distances = std::move(allPathDistances);
+                reach->usesSpecialEdge = std::move(specialEdges);
+                result->derivedReachability.push_back(std::move(reach));
+            }
 
             result->completedAt = SteadySeconds();
             result->buildMs = static_cast<float>(
@@ -2212,11 +2283,14 @@ int PrepareTeamNavCandidates(std::vector<int> targetClients,
 
             std::vector<float> allPathDistances;
             std::vector<std::uint8_t> specialEdges;
+            std::vector<std::vector<float>> targetDistanceLayers;
+            std::vector<std::vector<std::uint8_t>> targetSpecialLayers;
             bool built = AnneBuildTeamNavCandidateSnapshot(
                 *graph, targets, request.maxPathDistance, blocked, survivorEyes,
                 request.minSurvivorDistance, result->areaIndices,
                 result->pathDistances, result->ownerClients, allPathDistances,
-                specialEdges, &result->perTargetDistances);
+                specialEdges, &result->perTargetDistances,
+                &targetDistanceLayers, &targetSpecialLayers);
             if (!built)
             {
                 result->areaIndices.clear();
@@ -2249,6 +2323,30 @@ int PrepareTeamNavCandidates(std::vector<int> targetClients,
                                 < result->pathDistances[right];
                         return result->areaIndices[left] < result->areaIndices[right];
                     });
+
+                std::size_t targetCount = request.targetNavIds.size();
+                if (targetDistanceLayers.size() == targetCount &&
+                    targetSpecialLayers.size() == targetCount)
+                {
+                    result->derivedReachability.reserve(targetCount);
+                    for (std::size_t t = 0; t < targetCount; ++t)
+                    {
+                        if (targetDistanceLayers[t].size() != graph->navIds.size() ||
+                            targetSpecialLayers[t].size() != graph->navIds.size())
+                            continue;
+                        auto reach = std::make_shared<ReachabilityResult>();
+                        reach->generation = request.generation;
+                        reach->serial = 0;
+                        reach->targetId = request.targetNavIds[t];
+                        reach->maxDistance = request.maxPathDistance;
+                        reach->team = kTeamInfected;
+                        reach->ignoreNavBlockers = false;
+                        reach->blockedEpoch = request.blockedEpoch;
+                        reach->distances = std::move(targetDistanceLayers[t]);
+                        reach->usesSpecialEdge = std::move(targetSpecialLayers[t]);
+                        result->derivedReachability.push_back(std::move(reach));
+                    }
+                }
             }
 
             result->completedAt = SteadySeconds();
@@ -2322,21 +2420,26 @@ public:
         if (mode_ == Mode::Visibility)
             return std::strcmp(classname, "infected") != 0 && std::strcmp(classname, "witch") != 0;
 
-        if (std::strcmp(classname, "env_physics_blocker") != 0)
+        bool isPhysicsBlocker = std::strcmp(classname, "env_physics_blocker") == 0;
+        bool isPlayerBlocker = !isPhysicsBlocker && std::strcmp(classname, "env_player_blocker") == 0;
+        if (!isPhysicsBlocker && !isPlayerBlocker)
             return true;
 
-        if (g_BlockTypeOffset < 0)
+        int &blockTypeOffset = isPhysicsBlocker
+            ? g_PhysicsBlockTypeOffset
+            : g_PlayerBlockTypeOffset;
+        if (blockTypeOffset < 0)
         {
             sm_datatable_info_t info;
             datamap_t *map = gamehelpers->GetDataMap(entity);
             if (map && gamehelpers->FindDataMapInfo(map, "m_nBlockType", &info))
-                g_BlockTypeOffset = info.actual_offset;
+                blockTypeOffset = info.actual_offset;
         }
 
-        if (g_BlockTypeOffset < 0)
+        if (blockTypeOffset < 0)
             return true;
 
-        int blockType = ReadField<int>(entity, g_BlockTypeOffset);
+        int blockType = ReadField<int>(entity, blockTypeOffset);
         return blockType != 1 && blockType != 2;
     }
 
@@ -2346,6 +2449,105 @@ private:
 
 SpawnTraceFilter g_VisibilityFilter(SpawnTraceFilter::Mode::Visibility);
 SpawnTraceFilter g_StuckFilter(SpawnTraceFilter::Mode::Stuck);
+
+// Exact L4D2 engine trace masks (terrorshared.h / bspflags.h):
+// MASK_ZOMBIESOLID = MASK_NPCSOLID | CONTENTS_IGNORE_GHOSTS (0x200)
+// MASK_L4D_VISION  = MASK_BLOCKLOS_AND_NPCS | CONTENTS_IGNORE_NODRAW_OPAQUE (0x2000)
+constexpr unsigned int kContentsIgnoreGhosts = 0x200u;
+constexpr unsigned int kMaskZombieSolid = MASK_NPCSOLID | kContentsIgnoreGhosts;
+constexpr unsigned int kMaskL4DVision =
+    MASK_BLOCKLOS_AND_NPCS | CONTENTS_IGNORE_NODRAW_OPAQUE;
+// VMT_DISREGARD_FOV (0x1) | VMT_DISREGARD_LIGHT (0x2) | VMT_DISREGARD_OBSCURED (0x4)
+constexpr int kVisibilityModifiers = 0x7;
+// TerrorNavArea::FindRandomSpot lifts points by +10u. Drops beyond kMaxSameAreaDropZ
+// can land on a different lower NavArea, so pre-drop navArea must not be reused
+// for PVS short-circuiting inside IsVisibleToPlayer. Drops beyond kMaxSpawnLandingDropZ
+// indicate missing local floor (e.g. falling through a one-sided terrain displacement
+// onto an under-map seal brush) and are rejected as invalid landings.
+constexpr float kMaxSameAreaDropZ = 24.0f;
+constexpr float kMaxSpawnLandingDropZ = 36.0f;
+constexpr unsigned int kMaskDeepLiquid = CONTENTS_WATER | CONTENTS_SLIME;
+
+void EnsureSurvivorFogOffsetsResolved()
+{
+    if (g_FogOffsetsResolved || !gamehelpers)
+        return;
+    g_FogOffsetsResolved = true;
+
+    sm_sendprop_info_t enableInfo{};
+    sm_sendprop_info_t endInfo{};
+    if (gamehelpers->FindSendPropInfo("CTerrorPlayer", "m_fog.enable", &enableInfo) &&
+        gamehelpers->FindSendPropInfo("CTerrorPlayer", "m_fog.end", &endInfo))
+    {
+        g_FogEnableOffset = enableInfo.actual_offset;
+        g_FogEndOffset = endInfo.actual_offset;
+    }
+
+    sm_sendprop_info_t ctrlInfo{};
+    sm_sendprop_info_t ctrlEnableInfo{};
+    sm_sendprop_info_t ctrlEndInfo{};
+    if (gamehelpers->FindSendPropInfo("CTerrorPlayer", "m_PlayerFog.m_hCtrl", &ctrlInfo) &&
+        gamehelpers->FindSendPropInfo("CFogController", "m_fog.enable", &ctrlEnableInfo) &&
+        gamehelpers->FindSendPropInfo("CFogController", "m_fog.end", &ctrlEndInfo))
+    {
+        g_PlayerFogCtrlOffset = ctrlInfo.actual_offset;
+        g_CtrlFogEnableOffset = ctrlEnableInfo.actual_offset;
+        g_CtrlFogEndOffset = ctrlEndInfo.actual_offset;
+    }
+}
+
+float ReadFogEndSqFromFields(const void *entity, int enableOffset, int endOffset)
+{
+    if (!entity || enableOffset < 0 || endOffset < 0)
+        return 0.0f;
+    std::uint8_t enabled = ReadField<std::uint8_t>(entity, enableOffset);
+    if (!enabled)
+        return 0.0f;
+    float fogEnd = ReadField<float>(entity, endOffset);
+    if (!std::isfinite(fogEnd) || fogEnd <= 0.0f)
+        return 0.0f;
+    return fogEnd * fogEnd;
+}
+
+float ReadSurvivorFogEndSq(int client)
+{
+    EnsureSurvivorFogOffsetsResolved();
+    if (!gamehelpers || !gpGlobals)
+        return 0.0f;
+    if (client <= 0 || client > gpGlobals->maxClients)
+        return 0.0f;
+    CBaseEntity *player = gamehelpers->ReferenceToEntity(client);
+    if (!player)
+        return 0.0f;
+
+    float fogEndSq = ReadFogEndSqFromFields(player, g_FogEnableOffset, g_FogEndOffset);
+    if (fogEndSq > 0.0f)
+        return fogEndSq;
+
+    if (g_PlayerFogCtrlOffset >= 0 && g_CtrlFogEnableOffset >= 0 && g_CtrlFogEndOffset >= 0)
+    {
+        const auto *ctrlHandle = reinterpret_cast<const CBaseHandle *>(
+            reinterpret_cast<const std::uint8_t *>(player) + g_PlayerFogCtrlOffset);
+        if (ctrlHandle->IsValid())
+        {
+            int ctrlIndex = ctrlHandle->GetEntryIndex();
+            if (ctrlIndex > gpGlobals->maxClients && ctrlIndex < gpGlobals->maxEntities)
+            {
+                CBaseEntity *ctrl = gamehelpers->ReferenceToEntity(ctrlIndex);
+                const char *classname = ctrl ? gamehelpers->GetEntityClassname(ctrl) : nullptr;
+                if (classname && std::strcmp(classname, "env_fog_controller") == 0)
+                {
+                    fogEndSq = ReadFogEndSqFromFields(
+                        ctrl, g_CtrlFogEnableOffset, g_CtrlFogEndOffset);
+                    if (fogEndSq > 0.0f)
+                        return fogEndSq;
+                }
+            }
+        }
+    }
+
+    return 0.0f;
+}
 
 bool RayClear(const Vector &start, const Vector &end, unsigned int mask)
 {
@@ -2359,21 +2561,33 @@ bool RayClear(const Vector &start, const Vector &end, unsigned int mask)
     return !trace.DidHit() || trace.fraction >= 0.99f;
 }
 
-bool IsPointStuck(const Vector &position)
+// Mirrors CTerrorGameRules::GetPlayerSpawnSpot -> DropToGround with a bounded
+// drop window: a single downward Hull sweep with MASK_ZOMBIESOLID simultaneously
+// checks startsolid stuckness, rejects under-displacement fall-throughs (>36u)
+// and head-submerged liquid landings, and returns the exact ground landing coord.
+bool ResolveSpawnLanding(const Vector &position, Vector &landing)
 {
     if (!g_EngineTrace)
-        return true;
+        return false;
 
     static const Vector mins(-16.0f, -16.0f, 0.0f);
     static const Vector maxs(16.0f, 16.0f, 71.0f);
+    Vector end(position.x, position.y, position.z - kMaxSpawnLandingDropZ);
     Ray_t ray;
     trace_t trace;
-    ray.Init(position, position, mins, maxs);
-    g_EngineTrace->TraceRay(ray, MASK_PLAYERSOLID, &g_StuckFilter, &trace);
-    return trace.DidHit();
+    ray.Init(position, end, mins, maxs);
+    g_EngineTrace->TraceRay(ray, kMaskZombieSolid, &g_StuckFilter, &trace);
+    if (trace.startsolid || trace.allsolid || trace.fraction >= 1.0f)
+        return false;
+    landing = trace.endpos;
+    Vector head(landing.x, landing.y, landing.z + 62.0f);
+    if ((g_EngineTrace->GetPointContents(head) & kMaskDeepLiquid) != 0)
+        return false;
+    return true;
 }
 
-bool IsPointVisible(const Vector &position, bool teleportMode, bool ignoreIncapSight, int rayMode)
+bool IsPointVisible(const Vector &position, void *navArea, bool teleportMode,
+                    bool ignoreIncapSight, int rayMode)
 {
     // Native safety is fail-closed. A missing engine interface or signature must
     // reject the point instead of calling through a stale pointer during unload.
@@ -2382,7 +2596,6 @@ bool IsPointVisible(const Vector &position, bool teleportMode, bool ignoreIncapS
 
     Vector head(position.x, position.y, position.z + 62.0f);
     Vector chest(position.x, position.y, position.z + 32.0f);
-    constexpr unsigned int visibilityMask = MASK_VISIBLE & MASK_SHOT;
 
     for (std::size_t i = 0; i < g_SurvivorCount; ++i)
     {
@@ -2390,28 +2603,68 @@ bool IsPointVisible(const Vector &position, bool teleportMode, bool ignoreIncapS
         if (teleportMode && ignoreIncapSight && snapshot.incapacitated)
             continue;
 
-        if (RayClear(snapshot.eyes, head, visibilityMask))
-            return true;
-        if (rayMode == 1 &&
-            (RayClear(snapshot.eyesLeft, head, visibilityMask) ||
-             RayClear(snapshot.eyesRight, head, visibilityMask)))
-            return true;
-
         if (snapshot.client <= 0 || snapshot.client > gpGlobals->maxClients)
             continue;
         CBaseEntity *player = gamehelpers->ReferenceToEntity(snapshot.client);
         if (!player)
             continue;
 
-        // IsVisibleToPlayer writes the resolved NavArea through this out parameter.
-        // Passing nullptr here crashes on paths where the engine publishes it.
-        void *visibleArea = nullptr;
-        bool visibleFlag = true;
-        if (g_IsVisibleToPlayer(chest, player, kTeamSurvivor, kTeamInfected, 0.0f,
-                                nullptr, &visibleArea, &visibleFlag))
+        // Pass known navArea + bLookedForArea=true + modifiers=0x7 so the engine
+        // uses CTraceFilterNoNPCsOrPlayer + MASK_L4D_VISION + fog without
+        // triggering GetNearestNavArea.
+        void *visibleArea = navArea;
+        bool lookedForArea = true;
+        if (g_IsVisibleToPlayer(head, player, kTeamSurvivor, kVisibilityModifiers, 0.0f,
+                                nullptr, &visibleArea, &lookedForArea))
             return true;
+
+        if (g_IsVisibleToPlayer(chest, player, kTeamSurvivor, kVisibilityModifiers, 0.0f,
+                                nullptr, &visibleArea, &lookedForArea))
+            return true;
+
+        if (rayMode == 1)
+        {
+            if (snapshot.fogEndSq > 0.0f &&
+                (head - snapshot.eyes).LengthSqr() >= snapshot.fogEndSq)
+                continue;
+            if (RayClear(snapshot.eyesLeft, head, kMaskL4DVision) ||
+                RayClear(snapshot.eyesRight, head, kMaskL4DVision))
+                return true;
+        }
     }
     return false;
+}
+
+bool IsAreaCompletelyVisibleFast(void *navArea)
+{
+    if (!navArea || g_NavAreaCompleteVisOffset < 0 || g_NavAreaCenterOffset < 0 ||
+        g_SurvivorCount == 0)
+        return false;
+
+    std::uint8_t completeVis = ReadField<std::uint8_t>(navArea, g_NavAreaCompleteVisOffset);
+    if (completeVis == 0)
+        return false;
+
+    // Static Nav visibility ignores dynamic fog: if any survivor has active fog
+    // that could conceal this area, fall through to exact visibility checks.
+    if (g_MinSurvivorFogEndSq > 0.0f && g_SurvivorCount > 0)
+    {
+        Vector center(
+            ReadField<float>(navArea, g_NavAreaCenterOffset),
+            ReadField<float>(navArea, g_NavAreaCenterOffset + 4),
+            ReadField<float>(navArea, g_NavAreaCenterOffset + 8));
+        float minDistSq = std::numeric_limits<float>::infinity();
+        for (std::size_t i = 0; i < g_SurvivorCount; ++i)
+        {
+            float distSq = (center - g_Survivors[i].eyes).LengthSqr();
+            if (distSq < minDistSq)
+                minDistSq = distSq;
+        }
+        if (minDistSq >= g_MinSurvivorFogEndSq)
+            return false;
+    }
+
+    return true;
 }
 
 void ComputeGeometry(const Vector &position, const Vector &center, int sectors,
@@ -2578,6 +2831,23 @@ cell_t Native_NavGraphCollectRange(IPluginContext *context, const cell_t *params
         result = FindReachabilityLocked(
             static_cast<std::uint32_t>(params[1]), maxDistance,
             kTeamInfected, false, true);
+        if (graph && graph->complete && result && !result->reachablePopulated)
+        {
+            result->reachable.clear();
+            result->reachable.reserve(result->distances.size());
+            for (std::uint32_t i = 0; i < result->distances.size(); ++i)
+            {
+                if (std::isfinite(result->distances[i]))
+                    result->reachable.push_back(i);
+            }
+            std::sort(result->reachable.begin(), result->reachable.end(),
+                      [&result](std::uint32_t left, std::uint32_t right) {
+                          if (result->distances[left] != result->distances[right])
+                              return result->distances[left] < result->distances[right];
+                          return left < right;
+                      });
+            result->reachablePopulated = true;
+        }
     }
     if (!graph || !graph->complete || !result)
         return -1;
@@ -3492,6 +3762,7 @@ cell_t Native_SetSurvivorSnapshot(IPluginContext *context, const cell_t *params)
         return context->ThrowNativeError("Invalid survivor snapshot arrays");
 
     g_SurvivorCount = 0;
+    g_MinSurvivorFogEndSq = 0.0f;
     for (int i = 0; i < count; ++i)
     {
         SurvivorSnapshot &snapshot = g_Survivors[static_cast<std::size_t>(i)];
@@ -3506,6 +3777,12 @@ cell_t Native_SetSurvivorSnapshot(IPluginContext *context, const cell_t *params)
         {
             return context->ThrowNativeError("Invalid survivor snapshot entry %d", i);
         }
+        snapshot.fogEndSq = ReadSurvivorFogEndSq(snapshot.client);
+        if (snapshot.fogEndSq > 0.0f &&
+            (g_MinSurvivorFogEndSq <= 0.0f || snapshot.fogEndSq < g_MinSurvivorFogEndSq))
+        {
+            g_MinSurvivorFogEndSq = snapshot.fogEndSq;
+        }
     }
     g_SurvivorCount = static_cast<std::size_t>(count);
     g_SurvivorSpatialKey = ComputeSurvivorSpatialKey();
@@ -3516,6 +3793,7 @@ cell_t Native_ClearSurvivorSnapshot(IPluginContext *, const cell_t *)
 {
     g_SurvivorCount = 0;
     g_SurvivorSpatialKey = 0;
+    g_MinSurvivorFogEndSq = 0.0f;
     return 0;
 }
 
@@ -3531,11 +3809,55 @@ cell_t Native_TestPointSafety(IPluginContext *context, const cell_t *params)
     Vector position = ReadVector(positionCells);
     if (!IsFiniteVector(position))
         return context->ThrowNativeError("Invalid spawn position vector");
-    if (IsPointStuck(position))
+    Vector landing;
+    if (!ResolveSpawnLanding(position, landing))
         return kSafetyStuck;
-    return IsPointVisible(position, params[2] != 0, params[3] != 0, params[4])
+    return IsPointVisible(landing, nullptr, params[2] != 0, params[3] != 0, params[4])
         ? kSafetyVisible
         : kSafetySafe;
+}
+
+cell_t Native_TestPointSafetyEx(IPluginContext *context, const cell_t *params)
+{
+    if (params[0] != 6)
+        return context->ThrowNativeError("AnneSpawn_TestPointSafetyEx expects 6 parameters");
+
+    cell_t *positionCells;
+    cell_t *landingOut;
+    if (!GetCells(context, params[1], positionCells) || !GetCells(context, params[6], landingOut))
+        return context->ThrowNativeError("Invalid spawn position or landing output");
+
+    Vector position = ReadVector(positionCells);
+    if (!IsFiniteVector(position))
+        return context->ThrowNativeError("Invalid spawn position vector");
+
+    void *navArea = CellToPointer(params[2]);
+    Vector landing;
+    if (!ResolveSpawnLanding(position, landing))
+    {
+        landingOut[0] = sp_ftoc(position.x);
+        landingOut[1] = sp_ftoc(position.y);
+        landingOut[2] = sp_ftoc(position.z);
+        return kSafetyStuck;
+    }
+
+    void *visibilityArea = (position.z - landing.z > kMaxSameAreaDropZ) ? nullptr : navArea;
+
+    landingOut[0] = sp_ftoc(landing.x);
+    landingOut[1] = sp_ftoc(landing.y);
+    landingOut[2] = sp_ftoc(landing.z);
+    return IsPointVisible(landing, visibilityArea, params[3] != 0, params[4] != 0, params[5])
+        ? kSafetyVisible
+        : kSafetySafe;
+}
+
+cell_t Native_IsAreaCompletelyVisible(IPluginContext *context, const cell_t *params)
+{
+    if (params[0] != 1)
+        return context->ThrowNativeError("AnneSpawn_IsAreaCompletelyVisible expects 1 parameter");
+
+    void *navArea = CellToPointer(params[1]);
+    return IsAreaCompletelyVisibleFast(navArea) ? 1 : 0;
 }
 
 cell_t Native_ComputePointGeometry(IPluginContext *context, const cell_t *params)
@@ -3734,26 +4056,81 @@ cell_t Native_PathExists(IPluginContext *context, const cell_t *params)
     float maxPathLength = sp_ctof(params[5]);
     std::uint32_t goalId = static_cast<std::uint32_t>(params[2]);
     std::uint32_t startId = static_cast<std::uint32_t>(params[4]);
+    int team = params[7];
+    bool ignoreNavBlockers = params[8] != 0;
 
+    // Fast path 1: refresh throttled blocker snapshot (1s cadence) and check exact
+    // monotonic interval cache before scanning reachability or dispatching workers.
+    // While dynamic topology is dirty, never read or retain an engine fallback result.
+    // Guard maxPathLength > 0 because L4D2 NavAreaBuildPath treats 0 as unlimited.
+    bool dynamicTopologyDirty = false;
     bool canUseGraph = false;
-    {
-        std::lock_guard<std::mutex> lock(g_GraphMutex);
-        canUseGraph = g_NavGraph && g_NavGraph->complete;
-    }
-    if (canUseGraph)
-    {
-        PrepareReachability(startId, maxPathLength + AnneNavGraph::kBoundarySlack,
-                            params[7], params[8] != 0);
-    }
-
     std::shared_ptr<AnneNavGraph> graph;
+    std::shared_ptr<AnneNavGraphMetadata> metadata;
     std::shared_ptr<ReachabilityResult> reachability;
     {
         std::lock_guard<std::mutex> lock(g_GraphMutex);
+        dynamicTopologyDirty = g_DynamicNav.dirty;
         graph = g_NavGraph;
-        reachability = FindReachabilityLocked(
-            startId, maxPathLength + AnneNavGraph::kBoundarySlack,
-            params[7], params[8] != 0, true);
+        metadata = g_NavMetadata;
+        canUseGraph = graph && graph->complete;
+    }
+
+    if (canUseGraph && team == kTeamInfected && metadata &&
+        metadata->areaPointers.size() == graph->navIds.size())
+    {
+        RefreshBlockedSnapshot(*graph, *metadata, team, ignoreNavBlockers);
+    }
+
+    bool validPositiveLimit = std::isfinite(maxPathLength) && maxPathLength > 0.0f;
+    bool useCache = params[9] != 0 && !dynamicTopologyDirty && validPositiveLimit;
+    int blockedEpoch = CurrentBlockedEpoch();
+    if (useCache && g_PathCacheEpoch != blockedEpoch)
+    {
+        g_PathCache.clear();
+        g_PathCacheEpoch = blockedEpoch;
+    }
+
+    PathCacheKey key{
+        goalId,
+        startId,
+        blockedEpoch,
+        static_cast<std::int16_t>(team),
+        ignoreNavBlockers,
+    };
+    if (useCache)
+    {
+        auto found = g_PathCache.find(key);
+        if (found != g_PathCache.end())
+        {
+            if (maxPathLength >= found->second.minPassedLength)
+                return 1;
+            if (maxPathLength <= found->second.maxFailedLength)
+                return 0;
+        }
+    }
+
+    // Fast path 2: reuse reverse reachability already computed by team/single
+    // candidate snapshots (or prior PrepareReachability) without queuing duplicate jobs.
+    if (canUseGraph && validPositiveLimit)
+    {
+        {
+            std::lock_guard<std::mutex> lock(g_GraphMutex);
+            graph = g_NavGraph;
+            reachability = FindReachabilityLocked(
+                startId, maxPathLength + AnneNavGraph::kBoundarySlack,
+                team, ignoreNavBlockers, true);
+        }
+        if (!reachability)
+        {
+            PrepareReachability(startId, maxPathLength + AnneNavGraph::kBoundarySlack,
+                                team, ignoreNavBlockers);
+            std::lock_guard<std::mutex> lock(g_GraphMutex);
+            graph = g_NavGraph;
+            reachability = FindReachabilityLocked(
+                startId, maxPathLength + AnneNavGraph::kBoundarySlack,
+                team, ignoreNavBlockers, true);
+        }
     }
     if (graph && graph->complete && reachability)
     {
@@ -3776,45 +4153,20 @@ cell_t Native_PathExists(IPluginContext *context, const cell_t *params)
         }
     }
 
-    bool dynamicTopologyDirty = false;
-    {
-        std::lock_guard<std::mutex> lock(g_GraphMutex);
-        dynamicTopologyDirty = g_DynamicNav.dirty;
-    }
-    // Invalidation clears this cache before a dynamic state can rebuild. While
-    // dirty, never retain an engine fallback result from a moving topology.
-    bool useCache = params[9] != 0 && !dynamicTopologyDirty;
-    int blockedEpoch = CurrentBlockedEpoch();
-    if (useCache && g_PathCacheEpoch != blockedEpoch)
-    {
-        g_PathCache.clear();
-        g_PathCacheEpoch = blockedEpoch;
-    }
-
-    PathCacheKey key{
-        goalId,
-        startId,
-        params[6],
-        params[5],
-        blockedEpoch,
-        static_cast<std::int16_t>(params[7]),
-        params[8] != 0,
-    };
-    if (useCache)
-    {
-        auto found = g_PathCache.find(key);
-        if (found != g_PathCache.end())
-            return found->second ? 1 : 0;
-    }
-
     // ShortestPathCost is stateless in L4D2. Give its reference parameter valid aligned storage
     // instead of relying on the null storage used by the equivalent Left4DHooks SDKCall.
     alignas(void *) std::uint8_t shortestPathCost = 0;
     bool result = g_NavAreaBuildPath(navGoal, navStart, nullptr, nullptr,
                                      &shortestPathCost, nullptr,
-                                     maxPathLength, params[7], params[8] != 0);
+                                     maxPathLength, team, ignoreNavBlockers);
     if (useCache)
-        g_PathCache.emplace(key, result);
+    {
+        PathCacheBounds &bounds = g_PathCache[key];
+        if (result)
+            bounds.minPassedLength = std::min(bounds.minPassedLength, maxPathLength);
+        else
+            bounds.maxFailedLength = std::max(bounds.maxFailedLength, maxPathLength);
+    }
     return result ? 1 : 0;
 }
 
@@ -3851,6 +4203,8 @@ sp_nativeinfo_t g_Natives[] = {
     {"AnneSpawn_SetSurvivorSnapshot", Native_SetSurvivorSnapshot},
     {"AnneSpawn_ClearSurvivorSnapshot", Native_ClearSurvivorSnapshot},
     {"AnneSpawn_TestPointSafety", Native_TestPointSafety},
+    {"AnneSpawn_TestPointSafetyEx", Native_TestPointSafetyEx},
+    {"AnneSpawn_IsAreaCompletelyVisible", Native_IsAreaCompletelyVisible},
     {"AnneSpawn_ComputePointGeometry", Native_ComputePointGeometry},
     {"AnneSpawn_ComputeGeometryBatch", Native_ComputeGeometryBatch},
     {"AnneSpawn_SelectTopK", Native_SelectTopK},
@@ -3939,6 +4293,14 @@ bool AnneSpawnAccelExtension::SDK_OnLoad(char *error, size_t maxlength, bool)
         }
     }
 
+    g_NavAreaCompleteVisOffset = -1;
+    if (!g_GameConfig->GetOffset("CNavArea::CompleteSurvivorVisibility",
+                                 &g_NavAreaCompleteVisOffset) ||
+        g_NavAreaCompleteVisOffset < 0)
+    {
+        g_NavAreaCompleteVisOffset = -1;
+    }
+
     g_IsVisibleToPlayer = reinterpret_cast<IsVisibleToPlayerFn>(visibleAddress);
     g_NavAreaBuildPath = reinterpret_cast<NavAreaBuildPathFn>(pathAddress);
     g_TheNavAreas = navAreasAddress;
@@ -3973,6 +4335,7 @@ void AnneSpawnAccelExtension::SDK_OnUnload()
     g_NavGraphState.store(kNavGraphIdle);
     g_SurvivorCount = 0;
     g_SurvivorSpatialKey = 0;
+    g_MinSurvivorFogEndSq = 0.0f;
     g_PathCache.clear();
     g_PathCacheEpoch = -1;
     g_IsVisibleToPlayer = nullptr;
@@ -3981,7 +4344,15 @@ void AnneSpawnAccelExtension::SDK_OnUnload()
     g_EngineTrace = nullptr;
     g_StaticPropMgr = nullptr;
     gpGlobals = nullptr;
-    g_BlockTypeOffset = -1;
+    g_PhysicsBlockTypeOffset = -1;
+    g_PlayerBlockTypeOffset = -1;
+    g_FogEnableOffset = -1;
+    g_FogEndOffset = -1;
+    g_PlayerFogCtrlOffset = -1;
+    g_CtrlFogEnableOffset = -1;
+    g_CtrlFogEndOffset = -1;
+    g_FogOffsetsResolved = false;
+    g_NavAreaCompleteVisOffset = -1;
     if (g_GameConfig)
     {
         gameconfs->CloseGameConfigFile(g_GameConfig);

@@ -66,14 +66,19 @@ static bool SpawnAttempts_IsFallbackPointSafeBeforeCreate(
 
     Visibility_RefreshEyeSnapshot();
     int rayMode = GetEffectiveVisibilityRayMode();
-    if (Visibility_TestPointSafetyDirect(pos, teleportMode, rayMode)
+    float queryPos[3];
+    queryPos[0] = pos[0];
+    queryPos[1] = pos[1];
+    queryPos[2] = pos[2];
+    float landingPos[3];
+    if (Visibility_TestPointSafetyEx(
+            pos, L4D2Direct_GetTerrorNavArea(queryPos), teleportMode, rayMode,
+            landingPos)
         != AnneSpawnSafety_Safe)
     {
         return false;
     }
-    if (IsPredictedSpawnLandingVisible(pos, teleportMode, rayMode))
-        return false;
-    if (IsPredictedSpawnLandingInHurtTrigger(pos))
+    if (IsSpawnPointInHurtTrigger(landingPos))
         return false;
 
     return true;

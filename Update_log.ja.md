@@ -1108,3 +1108,12 @@
 ### 2026年12月6日 ハンドシェイク初期切断による CBaseClient::ClientPrintf ヌルポインタクラッシュを修正
 
 - `fixes/l4d2_clientprintf_disconnect_fix.smx`（`addons/sourcemod/scripting/fixes/l4d2_clientprintf_disconnect_fix.sp`、`addons/sourcemod/gamedata/l4d2_clientprintf_disconnect_fix.txt`、`cfg/generalfixes.cfg` でロード）を追加しました。`engine_srv.so!CBaseClient::ClientPrintf` で `m_NetChannel` を参照する前にヌルチェックを追加し、`CGameServer::RemoveClientFromGame` の判定を `pClient->IsSpawned()`（`m_nSignonState > 2`）から `pClient->IsConnected()`（`m_nSignonState > 1`）へ変更しています。これにより、`SIGNONSTATE_CONNECTED` 段階での切断や同一 IP:Port 再接続で `ClientDisconnect` が呼ばれないままスロットが解放され、後続の特殊感染者 Bot が人間プレイヤー（`!IsFakeClient()`）と誤認されて `sendtable.ext.so` の `ClientPrintf` 呼び出しで `SIGSEGV` クラッシュする不具合を修正しました。
+
+### 2026年12月6日 infected_control と anne_spawn_accel のエンジン準拠最適化
+
+- `infected_control.smx`（2026-12-06.1）および `anne_spawn_accel`（1.6.0、`addons/sourcemod/gamedata/anne_spawn_accel.games.txt`、`addons/sourcemod/extensions/anne_spawn_accel.ext.2.l4d2.{so,dll}`）：
+  - `CNavArea::CompleteSurvivorVisibility`（オフセット `126`）と `AnneSpawn_IsAreaCompletelyVisible`（生存者の `CTerrorPlayer::m_fog` および `m_PlayerFog.m_hCtrl -> CFogController` の二重フォグ距離保護付き）を追加し、ランダム点サンプリングや高コスト予算の消費前に完全露出エリアを O(1) で枝刈りできるようにしました（`inf_spawn_accel_area_complete_vis`、既定値 `1` で切替可能）。
+  - `AnneSpawn_TestPointSafetyEx` および SourcePawn フォールバック `Visibility_TestPointSafetyEx` を追加し、エンジンの `DropToGround` と同じ単一の下向き `36u` 上限 `MASK_ZOMBIESOLID` Hull スイープでスタック／落下判定と正確な `landingPos` 取得を同時に行い、重複した多段着地チェックを削減しました。これにより片面地形 displacement を貫通してマップ底板へ落ちる不具合（`c14m1_junkyard` の `c14_kill_cheaters` 即死など）や頭部水没（`CONTENTS_WATER | CONTENTS_SLIME`）を遮断し、落差 `24u–36u` では落下前の `navArea` を無効化して古い Nav PVS 短絡を防ぎつつ着地点の最小生存者距離と分散を再検証します。
+  - 当たり判定と視界マスクを L4D2 エンジン準拠へ統一しました。スタック判定に `MASK_ZOMBIESOLID` を採用して AI 特殊感染者を遮らない `env_physics_blocker` / `env_player_blocker` を除外し、視界判定は `modifiers=0x7` の `IsVisibleToPlayer` で頭・胸を判定、肩部レイは `MASK_L4D_VISION`（茂み貫通を修正）と C++／SourcePawn 両側での二重フォグ距離短絡へ統一しました。
+  - `NAV_MESH_CROUCH | NAV_MESH_JUMP | NAV_TANK_ONLY | NAV_MOB_ONLY` エリアは経路探索の中継エッジを維持したまま湧き候補出力から除外し、`IsValidFlags` でも `TERROR_NAV_PLAYER_START` を拒否するようにしました。
+  - 単一／チーム候補スナップショット構築時に計算済みの逆到達性レイヤーを `g_ReachabilityCache`（上限 8→16、`AnneSpawn_NavGraphCollectRange` 呼び出し時にソート済みリストを遅延生成）へ再利用し、C++/SP パスキャッシュを単調区間 `[maxFailedLength, minPassedLength]`（`maxPathLength > 0` 保護と 1 秒ブロッカーエポック更新付き）へ刷新、`PathPenalty_NoBuildFromStart` では `L4D2Direct_GetTerrorNavArea` を優先参照するようにしました（旧 `AnneSpawn_TestPointSafety` および `inf_spawn_accel_native_safety 0` との後方互換を維持）。

@@ -275,6 +275,22 @@ native AnneSpawnSafetyResult AnneSpawn_TestPointSafety(
     int visibilityRayMode
 );
 
+// Single-pass DropToGround Hull sweep (MASK_ZOMBIESOLID) + landing visibility
+// check with known navArea (avoids GetNearestNavArea and repeated SP landing
+// probes). Returns exact landing coordinate in outLanding.
+native AnneSpawnSafetyResult AnneSpawn_TestPointSafetyEx(
+    const float pos[3],
+    Address navArea,
+    bool teleportMode,
+    bool ignoreIncapSight,
+    int visibilityRayMode,
+    float outLanding[3]
+);
+
+// O(1) engine TerrorNavArea::m_completeSurvivorVisibility check (fog-aware).
+// Returns false when offset is unavailable or fog could conceal the area.
+native bool AnneSpawn_IsAreaCompletelyVisible(Address navArea);
+
 native bool AnneSpawn_ComputePointGeometry(
     const float pos[3],
     const float center[3],
