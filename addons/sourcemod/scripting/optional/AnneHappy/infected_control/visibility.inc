@@ -10,6 +10,10 @@
 // TerrorNavArea::FindRandomSpot 仅抬高 +10u；落差超过该阈值可能落入下方另一块 NavArea，
 // 视线检测不得继续拿落前 areaAddr 做 Nav PVS 短路。
 #define MAX_SAME_AREA_DROP_Z 24.0
+// 单次 DropToGround 落差上限：超过 36u 往往意味着候选点穿透单面地形 displacement
+// 落到地图底板（如 c14m1_junkyard 触发 c14_kill_cheaters 或地形下方卡死），直接拒点。
+#define MAX_SPAWN_LANDING_DROP_Z 36.0
+#define MASK_DEEP_LIQUID_IC (CONTENTS_WATER | CONTENTS_SLIME)
 
 // 生还者眼位和左右视点每帧只采集一次，候选扫描期间复用固定数组。
 static int g_VisibilitySnapshotClients[MAXPLAYERS + 1];
@@ -21,11 +25,88 @@ static float g_VisibilitySnapshotEyesFlat[(MAXPLAYERS + 1) * 3];
 static float g_VisibilitySnapshotEyesLFlat[(MAXPLAYERS + 1) * 3];
 static float g_VisibilitySnapshotEyesRFlat[(MAXPLAYERS + 1) * 3];
 static float g_VisibilitySnapshotForward[MAXPLAYERS + 1][2];
+static float g_VisibilitySnapshotFogEndSq[MAXPLAYERS + 1];
 static int g_VisibilitySnapshotCount;
 static int g_VisibilitySnapshotRayMode;
 static int g_VisibilitySnapshotTick = -1;
 static bool g_VisibilitySnapshotReady;
 static bool g_VisibilitySnapshotHasIncap;
+static bool g_bFogOffsetsResolved;
+static int g_iFogEnableOffset = -1;
+static int g_iFogEndOffset = -1;
+static int g_iPlayerFogCtrlOffset = -1;
+static int g_iCtrlFogEnableOffset = -1;
+static int g_iCtrlFogEndOffset = -1;
+
+static void Visibility_EnsureFogOffsetsResolved()
+{
+    if (g_bFogOffsetsResolved)
+        return;
+    g_bFogOffsetsResolved = true;
+
+    int enableOff = FindSendPropInfo("CTerrorPlayer", "m_fog.enable");
+    int endOff = FindSendPropInfo("CTerrorPlayer", "m_fog.end");
+    if (enableOff > 0 && endOff > 0)
+    {
+        g_iFogEnableOffset = enableOff;
+        g_iFogEndOffset = endOff;
+    }
+
+    int ctrlOff = FindSendPropInfo("CTerrorPlayer", "m_PlayerFog.m_hCtrl");
+    int ctrlEnableOff = FindSendPropInfo("CFogController", "m_fog.enable");
+    int ctrlEndOff = FindSendPropInfo("CFogController", "m_fog.end");
+    if (ctrlOff > 0 && ctrlEnableOff > 0 && ctrlEndOff > 0)
+    {
+        g_iPlayerFogCtrlOffset = ctrlOff;
+        g_iCtrlFogEnableOffset = ctrlEnableOff;
+        g_iCtrlFogEndOffset = ctrlEndOff;
+    }
+}
+
+static float Visibility_ReadFogEndSqFromFields(int entity, int enableOff, int endOff)
+{
+    if (entity <= 0 || !IsValidEntity(entity) || enableOff <= 0 || endOff <= 0)
+        return 0.0;
+    if (GetEntData(entity, enableOff, 1) == 0)
+        return 0.0;
+    float fogEnd = GetEntDataFloat(entity, endOff);
+    if (fogEnd <= 0.0)
+        return 0.0;
+    return fogEnd * fogEnd;
+}
+
+static float Visibility_ReadSurvivorFogEndSq(int client)
+{
+    Visibility_EnsureFogOffsetsResolved();
+    if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+        return 0.0;
+
+    float fogEndSq = Visibility_ReadFogEndSqFromFields(
+        client, g_iFogEnableOffset, g_iFogEndOffset);
+    if (fogEndSq > 0.0)
+        return fogEndSq;
+
+    if (g_iPlayerFogCtrlOffset > 0
+        && g_iCtrlFogEnableOffset > 0
+        && g_iCtrlFogEndOffset > 0)
+    {
+        int ctrl = GetEntDataEnt2(client, g_iPlayerFogCtrlOffset);
+        if (ctrl > MaxClients && IsValidEntity(ctrl))
+        {
+            static char cls[32];
+            GetEntityClassname(ctrl, cls, sizeof(cls));
+            if (strcmp(cls, "env_fog_controller") == 0)
+            {
+                fogEndSq = Visibility_ReadFogEndSqFromFields(
+                    ctrl, g_iCtrlFogEnableOffset, g_iCtrlFogEndOffset);
+                if (fogEndSq > 0.0)
+                    return fogEndSq;
+            }
+        }
+    }
+
+    return 0.0;
+}
 
 stock bool Visibility_HasCurrentEyeSnapshot()
 {
@@ -64,6 +145,7 @@ stock void Visibility_RefreshEyeSnapshot()
         if (incap)
             g_VisibilitySnapshotHasIncap = true;
         GetClientEyePosition(client, g_VisibilitySnapshotEyes[slot]);
+        g_VisibilitySnapshotFogEndSq[slot] = Visibility_ReadSurvivorFogEndSq(client);
 
         // 搜索会话可能跨帧并保留旧 ray mode，因此左右眼位始终同步刷新。
         float ang[3], fwd[3], right[3], up[3];
@@ -197,10 +279,19 @@ bool IsPosVisibleSDKWithMode(
             if (L4D2_IsVisibleToPlayer(client, TEAM_SURVIVOR, VIS_MODIFIERS_IC, areaFlags, chest))
                 return true;
 
-            if (effectiveRayMode == 1
-                && (RayClear(g_VisibilitySnapshotEyesL[slot], head, MASK_L4D_VISION_IC)
-                    || RayClear(g_VisibilitySnapshotEyesR[slot], head, MASK_L4D_VISION_IC)))
-                return true;
+            if (effectiveRayMode == 1)
+            {
+                float fogEndSq = g_VisibilitySnapshotFogEndSq[slot];
+                if (fogEndSq <= 0.0
+                    || GetVectorDistance(g_VisibilitySnapshotEyes[slot], head, true) < fogEndSq)
+                {
+                    if (RayClear(g_VisibilitySnapshotEyesL[slot], head, MASK_L4D_VISION_IC)
+                        || RayClear(g_VisibilitySnapshotEyesR[slot], head, MASK_L4D_VISION_IC))
+                    {
+                        return true;
+                    }
+                }
+            }
         }
         return false;
     }
@@ -223,22 +314,29 @@ bool IsPosVisibleSDKWithMode(
             float eyes[3];
             GetClientEyePosition(i, eyes);
 
-            float ang[3], fwd[3], right[3], up[3];
-            GetClientEyeAngles(i, ang);
-            GetAngleVectors(ang, fwd, right, up);
+            float fogEndSq = Visibility_ReadSurvivorFogEndSq(i);
+            if (fogEndSq <= 0.0 || GetVectorDistance(eyes, head, true) < fogEndSq)
+            {
+                float ang[3], fwd[3], right[3], up[3];
+                GetClientEyeAngles(i, ang);
+                GetAngleVectors(ang, fwd, right, up);
 
-            float eyesL[3];
-            eyesL[0] = eyes[0] - right[0] * SIDE;
-            eyesL[1] = eyes[1] - right[1] * SIDE;
-            eyesL[2] = eyes[2] - right[2] * SIDE;
+                float eyesL[3];
+                eyesL[0] = eyes[0] - right[0] * SIDE;
+                eyesL[1] = eyes[1] - right[1] * SIDE;
+                eyesL[2] = eyes[2] - right[2] * SIDE;
 
-            float eyesR[3];
-            eyesR[0] = eyes[0] + right[0] * SIDE;
-            eyesR[1] = eyes[1] + right[1] * SIDE;
-            eyesR[2] = eyes[2] + right[2] * SIDE;
+                float eyesR[3];
+                eyesR[0] = eyes[0] + right[0] * SIDE;
+                eyesR[1] = eyes[1] + right[1] * SIDE;
+                eyesR[2] = eyes[2] + right[2] * SIDE;
 
-            if (RayClear(eyesL, head, MASK_L4D_VISION_IC) || RayClear(eyesR, head, MASK_L4D_VISION_IC))
-                return true;
+                if (RayClear(eyesL, head, MASK_L4D_VISION_IC)
+                    || RayClear(eyesR, head, MASK_L4D_VISION_IC))
+                {
+                    return true;
+                }
+            }
         }
     }
 
@@ -250,8 +348,9 @@ bool IsPosVisibleSDK(const float pos[3], bool teleportMode)
     return IsPosVisibleSDKWithMode(pos, teleportMode, GetEffectiveVisibilityRayMode());
 }
 
-// 复刻引擎 CTerrorGameRules::GetPlayerSpawnSpot -> DropToGround：
-// 单次向下 500u 的 MASK_ZOMBIESOLID Hull 扫描同时判定卡体并拿到精确落地坐标。
+// 复刻引擎 CTerrorGameRules::GetPlayerSpawnSpot -> DropToGround 并限制落差上限：
+// 单次向下 36u 的 MASK_ZOMBIESOLID Hull 扫描同时判定卡体、过滤穿透单面地形
+// displacement 落入地图底板/深水区，并拿到精确落地坐标。
 bool Visibility_ResolveSpawnLandingDirect(const float pos[3], float outLanding[3])
 {
     static const float mins[3] = { -16.0, -16.0, 0.0 };
@@ -259,11 +358,17 @@ bool Visibility_ResolveSpawnLandingDirect(const float pos[3], float outLanding[3
     float endPos[3];
     endPos[0] = pos[0];
     endPos[1] = pos[1];
-    endPos[2] = pos[2] - 500.0;
+    endPos[2] = pos[2] - MAX_SPAWN_LANDING_DROP_Z;
     TR_TraceHullFilter(pos, endPos, mins, maxs, MASK_ZOMBIESOLID_IC, TraceFilter_Stuck);
     if (TR_StartSolid() || TR_AllSolid() || TR_GetFraction() >= 1.0)
         return false;
     TR_GetEndPosition(outLanding);
+    float head[3];
+    head[0] = outLanding[0];
+    head[1] = outLanding[1];
+    head[2] = outLanding[2] + 62.0;
+    if ((TR_GetPointContents(head) & MASK_DEEP_LIQUID_IC) != 0)
+        return false;
     return true;
 }
 

@@ -2459,10 +2459,14 @@ constexpr unsigned int kMaskL4DVision =
     MASK_BLOCKLOS_AND_NPCS | CONTENTS_IGNORE_NODRAW_OPAQUE;
 // VMT_DISREGARD_FOV (0x1) | VMT_DISREGARD_LIGHT (0x2) | VMT_DISREGARD_OBSCURED (0x4)
 constexpr int kVisibilityModifiers = 0x7;
-// TerrorNavArea::FindRandomSpot lifts points by +10u. Drops beyond this threshold
+// TerrorNavArea::FindRandomSpot lifts points by +10u. Drops beyond kMaxSameAreaDropZ
 // can land on a different lower NavArea, so pre-drop navArea must not be reused
-// for PVS short-circuiting inside IsVisibleToPlayer.
+// for PVS short-circuiting inside IsVisibleToPlayer. Drops beyond kMaxSpawnLandingDropZ
+// indicate missing local floor (e.g. falling through a one-sided terrain displacement
+// onto an under-map seal brush) and are rejected as invalid landings.
 constexpr float kMaxSameAreaDropZ = 24.0f;
+constexpr float kMaxSpawnLandingDropZ = 36.0f;
+constexpr unsigned int kMaskDeepLiquid = CONTENTS_WATER | CONTENTS_SLIME;
 
 void EnsureSurvivorFogOffsetsResolved()
 {
@@ -2557,9 +2561,10 @@ bool RayClear(const Vector &start, const Vector &end, unsigned int mask)
     return !trace.DidHit() || trace.fraction >= 0.99f;
 }
 
-// Mirrors CTerrorGameRules::GetPlayerSpawnSpot -> DropToGround:
-// a single downward Hull sweep with MASK_ZOMBIESOLID simultaneously checks
-// startsolid stuckness and returns the exact ground landing coordinate.
+// Mirrors CTerrorGameRules::GetPlayerSpawnSpot -> DropToGround with a bounded
+// drop window: a single downward Hull sweep with MASK_ZOMBIESOLID simultaneously
+// checks startsolid stuckness, rejects under-displacement fall-throughs (>36u)
+// and head-submerged liquid landings, and returns the exact ground landing coord.
 bool ResolveSpawnLanding(const Vector &position, Vector &landing)
 {
     if (!g_EngineTrace)
@@ -2567,7 +2572,7 @@ bool ResolveSpawnLanding(const Vector &position, Vector &landing)
 
     static const Vector mins(-16.0f, -16.0f, 0.0f);
     static const Vector maxs(16.0f, 16.0f, 71.0f);
-    Vector end(position.x, position.y, position.z - 500.0f);
+    Vector end(position.x, position.y, position.z - kMaxSpawnLandingDropZ);
     Ray_t ray;
     trace_t trace;
     ray.Init(position, end, mins, maxs);
@@ -2575,6 +2580,9 @@ bool ResolveSpawnLanding(const Vector &position, Vector &landing)
     if (trace.startsolid || trace.allsolid || trace.fraction >= 1.0f)
         return false;
     landing = trace.endpos;
+    Vector head(landing.x, landing.y, landing.z + 62.0f);
+    if ((g_EngineTrace->GetPointContents(head) & kMaskDeepLiquid) != 0)
+        return false;
     return true;
 }
 
