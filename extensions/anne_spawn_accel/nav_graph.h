@@ -34,6 +34,13 @@ inline bool AnneNavTopologyHasFatalIssue(std::uint32_t issues)
     return (issues & AnneNavTopologyIssue_FatalMask) != 0;
 }
 
+// CNavArea::Attributes bits that disqualify an area as a Special Infected spawn
+// point while keeping it traversable as a directed path transit node:
+// NAV_MESH_CROUCH (0x1), NAV_MESH_JUMP (0x2),
+// NAV_TANK_ONLY (0x10000), NAV_MOB_ONLY (0x20000).
+constexpr std::uint32_t kNavAttrNoSpecialSpawnMask =
+    0x00000001u | 0x00000002u | 0x00010000u | 0x00020000u;
+
 struct AnneNavGraphMetadata
 {
     std::string mapName;
@@ -45,6 +52,7 @@ struct AnneNavGraphMetadata
     std::vector<std::uint32_t> navIds;
     std::vector<float> centers;
     std::vector<float> flowDistances;
+    std::vector<std::uint32_t> areaAttributes;
     float maxFlowDistance = 0.0f;
     std::uintptr_t navAreasListPointer = 0;
     std::vector<std::uintptr_t> areaPointers;
@@ -76,6 +84,7 @@ public:
     std::vector<std::uint32_t> navIds;
     std::vector<float> centers;
     std::vector<float> flowDistances;
+    std::vector<std::uint32_t> areaAttributes;
     std::vector<float> resolvedFlowDistances;
     std::vector<float> flowResolveDistances;
     float maxFlowDistance = 0.0f;
@@ -163,7 +172,9 @@ bool AnneBuildTeamNavCandidateSnapshot(
     std::vector<int> &candidateOwners,
     std::vector<float> &pathDistances,
     std::vector<std::uint8_t> &usesSpecialEdge,
-    std::vector<float> *perTargetDistances = nullptr);
+    std::vector<float> *perTargetDistances = nullptr,
+    std::vector<std::vector<float>> *targetDistanceLayers = nullptr,
+    std::vector<std::vector<std::uint8_t>> *targetSpecialLayers = nullptr);
 
 // Resolves the effective distance/owner of one snapshot row when only the
 // targets flagged in activeTargets participate. Returns false when no active

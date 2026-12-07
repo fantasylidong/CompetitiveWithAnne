@@ -45,6 +45,7 @@ enum struct Config
     ConVar SiInterval;
     ConVar DebugMode;
     ConVar SpawnAccelNativeSafety;
+    ConVar SpawnAccelAreaCompleteVis;
     ConVar NavTeamNearest;
 
     ConVar MaxPlayerZombies;
@@ -293,6 +294,7 @@ enum struct Config
     int   iTeleportCheckTime;
     int   iDebugMode;
     bool  bSpawnAccelNativeSafety;
+    bool  bSpawnAccelAreaCompleteVis;
     bool  bNavTeamNearest;
     bool  bTeleport;
     bool  bAutoSpawn;
@@ -362,6 +364,11 @@ enum struct Config
         this.SpawnAccelNativeSafety = CreateConVar(
             "inf_spawn_accel_native_safety", "0",
             "Use anne_spawn_accel native stuck/visibility traces (0=SourcePawn fallback, 1=native)",
+            CVAR_FLAG, true, 0.0, true, 1.0
+        );
+        this.SpawnAccelAreaCompleteVis = CreateConVar(
+            "inf_spawn_accel_area_complete_vis", "1",
+            "Use anne_spawn_accel O(1) CNavArea::m_completeSurvivorVisibility pre-pruning (0=off, 1=on)",
             CVAR_FLAG, true, 0.0, true, 1.0
         );
         this.NavTeamNearest = CreateConVar(
@@ -993,6 +1000,7 @@ enum struct Config
         this.SiLimit.AddChangeHook(OnSiLimitChanged);
         this.DebugMode.AddChangeHook(OnCfgChanged);
         this.SpawnAccelNativeSafety.AddChangeHook(OnCfgChanged);
+        this.SpawnAccelAreaCompleteVis.AddChangeHook(OnCfgChanged);
         this.NavTeamNearest.AddChangeHook(OnCfgChanged);
 
         // Nav 分桶
@@ -1031,6 +1039,7 @@ enum struct Config
         this.bIgnoreIncapSight  = this.IgnoreIncapSight.BoolValue;
         this.iDebugMode         = this.DebugMode.IntValue;
         this.bSpawnAccelNativeSafety = this.SpawnAccelNativeSafety.BoolValue;
+        this.bSpawnAccelAreaCompleteVis = this.SpawnAccelAreaCompleteVis.BoolValue;
         this.bNavTeamNearest = this.NavTeamNearest.BoolValue;
         this.bTraitorEnable     = this.TraitorEnable.BoolValue;
         this.iTraitorMaxSlots   = this.TraitorMaxSlots.IntValue;

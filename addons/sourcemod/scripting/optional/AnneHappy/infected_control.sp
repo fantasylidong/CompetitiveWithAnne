@@ -226,7 +226,7 @@ public Plugin myinfo =
     name        = "Direct InfectedSpawn (directed-nav + maxdist-fallback)",
     author      = "东, Caibiii, 夜羽真白, Paimon-Kawaii, fdxx (inspiration)",
     description = "特感刷新控制 / 传送 / 跑男 / 有向Nav候选 + 当前帧安全精判 + 最大距离兜底",
-    version     = "2026-12-03.1",
+    version     = "2026-12-06.1",
     url         = "https://github.com/fantasylidong/CompetitiveWithAnne"
 };
 
@@ -328,6 +328,8 @@ public APLRes AskPluginLoad2(Handle plugin, bool late, char[] error, int err_max
     MarkNativeAsOptional("AnneSpawn_SetSurvivorSnapshot");
     MarkNativeAsOptional("AnneSpawn_ClearSurvivorSnapshot");
     MarkNativeAsOptional("AnneSpawn_TestPointSafety");
+    MarkNativeAsOptional("AnneSpawn_TestPointSafetyEx");
+    MarkNativeAsOptional("AnneSpawn_IsAreaCompletelyVisible");
     MarkNativeAsOptional("AnneSpawn_ComputePointGeometry");
     MarkNativeAsOptional("AnneSpawn_ComputeGeometryBatch");
     MarkNativeAsOptional("AnneSpawn_SelectTopK");

@@ -535,6 +535,9 @@ bool AnneBuildRankedNavCandidateSnapshot(
     {
         if (!std::isfinite(pathDistances[index]))
             continue;
+        if (index < graph.areaAttributes.size() &&
+            (graph.areaAttributes[index] & kNavAttrNoSpecialSpawnMask) != 0)
+            continue;
 
         const float *center = &graph.centers[static_cast<std::size_t>(index) * 3];
         float nearestSquared = std::numeric_limits<float>::infinity();
@@ -588,7 +591,9 @@ bool AnneBuildTeamNavCandidateSnapshot(
     std::vector<int> &candidateOwners,
     std::vector<float> &pathDistances,
     std::vector<std::uint8_t> &usesSpecialEdge,
-    std::vector<float> *perTargetDistances)
+    std::vector<float> *perTargetDistances,
+    std::vector<std::vector<float>> *targetDistanceLayers,
+    std::vector<std::vector<std::uint8_t>> *targetSpecialLayers)
 {
     std::size_t survivorCount = survivorEyes.size() / 3;
     if (survivorEyes.size() % 3 != 0 || survivorCount == 0 || targets.empty() ||
@@ -612,15 +617,19 @@ bool AnneBuildTeamNavCandidateSnapshot(
     // Per-target layers: one bounded single-source field per target. They share
     // the same blocked snapshot and distance cap as the multi-source field, so
     // min over any subset of layers reproduces the field for that subset.
+    bool needPerTargetLayers = perTargetDistances != nullptr ||
+                               targetDistanceLayers != nullptr ||
+                               targetSpecialLayers != nullptr;
     std::vector<std::vector<float>> layers;
-    if (perTargetDistances != nullptr)
+    std::vector<std::vector<std::uint8_t>> specialLayers;
+    if (needPerTargetLayers)
     {
         layers.resize(targets.size());
-        std::vector<std::uint8_t> layerSpecial;
+        specialLayers.resize(targets.size());
         for (std::size_t t = 0; t < targets.size(); ++t)
         {
             if (!graph.BuildReverseReachability(targets[t].index, maxPathDistance,
-                                                blocked, layers[t], layerSpecial))
+                                                blocked, layers[t], specialLayers[t]))
             {
                 return false;
             }
@@ -640,6 +649,9 @@ bool AnneBuildTeamNavCandidateSnapshot(
     for (std::uint32_t index = 0; index < graph.navIds.size(); ++index)
     {
         if (!std::isfinite(pathDistances[index]))
+            continue;
+        if (index < graph.areaAttributes.size() &&
+            (graph.areaAttributes[index] & kNavAttrNoSpecialSpawnMask) != 0)
             continue;
 
         const float *center = &graph.centers[static_cast<std::size_t>(index) * 3];
@@ -690,6 +702,10 @@ bool AnneBuildTeamNavCandidateSnapshot(
             }
         }
     }
+    if (targetDistanceLayers != nullptr)
+        *targetDistanceLayers = std::move(layers);
+    if (targetSpecialLayers != nullptr)
+        *targetSpecialLayers = std::move(specialLayers);
     return true;
 }
 
@@ -742,6 +758,8 @@ std::shared_ptr<AnneNavGraph> AnneBuildNavGraph(
     graph->navIds = metadata.navIds;
     graph->centers = metadata.centers;
     graph->flowDistances = metadata.flowDistances;
+    if (metadata.areaAttributes.size() == metadata.navIds.size())
+        graph->areaAttributes = metadata.areaAttributes;
     graph->maxFlowDistance = metadata.maxFlowDistance;
 
     CanonicalizeInputEdges(inputEdges);
@@ -803,6 +821,8 @@ std::shared_ptr<AnneNavGraph> AnneLoadNavGraph(
         !AnneNavTopologyHasFatalIssue(metadata.topologyIssues);
     graph->centers = metadata.centers;
     graph->flowDistances = metadata.flowDistances;
+    if (metadata.areaAttributes.size() == metadata.navIds.size())
+        graph->areaAttributes = metadata.areaAttributes;
     graph->maxFlowDistance = metadata.maxFlowDistance;
     if (!ReadVector(file, graph->navIds, header.areaCount) ||
         !ReadVector(file, graph->offsets, static_cast<std::size_t>(header.areaCount) + 1) ||
