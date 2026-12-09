@@ -28,6 +28,8 @@ public void OnPluginStart()
 void Incap_Event(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client <= 0 || !IsClientInGame(client))
+		return;
 
 	// Limited to ledge grab event.
 	if (StrEqual(name, "player_ledge_grab"))
@@ -46,6 +48,8 @@ void Revive_Event(Event event, const char[] name, bool dontBroadcast)
 	if (event.GetBool("ledge_hang"))
 	{
 		int client = GetClientOfUserId(event.GetInt("subject"));
+		if (client <= 0 || !IsClientInGame(client))
+			return;
 
 		// Set healthBuffer information.
 		SetEntPropFloat(client, Prop_Send, "m_healthBuffer", fTemp[client][0]);
@@ -55,8 +59,11 @@ void Revive_Event(Event event, const char[] name, bool dontBroadcast)
 
 void PlayerChange_Event(Event event, const char[] name, bool dontBroadcast)
 {
-	int bot = GetClientOfUserId(event.GetInt("bot"))
-	int player = GetClientOfUserId(event.GetInt("player"))
+	int bot = GetClientOfUserId(event.GetInt("bot"));
+	int player = GetClientOfUserId(event.GetInt("player"));
+
+	if (bot <= 0 || player <= 0 || !IsClientInGame(bot) || !IsClientInGame(player))
+		return;
 
 	if (!isLedged(bot) && !isLedged(player)) {
 		return;
@@ -78,5 +85,8 @@ void PlayerChange_Event(Event event, const char[] name, bool dontBroadcast)
 
 bool isLedged(int client)
 {
+	if (client <= 0 || !IsClientInGame(client))
+		return false;
+
 	return view_as<bool>(GetEntProp(client, Prop_Send, "m_isHangingFromLedge", 1));
 }

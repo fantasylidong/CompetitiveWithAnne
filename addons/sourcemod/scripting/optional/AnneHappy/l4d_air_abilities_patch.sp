@@ -14,6 +14,9 @@ DynamicDetour gTongueReadyDetour;
 
 ConVar gCvarNeriPatches;
 bool gNeriPatchesEnabled;
+int gTongueStateOffset = -1;
+int gCachedAbilityRef[MAXPLAYERS + 1] = { INVALID_ENT_REFERENCE, ... };
+bool gCachedAbilityHasTongueState[MAXPLAYERS + 1];
 
 public void OnPluginStart()
 {
@@ -21,6 +24,12 @@ public void OnPluginStart()
 	gNeriPatches = new ArrayList();
 	gCvarNeriPatches = CreateConVar("l4d_air_abilities_patch_neri", "0", "Enable Anne-Neri smoker/boomer air ability patches.", FCVAR_NONE, true, 0.0, true, 1.0);
 	gCvarNeriPatches.AddChangeHook(OnNeriPatchesChanged);
+
+	gTongueStateOffset = FindSendPropInfo("CTongue", "m_tongueState");
+	ResetAllCachedAbilityState();
+
+	HookEvent("round_start", Event_RoundStart, EventHookMode_PostNoCopy);
+	HookEvent("player_death", Event_PlayerDeath);
 	
 	GameData data = new GameData("l4d2_air_data");
 	LoadAlwaysPatches(data);
@@ -31,6 +40,50 @@ public void OnPluginStart()
 	delete data;
 
 	SetNeriPatches(gCvarNeriPatches.BoolValue);
+}
+
+public void OnMapEnd()
+{
+	ResetAllCachedAbilityState();
+}
+
+public void OnClientPutInServer(int client)
+{
+	ResetClientAbilityState(client);
+}
+
+public void OnClientDisconnect(int client)
+{
+	ResetClientAbilityState(client);
+}
+
+void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
+{
+	ResetAllCachedAbilityState();
+}
+
+void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	ResetClientAbilityState(client);
+}
+
+void ResetClientAbilityState(int client)
+{
+	if (client <= 0 || client > MaxClients)
+		return;
+
+	gCachedAbilityRef[client] = INVALID_ENT_REFERENCE;
+	gCachedAbilityHasTongueState[client] = false;
+}
+
+void ResetAllCachedAbilityState()
+{
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		gCachedAbilityRef[i] = INVALID_ENT_REFERENCE;
+		gCachedAbilityHasTongueState[i] = false;
+	}
 }
 
 public void OnPluginEnd()
@@ -48,8 +101,7 @@ void LoadAlwaysPatches(GameData data)
 {
 	static const char names[][] =
 	{
-		"charger",
-		"zoom"
+		"charger"
 	};
 
 	for (int i; i < sizeof names; i++)
@@ -160,8 +212,37 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 bool IsTongueOut(int client)
 {
 	int ability = GetEntPropEnt(client, Prop_Send, "m_customAbility");
-	if (ability > MaxClients && HasEntProp(ability, Prop_Send, "m_tongueState"))
-		return GetEntProp(ability, Prop_Send, "m_tongueState") != 0;
+	if (ability > MaxClients)
+	{
+		int abilityRef = EntIndexToEntRef(ability);
+		if (abilityRef != gCachedAbilityRef[client])
+		{
+			gCachedAbilityRef[client] = abilityRef;
+			if (gTongueStateOffset > 0)
+			{
+				char netclass[32];
+				gCachedAbilityHasTongueState[client] =
+					GetEntityNetClass(ability, netclass, sizeof(netclass)) && StrEqual(netclass, "CTongue");
+			}
+			else
+			{
+				gCachedAbilityHasTongueState[client] = HasEntProp(ability, Prop_Send, "m_tongueState");
+			}
+		}
+
+		if (gCachedAbilityHasTongueState[client])
+		{
+			if (gTongueStateOffset > 0)
+				return GetEntData(ability, gTongueStateOffset) != 0;
+
+			return GetEntProp(ability, Prop_Send, "m_tongueState") != 0;
+		}
+	}
+	else if (gCachedAbilityRef[client] != INVALID_ENT_REFERENCE)
+	{
+		gCachedAbilityRef[client] = INVALID_ENT_REFERENCE;
+		gCachedAbilityHasTongueState[client] = false;
+	}
 
 	return GetEntPropEnt(client, Prop_Send, "m_tongueVictim") > 0;
 }

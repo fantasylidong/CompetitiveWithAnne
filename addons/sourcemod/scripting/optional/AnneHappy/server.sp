@@ -13,14 +13,8 @@
 #include <witch_and_tankifier>
 
 // =============================================
-// AnneServer Server Function (structured + BeQuiet-style)
-// 仅保留你要求的静音功能：
-//   - 抑制 server_cvar 改动广播
-//   - 抑制玩家改名广播（含仅旁观者的选项）
-//   - 旁观可见队内聊天
-//   - 屏蔽以 ! / 开头的聊天命令输出
-// 其他 TextMsg/PZDmgMsg、死亡/倒地/离开/电击器 等屏蔽项全部移除。
-// 版本：2025-10-20
+// AnneServer Server Function
+// 静音/旁观队聊功能统一由 fixes/bequiet.sp 负责，避免重复监听。
 // =============================================
 
 #define CVAR_FLAGS                     FCVAR_NONE
@@ -61,9 +55,9 @@ static const char sFinalMapName[14][] =
 
 public Plugin myinfo =
 {
-    name        = "AnneServer Server Function (quiet minimal)",
+    name        = "AnneServer Server Function",
     author      = "def075, Caibiii, 东, simplified by ChatGPT",
-    description = "Helpers + BeQuiet-style suppressors only (server_cvar / namechange / spec chat)",
+    description = "AnneServer helpers (survivor management, transition heal, BW notify, sound filter)",
     version     = "2026.10.04",
     url         = "https://github.com/Caibiii/AnneServer"
 };
@@ -87,9 +81,6 @@ ConVar g_cvBWEnable, g_cvBWTeam, g_cvBWSound;
 bool   g_bwAnnounced[MAXPLAYERS + 1];
 char   g_bwSound[PLATFORM_MAX_PATH];
 
-// ---- 仅保留 BeQuiet 风格静音开关 ----
-ConVar hCvarCvarChange, hCvarNameChange, hCvarSpecNameChange, hCvarSpecSeeChat;
-bool   bCvarChange, bNameChange, bSpecNameChange, bSpecSeeChat;
 bool   g_bAutoGiveHandledThisRound;
 
 public void OnPluginStart()
@@ -155,30 +146,6 @@ public void OnPluginStart()
     g_cvBWSound.GetString(g_bwSound, sizeof(g_bwSound));
     g_cvBWSound.AddChangeHook(CvarChanged_BWSound);
 
-    // ---- BeQuiet 风格：CVAR + 事件 + 聊天监听 ----
-    hCvarCvarChange      = CreateConVar("bq_cvar_change_suppress", "1", "Silence Server Cvars being changed, this makes for a clean chat with no disturbances.");
-    hCvarNameChange      = CreateConVar("bq_name_change_suppress", "1", "Silence Player name Changes.");
-    hCvarSpecNameChange  = CreateConVar("bq_name_change_spec_suppress", "1", "Silence Spectating Player name Changes.");
-    hCvarSpecSeeChat     = CreateConVar("bq_show_player_team_chat_spec", "1", "Show Spectators Survivors and Infected Team chat?");
-
-    bCvarChange     = GetConVarBool(hCvarCvarChange);
-    bNameChange     = GetConVarBool(hCvarNameChange);
-    bSpecNameChange = GetConVarBool(hCvarSpecNameChange);
-    bSpecSeeChat    = GetConVarBool(hCvarSpecSeeChat);
-
-    hCvarCvarChange.AddChangeHook(cvarChanged);
-    hCvarNameChange.AddChangeHook(cvarChanged);
-    hCvarSpecNameChange.AddChangeHook(cvarChanged);
-    hCvarSpecSeeChat.AddChangeHook(cvarChanged);
-
-    // Events (Pre)
-    HookEvent("server_cvar",       Event_ServerCvar_Pre,       EventHookMode_Pre);
-    HookEvent("player_changename", Event_PlayerChangeName_Pre, EventHookMode_Pre);
-
-    // Chat listeners
-    AddCommandListener(Say_Callback,     "say");
-    AddCommandListener(TeamSay_Callback, "say_team");
-
     // ---- 监听变更 & 初始化 ----
     hSurvivorsManagerEnable.AddChangeHook(ConVarChanged_Cvars);
     hMaxSurvivors.AddChangeHook(ConVarChanged_Cvars);
@@ -187,7 +154,6 @@ public void OnPluginStart()
     AutoExecConfig(true, "anne_server_helper"); // 统一写入 cfg/sourcemod/anne_server_helper.cfg
 
     ConVarChanged_Cvars(null, "", ""); // 初始化读取
-    cvarChanged(null, "", "");        // 同步 BeQuiet 开关
 }
 
 public void OnAllPluginsLoaded()
@@ -213,12 +179,6 @@ public void OnMapStart()
         PrecacheSound(g_bwSound, true);
 }
 
-public void OnConfigsExecuted()
-{
-    // 同步一次 CVar
-    cvarChanged(null, "", "");
-}
-
 public void ConVarChanged_Cvars(ConVar convar, const char[] oldValue, const char[] newValue)
 {
     iEnable             = hSurvivorsManagerEnable.IntValue;
@@ -240,80 +200,6 @@ public void ConVarChanged_Cvars(ConVar convar, const char[] oldValue, const char
         for (int i = 0; i < over; i++)
             if (!KickAnySurvivorBot()) break;
     }
-}
-
-// ====== BeQuiet：变更监听聚合 ======
-void cvarChanged(ConVar convar, const char[] oldValue, const char[] newValue)
-{
-    bCvarChange     = GetConVarBool(hCvarCvarChange);
-    bNameChange     = GetConVarBool(hCvarNameChange);
-    bSpecNameChange = GetConVarBool(hCvarSpecNameChange);
-    bSpecSeeChat    = GetConVarBool(hCvarSpecSeeChat);
-}
-
-// ====== 事件抑制（仅保留这两个） ======
-public Action Event_ServerCvar_Pre(Event event, const char[] name, bool dontBroadcast)
-{
-    if (bCvarChange) return Plugin_Handled;
-    return Plugin_Continue;
-}
-
-public Action Event_PlayerChangeName_Pre(Event event, const char[] name, bool dontBroadcast)
-{
-    int client = GetClientOfUserId(event.GetInt("userid"));
-    if (!IsValidClient(client)) return Plugin_Continue;
-
-    if (GetClientTeam(client) == 1 && bSpecNameChange)
-        return Plugin_Handled; // 旁观者改名静音
-
-    if (bNameChange)
-        return Plugin_Handled; // 全部改名静音
-
-    return Plugin_Continue;
-}
-
-// ====== 聊天监听：拦截命令、旁观可见队内聊天 ======
-public Action Say_Callback(int client, const char[] command, int args)
-{
-    // 无条件屏蔽以 ! 或 / 开头的命令输出（与 BeQuiet 一致）
-    if (args >= 1)
-    {
-        char first[MAX_NAME_LENGTH];
-        GetCmdArg(1, first, sizeof first);
-        if (first[0] == '!' || first[0] == '/')
-            return Plugin_Handled;
-    }
-    return Plugin_Continue;
-}
-
-public Action TeamSay_Callback(int client, const char[] command, int args)
-{
-    // 无条件屏蔽以 ! 或 / 开头的命令输出
-    if (args >= 1)
-    {
-        char first[MAX_NAME_LENGTH];
-        GetCmdArg(1, first, sizeof first);
-        if (first[0] == '!' || first[0] == '/')
-            return Plugin_Handled;
-    }
-
-    // 旁观可见队内聊天
-    if (bSpecSeeChat && IsValidClient(client) && GetClientTeam(client) != 1)
-    {
-        char sChat[256];
-        GetCmdArgString(sChat, sizeof sChat);
-        StripQuotes(sChat);
-
-        for (int i = 1; i <= MaxClients; i++)
-        {
-            if (!IsValidClient(i) || GetClientTeam(i) != 1) continue;
-            if (GetClientTeam(client) == 2)
-                CPrintToChat(i, "%t", "Server_WatchingChatBlue", client, sChat);
-            else
-                CPrintToChat(i, "%t", "Server_WatchingChatRed", client, sChat);
-        }
-    }
-    return Plugin_Continue;
 }
 
 // ====== 原有逻辑：对局与管理 ======

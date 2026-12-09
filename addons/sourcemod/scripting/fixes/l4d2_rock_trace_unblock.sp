@@ -23,6 +23,7 @@ public Plugin myinfo =
 #define KEY_PATCH_FOREACHPLAYER "CTankRock::ProximityThink__No_ForEachPlayer"
 
 ConVar z_tank_rock_radius;
+ConVar z_difficulty;
 float g_fRockRadiusSquared;
 
 ConVar
@@ -98,6 +99,9 @@ public void OnPluginStart()
 	
 	z_tank_rock_radius = FindConVar("z_tank_rock_radius");
 	z_tank_rock_radius.AddChangeHook(OnConVarChanged);
+	z_difficulty = FindConVar("z_difficulty");
+	if (z_difficulty != null)
+		z_difficulty.AddChangeHook(OnConVarChanged);
 	g_cvFlags.AddChangeHook(OnConVarChanged);
 }
 
@@ -118,11 +122,8 @@ void GetCvars()
 	
 	g_fRockRadiusSquared = z_tank_rock_radius.FloatValue * z_tank_rock_radius.FloatValue;
 	//if (L4D2_HasConfigurableDifficultySetting())
+	if (z_difficulty != null)
 	{
-		static ConVar z_difficulty = null;
-		if (z_difficulty == null)
-			z_difficulty = FindConVar("z_difficulty");
-		
 		char buffer[16];
 		z_difficulty.GetString(buffer, sizeof(buffer));
 		if (strcmp(buffer, "Easy", false) == 0)

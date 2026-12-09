@@ -66,8 +66,37 @@ ConVar
 	g_hCvarMinFF = null,
 	g_hCvarMaxFF = null;
 
+//cached cvars
 bool
-	g_bBuckshot[MAXPLAYERS + 1][MAXPLAYERS + 1];
+	g_bRageRock = true,
+	g_bRageHittables = true,
+	g_bHittable = true,
+	g_bWitch = true,
+	g_bGodframeGlows = true,
+	g_bRock = false,
+	g_bEnableShotFF = true;
+
+float
+	g_fFF = 0.3,
+	g_fSpit = 0.7,
+	g_fCommon = 0.0,
+	g_fHunter = 2.1,
+	g_fSmoker = 0.0,
+	g_fJockey = 0.0,
+	g_fCharger = 2.1,
+	g_fChargerStagger = 0.0,
+	g_fShotFFModifier = 0.5,
+	g_fShotFFMin = 1.0,
+	g_fShotFFMax = 6.0;
+
+int
+	g_iChargerFlags = 0,
+	g_iSpitFlags = 6,
+	g_iCommonFlags = 0;
+
+bool
+	g_bBuckshot[MAXPLAYERS + 1][MAXPLAYERS + 1],
+	g_bSurvivorHooked[MAXPLAYERS + 1] = {false, ...};
 
 //undo ff
 ConVar
@@ -98,7 +127,9 @@ float
 	g_fFakeChargeGodframeEnd[MAXPLAYERS + 1] = {0.0, ...};
 
 Handle
-	g_hTimer[MAXPLAYERS + 1] = {null, ...};
+	g_hTimer[MAXPLAYERS + 1] = {null, ...},
+	g_hStupidGuiltyBotTimer[MAXPLAYERS + 1] = {null, ...},
+	g_hChargerCarryTimer[MAXPLAYERS + 1] = {null, ...};
 
 int
 	g_iLastSI[MAXPLAYERS + 1] = {0, ...},
@@ -158,14 +189,34 @@ public void OnPluginStart()
 	g_hCvarMinFF = CreateConVar("l4d2_shotgun_ff_min", "1.0", "Minimum allowed shotgun FF damage; 0 for no limit", _, true, 0.0);
 	g_hCvarMaxFF = CreateConVar("l4d2_shotgun_ff_max", "6.0", "Maximum allowed shotgun FF damage; 0 for no limit", _, true, 0.0);
 
-	g_hCvarEnable.AddChangeHook(OnUndoFFEnableChanged);
-	g_hCvarBlockZeroDmg.AddChangeHook(OnUndoFFBlockZeroDmgChanged);
-	g_hCvarPermDamageFraction.AddChangeHook(OnPermFracChanged);
+	g_hGodframeGlows.AddChangeHook(OnConVarChanged);
+	g_hRageHittables.AddChangeHook(OnConVarChanged);
+	g_hRageRock.AddChangeHook(OnConVarChanged);
+	g_hHittable.AddChangeHook(OnConVarChanged);
+	g_hRock.AddChangeHook(OnConVarChanged);
+	g_hWitch.AddChangeHook(OnConVarChanged);
+	g_hFF.AddChangeHook(OnConVarChanged);
+	g_hSpit.AddChangeHook(OnConVarChanged);
+	g_hCommon.AddChangeHook(OnConVarChanged);
+	g_hHunter.AddChangeHook(OnConVarChanged);
+	g_hJockey.AddChangeHook(OnConVarChanged);
+	g_hSmoker.AddChangeHook(OnConVarChanged);
+	g_hCharger.AddChangeHook(OnConVarChanged);
+	g_hChargerStagger.AddChangeHook(OnConVarChanged);
+	g_hChargerFlags.AddChangeHook(OnConVarChanged);
+	g_hSpitFlags.AddChangeHook(OnConVarChanged);
+	g_hCommonFlags.AddChangeHook(OnConVarChanged);
+	g_hCvarEnable.AddChangeHook(OnConVarChanged);
+	g_hCvarBlockZeroDmg.AddChangeHook(OnConVarChanged);
+	g_hCvarPermDamageFraction.AddChangeHook(OnConVarChanged);
+	g_hCvarEnableShotFF.AddChangeHook(OnConVarChanged);
+	g_hCvarModifier.AddChangeHook(OnConVarChanged);
+	g_hCvarMinFF.AddChangeHook(OnConVarChanged);
+	g_hCvarMaxFF.AddChangeHook(OnConVarChanged);
 
-	g_iEnabledFlags = g_hCvarEnable.IntValue;
-	g_iBlockZeroDmg = g_hCvarBlockZeroDmg.IntValue;
-	g_fPermFrac = g_hCvarPermDamageFraction.FloatValue;
+	SyncConVars();
 
+	HookEvent("player_team", Event_PlayerTeam, EventHookMode_Post);
 	HookEvent("player_hurt", Event_PlayerHurt, EventHookMode_Post);
 	HookEvent("friendly_fire", Event_FriendlyFire, EventHookMode_Pre);
 	HookEvent("charger_carry_start", Event_ChargerCarryStart, EventHookMode_Post);
@@ -189,10 +240,11 @@ public void OnPluginStart()
 	
 	if (g_bLateLoad) {
 		for (int i = 1; i <= MaxClients; i++) {
-			if (IsClientInGame(i)) {
-				SDKHook(i, SDKHook_OnTakeDamage, OnTakeDamage);
-				SDKHook(i, SDKHook_TraceAttack, TraceAttackUndoFF);
+			if (IsClientInGame(i) && GetClientTeam(i) == 2) {
+				HookSurvivorDamage(i);
 			}
+
+			g_iCurrentUndo[i] = 0;
 
 			for (int k = 1; k <= MaxClients; k++) {
 				g_bBuckshot[i][k] = false;
@@ -221,11 +273,14 @@ public void Event_RoundStart(Event hEvent, const char[] sEventName, bool bDontBr
 		g_fFakeChargeGodframeEnd[i] = 0.0;
 		g_bChargerCarryNoFF[i] = false;
 		g_bStupidGuiltyBots[i] = false;
+		g_iCurrentUndo[i] = 0;
 		for (int k = 1; k <= MaxClients; k++) {
 			g_bBuckshot[i][k] = false;
 			g_iPelletsShot[i][k] = 0;
 		}
-		if (g_hTimer[i] != null) delete g_hTimer[i];
+		delete g_hTimer[i];
+		delete g_hStupidGuiltyBotTimer[i];
+		delete g_hChargerCarryTimer[i];
 	}
 }
 
@@ -241,16 +296,16 @@ void PostSurvivorRelease(Event hEvent, const char[] sEventName, bool bDontBroadc
 	
 	//sets fake godframe time based on cvars for each ZC
 	if (StrContains(sEventName, "tongue") != -1) {
-		g_fFakeGodframeEnd[iVictim] = fNow + g_hSmoker.FloatValue;
+		g_fFakeGodframeEnd[iVictim] = fNow + g_fSmoker;
 		g_iLastSI[iVictim] = 2;
 	} else if (StrContains(sEventName, "pounce") != -1) {
-		g_fFakeGodframeEnd[iVictim] = fNow + g_hHunter.FloatValue;
+		g_fFakeGodframeEnd[iVictim] = fNow + g_fHunter;
 		g_iLastSI[iVictim] = 1;
 	} else if (StrContains(sEventName, "jockey") != -1) {
-		g_fFakeGodframeEnd[iVictim] = fNow + g_hJockey.FloatValue;
+		g_fFakeGodframeEnd[iVictim] = fNow + g_fJockey;
 		g_iLastSI[iVictim] = 4;
 	} else if (StrContains(sEventName, "charger") != -1) {
-		g_fFakeGodframeEnd[iVictim] = fNow + g_hCharger.FloatValue;
+		g_fFakeGodframeEnd[iVictim] = fNow + g_fCharger;
 		g_iLastSI[iVictim] = 8;
 	}
 	
@@ -260,7 +315,7 @@ void PostSurvivorRelease(Event hEvent, const char[] sEventName, bool bDontBroadc
 public void L4D2_OnStagger_Post(int client, int source)
 {
 	// Charger Impact handling, source is always null.
-	if (IsValidSurvivor(client) && source == -1 && g_hChargerStagger.FloatValue > 0.0)
+	if (IsValidSurvivor(client) && source == -1 && g_fChargerStagger > 0.0)
 	{	
 		float fNow = GetGameTime();
 
@@ -268,7 +323,7 @@ public void L4D2_OnStagger_Post(int client, int source)
 		if (g_fFakeChargeGodframeEnd[client] > fNow)
 			fNow = g_fFakeChargeGodframeEnd[client];
 
-		g_fFakeChargeGodframeEnd[client] = fNow + g_hChargerStagger.FloatValue;
+		g_fFakeChargeGodframeEnd[client] = fNow + g_fChargerStagger;
 	}
 }
 
@@ -285,6 +340,10 @@ void Event_Replaced(Event hEvent, char[] name, bool dontBroadcast)
 		return;
 	}
 
+	if (GetClientTeam(replacer) == 2) {
+		HookSurvivorDamage(replacer);
+	}
+
 	g_fFakeGodframeEnd[replacer] = g_fFakeGodframeEnd[replaced];
 	g_fFakeChargeGodframeEnd[replacer] = g_fFakeChargeGodframeEnd[replaced];
 	g_iLastSI[replacer] = g_iLastSI[replaced];
@@ -296,14 +355,59 @@ void Event_Replaced(Event hEvent, char[] name, bool dontBroadcast)
 		SetGodFrameGlows(replacer);
 }
 
+void HookSurvivorDamage(int iClient)
+{
+	if (iClient < 1 || iClient > MaxClients || !IsClientInGame(iClient)) {
+		return;
+	}
+
+	if (!g_bSurvivorHooked[iClient]) {
+		SDKHook(iClient, SDKHook_OnTakeDamage, OnTakeDamage);
+		SDKHook(iClient, SDKHook_TraceAttack, TraceAttackUndoFF);
+		g_bSurvivorHooked[iClient] = true;
+	}
+}
+
+void UnhookSurvivorDamage(int iClient)
+{
+	if (iClient < 1 || iClient > MaxClients) {
+		return;
+	}
+
+	if (g_bSurvivorHooked[iClient]) {
+		if (IsClientInGame(iClient)) {
+			SDKUnhook(iClient, SDKHook_OnTakeDamage, OnTakeDamage);
+			SDKUnhook(iClient, SDKHook_TraceAttack, TraceAttackUndoFF);
+		}
+		g_bSurvivorHooked[iClient] = false;
+	}
+}
+
+void Event_PlayerTeam(Event hEvent, const char[] sEventName, bool bDontBroadcast)
+{
+	int iClient = GetClientOfUserId(hEvent.GetInt("userid"));
+	if (iClient < 1 || iClient > MaxClients) {
+		return;
+	}
+
+	if (hEvent.GetBool("disconnect") || hEvent.GetInt("team") != 2) {
+		UnhookSurvivorDamage(iClient);
+	} else if (IsClientInGame(iClient)) {
+		HookSurvivorDamage(iClient);
+	}
+}
+
 public void OnClientPutInServer(int iClient)
 {
-	SDKHook(iClient, SDKHook_OnTakeDamage, OnTakeDamage);
-	SDKHook(iClient, SDKHook_TraceAttack, TraceAttackUndoFF);
+	g_bSurvivorHooked[iClient] = false;
+	if (GetClientTeam(iClient) == 2) {
+		HookSurvivorDamage(iClient);
+	}
 
 	g_bChargerCarryNoFF[iClient] = false;
 	g_bStupidGuiltyBots[iClient] = false;
 	g_iTargetTempHealth[iClient] = 0;
+	g_iCurrentUndo[iClient] = 0;
 
 	for (int k = 1; k <= MaxClients; k++) {
 		g_bBuckshot[iClient][k] = false;
@@ -320,18 +424,23 @@ public void OnClientPutInServer(int iClient)
 
 public void OnClientDisconnect(int iClient)
 {
-	if (g_hTimer[iClient] != null) {
-		delete g_hTimer[iClient];
-	}
+	UnhookSurvivorDamage(iClient);
+	delete g_hTimer[iClient];
+	delete g_hStupidGuiltyBotTimer[iClient];
+	delete g_hChargerCarryTimer[iClient];
 	g_bChargerCarryNoFF[iClient] = false;
 	g_bStupidGuiltyBots[iClient] = false;
 	g_iTargetTempHealth[iClient] = 0;
+	g_iCurrentUndo[iClient] = 0;
 }
 
 public void OnMapEnd()
 {
 	for (int i = 1; i <= MaxClients; i++) {
+		g_bSurvivorHooked[i] = false;
 		g_hTimer[i] = null;
+		g_hStupidGuiltyBotTimer[i] = null;
+		g_hChargerCarryTimer[i] = null;
 	}
 }
 
@@ -376,26 +485,27 @@ Action OnTakeDamage(int iVictim, int &iAttacker, int &iInflictor, float &fDamage
 	char sClassname[CLASSNAME_LENGTH];
 	GetEntityClassname(iInflictor, sClassname, CLASSNAME_LENGTH);
 
-	float fTimeLeft = g_fFakeGodframeEnd[iVictim] - GetGameTime();
+	float fNow = GetGameTime();
+	float fTimeLeft = g_fFakeGodframeEnd[iVictim] - fNow;
 
 	// Common
 	if (StrEqual(sClassname, "infected")) {
-		if (g_iLastSI[iVictim] & g_hCommonFlags.IntValue)
-			fTimeLeft += g_hCommon.FloatValue;
+		if (g_iLastSI[iVictim] & g_iCommonFlags)
+			fTimeLeft += g_fCommon;
 
-		if (1 & g_hChargerFlags.IntValue && fTimeLeft <= 0.0) {
-			float charginTime = g_fFakeChargeGodframeEnd[iVictim] - GetGameTime();
+		if ((1 & g_iChargerFlags) && fTimeLeft <= 0.0) {
+			float charginTime = g_fFakeChargeGodframeEnd[iVictim] - fNow;
 			fTimeLeft = charginTime > 0.0 ? charginTime : fTimeLeft;
 		}
 	}
 	
 	// Spit
 	if (StrEqual(sClassname, "insect_swarm")) {
-		if (g_iLastSI[iVictim] & g_hSpitFlags.IntValue)
-			fTimeLeft += g_hSpit.FloatValue;
+		if (g_iLastSI[iVictim] & g_iSpitFlags)
+			fTimeLeft += g_fSpit;
 
-		if (2 & g_hChargerFlags.IntValue && fTimeLeft <= 0.0) {
-			float charginTime = g_fFakeChargeGodframeEnd[iVictim] - GetGameTime();
+		if ((2 & g_iChargerFlags) && fTimeLeft <= 0.0) {
+			float charginTime = g_fFakeChargeGodframeEnd[iVictim] - fNow;
 			fTimeLeft = charginTime > 0.0 ? charginTime : fTimeLeft;
 		}
 	}
@@ -423,15 +533,13 @@ Action OnTakeDamage(int iVictim, int &iAttacker, int &iInflictor, float &fDamage
 		//	return Plugin_Continue;
 		//}
 		
-		fTimeLeft += g_hFF.FloatValue;
+		fTimeLeft += g_fFF;
 
 		if (g_iEnabledFlags) {
 			bool bUndone = false;
 			int iDmg = RoundToFloor(fDamage); // Damage to survivors is rounded down
 	
-			// Only check damage to survivors
-			// - if it is greater than 0, OR
-			// - if a human survivor did 0 damage (so we know when the engine forgives our friendly fire for us)
+			// Only check positive damage from human survivors
 			if (iDmg > 0 && !IsFakeClient(iAttacker)) {
 				// Remember health for undo
 				int iVictimPerm = GetClientHealth(iVictim);
@@ -450,9 +558,6 @@ Action OnTakeDamage(int iVictim, int &iAttacker, int &iInflictor, float &fDamage
 						bUndone = true;
 					} else if ((g_iEnabledFlags & FFTYPE_STUPIDBOTS) && (g_bStupidGuiltyBots[iVictim])) {
 						bUndone = true;
-					} else if (iDmg == 0) {
-						// In order to get here, you must be a human Survivor doing 0 damage to another Survivor
-						bUndone = ((g_iBlockZeroDmg & 0x02) || ((g_iBlockZeroDmg & 0x01)));
 					}
 				}
 		
@@ -462,7 +567,7 @@ Action OnTakeDamage(int iVictim, int &iAttacker, int &iInflictor, float &fDamage
 				// since we can't tell after-the-fact what the damage was applied to
 				// Unfortunately, not all calls to OnTakeDamage result in the player being hurt (e.g. damage during god frames)
 				// So we use player_hurt to know when OTD actually happened
-				if (!bUndone && iDmg > 0) {
+				if (!bUndone) {
 					int iPermDmg = RoundToCeil(g_fPermFrac * iDmg);
 					if (iPermDmg >= iVictimPerm)
 					{
@@ -514,7 +619,7 @@ Action OnTakeDamage(int iVictim, int &iAttacker, int &iInflictor, float &fDamage
 			}
 		}
 
-		if (g_hCvarEnableShotFF.BoolValue && fTimeLeft <= 0.0 && IsT1Shotgun(iWeapon)) {
+		if (g_bEnableShotFF && fTimeLeft <= 0.0 && IsT1Shotgun(iWeapon)) {
 			g_iPelletsShot[iVictim][iAttacker]++;
 
 			if (!g_bBuckshot[iVictim][iAttacker]) {
@@ -535,16 +640,16 @@ Action OnTakeDamage(int iVictim, int &iAttacker, int &iInflictor, float &fDamage
 	}
 
 	if (IsValidClientIndex(iAttacker) && IsTank(iAttacker)) {
-		if (strcmp(sClassname, "prop_physics") == 0|| strcmp(sClassname, "prop_car_alarm") == 0) {
-			if (g_hRageHittables.BoolValue) {
+		if (strcmp(sClassname, "prop_physics") == 0 || strcmp(sClassname, "prop_car_alarm") == 0) {
+			if (g_bRageHittables) {
 				g_iFrustrationOffset[iAttacker] = -100;
 			} else {
 				g_iFrustrationOffset[iAttacker] = 0;
 			}
 
 			RequestFrame(Timed_SetFrustration, GetClientUserId(iAttacker));
-		} else if (iWeapon == 52) { //tank rock
-			if (g_hRageRock.BoolValue) {
+		} else if (strcmp(sClassname, "tank_rock") == 0 || IsTankRock(iWeapon)) { //tank rock
+			if (g_bRageRock) {
 				g_iFrustrationOffset[iAttacker] = -100;
 			} else {
 				g_iFrustrationOffset[iAttacker] = 0;
@@ -556,19 +661,19 @@ Action OnTakeDamage(int iVictim, int &iAttacker, int &iInflictor, float &fDamage
 
 	if (fTimeLeft > 0) {//means fake god frames are in effect
 		if (strcmp(sClassname, "prop_physics") == 0 || strcmp(sClassname, "prop_car_alarm") == 0) { //hittables
-			if (g_hHittable.BoolValue) {
+			if (g_bHittable) {
 				return Plugin_Continue; 
 			}
 		}
 		
-		if (IsTankRock(iInflictor)) {//tank rock
-			if (g_hRock.BoolValue) {
+		if (strcmp(sClassname, "tank_rock") == 0 || IsTankRock(iWeapon)) {//tank rock
+			if (g_bRock) {
 				return Plugin_Continue; 
 			}
 		}
 		
 		if (strcmp(sClassname, "witch") == 0) {//witches 
-			if (g_hWitch.BoolValue) {
+			if (g_bWitch) {
 				return Plugin_Continue;
 			}
 		}
@@ -649,6 +754,10 @@ Action Event_PlayerHurt(Event hEvent, const char[] sEventName, bool bDontBroadca
 	}
 	
 	int iAttacker = GetClientOfUserId(hEvent.GetInt("attacker"));
+	if (!IsValidSurvivor(iAttacker) || IsFakeClient(iAttacker)) {
+		return Plugin_Continue;
+	}
+
 	int iDmg = hEvent.GetInt("dmg_health");
 	int iCurrentPerm = hEvent.GetInt("health");
 	
@@ -657,7 +766,7 @@ Action Event_PlayerHurt(Event hEvent, const char[] sEventName, bool bDontBroadca
 	
 	// When incapped you continuously get hurt by the world, so we just ignore incaps altogether
 	if (iDmg > 0 && !IsIncapacitated(iVictim)) {
-		// Cycle the undo pointer when we have confirmed that the damage was actually taken
+		// Cycle the undo pointer when we have confirmed that human FF damage was actually taken
 		g_iCurrentUndo[iVictim] = (g_iCurrentUndo[iVictim] + 1) % UNDO_SIZE;
 		
 		// victim values are what OnTakeDamage expected us to have, current values are what the game gave us
@@ -680,13 +789,10 @@ Action Event_PlayerHurt(Event hEvent, const char[] sEventName, bool bDontBroadca
 		}
 	}
 	
-	// Announce damage, and check for guilty bots that slipped through OnTakeDamage
-	if (IsValidSurvivor(iAttacker)) {
-		// Unfortunately, the friendly fire event only fires *after* OnTakeDamage has been called so it can't be blocked in time
-		// So we must check here to see if the bots are guilty and undo the damage after-the-fact
-		if ((g_iEnabledFlags & FFTYPE_STUPIDBOTS) && (g_bStupidGuiltyBots[iVictim])) {
-			UndoDamage(iVictim);
-		}
+	// Unfortunately, the friendly fire event only fires *after* OnTakeDamage has been called so it can't be blocked in time
+	// So we must check here to see if the bots are guilty and undo the damage after-the-fact
+	if ((g_iEnabledFlags & FFTYPE_STUPIDBOTS) && (g_bStupidGuiltyBots[iVictim])) {
+		UndoDamage(iVictim);
 	}
 
 	return Plugin_Continue;
@@ -696,24 +802,28 @@ Action Event_PlayerHurt(Event hEvent, const char[] sEventName, bool bDontBroadca
 // So you may notice that the code here has some similarities to the code for player_hurt
 Action Event_PlayerIncapStart(Event hEvent, const char[] sEventName, bool bDontBroadcast)
 {
+	if (!g_iEnabledFlags) {
+		return Plugin_Continue;
+	}
+
 	// Cycle the incap pointer, now that the damage has been confirmed
 	int iVictim = GetClientOfUserId(hEvent.GetInt("userid"));
 	if (iVictim < 1 || !IsSurvivor(iVictim)) {
 		return Plugin_Continue;
 	}
 
-	// Cycle the undo pointer when we have confirmed that the damage was actually taken
+	int iAttacker = GetClientOfUserId(hEvent.GetInt("attacker"));
+	if (!IsValidSurvivor(iAttacker) || IsFakeClient(iAttacker)) {
+		return Plugin_Continue;
+	}
+
+	// Cycle the undo pointer when we have confirmed that human FF damage was actually taken
 	g_iCurrentUndo[iVictim] = (g_iCurrentUndo[iVictim] + 1) % UNDO_SIZE;
 
-	int iAttacker = GetClientOfUserId(hEvent.GetInt("attacker"));
-
-	// Announce damage, and check for guilty bots that slipped through OnTakeDamage
-	if (IsValidSurvivor(iAttacker)) {
-		// Unfortunately, the friendly fire event only fires *after* OnTakeDamage has been called so it can't be blocked in time
-		// So we must check here to see if the bots are guilty and undo the damage after-the-fact
-		if ((g_iEnabledFlags & FFTYPE_STUPIDBOTS) && (g_bStupidGuiltyBots[iVictim])) {
-			UndoDamage(iVictim);
-		}
+	// Unfortunately, the friendly fire event only fires *after* OnTakeDamage has been called so it can't be blocked in time
+	// So we must check here to see if the bots are guilty and undo the damage after-the-fact
+	if ((g_iEnabledFlags & FFTYPE_STUPIDBOTS) && (g_bStupidGuiltyBots[iVictim])) {
+		UndoDamage(iVictim);
 	}
 
 	return Plugin_Continue;
@@ -731,7 +841,8 @@ Action Event_FriendlyFire(Event hEvent, const char[] sEventName, bool bDontBroad
 	int iClient = GetClientOfUserId(userid);
 	if (IsClientAndInGame(iClient) && IsFakeClient(iClient)) {
 		g_bStupidGuiltyBots[iClient] = true;
-		CreateTimer(0.4, StupidGuiltyBotDelay, userid, TIMER_FLAG_NO_MAPCHANGE);
+		delete g_hStupidGuiltyBotTimer[iClient];
+		g_hStupidGuiltyBotTimer[iClient] = CreateTimer(0.4, StupidGuiltyBotDelay, userid, TIMER_FLAG_NO_MAPCHANGE);
 	}
 
 	return Plugin_Continue;
@@ -741,6 +852,9 @@ Action StupidGuiltyBotDelay(Handle hTimer, any userid)
 {
 	int iClient = GetClientOfUserId(userid);
 	if (iClient > 0 && iClient <= MaxClients) {
+		if (g_hStupidGuiltyBotTimer[iClient] == hTimer) {
+			g_hStupidGuiltyBotTimer[iClient] = null;
+		}
 		g_bStupidGuiltyBots[iClient] = false;
 	}
 
@@ -757,6 +871,7 @@ Action Event_ChargerCarryStart(Event hEvent, const char[] sEventName, bool bDont
 
 	int iClient = GetClientOfUserId(hEvent.GetInt("victim"));
 	if (iClient > 0 && iClient <= MaxClients) {
+		delete g_hChargerCarryTimer[iClient];
 		g_bChargerCarryNoFF[iClient] = true;
 	}
 
@@ -770,8 +885,10 @@ Action Event_ChargerCarryStart(Event hEvent, const char[] sEventName, bool bDont
 Action Event_ChargerCarryEnd(Event hEvent, const char[] sEventName, bool bDontBroadcast)
 {
 	int userid = hEvent.GetInt("victim");
-	if (GetClientOfUserId(userid) > 0) {
-		CreateTimer(1.0, ChargerCarryFFDelay, userid, TIMER_FLAG_NO_MAPCHANGE);
+	int iClient = GetClientOfUserId(userid);
+	if (iClient > 0 && iClient <= MaxClients) {
+		delete g_hChargerCarryTimer[iClient];
+		g_hChargerCarryTimer[iClient] = CreateTimer(1.0, ChargerCarryFFDelay, userid, TIMER_FLAG_NO_MAPCHANGE);
 	}
 
 	return Plugin_Continue;
@@ -781,6 +898,9 @@ Action ChargerCarryFFDelay(Handle hTimer, any userid)
 {
 	int iClient = GetClientOfUserId(userid);
 	if (iClient > 0 && iClient <= MaxClients) {
+		if (g_hChargerCarryTimer[iClient] == hTimer) {
+			g_hChargerCarryTimer[iClient] = null;
+		}
 		g_bChargerCarryNoFF[iClient] = false;
 	}
 
@@ -998,19 +1118,37 @@ bool IsClientAndInGame(int iClient)
 }
 
 // Cvars
-void OnUndoFFEnableChanged(ConVar hConVar, const char[] sOldValue, const char[] sNewValue)
+void OnConVarChanged(ConVar hConVar, const char[] sOldValue, const char[] sNewValue)
 {
-	g_iEnabledFlags = StringToInt(sNewValue);
+	SyncConVars();
 }
 
-void OnUndoFFBlockZeroDmgChanged(ConVar hConVar, const char[] sOldValue, const char[] sNewValue)
+void SyncConVars()
 {
-	g_iBlockZeroDmg = StringToInt(sNewValue);
-}
-
-void OnPermFracChanged(ConVar hConVar, const char[] sOldValue, const char[] sNewValue)
-{
-	g_fPermFrac = StringToFloat(sNewValue);
+	g_bGodframeGlows = g_hGodframeGlows.BoolValue;
+	g_bRageHittables = g_hRageHittables.BoolValue;
+	g_bRageRock = g_hRageRock.BoolValue;
+	g_bHittable = g_hHittable.BoolValue;
+	g_bRock = g_hRock.BoolValue;
+	g_bWitch = g_hWitch.BoolValue;
+	g_fFF = g_hFF.FloatValue;
+	g_fSpit = g_hSpit.FloatValue;
+	g_fCommon = g_hCommon.FloatValue;
+	g_fHunter = g_hHunter.FloatValue;
+	g_fJockey = g_hJockey.FloatValue;
+	g_fSmoker = g_hSmoker.FloatValue;
+	g_fCharger = g_hCharger.FloatValue;
+	g_fChargerStagger = g_hChargerStagger.FloatValue;
+	g_iChargerFlags = g_hChargerFlags.IntValue;
+	g_iSpitFlags = g_hSpitFlags.IntValue;
+	g_iCommonFlags = g_hCommonFlags.IntValue;
+	g_iEnabledFlags = g_hCvarEnable.IntValue;
+	g_iBlockZeroDmg = g_hCvarBlockZeroDmg.IntValue;
+	g_fPermFrac = g_hCvarPermDamageFraction.FloatValue;
+	g_bEnableShotFF = g_hCvarEnableShotFF.BoolValue;
+	g_fShotFFModifier = g_hCvarModifier.FloatValue;
+	g_fShotFFMin = g_hCvarMinFF.FloatValue;
+	g_fShotFFMax = g_hCvarMaxFF.FloatValue;
 }
 
 /* //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1049,10 +1187,10 @@ void ProcessShot(ArrayStack hStack)
 		}
 
 		// Replicate natural behaviour
-		float fMinFF = g_hCvarMinFF.FloatValue;
-		float fMaxFFCvarValue = g_hCvarMaxFF.FloatValue;
+		float fMinFF = g_fShotFFMin;
+		float fMaxFFCvarValue = g_fShotFFMax;
 		float fMaxFF = fMaxFFCvarValue <= 0.0 ? 99999.0 : fMaxFFCvarValue;
-		float fDamage = L4D2Util_GetMaxFloat(fMinFF, L4D2Util_GetMinFloat((pellets * g_hCvarModifier.FloatValue), fMaxFF));
+		float fDamage = L4D2Util_GetMaxFloat(fMinFF, L4D2Util_GetMinFloat((pellets * g_fShotFFModifier), fMaxFF));
 
 		int iNewPelletCount = RoundFloat(fDamage);
 		for (int i = 0; i < iNewPelletCount; i++) {
@@ -1124,7 +1262,7 @@ void SetGodFrameGlows(int client)
 		return;
 	}
 	
-	if (g_hGodframeGlows.BoolValue)
+	if (g_bGodframeGlows)
 	{
 		// make player transparent/red while godframed
 		SetEntityRenderMode(client, RENDER_GLOW);

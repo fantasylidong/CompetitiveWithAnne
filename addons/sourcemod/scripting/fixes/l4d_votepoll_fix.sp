@@ -50,7 +50,7 @@ public OnPluginStart()
 
 Action:VPF_cmdh_Vote(client, const String:command[], argc)
 {
-	if (g_bVotePoolFixTriggered && GetClientTeam(client) == 1)
+	if (g_bVotePoolFixTriggered && client > 0 && client <= MaxClients && IsClientInGame(client) && GetClientTeam(client) == 1)
 		return Plugin_Handled;
 
 	return Plugin_Continue;

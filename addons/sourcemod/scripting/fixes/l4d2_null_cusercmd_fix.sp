@@ -27,6 +27,9 @@ void Init()
 		SetFailState("Failed to load \"l4d2_null_cusercmd_fix.txt\" gamedata.");
 
 	MemoryPatch mPatch = MemoryPatch.CreateFromConf(hGameData, "CLagCompensationManager::StartLagCompensation");
+	delete hGameData;
+	if (!mPatch)
+		SetFailState("Create patch failed.");
 	if (!mPatch.Validate())
 		SetFailState("Verify patch failed.");
 	if (!mPatch.Enable())
