@@ -23,6 +23,15 @@
 #define CHECK_INTERVAL 0.1
 #define SIGHT_CHECK_INTERVAL 0.05
 #define MAX_SIGHT_SCANS_PER_TICK 2
+#define SIGHT_MAX_DIST_SQ 2250000.0
+
+// Exact Tank climb sequence ranges on L4D2 hulk.mdl (historically mapped via
+// AnimGetActivity onto ACT_RANGE_ATTACK1..ACT_RANGE_ATTACK2_LOW and
+// ACT_DIESIMPLE..ACT_DIEVIOLENT).
+#define TANK_CLIMB_LOW_SEQ_MIN 16
+#define TANK_CLIMB_LOW_SEQ_MAX 19
+#define TANK_CLIMB_HIGH_SEQ_MIN 20
+#define TANK_CLIMB_HIGH_SEQ_MAX 23
 
 ConVar g_cvEnabled;
 ConVar g_cvSpeedMultiplier;
@@ -61,15 +70,38 @@ int g_iAiInfectedCount;
 int g_iSightBudgetTick = -1;
 int g_iSightScansThisTick;
 
-Handle g_hCheckTimer = null;
-StringMap g_hTankClimbAnimMap;
-StringMap g_hTankLowClimbAnimMap;
-
 enum ClimbSequenceType
 {
+    ClimbSequence_None = 0,
     ClimbSequence_High,
     ClimbSequence_Low
 }
+
+int g_iLastAnimSequence[MAXPLAYERS + 1] = {-1, ...};
+ClimbSequenceType g_eLastClimbSeqType[MAXPLAYERS + 1] = {ClimbSequence_None, ...};
+
+// One-time player entity property probes (-1=untested, 0=missing, 1=present).
+int g_iHasMoveTypeProp = -1;
+int g_iHasZombieClassProp = -1;
+int g_iHasMaxSpeedProp = -1;
+int g_iHasVisibleThreatsProp = -1;
+
+// Cached ConVar values to avoid repeated native reads on 100Hz think paths.
+bool g_bEnabled = true;
+float g_fSpeedMultiplier = 10.0;
+int g_iDetectionMethod = 0;
+float g_fCooldownTime = 3.0;
+int g_iDebugMode = 0;
+bool g_bAiLadderBoost = true;
+float g_fLegacyBoostMultiplier = 3.2;
+bool g_bTankLadderBoost = true;
+bool g_bClimbAnimBoost = true;
+float g_fTankClimbAnimRate = 3.5;
+float g_fTankLowClimbAnimRate = 2.5;
+float g_fTankLadderAnimRate = 1.0;
+bool g_bClampExitSpeed = true;
+
+Handle g_hCheckTimer = null;
 
 public Plugin myinfo =
 {
@@ -104,8 +136,6 @@ public void OnPluginStart()
 
     AutoExecConfig(true, "l4d2_infected_ladder_speed");
 
-    InitClimbAnimMaps();
-
     RegAdminCmd("sm_ladder_debug", Command_LadderDebug, ADMFLAG_GENERIC, "显示插件调试信息");
     RegAdminCmd("sm_ladder_status", Command_LadderStatus, ADMFLAG_GENERIC, "显示所有玩家状态");
 
@@ -119,6 +149,7 @@ public void OnPluginStart()
     HookEvent("bot_player_replace", Event_PlayerBotReplace);
 
     HookBoostCvars();
+    SyncConVarCache();
     g_bRoundActive = IsGameRoundActive();
     RebuildAiInfectedCache();
     RefreshRuntimeHooks();
@@ -130,6 +161,7 @@ void HookBoostCvars()
     g_cvSpeedMultiplier.AddChangeHook(OnConVarChanged);
     g_cvDetectionMethod.AddChangeHook(OnConVarChanged);
     g_cvCooldownTime.AddChangeHook(OnConVarChanged);
+    g_cvDebugMode.AddChangeHook(OnConVarChanged);
     g_cvAiLadderBoost.AddChangeHook(OnConVarChanged);
     g_cvLegacyBoostMultiplier.AddChangeHook(OnConVarChanged);
     g_cvTankLadderBoost.AddChangeHook(OnConVarChanged);
@@ -139,6 +171,29 @@ void HookBoostCvars()
     g_cvTankLowClimbAnimRate.AddChangeHook(OnConVarChanged);
     g_cvTankLadderAnimRate.AddChangeHook(OnConVarChanged);
     g_cvClampExitSpeed.AddChangeHook(OnConVarChanged);
+}
+
+void SyncConVarCache()
+{
+    g_bEnabled = g_cvEnabled.BoolValue;
+    g_fSpeedMultiplier = g_cvSpeedMultiplier.FloatValue;
+    g_iDetectionMethod = g_cvDetectionMethod.IntValue;
+    g_fCooldownTime = g_cvCooldownTime.FloatValue;
+    g_iDebugMode = g_cvDebugMode.IntValue;
+    g_bAiLadderBoost = g_cvAiLadderBoost.BoolValue;
+    g_fLegacyBoostMultiplier = g_cvLegacyBoostMultiplier.FloatValue;
+    g_bTankLadderBoost = g_cvTankLadderBoost.BoolValue;
+    g_bClimbAnimBoost = g_cvClimbAnimBoost.BoolValue;
+    g_fTankClimbAnimRate = g_cvTankClimbAnimRate.FloatValue;
+    g_fTankLowClimbAnimRate = g_cvTankLowClimbAnimRate.FloatValue;
+    g_fTankLadderAnimRate = g_cvTankLadderAnimRate.FloatValue;
+    g_bClampExitSpeed = g_cvClampExitSpeed.BoolValue;
+}
+
+public void OnConfigsExecuted()
+{
+    SyncConVarCache();
+    RefreshRuntimeHooks();
 }
 
 public void OnPluginEnd()
@@ -155,9 +210,6 @@ public void OnPluginEnd()
         RemoveLadderThinkHook(i);
         RemoveAnimationHook(i);
     }
-
-    delete g_hTankClimbAnimMap;
-    delete g_hTankLowClimbAnimMap;
 }
 
 public void OnMapStart()
@@ -175,12 +227,16 @@ public void OnMapEnd()
     {
         g_bAnimHooked[i] = false;
         g_bLadderThinkHooked[i] = false;
-        g_bLadderThinkRefreshPending[i] = false;
-        g_bClimbAnimBoosted[i] = false;
         g_bAiInfectedTracked[i] = false;
         g_bTrackedAiTank[i] = false;
+        ResetClientData(i);
     }
     g_iAiInfectedCount = 0;
+}
+
+public void OnClientPutInServer(int client)
+{
+    ResetClientData(client);
 }
 
 public void OnClientPostAdminCheck(int client)
@@ -200,6 +256,7 @@ public void OnClientDisconnect(int client)
 
 void OnConVarChanged(ConVar convar, const char[] oldValue, const char[] newValue)
 {
+    SyncConVarCache();
     RefreshRuntimeHooks();
 
     for (int i = 0; i < g_iAiInfectedCount; i++)
@@ -455,7 +512,7 @@ void RefreshRuntimeHooks()
 
 bool ShouldRunBoostChecks()
 {
-    return g_bRoundActive && (g_cvEnabled.BoolValue || g_cvAiLadderBoost.BoolValue || g_cvTankLadderBoost.BoolValue);
+    return g_bRoundActive && (g_bEnabled || g_bAiLadderBoost || g_bTankLadderBoost);
 }
 
 bool IsGameRoundActive()
@@ -515,12 +572,12 @@ void RefreshClientAnimationHook(int client)
 
 bool ShouldHookTankAnimation(int client)
 {
-    return g_cvClimbAnimBoost.BoolValue && IsAiInfected(client) && IsTank(client);
+    return g_bClimbAnimBoost && IsAiInfected(client) && IsTank(client);
 }
 
 bool IsTankAnimationHookActive(int client)
 {
-    return client > 0 && client <= MaxClients && g_bAnimHooked[client] && g_cvClimbAnimBoost.BoolValue;
+    return client > 0 && client <= MaxClients && g_bAnimHooked[client] && g_bClimbAnimBoost;
 }
 
 void RemoveAnimationHook(int client)
@@ -545,7 +602,7 @@ bool ShouldHookPersistentTankThink(int client)
     return ShouldRunBoostChecks()
         && IsAiInfected(client)
         && IsTank(client)
-        && (g_cvTankLadderBoost.BoolValue || g_cvClimbAnimBoost.BoolValue);
+        && (g_bTankLadderBoost || g_bClimbAnimBoost);
 }
 
 bool ShouldHookActiveSiLadderThink(int client)
@@ -652,18 +709,17 @@ public void Hook_ClimbAnimThink(int client)
         return;
     }
 
-    if (IsPlayerOnLadder(client))
+    if (g_bIsOnLadder[client])
     {
-        float ladderRate = g_cvTankLadderAnimRate.FloatValue;
-        if (ladderRate > NORMAL_SPEED + SPEED_EPSILON)
+        if (g_fTankLadderAnimRate > NORMAL_SPEED + SPEED_EPSILON)
         {
-            SetClientPlaybackRate(client, ladderRate);
+            SetClientPlaybackRate(client, g_fTankLadderAnimRate);
             g_bClimbAnimBoosted[client] = true;
             return;
         }
     }
 
-    int sequence = GetEntProp(client, Prop_Data, "m_nSequence");
+    int sequence = GetEntProp(client, Prop_Send, "m_nSequence");
     float rate = GetClimbPlaybackRate(client, sequence);
     if (rate > NORMAL_SPEED + SPEED_EPSILON)
     {
@@ -742,6 +798,7 @@ void UpdateAiInfectedLadderSpeed(int client, bool isOnLadder)
 
     if (!isOnLadder)
     {
+        bool hadState = g_bWasOnLadder[client] || g_bSpeedBoosted[client];
         if (g_bWasOnLadder[client])
         {
             ClampClientExitVelocity(client);
@@ -752,7 +809,10 @@ void UpdateAiInfectedLadderSpeed(int client, bool isOnLadder)
         }
         g_bWasOnLadder[client] = false;
         InvalidateSightCache(client);
-        QueueLadderThinkRefresh(client);
+        if (hadState || !g_bTrackedAiTank[client] || !g_bLadderThinkHooked[client])
+        {
+            QueueLadderThinkRefresh(client);
+        }
         return;
     }
 
@@ -787,19 +847,19 @@ float GetDesiredBoostMultiplier(int client)
     float multiplier = NORMAL_SPEED;
     bool tank = g_bTrackedAiTank[client];
 
-    if (tank && g_cvTankLadderBoost.BoolValue)
+    if (tank && g_bTankLadderBoost)
     {
-        multiplier = MaxFloat(multiplier, g_cvLegacyBoostMultiplier.FloatValue);
+        multiplier = MaxFloat(multiplier, g_fLegacyBoostMultiplier);
     }
 
-    if (!tank && g_cvAiLadderBoost.BoolValue)
+    if (!tank && g_bAiLadderBoost)
     {
-        multiplier = MaxFloat(multiplier, g_cvLegacyBoostMultiplier.FloatValue);
+        multiplier = MaxFloat(multiplier, g_fLegacyBoostMultiplier);
     }
 
-    if (!tank && g_cvEnabled.BoolValue && IsSightBoostAllowed(client))
+    if (!tank && g_bEnabled && IsSightBoostAllowed(client))
     {
-        multiplier = MaxFloat(multiplier, g_cvSpeedMultiplier.FloatValue);
+        multiplier = MaxFloat(multiplier, g_fSpeedMultiplier);
     }
 
     return multiplier;
@@ -811,7 +871,7 @@ bool IsSightBoostAllowed(int client)
     if (currentTime < g_fCooldownEndTime[client])
     {
         g_bCachedSightBoostAllowed[client] = false;
-        if (g_cvDebugMode.IntValue >= 1)
+        if (g_iDebugMode >= 1)
         {
             char name[64];
             GetClientName(client, name, sizeof(name));
@@ -836,7 +896,7 @@ bool IsSightBoostAllowed(int client)
     g_fNextSightCheckTime[client] = currentTime + SIGHT_CHECK_INTERVAL;
     g_bCachedSightBoostAllowed[client] = !visible;
 
-    if (g_cvDebugMode.IntValue >= 1)
+    if (g_iDebugMode >= 1)
     {
         char name[64];
         GetClientName(client, name, sizeof(name));
@@ -846,7 +906,7 @@ bool IsSightBoostAllowed(int client)
 
     if (visible)
     {
-        g_fCooldownEndTime[client] = currentTime + g_cvCooldownTime.FloatValue;
+        g_fCooldownEndTime[client] = currentTime + g_fCooldownTime;
         return false;
     }
 
@@ -901,7 +961,7 @@ void ApplyPlayerSpeed(int client, float multiplier)
         SetClientSpeed(client, desiredSpeed);
     }
 
-    if (FloatAbs(g_fActiveMultiplier[client] - multiplier) > SPEED_EPSILON && g_cvDebugMode.IntValue >= 1)
+    if (FloatAbs(g_fActiveMultiplier[client] - multiplier) > SPEED_EPSILON && g_iDebugMode >= 1)
     {
         char name[64];
         GetClientName(client, name, sizeof(name));
@@ -927,7 +987,7 @@ void RestorePlayerSpeed(int client, bool clampVelocity = false)
     float restoreSpeed = (g_fOriginalSpeed[client] > 0.0) ? g_fOriginalSpeed[client] : NORMAL_SPEED;
     SetClientSpeed(client, restoreSpeed);
 
-    if (g_cvDebugMode.IntValue >= 1)
+    if (g_iDebugMode >= 1)
     {
         char name[64];
         GetClientName(client, name, sizeof(name));
@@ -955,29 +1015,37 @@ void ResetClientData(int client)
     g_fOriginalSpeed[client] = 0.0;
     g_fActiveMultiplier[client] = 0.0;
     g_fCooldownEndTime[client] = 0.0;
+    g_iLastAnimSequence[client] = -1;
+    g_eLastClimbSeqType[client] = ClimbSequence_None;
     InvalidateSightCache(client);
 }
 
-void InitClimbAnimMaps()
+ClimbSequenceType ClassifyTankClimbSequence(int sequence)
 {
-    if (!g_hTankClimbAnimMap)
+    if (sequence >= TANK_CLIMB_LOW_SEQ_MIN && sequence <= TANK_CLIMB_LOW_SEQ_MAX)
     {
-        g_hTankClimbAnimMap = new StringMap();
-    }
-    if (!g_hTankLowClimbAnimMap)
-    {
-        g_hTankLowClimbAnimMap = new StringMap();
+        return ClimbSequence_Low;
     }
 
-    g_hTankClimbAnimMap.SetValue("ACT_DIESIMPLE", true);
-    g_hTankClimbAnimMap.SetValue("ACT_DIEBACKWARD", true);
-    g_hTankClimbAnimMap.SetValue("ACT_DIEFORWARD", true);
-    g_hTankClimbAnimMap.SetValue("ACT_DIEVIOLENT", true);
+    if (sequence >= TANK_CLIMB_HIGH_SEQ_MIN && sequence <= TANK_CLIMB_HIGH_SEQ_MAX)
+    {
+        return ClimbSequence_High;
+    }
 
-    g_hTankLowClimbAnimMap.SetValue("ACT_RANGE_ATTACK1", true);
-    g_hTankLowClimbAnimMap.SetValue("ACT_RANGE_ATTACK2", true);
-    g_hTankLowClimbAnimMap.SetValue("ACT_RANGE_ATTACK1_LOW", true);
-    g_hTankLowClimbAnimMap.SetValue("ACT_RANGE_ATTACK2_LOW", true);
+    return ClimbSequence_None;
+}
+
+ClimbSequenceType GetCachedTankClimbSequenceType(int client, int sequence)
+{
+    if (sequence == g_iLastAnimSequence[client])
+    {
+        return g_eLastClimbSeqType[client];
+    }
+
+    ClimbSequenceType type = ClassifyTankClimbSequence(sequence);
+    g_iLastAnimSequence[client] = sequence;
+    g_eLastClimbSeqType[client] = type;
+    return type;
 }
 
 float GetClimbPlaybackRate(int client, int sequence)
@@ -987,41 +1055,17 @@ float GetClimbPlaybackRate(int client, int sequence)
         return NORMAL_SPEED;
     }
 
-    ClimbSequenceType type;
-    if (!GetTankClimbSequenceType(sequence, type))
+    ClimbSequenceType type = GetCachedTankClimbSequenceType(client, sequence);
+    if (type == ClimbSequence_Low)
     {
-        return NORMAL_SPEED;
+        return g_fTankLowClimbAnimRate;
+    }
+    if (type == ClimbSequence_High)
+    {
+        return g_fTankClimbAnimRate;
     }
 
-    return type == ClimbSequence_Low ? g_cvTankLowClimbAnimRate.FloatValue : g_cvTankClimbAnimRate.FloatValue;
-}
-
-bool GetTankClimbSequenceType(int sequence, ClimbSequenceType &type)
-{
-    if (sequence < 0)
-    {
-        return false;
-    }
-
-    char seqName[64];
-    if (!AnimGetActivity(sequence, seqName, sizeof(seqName)))
-    {
-        return false;
-    }
-
-    if (g_hTankLowClimbAnimMap && g_hTankLowClimbAnimMap.ContainsKey(seqName))
-    {
-        type = ClimbSequence_Low;
-        return true;
-    }
-
-    if (g_hTankClimbAnimMap && g_hTankClimbAnimMap.ContainsKey(seqName))
-    {
-        type = ClimbSequence_High;
-        return true;
-    }
-
-    return false;
+    return NORMAL_SPEED;
 }
 
 void RestorePlaybackRate(int client)
@@ -1055,7 +1099,7 @@ void SetClientPlaybackRate(int client, float value)
 
 void ClampClientExitVelocity(int client)
 {
-    if (!g_cvClampExitSpeed.BoolValue || !IsValidClient(client))
+    if (!g_bClampExitSpeed || !IsValidClient(client))
     {
         return;
     }
@@ -1080,9 +1124,18 @@ void ClampClientExitVelocity(int client)
     TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, velocity);
 }
 
+bool ClientHasCachedProp(int client, PropType type, const char[] prop, int &cacheSlot)
+{
+    if (cacheSlot == -1)
+    {
+        cacheSlot = HasEntProp(client, type, prop) ? 1 : 0;
+    }
+    return cacheSlot == 1;
+}
+
 float GetClientWalkSpeed(int client)
 {
-    if (HasEntProp(client, Prop_Send, "m_flMaxspeed"))
+    if (ClientHasCachedProp(client, Prop_Send, "m_flMaxspeed", g_iHasMaxSpeedProp))
     {
         float speed = GetEntPropFloat(client, Prop_Send, "m_flMaxspeed");
         if (speed > 0.0)
@@ -1109,10 +1162,10 @@ bool IsClassAllowedForBoost(int client)
 {
     if (g_bTrackedAiTank[client])
     {
-        return g_cvTankLadderBoost.BoolValue;
+        return g_bTankLadderBoost;
     }
 
-    return g_cvAiLadderBoost.BoolValue || g_cvEnabled.BoolValue;
+    return g_bAiLadderBoost || g_bEnabled;
 }
 
 bool IsValidInfected(int client)
@@ -1132,14 +1185,14 @@ bool IsValidClient(int client)
 
 bool IsPlayerOnLadder(int client)
 {
-    if (!IsValidClient(client) || !IsPlayerAlive(client) || !IsValidEntity(client))
+    if (!IsValidClient(client) || !IsPlayerAlive(client))
     {
         return false;
     }
 
-    if (!HasEntProp(client, Prop_Data, "m_MoveType"))
+    if (!ClientHasCachedProp(client, Prop_Data, "m_MoveType", g_iHasMoveTypeProp))
     {
-        if (g_cvDebugMode.IntValue >= 2)
+        if (g_iDebugMode >= 2)
         {
             LogMessage("[LadderBoost] client %d missing m_MoveType", client);
         }
@@ -1161,7 +1214,7 @@ bool IsTank(int client)
 
 int GetZombieClass(int client)
 {
-    if (!IsValidClient(client) || !HasEntProp(client, Prop_Send, "m_zombieClass"))
+    if (!IsValidClient(client) || !ClientHasCachedProp(client, Prop_Send, "m_zombieClass", g_iHasZombieClassProp))
     {
         return 0;
     }
@@ -1186,7 +1239,7 @@ float MaxFloat(float a, float b)
 
 bool IsInfectedVisibleToSurvivors(int infected)
 {
-    if (g_cvDetectionMethod.IntValue == 0)
+    if (g_iDetectionMethod == 0)
     {
         return UseNewRaycastDetection(infected);
     }
@@ -1201,6 +1254,11 @@ bool UseNewRaycastDetection(int infected)
         return false;
     }
 
+    if (g_iHasVisibleThreatsProp == 0)
+    {
+        return false;
+    }
+
     float infectedPos[3];
     GetClientEyePosition(infected, infectedPos);
 
@@ -1211,20 +1269,19 @@ bool UseNewRaycastDetection(int infected)
             continue;
         }
 
-        bool hasThreats = false;
-        if (HasEntProp(survivor, Prop_Send, "m_hasVisibleThreats"))
+        if (!ClientHasCachedProp(survivor, Prop_Send, "m_hasVisibleThreats", g_iHasVisibleThreatsProp))
         {
-            hasThreats = GetEntProp(survivor, Prop_Send, "m_hasVisibleThreats") > 0;
+            return false;
         }
 
-        if (!hasThreats)
+        if (GetEntProp(survivor, Prop_Send, "m_hasVisibleThreats") <= 0)
         {
             continue;
         }
 
         float survivorPos[3];
         GetClientEyePosition(survivor, survivorPos);
-        if (GetVectorDistance(survivorPos, infectedPos) > 1500.0)
+        if (GetVectorDistance(survivorPos, infectedPos, true) > SIGHT_MAX_DIST_SQ)
         {
             continue;
         }
@@ -1234,11 +1291,8 @@ bool UseNewRaycastDetection(int infected)
             continue;
         }
 
-        Handle trace = TR_TraceRayFilterEx(survivorPos, infectedPos, MASK_VISIBLE, RayType_EndPoint, TraceFilter_IgnorePlayers);
-        bool visible = !TR_DidHit(trace);
-        CloseHandle(trace);
-
-        if (visible)
+        TR_TraceRayFilter(survivorPos, infectedPos, MASK_VISIBLE, RayType_EndPoint, TraceFilter_IgnorePlayers);
+        if (!TR_DidHit())
         {
             return true;
         }
@@ -1266,7 +1320,7 @@ bool UseTraditionalDetection(int infected)
 
         float survivorPos[3];
         GetClientEyePosition(survivor, survivorPos);
-        if (GetVectorDistance(infectedPos, survivorPos) > 1500.0)
+        if (GetVectorDistance(infectedPos, survivorPos, true) > SIGHT_MAX_DIST_SQ)
         {
             continue;
         }
@@ -1276,11 +1330,8 @@ bool UseTraditionalDetection(int infected)
             continue;
         }
 
-        Handle trace = TR_TraceRayFilterEx(survivorPos, infectedPos, MASK_VISIBLE, RayType_EndPoint, TraceFilter_IgnorePlayers);
-        bool visible = !TR_DidHit(trace);
-        CloseHandle(trace);
-
-        if (visible)
+        TR_TraceRayFilter(survivorPos, infectedPos, MASK_VISIBLE, RayType_EndPoint, TraceFilter_IgnorePlayers);
+        if (!TR_DidHit())
         {
             return true;
         }
@@ -1345,7 +1396,7 @@ public Action Command_LadderDebug(int client, int args)
         if (GetClientTeam(i) == TEAM_INFECTED)
         {
             bool hasThreats = false;
-            if (HasEntProp(i, Prop_Send, "m_hasVisibleThreats"))
+            if (ClientHasCachedProp(i, Prop_Send, "m_hasVisibleThreats", g_iHasVisibleThreatsProp))
             {
                 hasThreats = GetEntProp(i, Prop_Send, "m_hasVisibleThreats") > 0;
             }
@@ -1370,7 +1421,7 @@ public Action Command_LadderDebug(int client, int args)
         else if (GetClientTeam(i) == TEAM_SURVIVOR)
         {
             bool hasThreats = false;
-            if (HasEntProp(i, Prop_Send, "m_hasVisibleThreats"))
+            if (ClientHasCachedProp(i, Prop_Send, "m_hasVisibleThreats", g_iHasVisibleThreatsProp))
             {
                 hasThreats = GetEntProp(i, Prop_Send, "m_hasVisibleThreats") > 0;
             }

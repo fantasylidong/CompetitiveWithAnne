@@ -61,13 +61,8 @@ bool Movement_LockLadderLook(int tank, const float pos[3], float angles[3])
     float center[3];
     center = pos;
     center[2] += HULL_CENTER_HEIGHT;
-    int ladder = Ladder_FindNear(center, LADDER_LOOK_MARGIN, LADDER_LOOK_Z_TOLERANCE);
-    if (ladder <= 0 || !HasEntProp(ladder, Prop_Send, "m_climbableNormal"))
-        return false;
-
     float normal[3];
-    GetEntPropVector(ladder, Prop_Send, "m_climbableNormal", normal);
-    if (GetVectorLength(normal) <= 0.01)
+    if (!Ladder_FindNearNormal(center, LADDER_LOOK_MARGIN, LADDER_LOOK_Z_TOLERANCE, normal))
         return false;
 
     float desiredYaw = RadToDeg(ArcTangent2(-normal[1], -normal[0]));
@@ -223,9 +218,9 @@ Action Movement_GroundHop(int tank, int &buttons, const float pos[3], const floa
     float turn;
     if (direct)
     {
-        // 预测目标 1 秒后的位置
+        // 预测目标 1 秒后的位置（优先使用共享黑板平滑速度）
         float targetVelocity[3], predicted[3];
-        GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", targetVelocity);
+        Tank_GetTargetVelocity(target, targetVelocity);
         predicted[0] = targetPos[0] + targetVelocity[0];
         predicted[1] = targetPos[1] + targetVelocity[1];
         predicted[2] = pos[2];
@@ -365,6 +360,10 @@ bool Movement_IsTurnRouteSafe(int tank, const float pos[3], const float ground[3
     int steps = RoundToCeil(remaining / TANK_AIR_TRACE_STEP);
     if (steps < 1)
         steps = 1;
+    if (steps > TANK_AIR_TRACE_MAX_STEPS)
+        steps = TANK_AIR_TRACE_MAX_STEPS;
+    if (launching && (steps & 1) != 0 && steps < TANK_AIR_TRACE_MAX_STEPS)
+        steps++;
     float stepTime = remaining / float(steps);
     // 抛物线在每段弦线上方；抬高 hull 顶部覆盖曲率余量，避免漏掉低顶棚/悬挑物。
     maxs[2] += gravity * stepTime * stepTime / 8.0;
@@ -388,11 +387,25 @@ bool Movement_IsTurnRouteSafe(int tank, const float pos[3], const float ground[3
     return !AIPathMovement_HasPotentialGap(tank, ground, end, maxDrop);
 }
 
+bool Movement_IsNoVisionAngleAllowed(int tank, const float velocity[3], bool visible)
+{
+    if (visible || g_cvBhopNoVisionMaxAng.FloatValue <= 0.0)
+        return true;
+
+    float eyeAngles[3], eyeDir[3];
+    GetClientEyeAngles(tank, eyeAngles);
+    GetAngleVectors(eyeAngles, eyeDir, NULL_VECTOR, NULL_VECTOR);
+    return AIPathMovement_VectorAngle(eyeDir, velocity, true) <= g_cvBhopNoVisionMaxAng.FloatValue;
+}
+
 // 只放开 NextBot 路径明确安排的普通下落。深落差腾空更久，必须按下方
-// 地面重算实际落点；只增大平地一跳的 gap 容差会漏掉远处的墙和第二道悬崖。
+// 地面重算实际落点；合并原 AIPathMovement_IsJumpRouteSafe 与 Movement_IsTurnRouteSafe 的重复检查，
+// 仅保留 1 次完整抛物线 Hull + 1 次 HasPotentialGap，将单次下落判定 Trace 从 35~40+ 降至 <=14 级。
 bool Movement_IsDropHopSafe(int tank, const float pos[3], const float velocity[3], bool visible)
 {
     if (!g_TankPath[tank].fresh || g_TankPath[tank].dropDist < 0.0)
+        return false;
+    if (!Movement_IsNoVisionAngleAllowed(tank, velocity, visible))
         return false;
 
     float drop = pos[2] - g_TankPath[tank].dropLandingZ;
@@ -402,12 +415,16 @@ bool Movement_IsDropHopSafe(int tank, const float pos[3], const float velocity[3
     float fullAirTime = AIPathMovement_GetJumpAirTime(JUMP_HEIGHT);
     float gravity = 8.0 * JUMP_HEIGHT / (fullAirTime * fullAirTime);
     float riseSpeed = gravity * fullAirTime * 0.5;
+    float horizSpeed = AIPathMovement_GetHorizontalSpeed(velocity);
     float airTime, groundZ, end[3];
     bool converged;
     for (int attempt = 0; attempt < 3; attempt++)
     {
         airTime = (riseSpeed + SquareRoot(riseSpeed * riseSpeed + 2.0 * gravity * drop)) / gravity;
-        if (AIPathMovement_GetHorizontalSpeed(velocity) * airTime <= g_TankPath[tank].dropDist)
+        float reach = horizSpeed * airTime;
+        if (reach <= g_TankPath[tank].dropDist)
+            return false;
+        if (g_TankPath[tank].blockHopDist >= 0.0 && reach + LADDER_HOP_MARGIN > g_TankPath[tank].blockHopDist)
             return false;
         end = pos;
         end[0] += velocity[0] * airTime;
@@ -441,8 +458,7 @@ bool Movement_IsDropHopSafe(int tank, const float pos[3], const float velocity[3
             FloatAbs(supportZ - groundZ) > AI_PATH_MOVEMENT_MAX_LOCAL_STEP_UP)
             return false;
     }
-    return AIPathMovement_IsJumpRouteSafe(tank, velocity, airTime, TANK_HOP_MAX_DROP, visible, g_cvBhopNoVisionMaxAng.FloatValue) &&
-        Movement_IsTurnRouteSafe(tank, pos, pos, velocity, airTime, true, TANK_HOP_MAX_DROP);
+    return Movement_IsTurnRouteSafe(tank, pos, pos, velocity, airTime, true, TANK_HOP_MAX_DROP);
 }
 
 bool Movement_TrySafeAirCorrection(int tank, const float pos[3], const float ground[3], const float velocity[3],

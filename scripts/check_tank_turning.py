@@ -22,9 +22,10 @@ def main():
                "AIPathMovement_ClampHorizontalSpeed", "AIPathMovement_VectorAngle",
                "AIPathMovement_PrepareAirCorrection", "AIPathMovement_BuildAirCorrectionVelocity",
                "AIPathMovement_ComputeAirCorrectionToward"]
-    functions = ["Movement_Reset", "Movement_AddLegacyImpulse", "Movement_CanDirectChase",
+    functions = ["Movement_Reset", "Movement_GetMaxAirTurn", "Movement_AddLegacyImpulse", "Movement_CanDirectChase",
                  "Movement_RotateHorizontal", "Movement_CanStrafe", "Movement_RemainingAirTime",
-                 "Movement_IsTurnRouteSafe", "Movement_IsDropHopSafe", "Movement_TrySafeAirCorrection", "Movement_UpdateAirDirection",
+                 "Movement_IsTurnRouteSafe", "Movement_IsNoVisionAngleAllowed", "Movement_IsDropHopSafe",
+                 "Movement_TrySafeAirCorrection", "Movement_TryReverseBrake", "Movement_UpdateAirDirection",
                  "Movement_AirControl", "Movement_GroundHop"]
     prelude = r'''
 #include <array>
@@ -42,7 +43,10 @@ struct Cvar { float FloatValue; int IntValue = 10; bool BoolValue = true; };
 Cvar g_cvDirectChaseMaxAngle{45}, g_cvBhopStrafeAngle{15}, g_cvBhopStrafeMinDist{600},
     g_cvBhopMaxSpeed{800}, g_cvBhopImpulse{60}, g_cvBhopFirstHopRatio{0.6},
     g_cvAirVecModifyDegree{5}, g_cvAirVecModifyMaxDegree{89}, g_cvAirVecModifyInterval{0.3},
-    g_cvPathLookAheadMaxDepth{10}, g_cvBhopNoVisionMaxAng{57}, g_cvBhopNoVision{1};
+    g_cvPathLookAheadMaxDepth{10}, g_cvBhopNoVisionMaxAng{57}, g_cvBhopNoVision{1},
+    g_cvBhopReverseHop{1}, g_cvBhopReverseBrake{1500};
+struct Logger { template<class... Args> void debugAll(const char *, Args...) {} };
+Logger *logger = nullptr;
 struct Tank {
     TankHopMode hopMode = TankHop_Target;
     float hopStrafeYaw = 0, nextAirThink = 0;
@@ -53,12 +57,12 @@ struct Air { bool active = true; float hopSpeed = 600, maxSpeed = 800, lastCorre
     g_AIPathMovementState[5];
 float engineTime = 10;
 float ceilingHeight = 1000000, highestFoot = 0;
-float wallAfterX = 1000000, lastRouteTime = 0;
+float wallAfterX = 1000000, lastRouteTime = 0, lastGapReach = 0;
 bool dropScene = false, unsupportedCorner = false;
 bool groundAvailable = true, hullBlocked = false, gap = false, blockPositiveY = false,
     landing = false, normalBlocked = false, hasLook = true;
-int teleports = 0, lookups = 0, groundChecks = 0;
-Vec nextGoal{1000,0,0}, teleported{}, targetVelocity{};
+int teleports = 0, lookups = 0, groundChecks = 0, hullTraces = 0, gapChecks = 0;
+Vec nextGoal{1000,0,0}, teleported{}, targetVelocity{}, eyeAngles{0,0,0};
 float GetEngineTime() { return engineTime; }
 float FloatAbs(float x) { return std::abs(x); }
 float SquareRoot(float x) { return std::sqrt(x); }
@@ -89,11 +93,19 @@ bool AIPathMovement_TryFindGround(int, const Vec &p, float, bool previous, float
     return groundAvailable && !(unsupportedCorner && previous && p[1] > 0);
 }
 bool AIPathMovement_HasPotentialGap(int, const Vec &start, const Vec &end, float) {
+    ++gapChecks;
+    lastGapReach = std::hypot(end[0] - start[0], end[1] - start[1]);
     assert(start[2] == 0 || dropScene); return gap || (blockPositiveY && end[1] > 1);
+}
+void GetClientEyeAngles(int, Vec &out) { out = eyeAngles; }
+void GetAngleVectors(const Vec &a, Vec &forward, std::nullptr_t, std::nullptr_t) {
+    float pitch = DegToRad(a[0]), yaw = DegToRad(a[1]);
+    forward = {std::cos(pitch) * std::cos(yaw), std::cos(pitch) * std::sin(yaw), -std::sin(pitch)};
 }
 struct Trace { bool blocked; };
 using Handle = Trace *;
 Handle TR_TraceHullFilterEx(const Vec &start, const Vec &end, const Vec &mins, const Vec &maxs, int, int, int) {
+    ++hullTraces;
     assert(mins[0] == -16 && mins[2] == 0 && maxs[0] == 16 && maxs[2] >= 72);
     highestFoot = std::max(highestFoot, std::max(start[2],end[2]));
     return new Trace{hullBlocked || end[0] > wallAfterX || std::max(start[2],end[2]) + maxs[2] > ceilingHeight};
@@ -116,6 +128,7 @@ void GetEntPropVector(int, int, const char *name, Vec &out) {
     else if (!std::strcmp(name, "m_vecMaxs")) out = {16,16,72};
     else out = targetVelocity;
 }
+void Tank_GetTargetVelocity(int, Vec &out) { out = targetVelocity; }
 int GetRandomInt(int, int) { return 1; }
 bool AIPathMovement_IsJumpRouteSafe(int, const Vec &, float time, float drop, bool, float) {
     lastRouteTime = time; return !normalBlocked && !(dropScene && drop <= JUMP_HEIGHT);
@@ -126,9 +139,10 @@ void TeleportEntity(int, std::nullptr_t, std::nullptr_t, const Vec &v) { telepor
 void reset() {
     engineTime += 1; groundAvailable = hasLook = true;
     hullBlocked = gap = blockPositiveY = landing = normalBlocked = false;
-    teleports = lookups = groundChecks = 0; nextGoal = {1000,0,0};
+    teleports = lookups = groundChecks = hullTraces = gapChecks = 0; nextGoal = {1000,0,0};
     ceilingHeight = 1000000; highestFoot = 0;
-    dropScene = unsupportedCorner = false; wallAfterX = 1000000; lastRouteTime = 0;
+    dropScene = unsupportedCorner = false; wallAfterX = 1000000; lastRouteTime = 0; lastGapReach = 0;
+    eyeAngles = {0,0,0};
     g_Tank[1] = Tank{}; g_TankPath[1] = Path{}; g_AIPathMovementState[1] = Air{};
 }
 int main() {
@@ -227,7 +241,7 @@ int main() {
     g_TankPath[1].dropDist = 100; nextGoal = {500,0,0};
     assert(Movement_GroundHop(1, buttons, pos, velocity, 600, 2, target, true) == Plugin_Changed);
     assert(teleported[0] > 600 && teleported[1] == 0 && teleported[2] == 0);
-    assert(lastRouteTime > air + 0.3f && g_Tank[1].hopMode == TankHop_Velocity);
+    assert(lastGapReach > teleported[0] * (air + 0.3f) && gapChecks == 1 && hullTraces <= 4 && g_Tank[1].hopMode == TankHop_Velocity);
     calls = groundChecks; engineTime += 0.1f;
     assert(Movement_AirControl(1, buttons, {150,0,230}, {636,0,100}, 636, target, 1300, true) == Plugin_Continue);
     assert(groundChecks == calls);
@@ -253,6 +267,8 @@ int main() {
 '''
     bodies = "\n".join(function(shared, name) for name in helpers)
     bodies += "\n" + "\n".join(function(movement, name) for name in functions)
+    bodies = re.sub(r"\bnull\b", "nullptr", bodies)
+    bodies = re.sub(r"\blog\b", "logger", bodies).replace("logger.", "logger->")
     with tempfile.TemporaryDirectory(prefix="tank-turning-check-") as directory:
         src = Path(directory) / "check.cpp"
         binary = Path(directory) / "check"

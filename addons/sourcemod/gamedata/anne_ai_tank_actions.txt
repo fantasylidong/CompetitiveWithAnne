@@ -1,0 +1,50 @@
+"Games"
+{
+	"left4dead2"
+	{
+		"Offsets"
+		{
+			"CBaseEntity::MyNextBotPointer"
+			{
+				"windows"	"81"
+				"linux"		"82"
+			}
+
+			"INextBot::GetLocomotionInterface"
+			{
+				"windows"	"47"
+				"linux"		"48"
+			}
+
+			"ILocomotion::Approach"
+			{
+				"windows"	"44"
+				"linux"		"45"
+			}
+
+			"ILocomotion::FaceTowards"
+			{
+				"windows"	"71"
+				"linux"		"72"
+			}
+
+			"CThrow::OnStunned"
+			{
+				"windows"	"224"
+				"linux"		"225"
+			}
+		}
+
+		"Signatures"
+		{
+			// void CThrow::OnStunned(float duration)
+			// Invalidates throw timers, clears selecting flag, removes held rock entity,
+			// and restarts activation timer so CThrow::IsActive() becomes false immediately.
+			"CThrow::OnStunned"
+			{
+				"library"	"server"
+				"linux"		"@_ZN6CThrow9OnStunnedEf"
+			}
+		}
+	}
+}

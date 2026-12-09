@@ -127,58 +127,161 @@ bool Target_AcquireTravelBudget()
     return true;
 }
 
-// 在 (lower, upper] 里二分：upper 已确认走得通，lower 已确认走不通（第一档时是直线距离下界），返回剩下区间的中点
-float Target_RefineTravel(Address from, Address to, float lower, float upper)
+void Target_ResetTravelJob(int tank)
 {
-    for (int step = 0; step < TARGET_TRAVEL_REFINE_STEPS && upper - lower > TARGET_TRAVEL_PRECISION; step++)
-    {
-        float mid = (lower + upper) * 0.5;
-        if (L4D2_NavAreaBuildPath(from, to, mid, TEAM_INFECTED, false))
-            upper = mid;
-        else
-            lower = mid;
-    }
-    return (lower + upper) * 0.5;
+    g_Tank[tank].travelJobStage = TravelJob_Idle;
+    g_Tank[tank].travelJobSurvivor = 0;
+    g_Tank[tank].travelJobUserId = 0;
+    g_Tank[tank].travelJobStraight = 0.0;
+    g_Tank[tank].travelJobLower = 0.0;
+    g_Tank[tank].travelJobUpper = 0.0;
+    g_Tank[tank].travelJobBucketIndex = 0;
+    g_Tank[tank].travelJobRefineStep = 0;
 }
 
-// 估算“寻路距离 / 直线距离”的绕路系数：用有长度上限的 NavAreaBuildPath 依次试直线距离的若干倍（封顶
-// TARGET_TRAVEL_MAX_SEARCH），第一档走得通后再二分细化。原来直接拿命中档的上限当距离，1.15 倍档和 1.5 倍档之间
-// 一跳就差 30%，只能靠很大的换目标门槛压住这个噪声。
-// 不用 L4D2_NavAreaTravelDistance：目标走不到、或脚下位置没被任何 nav 包含时，它的 A* 没有长度上限，会把整张 nav 翻一遍
-float Target_EstimateRatio(int tank, int survivor, float straight)
+void Target_CommitTravelRatio(int tank, int survivor, int userId, float ratio, float now)
 {
+    g_Tank[tank].travelRatio[survivor] = ratio;
+    g_Tank[tank].travelUser[survivor] = userId;
+    g_Tank[tank].travelTime[survivor] = now;
+    Target_ResetTravelJob(tank);
+}
+
+// 跨 tick 增量推进当前生还者的分档 + 二分 A* 估距（每 tick 最多推进 TARGET_TRAVEL_STEPS_PER_TICK 步，
+// 消除原先单帧最多 11 次同步 L4D2_NavAreaBuildPath 卡顿尖峰；不跨帧缓存 NavArea 指针）。
+void Target_StepTravelJob(int tank, float now)
+{
+    int survivor = g_Tank[tank].travelJobSurvivor;
+    int userId = g_Tank[tank].travelJobUserId;
+    if (survivor < 1 || survivor > MaxClients || !IsValidSurvivor(survivor) || !IsPlayerAlive(survivor) ||
+        IsClientHanging(survivor) || GetClientUserId(survivor) != userId)
+    {
+        Target_ResetTravelJob(tank);
+        return;
+    }
+
     Address tankArea = view_as<Address>(L4D_GetLastKnownArea(tank));
     Address survivorArea = view_as<Address>(L4D_GetLastKnownArea(survivor));
     if (tankArea == Address_Null || survivorArea == Address_Null)
-        return TARGET_TRAVEL_UNKNOWN;
-    if (tankArea == survivorArea || straight < 1.0)
-        return 1.0;
-
-    // 路径长度不会明显短于直线距离，第一档的下界取直线距离
-    float lower = straight;
-    int buckets = sizeof(g_fTravelBucketRatios);
-    for (int i = 0; i <= buckets; i++)
     {
-        float limit = i < buckets ? straight * g_fTravelBucketRatios[i] : TARGET_TRAVEL_MAX_SEARCH;
-        if (limit > TARGET_TRAVEL_MAX_SEARCH)
-            limit = TARGET_TRAVEL_MAX_SEARCH;
-        if (limit <= lower)
-            continue;
-
-        if (L4D2_NavAreaBuildPath(tankArea, survivorArea, limit, TEAM_INFECTED, false))
-            return Target_RefineTravel(tankArea, survivorArea, lower, limit) / straight;
-        lower = limit;
+        Target_CommitTravelRatio(tank, survivor, userId, TARGET_TRAVEL_UNKNOWN, now);
+        return;
     }
-    return TARGET_TRAVEL_UNREACHABLE;
+
+    float straight = g_Tank[tank].travelJobStraight;
+    if (tankArea == survivorArea || straight < 1.0)
+    {
+        Target_CommitTravelRatio(tank, survivor, userId, 1.0, now);
+        return;
+    }
+
+    int buckets = sizeof(g_fTravelBucketRatios);
+    int stepsDone = 0;
+    while (stepsDone < TARGET_TRAVEL_STEPS_PER_TICK && g_Tank[tank].travelJobStage != TravelJob_Idle)
+    {
+        if (g_Tank[tank].travelJobStage == TravelJob_Buckets)
+        {
+            float limit = 0.0;
+            bool hasBucket = false;
+            while (g_Tank[tank].travelJobBucketIndex <= buckets)
+            {
+                int idx = g_Tank[tank].travelJobBucketIndex++;
+                limit = idx < buckets ? straight * g_fTravelBucketRatios[idx] : TARGET_TRAVEL_MAX_SEARCH;
+                if (limit > TARGET_TRAVEL_MAX_SEARCH)
+                    limit = TARGET_TRAVEL_MAX_SEARCH;
+                if (limit > g_Tank[tank].travelJobLower)
+                {
+                    hasBucket = true;
+                    break;
+                }
+            }
+            if (!hasBucket)
+            {
+                Target_CommitTravelRatio(tank, survivor, userId, TARGET_TRAVEL_UNREACHABLE, now);
+                return;
+            }
+
+            stepsDone++;
+            if (L4D2_NavAreaBuildPath(tankArea, survivorArea, limit, TEAM_INFECTED, false))
+            {
+                g_Tank[tank].travelJobUpper = limit;
+                g_Tank[tank].travelJobRefineStep = 0;
+                if (g_Tank[tank].travelJobUpper - g_Tank[tank].travelJobLower <= TARGET_TRAVEL_PRECISION)
+                {
+                    float ratio = ((g_Tank[tank].travelJobLower + g_Tank[tank].travelJobUpper) * 0.5) / straight;
+                    Target_CommitTravelRatio(tank, survivor, userId, ratio, now);
+                    return;
+                }
+                g_Tank[tank].travelJobStage = TravelJob_Refine;
+            }
+            else
+            {
+                g_Tank[tank].travelJobLower = limit;
+                if (g_Tank[tank].travelJobBucketIndex > buckets || limit >= TARGET_TRAVEL_MAX_SEARCH)
+                {
+                    Target_CommitTravelRatio(tank, survivor, userId, TARGET_TRAVEL_UNREACHABLE, now);
+                    return;
+                }
+            }
+        }
+        else if (g_Tank[tank].travelJobStage == TravelJob_Refine)
+        {
+            if (g_Tank[tank].travelJobRefineStep >= TARGET_TRAVEL_REFINE_STEPS ||
+                g_Tank[tank].travelJobUpper - g_Tank[tank].travelJobLower <= TARGET_TRAVEL_PRECISION)
+            {
+                float ratio = ((g_Tank[tank].travelJobLower + g_Tank[tank].travelJobUpper) * 0.5) / straight;
+                Target_CommitTravelRatio(tank, survivor, userId, ratio, now);
+                return;
+            }
+
+            float mid = (g_Tank[tank].travelJobLower + g_Tank[tank].travelJobUpper) * 0.5;
+            g_Tank[tank].travelJobRefineStep++;
+            stepsDone++;
+            if (L4D2_NavAreaBuildPath(tankArea, survivorArea, mid, TEAM_INFECTED, false))
+                g_Tank[tank].travelJobUpper = mid;
+            else
+                g_Tank[tank].travelJobLower = mid;
+
+            if (g_Tank[tank].travelJobRefineStep >= TARGET_TRAVEL_REFINE_STEPS ||
+                g_Tank[tank].travelJobUpper - g_Tank[tank].travelJobLower <= TARGET_TRAVEL_PRECISION)
+            {
+                float ratio = ((g_Tank[tank].travelJobLower + g_Tank[tank].travelJobUpper) * 0.5) / straight;
+                Target_CommitTravelRatio(tank, survivor, userId, ratio, now);
+                return;
+            }
+        }
+        else
+        {
+            Target_ResetTravelJob(tank);
+            return;
+        }
+    }
 }
 
-// 每 tick 由 OnPlayerRunCmd 调用，给这只 Tank 最久没更新的一个生还者重算绕路系数，全插件每 tick 最多算一个人。
-// 原来只在游戏调用 ChooseVictim 时顺带刷新、每次只刷一个人，四个人轮一圈要调用四次：走近的人顶着旧的、更远的估距，
-// 看上去比实际远，换目标就更难。现在刷新频率和 ChooseVictim 脱钩。
+// 每 tick 由 OnPlayerRunCmd 调用：若有进行中的跨 tick 估距任务则继续推进 2 步，
+// 否则给这只 Tank 最久没更新的一个生还者建立新任务；全插件每 tick 最多消耗 1 次预算（<=2 步 A*）。
 // 人在空中/梯子上时最后所在的 nav 不代表现在的位置，跳过，保留上一次结果
 void Target_RefreshTravel(int tank, const float tankPos[3])
 {
     float now = GetEngineTime();
+    if (g_Tank[tank].travelJobStage != TravelJob_Idle)
+    {
+        int jobSurvivor = g_Tank[tank].travelJobSurvivor;
+        if (jobSurvivor < 1 || jobSurvivor > MaxClients || !IsValidSurvivor(jobSurvivor) ||
+            !IsPlayerAlive(jobSurvivor) || IsClientHanging(jobSurvivor) ||
+            GetClientUserId(jobSurvivor) != g_Tank[tank].travelJobUserId)
+        {
+            Target_ResetTravelJob(tank);
+        }
+        else
+        {
+            if (!Target_AcquireTravelBudget())
+                return;
+            Target_StepTravelJob(tank, now);
+            return;
+        }
+    }
+
     int stalest = 0;
     float stalestAge = 0.0;
     for (int survivor = 1; survivor <= MaxClients; survivor++)
@@ -205,11 +308,33 @@ void Target_RefreshTravel(int tank, const float tankPos[3])
     if (stalest == 0 || !Target_AcquireTravelBudget())
         return;
 
+    int userId = GetClientUserId(stalest);
+    Address tankArea = view_as<Address>(L4D_GetLastKnownArea(tank));
+    Address survivorArea = view_as<Address>(L4D_GetLastKnownArea(stalest));
+    if (tankArea == Address_Null || survivorArea == Address_Null)
+    {
+        Target_CommitTravelRatio(tank, stalest, userId, TARGET_TRAVEL_UNKNOWN, now);
+        return;
+    }
+
     float survivorPos[3];
     GetClientAbsOrigin(stalest, survivorPos);
-    g_Tank[tank].travelRatio[stalest] = Target_EstimateRatio(tank, stalest, GetVectorDistance(tankPos, survivorPos));
-    g_Tank[tank].travelUser[stalest] = GetClientUserId(stalest);
-    g_Tank[tank].travelTime[stalest] = now;
+    float straight = GetVectorDistance(tankPos, survivorPos);
+    if (tankArea == survivorArea || straight < 1.0)
+    {
+        Target_CommitTravelRatio(tank, stalest, userId, 1.0, now);
+        return;
+    }
+
+    g_Tank[tank].travelJobStage = TravelJob_Buckets;
+    g_Tank[tank].travelJobSurvivor = stalest;
+    g_Tank[tank].travelJobUserId = userId;
+    g_Tank[tank].travelJobStraight = straight;
+    g_Tank[tank].travelJobLower = straight;
+    g_Tank[tank].travelJobUpper = 0.0;
+    g_Tank[tank].travelJobBucketIndex = 0;
+    g_Tank[tank].travelJobRefineStep = 0;
+    Target_StepTravelJob(tank, now);
 }
 
 // 得分 = 当前直线距离 × 绕路系数。绕路系数反映路线弯不弯，隔 0.5 秒重算；两次重算之间得分跟着直线距离实时变化，

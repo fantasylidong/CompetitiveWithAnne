@@ -9,6 +9,75 @@
 #define CVAR_FLAGS                      FCVAR_NONE
 #define PLUGIN_PREFIX                   "Ai-Tank3"
 #define GAMEDATA                        "l4d2_ai_tank3"
+#define GAMEDATA_ACTIONS                "anne_ai_tank_actions"
+
+#define ACT_NAME_TANK_ATTACK            "TankAttack"
+#define ACT_NAME_TANK_EVADE             "AnneTankEvade"
+#define ACT_NAME_TANK_HIT_PROP          "AnneTankHitProp"
+
+// Actions 反射 / 躲火 / 躲集火 / 受压取消投石
+#define TANK_DMG_WINDOW_SLOTS           8
+#define TANK_FOCUS_WINDOW_SEC           1.5
+#define TANK_FOCUS_EVADE_DMG            550.0
+#define TANK_FOCUS_EVADE_MIN_DIST       300.0
+#define TANK_FOCUS_EVADE_COOLDOWN       6.0
+#define TANK_EVADE_FOCUS_TIMEOUT        2.4
+#define TANK_EVADE_FIRE_TIMEOUT         2.2
+#define TANK_EVADE_ARRIVE_DIST          48.0
+#define TANK_EVADE_STALL_TIME           0.6
+#define TANK_EVADE_STALL_DIST           24.0
+#define TANK_EVADE_FOCUS_CLOSE_DIST     200.0
+#define TANK_EVADE_FIRE_CLOSE_DIST      135.0
+#define TANK_EVADE_COVER_ROCK_WINDOW    2.5
+#define TANK_FIRE_EVADE_COOLDOWN        4.5
+#define TANK_FIRE_PROX_RADIUS           175.0
+#define TANK_FIRE_SAFE_RADIUS           240.0
+#define TANK_FIRE_SCAN_INTERVAL         0.30
+#define TANK_TAKEDAMAGE_OFFS_DAMAGE     0x3C    // Linux/Windows CTakeDamageInfo::m_flDamage
+#define TANK_TAKEDAMAGE_OFFS_TYPE       0x48    // Linux/Windows CTakeDamageInfo::m_bitsDamageType
+
+#define TANK_CANCEL_ROCK_CLOSE_DIST     190.0
+#define TANK_CANCEL_ROCK_RUSH_DIST      260.0
+#define TANK_CANCEL_ROCK_RUSH_SPEED     130.0
+#define TANK_CANCEL_ROCK_ACTIVE_CLOSE   145.0
+#define TANK_CANCEL_ROCK_PRE_FOCUS_DMG  650.0
+#define TANK_CANCEL_ROCK_PRE_FOCUS_DIST 320.0
+#define TANK_CANCEL_ROCK_ACT_FOCUS_DMG  750.0
+#define TANK_CANCEL_ROCK_ACT_FOCUS_DIST 240.0
+#define TANK_CANCEL_ROCK_MIN_REMAIN     0.30
+#define TANK_CANCEL_ROCK_COOLDOWN       3.0
+
+// AnneTankHitProp 主动打铁
+#define HITPROP_EVAL_INTERVAL           0.30
+#define HITPROP_RETRY_BACKOFF           0.60
+#define HITPROP_COOLDOWN_SEC            3.5
+#define HITPROP_BLACKLIST_SEC           8.0
+#define HITPROP_MAX_PROP_SPEED          80.0
+#define HITPROP_MAX_PROP_DRIFT          48.0
+#define HITPROP_MAX_TANK_DIST           380.0
+#define HITPROP_MAX_Z_DIFF              110.0
+#define HITPROP_MIN_TARGET_DIST         120.0
+#define HITPROP_MAX_TARGET_DIST         850.0
+#define HITPROP_BACK_RAY_DIST           180.0
+#define HITPROP_BACK_OFFSET             44.0
+#define HITPROP_MAX_NAV_DIST            450.0
+#define HITPROP_MAX_NAV_STRAIGHT_RATIO  1.4
+#define HITPROP_MAX_NAV_TARGET_RATIO    0.75
+#define HITPROP_APPROACH_TIMEOUT        2.2
+#define HITPROP_ALIGN_TIMEOUT           0.9
+#define HITPROP_TOTAL_TIMEOUT           2.8
+#define HITPROP_RECHECK_INTERVAL        0.15
+#define HITPROP_MAX_ANGLE_DRIFT         35.0
+#define HITPROP_SLOWDOWN_DIST           100.0
+#define HITPROP_ARRIVE_DIST             32.0
+#define HITPROP_EYE_TO_SURFACE_MAX      70.0
+#define HITPROP_PITCH_CLAMP             10.0
+#define HITPROP_STALL_TIME              0.5
+#define HITPROP_STALL_DIST              20.0
+#define HITPROP_MAX_DAMAGE_TAKEN        600.0
+#define HITPROP_CLOSE_SURVIVOR_DIST     130.0
+#define HITPROP_HEAVY_MASS_MIN          500.0
+#define HITPROP_SWING_FALLBACK_DELAY    0.35
 
 #define DEFAULT_THROW_FORCE             800.0
 #define DEFAULT_SV_GRAVITY              800.0
@@ -17,15 +86,19 @@
 
 #define PLAYER_CHEST                    52.0
 #define TANK_HEIGHT                     84.0
+#define ROCK_RELEASE_HEIGHT             72.0
+#define ROCK_ARC_TRACE_STEPS            4
 #define JUMP_HEIGHT                     56.0
 #define HULL_CENTER_HEIGHT              36.0
 #define TANK_AIR_THINK_INTERVAL          0.05
 #define TANK_AIR_GROUND_SEARCH           128.0
-#define TANK_AIR_TRACE_STEP              0.10
+#define TANK_AIR_TRACE_STEP              0.20
+#define TANK_AIR_TRACE_MAX_STEPS         4
 #define TANK_HOP_MAX_DROP                256.0  // 路径明确且完整落点检查通过时，可连续跳下的普通落差
 
 // 路径快照（anne_nextbot）
 #define PATH_STALE_TIME                 0.35    // 快照超过这个年龄视为过期，回退到实体梯子检测
+#define PATH_FALLBACK_POLL_INTERVAL     0.15    // 未收到事件通知时的安全兜底轮询间隔
 #define PATH_SCAN_MAX_SEGMENTS          32      // 每 tick 最多向前扫描的路径段数
 #define PATH_GOAL_TOLERANCE_DIST        25.0
 #define PATH_LOOKAHEAD_MIN_DIST         150.0
@@ -58,6 +131,7 @@
 // 单人误差不超过它的一半，两人得分之差的误差不超过它本身，所以 ai_tank3_target_switch_gain 要比它大，估距噪声才不会自己触发换目标
 #define TARGET_TRAVEL_PRECISION         64.0
 #define TARGET_TRAVEL_REFINE_STEPS      4
+#define TARGET_TRAVEL_STEPS_PER_TICK    2       // 跨 tick 增量推进 A* 步数，消除单帧 11 步同步尖峰
 #define TARGET_UNREACHABLE_PENALTY      1500.0
 #define TARGET_VOMIT_SCORE_MULT         2.0     // 对应 target_override 的 order 2：被喷的人排在正常生还者后面，倍率越大越靠后
 #define TARGET_PINNED_MASK_DEFAULT      14      // target_override 未加载时的默认口径：忽略被猎人/猴子/牛控的人
@@ -90,7 +164,7 @@
 // 投石序列（post 动画钩子给的是模型 m_nSequence，L4D2 Tank 投石固定为 48-51）
 #define TANK_THROW_SEQUENCE_MIN         48
 #define TANK_THROW_SEQUENCE_MAX         51
-#define THROW_STATE_POLL_INTERVAL       0.5
+#define THROW_FALLBACK_DURATION         3.0     // 无法读取 CThrow::m_throwTimer 时的最长兜底时长
 
 float g_fRetreatYawOffsets[] = {0.0, 40.0, -40.0, 80.0, -80.0};
 float g_fTravelBucketRatios[] = {1.15, 1.5, 2.25, 3.5, 6.0, 10.0};
@@ -156,7 +230,12 @@ ConVar
     g_cvLadderLookLock,
     g_cvLadderNearbyDisable,
     g_cvLadderNearbyRadius,
-    g_cvLadderNearbyCacheTime;
+    g_cvLadderNearbyCacheTime,
+    // Actions 原生反射 / 躲避 / 打铁
+    g_cvEvadeFire,
+    g_cvEvadeFocus,
+    g_cvCancelRockPressure,
+    g_cvHitProp;
 
 ConVar g_cvTankSwingRange;
 
@@ -178,20 +257,213 @@ enum TankRockReason
     TankRock_Riding     // 骑头且拳打不到：原地投石
 }
 
-// 每 tick 从路径快照里提炼一次的摘要
+enum TravelJobStage
+{
+    TravelJob_Idle = 0,
+    TravelJob_Buckets,
+    TravelJob_Refine
+}
+
+// 地图 func_simpleladder 静态缓存，淘汰 100Hz 全图 FindEntityByClassname
+enum struct CachedLadder
+{
+    int   entRef;
+    float minPos[3];
+    float maxPos[3];
+    bool  hasNormal;
+    float normal[3];
+}
+
+enum TankSubActionKind
+{
+    TankSub_None = 0,
+    TankSub_Evade,
+    TankSub_HitProp
+}
+
+enum TankEvadeMode
+{
+    TankEvade_None = 0,
+    TankEvade_Fire,
+    TankEvade_Focus
+}
+
+enum HitPropPhase
+{
+    HitProp_None = 0,
+    HitProp_Approach,
+    HitProp_AlignSwing
+}
+
+// 地图高价值 100 血铁器紧凑缓存表（EntRef 防实体槽位复用）
+enum struct CachedHitProp
+{
+    int   entRef;
+    float cooldownUntil;
+    float blacklistUntil;
+    bool  isAlarmCar;
+}
+
+// Actions 原生反射与 AnneTankEvade 状态
+enum struct TankReflexState
+{
+    TankSubActionKind subKind;
+    bool  subStarted;
+    float subCreatedTime;
+    bool  subDoneRequested;
+    char  subDoneReason[48];
+
+    // 受伤 DPS 环形滑窗（非纯火伤）与冒泡去重
+    int     dmgCursor;
+    float   dmgTime[TANK_DMG_WINDOW_SLOTS];
+    float   dmgAmount[TANK_DMG_WINDOW_SLOTS];
+    int     lastInjuredTick;
+    Address lastInjuredAddr;
+
+    // 躲火 / 躲集火撤掩体
+    TankEvadeMode evadeMode;
+    float evadeGoal[3];
+    float evadeStartTime;
+    float evadeDeadline;
+    float evadeProgressTime;
+    float evadeProgressPos[3];
+    float evadeFireCooldownUntil;
+    float evadeFocusCooldownUntil;
+    float nextFireScanTime;
+    bool  pendingEvadeFire;
+    float coverRockUntil;
+
+    // 子状态机绕障中间路点与防震荡 NavArea 追踪
+    Address navCurArea;
+    Address navPrevArea;
+    float   waypointPos[3];
+    bool    waypointValid;
+    float   waypointNextEval;
+
+    // 受压取消投石 / 卡死与寻路失败记录
+    float cancelRockCooldownUntil;
+    float lastStuckTime;
+    float lastMoveFailTime;
+
+    void ResetWaypoint()
+    {
+        this.navCurArea = Address_Null;
+        this.navPrevArea = Address_Null;
+        this.waypointPos = NULL_VECTOR;
+        this.waypointValid = false;
+        this.waypointNextEval = 0.0;
+    }
+
+    void Reset()
+    {
+        this.subKind = TankSub_None;
+        this.subStarted = false;
+        this.subCreatedTime = 0.0;
+        this.subDoneRequested = false;
+        this.subDoneReason[0] = '\0';
+        this.dmgCursor = 0;
+        for (int i = 0; i < TANK_DMG_WINDOW_SLOTS; i++)
+        {
+            this.dmgTime[i] = 0.0;
+            this.dmgAmount[i] = 0.0;
+        }
+        this.lastInjuredTick = -1;
+        this.lastInjuredAddr = Address_Null;
+        this.evadeMode = TankEvade_None;
+        this.evadeGoal = NULL_VECTOR;
+        this.evadeStartTime = 0.0;
+        this.evadeDeadline = 0.0;
+        this.evadeProgressTime = 0.0;
+        this.evadeProgressPos = NULL_VECTOR;
+        this.evadeFireCooldownUntil = 0.0;
+        this.evadeFocusCooldownUntil = 0.0;
+        this.nextFireScanTime = 0.0;
+        this.pendingEvadeFire = false;
+        this.coverRockUntil = 0.0;
+        this.ResetWaypoint();
+        this.cancelRockCooldownUntil = 0.0;
+        this.lastStuckTime = 0.0;
+        this.lastMoveFailTime = 0.0;
+    }
+}
+
+// AnneTankHitProp 主动打铁子状态机数据
+enum struct TankHitPropState
+{
+    HitPropPhase phase;
+    int   propRef;
+    int   targetUserId;
+    float startTime;
+    float phaseStartTime;
+    float nextRecheckTime;
+    float nextEvalTime;
+    float progressTime;
+    float progressPos[3];
+    float damageTaken;
+    float initialPropPos[3];
+    float propCenter[3];
+    float backSurface[3];
+    float strikePos[3];
+    float aimDir[3];
+    float aimAngles[3];
+    bool  swingPressed;
+    float swingPressTime;
+    float clawNextBaseline;
+    bool  swingDone;
+
+    void Reset()
+    {
+        this.phase = HitProp_None;
+        this.propRef = INVALID_ENT_REFERENCE;
+        this.targetUserId = 0;
+        this.startTime = 0.0;
+        this.phaseStartTime = 0.0;
+        this.nextRecheckTime = 0.0;
+        this.nextEvalTime = 0.0;
+        this.progressTime = 0.0;
+        this.progressPos = NULL_VECTOR;
+        this.damageTaken = 0.0;
+        this.initialPropPos = NULL_VECTOR;
+        this.propCenter = NULL_VECTOR;
+        this.backSurface = NULL_VECTOR;
+        this.strikePos = NULL_VECTOR;
+        this.aimDir = NULL_VECTOR;
+        this.aimAngles = NULL_VECTOR;
+        this.swingPressed = false;
+        this.swingPressTime = 0.0;
+        this.clawNextBaseline = 0.0;
+        this.swingDone = false;
+    }
+}
+
+// 路径快照摘要：由 AnneNextBot_OnTankPathSnapshotUpdated 事件驱动刷新，中间帧零 Native 增量更新距离
 enum struct TankPathInfo
 {
     int   tick;
     float time;
     bool  fresh;            // 快照可用且未过期
+    bool  snapshotDirty;    // 收到事件通知，待下一次 Path_Update 解析
+    float snapshotTime;     // 快照在引擎侧生成的 GameTime（now - age）
+    float lastPollTime;     // 上次兜底查询 AnneNextBot_GetPathSnapshotInfo 的时间
     int   count;
     int   currentIndex;
     bool  complete;
+    bool  hasFirstGoal;
+    float firstGoal[3];
     float ladderDist;       // 沿路径到最近梯子段入口的距离，-1 = 扫描范围内没有
+    float ladderTailDist;
+    bool  ladderUsesFirst;
     float blockHopDist;     // 沿路径到最近“不能被连跳越过”的特殊段起点的距离，-1 = 没有
+    float blockHopTailDist;
+    bool  blockHopUsesFirst;
     float dropDist;         // 最近深下落段入口，用于落点验证及禁止边沿蛇形
+    float dropTailDist;
+    bool  dropUsesFirst;
     float dropLandingZ;
     bool  routeUp;          // 扫描范围内有向上的梯子/攀爬段
+    bool  hasLastSegment;
+    float lastGoal[3];
+    Address lastArea;
     bool  reachesTarget;    // 路径终点接近当前目标
 
     void Reset()
@@ -199,14 +471,28 @@ enum struct TankPathInfo
         this.tick = -1;
         this.time = 0.0;
         this.fresh = false;
+        this.snapshotDirty = false;
+        this.snapshotTime = 0.0;
+        this.lastPollTime = 0.0;
         this.count = 0;
         this.currentIndex = -1;
         this.complete = false;
+        this.hasFirstGoal = false;
+        this.firstGoal = NULL_VECTOR;
         this.ladderDist = -1.0;
+        this.ladderTailDist = -1.0;
+        this.ladderUsesFirst = false;
         this.blockHopDist = -1.0;
+        this.blockHopTailDist = -1.0;
+        this.blockHopUsesFirst = false;
         this.dropDist = -1.0;
+        this.dropTailDist = -1.0;
+        this.dropUsesFirst = false;
         this.dropLandingZ = 0.0;
         this.routeUp = false;
+        this.hasLastSegment = false;
+        this.lastGoal = NULL_VECTOR;
+        this.lastArea = Address_Null;
         this.reachesTarget = false;
     }
 }
@@ -221,6 +507,15 @@ enum struct TankState
     int   travelUser[MAXPLAYERS + 1];
     float travelRatio[MAXPLAYERS + 1];   // 寻路距离 / 直线距离，或 TARGET_TRAVEL_UNKNOWN / UNREACHABLE
     float travelTime[MAXPLAYERS + 1];
+    // 跨 tick 增量 A* 估距状态机
+    TravelJobStage travelJobStage;
+    int   travelJobSurvivor;
+    int   travelJobUserId;
+    float travelJobStraight;
+    float travelJobLower;
+    float travelJobUpper;
+    int   travelJobBucketIndex;
+    int   travelJobRefineStep;
     int   ignoreUser[MAXPLAYERS + 1];
     float ignoreUntil[MAXPLAYERS + 1];
     int   visUser;
@@ -266,6 +561,8 @@ enum struct TankState
     float nextAttackTime;
     float backFistExpire;
     bool  throwing;
+    bool  throwTimerArmed;
+    float throwEndTime;
 
     void Reset(int userId)
     {
@@ -283,6 +580,14 @@ enum struct TankState
             this.rideCheckTime[i] = 0.0;
             this.rideCheckResult[i] = false;
         }
+        this.travelJobStage = TravelJob_Idle;
+        this.travelJobSurvivor = 0;
+        this.travelJobUserId = 0;
+        this.travelJobStraight = 0.0;
+        this.travelJobLower = 0.0;
+        this.travelJobUpper = 0.0;
+        this.travelJobBucketIndex = 0;
+        this.travelJobRefineStep = 0;
         this.visUser = 0;
         this.visTime = 0.0;
         this.visResult = false;
@@ -311,19 +616,39 @@ enum struct TankState
         this.nextAttackTime = 0.0;
         this.backFistExpire = 0.0;
         this.throwing = false;
+        this.throwTimerArmed = false;
+        this.throwEndTime = 0.0;
     }
 }
 
 // =========================================================================
 // 全局状态
 // =========================================================================
-TankState    g_Tank[MAXPLAYERS + 1];
-TankPathInfo g_TankPath[MAXPLAYERS + 1];
-bool         g_bAnimHooked[MAXPLAYERS + 1];
+TankState        g_Tank[MAXPLAYERS + 1];
+TankPathInfo     g_TankPath[MAXPLAYERS + 1];
+TankReflexState  g_TankReflex[MAXPLAYERS + 1];
+TankHitPropState g_TankHitProp[MAXPLAYERS + 1];
+bool             g_bAnimHooked[MAXPLAYERS + 1];
+BehaviorAction   g_TankAttackAction[MAXPLAYERS + 1];
+BehaviorAction   g_TankSubAction[MAXPLAYERS + 1];
 
 Logger    log;
 Handle    g_hSdkTankClawSweepFist;
+Handle    g_hSdkMyNextBotPointer;
+Handle    g_hSdkGetLocomotionInterface;
+Handle    g_hSdkLocomotionApproach;
+Handle    g_hSdkLocomotionFaceTowards;
+Handle    g_hSdkThrowOnStunned;
 ArrayList g_hLadderNavList;
+ArrayList g_hMapLadders;
+bool      g_bMapLaddersBuilt;
+ArrayList g_hHitProps;
+bool      g_bHitPropsBuilt;
+ArrayList g_hActiveInfernos;
+ArrayList g_hAdjNavList;
+bool      g_bMapStarted;
+bool      g_bLateLoad;
+bool      g_bActionsReady;
 float     g_fTankSwingRange = DEFAULT_SWING_RANGE;
 bool      g_bPathConsumerEnabled;
 int       g_iTravelBudgetTick = -1;
@@ -334,6 +659,10 @@ void State_ResetClient(int client, int userId)
 {
     g_Tank[client].Reset(userId);
     g_TankPath[client].Reset();
+    g_TankReflex[client].Reset();
+    g_TankHitProp[client].Reset();
+    g_TankAttackAction[client] = INVALID_ACTION;
+    g_TankSubAction[client] = INVALID_ACTION;
     g_iPathTraceTick[client] = -1;
     g_iPathTraceUsed[client] = 0;
     AIPathMovement_Reset(client);
@@ -346,4 +675,16 @@ void State_EnsureOwner(int client)
     int userId = GetClientUserId(client);
     if (g_Tank[client].userId != userId)
         State_ResetClient(client, userId);
+}
+
+// 优先从共享黑板读取目标平滑速度，黑板未加载时回退引擎瞬时速度
+void Tank_GetTargetVelocity(int target, float vel[3])
+{
+    if (LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+        && GetFeatureStatus(FeatureType_Native, "AnneAI_GetTargetVelocity") == FeatureStatus_Available
+        && AnneAI_GetTargetVelocity(target, vel))
+    {
+        return;
+    }
+    GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", vel);
 }

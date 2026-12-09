@@ -77,6 +77,10 @@ public void L4D_TankClaw_DoSwing_Post(int tank, int claw)
     if (GetEntityMoveType(tank) == MOVETYPE_LADDER)
         return;
 
+    // AnneTankHitProp 主动打铁期间明确让权：跳过骑头上挥与通背拳，并毫秒标冷却切回 TankAttack
+    if (HitProp_OnClawSwingPost(tank))
+        return;
+
     float tankEye[3];
     GetClientEyePosition(tank, tankEye);
 
@@ -198,6 +202,71 @@ void Frame_RemoveAnimHook(any client)
         AnimHookDisable(client, INVALID_FUNCTION, Anim_TankPost);
 }
 
+// 读取 CThrow::m_throwTimer 的精确结束时刻（GameTime），不可用时返回 -1.0
+float Combat_GetThrowEndTime(int tank)
+{
+    static int s_iOffsThrowTimer = -2;
+    if (s_iOffsThrowTimer == -2)
+    {
+        int baseOffs = FindSendPropInfo("CThrow", "m_hasBeenUsed");
+        s_iOffsThrowTimer = (baseOffs > 0) ? (baseOffs + 4) : -1;
+    }
+    if (s_iOffsThrowTimer <= 0)
+        return -1.0;
+
+    int ability = GetEntPropEnt(tank, Prop_Send, "m_customAbility");
+    if (ability <= MaxClients || !IsValidEdict(ability) || !HasEntProp(ability, Prop_Send, "m_hasBeenUsed"))
+        return -1.0;
+
+    Address abilityAddr = GetEntityAddress(ability);
+    if (abilityAddr == Address_Null)
+        return -1.0;
+
+    CountdownTimer throwTimer = view_as<CountdownTimer>(abilityAddr + view_as<Address>(s_iOffsThrowTimer));
+    return CTimer_GetTimestamp(throwTimer);
+}
+
+void Combat_EndThrowState(int tank)
+{
+    g_Tank[tank].throwing = false;
+    g_Tank[tank].throwTimerArmed = false;
+    g_Tank[tank].throwEndTime = 0.0;
+    g_Tank[tank].rockAimUser = 0;
+    g_Tank[tank].rockPendingUntil = 0.0;
+}
+
+// 仅在 throwing 为 true 时执行：结合 CThrow::m_throwTimer 与投石动画序列（48..51）精确帧级收尾，
+// 避免同帧 CThrow::m_throwTimer 到期瞬间在 L4D_TankRock_OnRelease 前提前清零 rockAimUser/rockPendingUntil。
+void Combat_UpdateThrowState(int tank)
+{
+    if (!g_Tank[tank].throwing)
+        return;
+
+    float gameNow = GetGameTime();
+    float endTime = Combat_GetThrowEndTime(tank);
+    if (endTime > gameNow)
+    {
+        g_Tank[tank].throwTimerArmed = true;
+        g_Tank[tank].throwEndTime = endTime;
+        return;
+    }
+
+    int sequence = GetEntProp(tank, Prop_Data, "m_nSequence");
+    if (sequence < TANK_THROW_SEQUENCE_MIN || sequence > TANK_THROW_SEQUENCE_MAX)
+    {
+        Combat_EndThrowState(tank);
+        return;
+    }
+
+    float fallbackDeadline = g_Tank[tank].throwTimerArmed
+        ? (g_Tank[tank].throwEndTime + 1.5)
+        : g_Tank[tank].throwEndTime;
+    if (fallbackDeadline > 0.0 && gameNow >= fallbackDeadline)
+    {
+        Combat_EndThrowState(tank);
+    }
+}
+
 Action Anim_TankPost(int tank, int &sequence)
 {
     if (!isAiTank(tank))
@@ -215,30 +284,50 @@ Action Anim_TankPost(int tank, int &sequence)
         return Plugin_Continue;
 
     g_Tank[tank].throwing = true;
+    float gameNow = GetGameTime();
+    float endTime = Combat_GetThrowEndTime(tank);
+    if (endTime > gameNow)
+    {
+        g_Tank[tank].throwTimerArmed = true;
+        g_Tank[tank].throwEndTime = endTime;
+    }
+    else
+    {
+        g_Tank[tank].throwTimerArmed = false;
+        g_Tank[tank].throwEndTime = gameNow + THROW_FALLBACK_DURATION;
+    }
     // 出手已经开始：结束投石计划，瞄准目标留给 OnRelease；残留的撤离命令由看门狗下一帧 RESET
     if (g_Tank[tank].rockReason != TankRock_None)
         RockPlan_Clear(tank, true);
-    CreateTimer(THROW_STATE_POLL_INTERVAL, Timer_PollThrowState, GetClientUserId(tank), TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
     return Plugin_Continue;
 }
 
-Action Timer_PollThrowState(Handle timer, any userId)
+public void L4D_TankRock_OnRelease_Post(int tank, int rock, const float vecPos[3], const float vecAng[3], const float vecVel[3], const float vecRot[3])
 {
-    int tank = GetClientOfUserId(userId);
-    if (tank <= 0)
-        return Plugin_Stop;
+    if (!g_cvEnable.BoolValue || !isAiTank(tank))
+        return;
 
-    if (isAiTank(tank))
+    State_EnsureOwner(tank);
+    float gameNow = GetGameTime();
+    float endTime = Combat_GetThrowEndTime(tank);
+    if (endTime > gameNow)
     {
-        int sequence = GetEntProp(tank, Prop_Data, "m_nSequence");
-        if (sequence >= TANK_THROW_SEQUENCE_MIN && sequence <= TANK_THROW_SEQUENCE_MAX)
-            return Plugin_Continue;
+        g_Tank[tank].throwing = true;
+        g_Tank[tank].throwTimerArmed = true;
+        g_Tank[tank].throwEndTime = endTime;
+        return;
     }
 
-    g_Tank[tank].throwing = false;
-    g_Tank[tank].rockAimUser = 0;
-    g_Tank[tank].rockPendingUntil = 0.0;
-    return Plugin_Stop;
+    int sequence = GetEntProp(tank, Prop_Data, "m_nSequence");
+    if (sequence < TANK_THROW_SEQUENCE_MIN || sequence > TANK_THROW_SEQUENCE_MAX)
+    {
+        Combat_EndThrowState(tank);
+        return;
+    }
+
+    g_Tank[tank].throwing = true;
+    g_Tank[tank].throwTimerArmed = true;
+    g_Tank[tank].throwEndTime = gameNow;
 }
 
 // =========================================================================
@@ -266,6 +355,76 @@ bool Combat_SolveThrowPitch(const float from[3], const float to[3], float speed,
     return pitch > -89.0 && pitch < 89.0;
 }
 
+bool Combat_RockArcTraceFilter(int entity, int contentsMask, any tank)
+{
+    if (entity == 0)
+        return true;
+    if (entity == tank || (entity >= 1 && entity <= MaxClients) || !IsValidEntity(entity))
+        return false;
+
+    char className[32];
+    GetEntityClassname(entity, className, sizeof(className));
+    if (strcmp(className, "infected", false) == 0 || strcmp(className, "witch", false) == 0 ||
+        strcmp(className, "tank_rock", false) == 0 || StrContains(className, "trigger_", false) == 0 ||
+        strcmp(className, "func_illusionary", false) == 0)
+        return false;
+    return true;
+}
+
+// 投石抛物线防撞顶/门框射线检测：沿石块飞行轨迹做多段 Hull 扫描，避开低天花板与门梁自毁
+bool Combat_IsRockArcClear(int tank, const float from[3], const float velocity[3], float gravity, float flightTime)
+{
+    float checkTime = flightTime * 0.90;
+    if (checkTime > 1.5)
+        checkTime = 1.5;
+    if (checkTime <= 0.05)
+        return true;
+
+    static const float mins[3] = {-10.0, -10.0, -10.0};
+    static const float maxs[3] = { 10.0,  10.0,  10.0};
+
+    float startT = 0.04;
+    if (startT >= checkTime)
+        startT = 0.0;
+
+    float prev[3], curr[3];
+    prev[0] = from[0] + velocity[0] * startT;
+    prev[1] = from[1] + velocity[1] * startT;
+    prev[2] = from[2] + velocity[2] * startT - 0.5 * gravity * startT * startT;
+
+    float span = checkTime - startT;
+    for (int step = 1; step <= ROCK_ARC_TRACE_STEPS; step++)
+    {
+        float t = startT + span * (float(step) / float(ROCK_ARC_TRACE_STEPS));
+        curr[0] = from[0] + velocity[0] * t;
+        curr[1] = from[1] + velocity[1] * t;
+        curr[2] = from[2] + velocity[2] * t - 0.5 * gravity * t * t;
+
+        Handle tr = TR_TraceHullFilterEx(prev, curr, mins, maxs, MASK_PLAYERSOLID, Combat_RockArcTraceFilter, tank);
+        bool blocked = TR_StartSolid(tr) || TR_DidHit(tr);
+        delete tr;
+        if (blocked)
+            return false;
+        prev = curr;
+    }
+    return true;
+}
+
+void Combat_BuildThrowVelocity(const float from[3], const float to[3], float pitch, float throwSpeed, float outVel[3], float &outFlightTime)
+{
+    float aimAngles[3], direction[3];
+    aimAngles[0] = -pitch;
+    aimAngles[1] = RadToDeg(ArcTangent2(to[1] - from[1], to[0] - from[0]));
+    aimAngles[2] = 0.0;
+    GetAngleVectors(aimAngles, direction, NULL_VECTOR, NULL_VECTOR);
+    NormalizeVector(direction, direction);
+    ScaleVector(direction, throwSpeed);
+    outVel = direction;
+
+    float horizontalSpeed = throwSpeed * Cosine(DegToRad(pitch));
+    outFlightTime = horizontalSpeed > 1.0 ? AIPathMovement_GetDistance2D(from, to) / horizontalSpeed : 0.0;
+}
+
 bool Combat_IsNormalRockTarget(int survivor)
 {
     return IsValidSurvivor(survivor) && IsPlayerAlive(survivor) && !IsClientIncapped(survivor) &&
@@ -274,8 +433,20 @@ bool Combat_IsNormalRockTarget(int survivor)
 
 int Combat_SelectNormalRockTarget(int tank, bool limitDistance = true)
 {
-    float tankPos[3];
+    static ConVar throwForce, svGravity;
+    if (throwForce == null)
+        throwForce = FindConVar("z_tank_throw_force");
+    if (svGravity == null)
+        svGravity = FindConVar("sv_gravity");
+
+    float throwSpeed = throwForce == null ? DEFAULT_THROW_FORCE : throwForce.FloatValue;
+    float gravity = svGravity == null ? DEFAULT_SV_GRAVITY : svGravity.FloatValue;
+
+    float tankPos[3], launchPos[3];
     GetClientAbsOrigin(tank, tankPos);
+    launchPos[0] = tankPos[0];
+    launchPos[1] = tankPos[1];
+    launchPos[2] = tankPos[2] + ROCK_RELEASE_HEIGHT;
 
     int current = Target_GetCurrent(tank);
     int best = -1;
@@ -294,11 +465,27 @@ int Combat_SelectNormalRockTarget(int tank, bool limitDistance = true)
         float dist = GetVectorDistance(tankPos, survivorPos);
         if (limitDistance && (dist < g_cvThrowMinDist.FloatValue || dist > g_cvThrowMaxDist.FloatValue))
             continue;
-        if (best == -1 || dist < bestDist)
+        if (best != -1 && dist >= bestDist)
+            continue;
+
+        if (limitDistance)
         {
-            best = survivor;
-            bestDist = dist;
+            float chestPos[3];
+            chestPos[0] = survivorPos[0];
+            chestPos[1] = survivorPos[1];
+            chestPos[2] = survivorPos[2] + PLAYER_CHEST;
+            float estPitch;
+            if (Combat_SolveThrowPitch(launchPos, chestPos, throwSpeed, gravity, estPitch))
+            {
+                float estVel[3], estFlight;
+                Combat_BuildThrowVelocity(launchPos, chestPos, estPitch, throwSpeed, estVel, estFlight);
+                if (!Combat_IsRockArcClear(tank, launchPos, estVel, gravity, estFlight))
+                    continue;
+            }
         }
+
+        best = survivor;
+        bestDist = dist;
     }
     return best;
 }
@@ -342,10 +529,10 @@ public Action L4D_TankRock_OnRelease(int tank, int rock, float vecPos[3], float 
     float targetPos[3], targetVelocity[3];
     GetClientAbsOrigin(aimTarget, targetPos);
     targetPos[2] += PLAYER_CHEST;
-    GetEntPropVector(aimTarget, Prop_Data, "m_vecAbsVelocity", targetVelocity);
+    Tank_GetTargetVelocity(aimTarget, targetVelocity);
 
-    float pitch;
-    if (!Combat_SolveThrowPitch(vecPos, targetPos, throwSpeed, gravity, pitch))
+    float basePitch;
+    if (!Combat_SolveThrowPitch(vecPos, targetPos, throwSpeed, gravity, basePitch))
     {
         // 水平距离几乎为 0（骑头原地投）时弹道公式会除零，直接瞄准目标
         if (AIPathMovement_GetDistance2D(vecPos, targetPos) >= 1.0)
@@ -361,25 +548,58 @@ public Action L4D_TankRock_OnRelease(int tank, int rock, float vecPos[3], float 
     }
 
     // 以出手点为起点按飞行时间给水平提前量，再对提前点重解一次仰角
-    float horizontalSpeed = throwSpeed * Cosine(DegToRad(pitch));
+    float horizontalSpeed = throwSpeed * Cosine(DegToRad(basePitch));
     float flightTime = horizontalSpeed > 1.0 ? AIPathMovement_GetDistance2D(vecPos, targetPos) / horizontalSpeed : 0.0;
     float predicted[3];
     predicted[0] = targetPos[0] + targetVelocity[0] * flightTime;
     predicted[1] = targetPos[1] + targetVelocity[1] * flightTime;
     predicted[2] = targetPos[2];
+
+    float pitch = basePitch;
+    bool usedLead = false;
     float predictedPitch;
     if (Combat_SolveThrowPitch(vecPos, predicted, throwSpeed, gravity, predictedPitch))
+    {
         pitch = predictedPitch;
+        usedLead = true;
+    }
     else
+    {
         predicted = targetPos;
+    }
 
-    float aimAngles[3], direction[3];
-    aimAngles[0] = -pitch;
-    aimAngles[1] = RadToDeg(ArcTangent2(predicted[1] - vecPos[1], predicted[0] - vecPos[0]));
-    aimAngles[2] = 0.0;
-    GetAngleVectors(aimAngles, direction, NULL_VECTOR, NULL_VECTOR);
-    NormalizeVector(direction, direction);
-    ScaleVector(direction, throwSpeed);
+    float direction[3], actualFlight;
+    Combat_BuildThrowVelocity(vecPos, predicted, pitch, throwSpeed, direction, actualFlight);
+
+    // 抛物线撞顶/门框回退：先尝试不带提前量的原目标抛物线，若仍撞顶则尝试贴平直线低弧钻过门框
+    if (!Combat_IsRockArcClear(tank, vecPos, direction, gravity, actualFlight))
+    {
+        bool foundClear = false;
+        if (usedLead)
+        {
+            float baseVel[3], baseFlight;
+            Combat_BuildThrowVelocity(vecPos, targetPos, basePitch, throwSpeed, baseVel, baseFlight);
+            if (Combat_IsRockArcClear(tank, vecPos, baseVel, gravity, baseFlight))
+            {
+                direction = baseVel;
+                foundClear = true;
+            }
+        }
+        if (!foundClear)
+        {
+            float flatDir[3];
+            MakeVectorFromPoints(vecPos, targetPos, flatDir);
+            float directDist = NormalizeVector(flatDir, flatDir);
+            if (directDist > 1.0)
+            {
+                ScaleVector(flatDir, throwSpeed);
+                float flatFlight = directDist / throwSpeed;
+                if (Combat_IsRockArcClear(tank, vecPos, flatDir, gravity, flatFlight))
+                    direction = flatDir;
+            }
+        }
+    }
+
     vecVel = direction;
     return Plugin_Changed;
 }
