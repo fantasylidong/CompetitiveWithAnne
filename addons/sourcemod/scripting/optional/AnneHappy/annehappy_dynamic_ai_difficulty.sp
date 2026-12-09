@@ -47,6 +47,12 @@ Handle g_hThresholdDbKeepAliveTimer = null;
 int g_iThresholdDbGeneration;
 ArrayList g_aControlledCvars = null;
 StringMap g_mControlledCvarBaselines = null;
+ArrayList g_aProfileCvarOrder = null;
+StringMap g_mProfileCvarSeen = null;
+StringMap g_mLevelProfiles[MAX_DIFFICULTY_LEVEL + 1];
+bool g_bLevelSectionPresent[MAX_DIFFICULTY_LEVEL + 1];
+bool g_bProfilesLoaded = false;
+char g_sLoadedConfigPath[PLATFORM_MAX_PATH];
 float g_fNextCheckAt = 0.0;
 float g_fNextEnforceAt = 0.0;
 float g_fDbLevel2PPM = 0.0;
@@ -528,12 +534,13 @@ public Action Cmd_ReloadDifficulty(int client, int args)
 
     if (g_iCurrentLevel <= 0)
     {
+        LoadDifficultyProfiles(true);
         ReplyToCommand(client, "[AnneHappyAI] 当前还没有定档，无法重载应用。");
         return Plugin_Handled;
     }
 
     int applied;
-    if (!ApplyProfileCvars(g_iCurrentLevel, applied))
+    if (!ApplyProfileCvars(g_iCurrentLevel, applied, true))
     {
         ReplyToCommand(client, "[AnneHappyAI] 重载当前难度 %d 失败，未确认新的 cvar 状态；请检查日志。", g_iCurrentLevel);
         return Plugin_Handled;
@@ -1204,23 +1211,59 @@ void BuildDifficultyConfigPath(char[] path, int maxlen)
     BuildPath(Path_SM, path, maxlen, "%s", relativePath);
 }
 
-bool ApplyConfigCvar(const char[] name, const char[] value)
+bool IsPureNumericString(const char[] s)
 {
-    ConVar cvar = FindConVar(name);
-    if (cvar == null)
-    {
-        if (g_cvDebug.BoolValue)
-            LogMessage("[AnneHappyAI] config cvar not found: %s", name);
+    int i = 0;
+    if (s[0] == '-' || s[0] == '+')
+        i++;
 
-        return false;
+    bool hasDigit = false;
+    bool hasDot = false;
+    for (; s[i] != '\0'; i++)
+    {
+        int c = s[i];
+        if (c >= '0' && c <= '9')
+        {
+            hasDigit = true;
+        }
+        else if (c == '.' && !hasDot)
+        {
+            hasDot = true;
+        }
+        else
+        {
+            return false;
+        }
     }
+
+    return hasDigit;
+}
+
+bool ConVarValuesEquivalent(const char[] currentValue, const char[] targetValue)
+{
+    if (strcmp(currentValue, targetValue) == 0)
+        return true;
+
+    if (IsPureNumericString(currentValue) && IsPureNumericString(targetValue))
+        return FloatAbs(StringToFloat(currentValue) - StringToFloat(targetValue)) <= 0.00001;
+
+    return false;
+}
+
+bool SetConVarStringIfChanged(ConVar cvar, const char[] value)
+{
+    char current[128];
+    cvar.GetString(current, sizeof(current));
+    if (ConVarValuesEquivalent(current, value))
+        return false;
 
     cvar.SetString(value, true, false);
     return true;
 }
 
-bool ApplyTankBhopOverride()
+bool ApplyTankBhopOverride(bool &written)
 {
+    written = false;
     int overrideValue = g_cvTankBhopOverride.IntValue;
     if (overrideValue < 0)
         return false;
@@ -1234,7 +1277,11 @@ bool ApplyTankBhopOverride()
         return false;
     }
 
-    cvar.SetInt(overrideValue, true, false);
+    if (cvar.IntValue != overrideValue)
+    {
+        cvar.SetInt(overrideValue, true, false);
+        written = true;
+    }
     return true;
 }
 
@@ -1245,6 +1292,24 @@ void EnsureControlledCvarStores()
 
     if (g_mControlledCvarBaselines == null)
         g_mControlledCvarBaselines = new StringMap();
+}
+
+void ClearProfileCache()
+{
+    delete g_aProfileCvarOrder;
+    g_aProfileCvarOrder = null;
+    delete g_mProfileCvarSeen;
+    g_mProfileCvarSeen = null;
+
+    for (int level = 1; level <= MAX_DIFFICULTY_LEVEL; level++)
+    {
+        delete g_mLevelProfiles[level];
+        g_mLevelProfiles[level] = null;
+        g_bLevelSectionPresent[level] = false;
+    }
+
+    g_bProfilesLoaded = false;
+    g_sLoadedConfigPath[0] = '\0';
 }
 
 void CacheControlledCvarBaseline(const char[] name)
@@ -1268,16 +1333,41 @@ void CacheControlledCvarBaseline(const char[] name)
     g_aControlledCvars.PushString(name);
 }
 
-int BuildControlledCvarBaselines(KeyValues kv)
+bool LoadDifficultyProfiles(bool forceReload = false)
 {
+    char path[PLATFORM_MAX_PATH];
+    BuildDifficultyConfigPath(path, sizeof(path));
+
+    if (!forceReload && g_bProfilesLoaded && strcmp(path, g_sLoadedConfigPath) == 0)
+        return true;
+
+    KeyValues kv = new KeyValues("AnneHappyDynamicAIDifficulty");
+    if (!kv.ImportFromFile(path))
+    {
+        LogError("[AnneHappyAI] Failed to read difficulty config: %s", path);
+        delete kv;
+        return false;
+    }
+
     EnsureControlledCvarStores();
+    ArrayList newOrder = new ArrayList(ByteCountToCells(64));
+    StringMap newSeen = new StringMap();
+    StringMap newLevels[MAX_DIFFICULTY_LEVEL + 1];
+    bool newPresent[MAX_DIFFICULTY_LEVEL + 1];
+
     for (int level = 1; level <= MAX_DIFFICULTY_LEVEL; level++)
     {
         char levelKey[16];
         FormatEx(levelKey, sizeof(levelKey), "level%d", level);
 
         kv.Rewind();
-        if (!kv.JumpToKey(levelKey) || !kv.GotoFirstSubKey(false))
+        if (!kv.JumpToKey(levelKey))
+            continue;
+
+        newPresent[level] = true;
+        newLevels[level] = new StringMap();
+
+        if (!kv.GotoFirstSubKey(false))
             continue;
 
         do
@@ -1286,14 +1376,43 @@ int BuildControlledCvarBaselines(KeyValues kv)
             char value[128];
             kv.GetSectionName(cvarName, sizeof(cvarName));
             kv.GetString(NULL_STRING, value, sizeof(value), "");
-            if (cvarName[0] != '\0' && value[0] != '\0')
-                CacheControlledCvarBaseline(cvarName);
+            if (cvarName[0] == '\0' || value[0] == '\0')
+                continue;
+
+            newLevels[level].SetString(cvarName, value);
+            if (!newSeen.ContainsKey(cvarName))
+            {
+                newSeen.SetValue(cvarName, 1);
+                newOrder.PushString(cvarName);
+            }
+            CacheControlledCvarBaseline(cvarName);
         }
         while (kv.GotoNextKey(false));
     }
 
-    kv.Rewind();
-    return g_aControlledCvars.Length;
+    delete kv;
+
+    if (g_aControlledCvars.Length <= 0)
+    {
+        LogError("[AnneHappyAI] No controlled cvar baselines were captured from config: %s", path);
+        delete newOrder;
+        delete newSeen;
+        for (int level = 1; level <= MAX_DIFFICULTY_LEVEL; level++)
+            delete newLevels[level];
+        return false;
+    }
+
+    ClearProfileCache();
+    g_aProfileCvarOrder = newOrder;
+    g_mProfileCvarSeen = newSeen;
+    for (int level = 1; level <= MAX_DIFFICULTY_LEVEL; level++)
+    {
+        g_mLevelProfiles[level] = newLevels[level];
+        g_bLevelSectionPresent[level] = newPresent[level];
+    }
+    g_bProfilesLoaded = true;
+    strcopy(g_sLoadedConfigPath, sizeof(g_sLoadedConfigPath), path);
+    return true;
 }
 
 int RestoreControlledCvars(bool clearStores = false)
@@ -1313,13 +1432,14 @@ int RestoreControlledCvars(bool clearStores = false)
             if (cvar == null)
                 continue;
 
-            cvar.SetString(baseline, true, false);
-            restored++;
+            if (SetConVarStringIfChanged(cvar, baseline))
+                restored++;
         }
     }
 
     if (clearStores)
     {
+        ClearProfileCache();
         delete g_aControlledCvars;
         delete g_mControlledCvarBaselines;
         g_aControlledCvars = null;
@@ -1327,37 +1447,6 @@ int RestoreControlledCvars(bool clearStores = false)
     }
 
     return restored;
-}
-
-bool ApplyProfileSection(KeyValues kv, const char[] section, int &applied, int &missing)
-{
-    applied = 0;
-    missing = 0;
-    kv.Rewind();
-    if (!kv.JumpToKey(section))
-        return false;
-
-    if (!kv.GotoFirstSubKey(false))
-        return true;
-
-    do
-    {
-        char cvarName[64];
-        char value[128];
-        kv.GetSectionName(cvarName, sizeof(cvarName));
-        kv.GetString(NULL_STRING, value, sizeof(value), "");
-
-        if (cvarName[0] == '\0' || value[0] == '\0')
-            continue;
-
-        if (ApplyConfigCvar(cvarName, value))
-            applied++;
-        else
-            missing++;
-    }
-    while (kv.GotoNextKey(false));
-
-    return true;
 }
 
 void EnforceSurvivorLifeCvars()
@@ -1374,54 +1463,124 @@ void EnforceSurvivorLifeCvars()
         cvar.SetInt(maxIncaps, true, false);
 }
 
-bool ApplyProfileCvars(int level, int &applied)
+bool ApplyProfileCvars(int level, int &applied, bool forceReload = false)
 {
     applied = 0;
-    char path[PLATFORM_MAX_PATH];
-    BuildDifficultyConfigPath(path, sizeof(path));
-
-    KeyValues kv = new KeyValues("AnneHappyDynamicAIDifficulty");
-    if (!kv.ImportFromFile(path))
-    {
-        LogError("[AnneHappyAI] Failed to read difficulty config: %s", path);
-        delete kv;
+    if (!LoadDifficultyProfiles(forceReload))
         return false;
-    }
 
-    int controlled = BuildControlledCvarBaselines(kv);
-    if (controlled <= 0)
-    {
-        LogError("[AnneHappyAI] No controlled cvar baselines were captured from config: %s", path);
-        delete kv;
-        return false;
-    }
-
-    int restored = RestoreControlledCvars();
-
+    int clampedLevel = ClampLevel(level);
     char levelKey[16];
-    FormatEx(levelKey, sizeof(levelKey), "level%d", ClampLevel(level));
+    FormatEx(levelKey, sizeof(levelKey), "level%d", clampedLevel);
 
-    int missing;
-    if (!ApplyProfileSection(kv, levelKey, applied, missing))
+    if (!g_bLevelSectionPresent[clampedLevel] || g_mLevelProfiles[clampedLevel] == null)
     {
-        LogError("[AnneHappyAI] Missing or invalid section \"%s\" in config: %s", levelKey, path);
-        delete kv;
+        LogError("[AnneHappyAI] Missing or invalid section \"%s\" in config: %s", levelKey, g_sLoadedConfigPath);
         return false;
     }
 
-    delete kv;
-    if (ApplyTankBhopOverride())
+    int changed = 0;
+    int restored = 0;
+    int skipped = 0;
+    int missing = 0;
+    int tankBhopOverride = g_cvTankBhopOverride.IntValue;
+    bool tankBhopHandled = false;
+
+    // 热重载删掉的旧受控 cvar：按 diff 恢复基线，避免遗留脏值。
+    if (g_aControlledCvars != null && g_mControlledCvarBaselines != null && g_mProfileCvarSeen != null)
+    {
+        for (int i = 0; i < g_aControlledCvars.Length; i++)
+        {
+            char cvarName[64];
+            g_aControlledCvars.GetString(i, cvarName, sizeof(cvarName));
+            if (g_mProfileCvarSeen.ContainsKey(cvarName))
+                continue;
+
+            char baseline[128];
+            if (!g_mControlledCvarBaselines.GetString(cvarName, baseline, sizeof(baseline)))
+                continue;
+
+            ConVar cvar = FindConVar(cvarName);
+            if (cvar == null)
+                continue;
+
+            if (SetConVarStringIfChanged(cvar, baseline))
+                restored++;
+            else
+                skipped++;
+        }
+    }
+
+    // 统一按 diff 写入：目标值与当前值等价时跳过 SetString，避免无意义的 replicate 广播与插件反复启停。
+    int orderCount = g_aProfileCvarOrder != null ? g_aProfileCvarOrder.Length : 0;
+    for (int i = 0; i < orderCount; i++)
+    {
+        char cvarName[64];
+        char targetValue[128];
+        g_aProfileCvarOrder.GetString(i, cvarName, sizeof(cvarName));
+
+        bool inLevel = g_mLevelProfiles[clampedLevel].GetString(cvarName, targetValue, sizeof(targetValue));
+        if (tankBhopOverride >= 0 && StrEqual(cvarName, "ai_tank_bhop", false))
+        {
+            IntToString(tankBhopOverride, targetValue, sizeof(targetValue));
+            tankBhopHandled = true;
+            inLevel = true;
+        }
+
+        if (inLevel)
+        {
+            ConVar cvar = FindConVar(cvarName);
+            if (cvar == null)
+            {
+                if (g_cvDebug.BoolValue)
+                    LogMessage("[AnneHappyAI] config cvar not found: %s", cvarName);
+                missing++;
+                continue;
+            }
+
+            CacheControlledCvarBaseline(cvarName);
+            if (SetConVarStringIfChanged(cvar, targetValue))
+                changed++;
+            else
+                skipped++;
+            applied++;
+        }
+        else if (g_mControlledCvarBaselines != null && g_mControlledCvarBaselines.GetString(cvarName, targetValue, sizeof(targetValue)))
+        {
+            ConVar cvar = FindConVar(cvarName);
+            if (cvar == null)
+                continue;
+
+            if (SetConVarStringIfChanged(cvar, targetValue))
+                restored++;
+            else
+                skipped++;
+        }
+    }
+
+    bool overrideWritten = false;
+    if (!tankBhopHandled && ApplyTankBhopOverride(overrideWritten))
+    {
         applied++;
+        if (overrideWritten)
+            changed++;
+        else
+            skipped++;
+    }
 
     EnforceSurvivorLifeCvars();
 
     if (applied <= 0)
     {
-        LogError("[AnneHappyAI] No cvars applied from section \"%s\" in config: %s", levelKey, path);
+        LogError("[AnneHappyAI] No cvars applied from section \"%s\" in config: %s", levelKey, g_sLoadedConfigPath);
         return false;
     }
     else if (g_cvDebug.BoolValue)
-        LogMessage("[AnneHappyAI] controlled=%d restored=%d applied section \"%s\" cvars=%d missing=%d", controlled, restored, levelKey, applied, missing);
+    {
+        int controlled = g_aControlledCvars != null ? g_aControlledCvars.Length : 0;
+        LogMessage("[AnneHappyAI] controlled=%d section=\"%s\" cvars=%d changed=%d restored=%d skipped=%d missing=%d",
+            controlled, levelKey, applied, changed, restored, skipped, missing);
+    }
 
     return true;
 }

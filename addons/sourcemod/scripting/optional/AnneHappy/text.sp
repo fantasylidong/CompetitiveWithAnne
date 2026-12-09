@@ -253,15 +253,9 @@ void PrintInfoToClient(int client)
 	if(!archivedAi)
 	{
 		ConVar tankConsume = FindConVar("ai_TankConsume");
-		ConVar tankSneakTime = FindConVar("ai_TankSneakTime");
 		if(tankConsume != null && GetConVarInt(tankConsume) > 0)
 		{
 			FormatEx(part, sizeof(part), "%t", "Text_TankConsumeOn");
-			AppendChatPart(line3, sizeof(line3), part);
-		}
-		else if(tankSneakTime != null && GetConVarFloat(tankSneakTime) > 0.0)
-		{
-			FormatEx(part, sizeof(part), "%t", "Text_SneakyTankOn");
 			AppendChatPart(line3, sizeof(line3), part);
 		}
 	}
