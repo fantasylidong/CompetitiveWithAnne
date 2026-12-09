@@ -57,7 +57,8 @@ methodmap CDirector
 };
 CDirector TheDirector;
 
-bool isReplaceInProgress, isLeft4Dead2;
+bool isReplaceInProgress, isFrameLoopActive, isLeft4Dead2;
+Handle g_hResetTimer = null;
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
@@ -118,9 +119,31 @@ public void OnConfigsExecuted()
 	TheDirector = CDirector(L4D_GetPointer(POINTER_DIRECTOR));
 }
 
+public void OnMapEnd()
+{
+	isReplaceInProgress = false;
+	isFrameLoopActive = false;
+	// Timer carries TIMER_FLAG_NO_MAPCHANGE.
+	g_hResetTimer = null;
+}
+
 void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
 	isReplaceInProgress = false;
+	delete g_hResetTimer;
+}
+
+void BeginReplaceWindow()
+{
+	isReplaceInProgress = true;
+	delete g_hResetTimer;
+	g_hResetTimer = CreateTimer(0.1, Timer_ResetReplaceStatus, _, TIMER_FLAG_NO_MAPCHANGE);
+
+	if (!isFrameLoopActive)
+	{
+		isFrameLoopActive = true;
+		RequestFrame(Frame_EnsureTankCount);
+	}
 }
 
 MRESReturn DTR_ReplaceTank_Post(DHookReturn hReturn, DHookParam hParams)
@@ -135,8 +158,7 @@ MRESReturn DTR_ReplaceTank_Post(DHookReturn hReturn, DHookParam hParams)
 	if (!newtank || !IsClientInGame(newtank))
 		return MRES_Ignored;
 	
-	isReplaceInProgress = true;
-	CreateTimer(0.1, Timer_ResetReplaceStatus, _, TIMER_FLAG_NO_MAPCHANGE);
+	BeginReplaceWindow();
 	
 	return MRES_Ignored;
 }
@@ -153,23 +175,29 @@ void Event_Player_BotReplace(Event event, const char[] name, bool dontBroadcast)
 	if (GetEntProp(client, Prop_Send, "m_zombieClass") != (isLeft4Dead2 ? 8 : 5))
 		return;
 	
-	isReplaceInProgress = true;
-	CreateTimer(0.1, Timer_ResetReplaceStatus, _, TIMER_FLAG_NO_MAPCHANGE);
+	BeginReplaceWindow();
 }
 
 Action Timer_ResetReplaceStatus(Handle timer)
 {
+	if (g_hResetTimer == timer)
+		g_hResetTimer = null;
 	isReplaceInProgress = false;
 	return Plugin_Stop;
 }
 
-public void OnGameFrame()
+void Frame_EnsureTankCount()
 {
 	if (!isReplaceInProgress)
+	{
+		isFrameLoopActive = false;
 		return;
-	
-	if (TheDirector.m_iTankCount == 0)
+	}
+
+	if (TheDirector != view_as<CDirector>(Address_Null) && TheDirector.m_iTankCount == 0)
 		TheDirector.m_iTankCount++;
+
+	RequestFrame(Frame_EnsureTankCount);
 }
 
 bool tankSpawnCencalled = false;

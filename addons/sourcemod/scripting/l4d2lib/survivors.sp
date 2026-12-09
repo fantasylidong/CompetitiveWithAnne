@@ -16,12 +16,44 @@ void Survivors_AskPluginLoad2()
 
 void Survivors_RebuildArray_Delay()
 {
-	CreateTimer(0.3, BuildArray_Timer);
+	CreateTimer(0.3, BuildArray_Timer, _, TIMER_FLAG_NO_MAPCHANGE);
+}
+
+void Survivors_OnPlayerTeam(Event hEvent)
+{
+	int team = hEvent.GetInt("team");
+	int oldTeam = hEvent.GetInt("oldteam");
+	if (team != 2 && oldTeam != 2) {
+		return;
+	}
+
+	Survivors_RebuildArray_Delay();
+}
+
+void Survivors_OnClientEvent(Event hEvent)
+{
+	int client = GetClientOfUserId(hEvent.GetInt("userid"));
+	if (client <= 0 || !IsClientInGame(client) || GetClientTeam(client) != 2) {
+		return;
+	}
+
+	Survivors_RebuildArray();
+}
+
+void Survivors_OnDisconnect(Event hEvent)
+{
+	int client = GetClientOfUserId(hEvent.GetInt("userid"));
+	if (client > 0 && IsClientInGame(client) && GetClientTeam(client) != 2) {
+		return;
+	}
+
+	Survivors_RebuildArray();
 }
 
 Action BuildArray_Timer(Handle hTimer)
 {
 	Survivors_RebuildArray();
+	return Plugin_Stop;
 }
 
 void Survivors_RebuildArray()

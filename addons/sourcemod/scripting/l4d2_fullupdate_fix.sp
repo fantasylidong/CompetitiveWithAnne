@@ -24,7 +24,11 @@ DynamicHook g_hDHook_CreateNoise;
 
 Handle g_hClearTimer[MAXPLAYERS + 1];
 
+bool g_bHooked[MAXPLAYERS + 1];
+
 int
+	g_iHookIdPre[MAXPLAYERS + 1],
+	g_iHookIdPost[MAXPLAYERS + 1],
 	g_iNoiseLevelOffset,
 	g_iNoiseLatchOffset,
 	g_iPreLatch,
@@ -38,7 +42,7 @@ public Plugin myinfo =
 	name = "[L4D2] Full Update Exploit Fixes",
 	author = "Sir",
 	description = "Stops full updates (demo recording) from revealing silent survivors or clearing smoker clouds.",
-	version = "1.0",
+	version = "1.1",
 	url = "https://github.com/SirPlease/L4D2-Competitive-Rework"
 };
 
@@ -65,18 +69,31 @@ public void OnPluginStart()
 	g_hCvarHoldTime = FindConVar("z_noise_level_hold_time");
 	g_hCvarFadeRate = FindConVar("z_noise_level_fade_rate");
 
+	HookEvent("player_team", Event_PlayerTeam, EventHookMode_Post);
 	AddTempEntHook("EffectDispatch", Hook_EffectDispatch);
 
-	// Late load: we don't know when their last noise was, so count it as made just now.
+	// Late load: hook survivors only; we don't know when their last noise was, so count it as made just now.
 	for (int client = 1; client <= MaxClients; client++) {
+		g_bHooked[client] = false;
+		g_iHookIdPre[client] = INVALID_HOOK_ID;
+		g_iHookIdPost[client] = INVALID_HOOK_ID;
 		if (!IsClientInGame(client)) {
 			continue;
 		}
 
-		OnClientPutInServer(client);
-		if (GetEntDataFloat(client, g_iNoiseLevelOffset) > 0.0) {
-			OnNoiseMade(client);
+		if (GetClientTeam(client) == 2) {
+			HookSurvivorNoise(client);
+			if (GetEntDataFloat(client, g_iNoiseLevelOffset) > 0.0) {
+				OnNoiseMade(client);
+			}
 		}
+	}
+}
+
+public void OnPluginEnd()
+{
+	for (int client = 1; client <= MaxClients; client++) {
+		UnhookSurvivorNoise(client, true);
 	}
 }
 
@@ -86,15 +103,96 @@ public void OnMapStart()
 	g_iSmokeCloud = FindStringIndex(FindStringTable("ParticleEffectNames"), "smoker_smokecloud");
 }
 
+public void OnMapEnd()
+{
+	for (int client = 1; client <= MaxClients; client++) {
+		// Timers use TIMER_FLAG_NO_MAPCHANGE; entities and hooks are destroyed on map change.
+		g_hClearTimer[client] = null;
+		g_bHooked[client] = false;
+		g_iHookIdPre[client] = INVALID_HOOK_ID;
+		g_iHookIdPost[client] = INVALID_HOOK_ID;
+		g_fNoiseTime[client] = 0.0;
+	}
+}
+
 public void OnClientPutInServer(int client)
 {
-	g_hDHook_CreateNoise.HookEntity(Hook_Pre, client, DHook_OnCreateNoise_Pre);
-	g_hDHook_CreateNoise.HookEntity(Hook_Post, client, DHook_OnCreateNoise_Post);
+	g_bHooked[client] = false;
+	g_iHookIdPre[client] = INVALID_HOOK_ID;
+	g_iHookIdPost[client] = INVALID_HOOK_ID;
+	g_fNoiseTime[client] = 0.0;
+
+	if (GetClientTeam(client) == 2) {
+		HookSurvivorNoise(client);
+	}
 }
 
 public void OnClientDisconnect(int client)
 {
-	delete g_hClearTimer[client];
+	UnhookSurvivorNoise(client, true);
+}
+
+void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client)) {
+		return;
+	}
+
+	if (event.GetInt("team") == 2) {
+		HookSurvivorNoise(client);
+		if (GetEntDataFloat(client, g_iNoiseLevelOffset) > 0.0) {
+			OnNoiseMade(client);
+		}
+	} else {
+		UnhookSurvivorNoise(client, true);
+	}
+}
+
+void HookSurvivorNoise(int client)
+{
+	if (g_bHooked[client] || !IsClientInGame(client)) {
+		return;
+	}
+
+	g_iHookIdPre[client] = g_hDHook_CreateNoise.HookEntity(Hook_Pre, client, DHook_OnCreateNoise_Pre);
+	g_iHookIdPost[client] = g_hDHook_CreateNoise.HookEntity(Hook_Post, client, DHook_OnCreateNoise_Post);
+	if (g_iHookIdPre[client] != INVALID_HOOK_ID && g_iHookIdPost[client] != INVALID_HOOK_ID) {
+		g_bHooked[client] = true;
+	} else {
+		if (g_iHookIdPre[client] != INVALID_HOOK_ID) {
+			DynamicHook.RemoveHook(g_iHookIdPre[client]);
+			g_iHookIdPre[client] = INVALID_HOOK_ID;
+		}
+		if (g_iHookIdPost[client] != INVALID_HOOK_ID) {
+			DynamicHook.RemoveHook(g_iHookIdPost[client]);
+			g_iHookIdPost[client] = INVALID_HOOK_ID;
+		}
+	}
+}
+
+void UnhookSurvivorNoise(int client, bool killTimer)
+{
+	if (client <= 0 || client > MaxClients) {
+		return;
+	}
+
+	if (g_iHookIdPre[client] != INVALID_HOOK_ID) {
+		DynamicHook.RemoveHook(g_iHookIdPre[client]);
+		g_iHookIdPre[client] = INVALID_HOOK_ID;
+	}
+	if (g_iHookIdPost[client] != INVALID_HOOK_ID) {
+		DynamicHook.RemoveHook(g_iHookIdPost[client]);
+		g_iHookIdPost[client] = INVALID_HOOK_ID;
+	}
+	g_bHooked[client] = false;
+	g_fNoiseTime[client] = 0.0;
+
+	if (killTimer) {
+		delete g_hClearTimer[client];
+	} else {
+		g_hClearTimer[client] = null;
+	}
 }
 
 MRESReturn DHook_OnCreateNoise_Pre(int client, DHookParam hParams)
@@ -134,14 +232,21 @@ void ScheduleClear(int client)
 	float level = GetEntDataFloat(client, g_iNoiseLevelOffset);
 	float delay = g_fNoiseTime[client] + g_hCvarHoldTime.FloatValue + level / fadeRate + NOISE_GRACE_TIME - GetGameTime();
 
-	g_hClearTimer[client] = CreateTimer(delay > 0.0 ? delay : 0.0, Timer_ClearNoise, client);
+	g_hClearTimer[client] = CreateTimer(delay > 0.0 ? delay : 0.0, Timer_ClearNoise, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 }
 
-Action Timer_ClearNoise(Handle timer, int client)
+Action Timer_ClearNoise(Handle timer, int userid)
 {
-	g_hClearTimer[client] = null;
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || client > MaxClients) {
+		return Plugin_Stop;
+	}
 
-	if (!IsClientInGame(client)) {
+	if (g_hClearTimer[client] == timer) {
+		g_hClearTimer[client] = null;
+	}
+
+	if (!IsClientInGame(client) || GetClientTeam(client) != 2) {
 		return Plugin_Stop;
 	}
 

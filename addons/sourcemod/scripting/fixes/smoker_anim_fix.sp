@@ -2,21 +2,19 @@
 #pragma newdecls required
 
 #include <sourcemod>
-#include <dhooks>
 #include <sdktools>
+#include <left4dhooks>
 
 // ====================================================================================================
 // >> DEFINES & PLUGIN INFO
 // ====================================================================================================
 
-#define GAMEDATA "l4d2_smoker_anim"
-
-public Plugin myinfo = 
+public Plugin myinfo =
 {
     name        = "Smoker Animation Fix (windowed & safe reset, end-on-grab option)",
     author      = "HoongDou, edited by ChatGPT for morzlee",
     description = "Fix AI Smoker tongue animation to match human players (with window, robust resets, and end-on-grab option)",
-    version     = "1.3",
+    version     = "2.0",
     url         = "https://github.com/HoongDou/L4D2-HoongDou-Project"
 };
 
@@ -24,42 +22,37 @@ public Plugin myinfo =
 // >> Globals
 // ====================================================================================================
 
-// Handles
-Handle  hConf         = null;      // Gamedata
-Handle  sdkDoAnim     = null;      // SDKCall: CTerrorPlayer::DoAnimationEvent
-Handle  hSequenceSet  = null;      // Detour:   CTerrorPlayer::SelectWeightedSequence
-
 // ConVars
 ConVar g_cvEnabled;                // 是否启用
 ConVar g_cvHoldWindow;             // 起手强制动画的持续窗口（秒）
 ConVar g_cvSafetyTimer;            // 起手兜底复位时间（秒）
 ConVar g_cvEndOnGrab;              // 抓住瞬间是否立即结束覆盖窗口（更贴近原生）
 
+// Cached ConVar values
+bool  g_bEnabled     = true;
+float g_fHoldWindow  = 0.6;
+float g_fSafetyTimer = 2.0;
+bool  g_bEndOnGrab   = true;
+
 // State Tracking
-static bool  g_bTongueAttacking[MAXPLAYERS + 1] = {false, ...};  // 当前是否处于“吐舌动画强制期”
-static float g_fTongueWindow[MAXPLAYERS + 1]    = {0.0,   ...};  // 强制期截止时间（EngineTime）
-static bool  g_bDidAnimKick[MAXPLAYERS + 1]     = {false, ...};  // 是否已在起手踢过一次 DoAnimationEvent
-
-// Animation cache: key = "<model_path>::<activity_name>" -> sequence id
-StringMap g_hAnimCache = null;
-
-// ====================================================================================================
-// >> SIGNATURES
-// ====================================================================================================
-
-// SelectWeightedSequence
-#define NAME_SelectWeightedSequence "CTerrorPlayer::SelectWeightedSequence"
-#define SIG_SelectWeightedSequence_LINUX "@_ZN13CTerrorPlayer22SelectWeightedSequenceE8Activity"
-#define SIG_SelectWeightedSequence_WINDOWS "\\x55\\x8B\\x2A\\x56\\x57\\x8B\\x2A\\x2A\\x8B\\x2A\\x81\\x2A\\x2A\\x2A\\x2A\\x2A\\x75\\x2A"
-
-// DoAnimationEvent
-#define NAME_DoAnimationEvent "CTerrorPlayer::DoAnimationEvent"
-#define SIG_DoAnimationEvent_LINUX "@_ZN13CTerrorPlayer16DoAnimationEventE17PlayerAnimEvent_ti"
-#define SIG_DoAnimationEvent_WINDOWS "\\x55\\x8B\\x2A\\x56\\x8B\\x2A\\x2A\\x57\\x8B\\x2A\\x83\\x2A\\x2A\\x74\\x2A\\x8B\\x2A\\x2A\\x2A\\x2A\\x2A\\x8B\\x2A"
+bool   g_bTongueAttacking[MAXPLAYERS + 1];  // 当前是否处于“吐舌动画强制期”
+float  g_fTongueWindow[MAXPLAYERS + 1];     // 强制期截止时间（EngineTime）
+bool   g_bAnimHooked[MAXPLAYERS + 1];       // 是否已为该 client 启用 left4dhooks AnimHook
+Handle g_hSafetyTimer[MAXPLAYERS + 1];      // 起手兜底定时器
 
 // ====================================================================================================
 // >> PLUGIN CORE
 // ====================================================================================================
+
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+    if (GetEngineVersion() != Engine_Left4Dead2)
+    {
+        strcopy(error, err_max, "Plugin supports L4D2 only.");
+        return APLRes_SilentFailure;
+    }
+    return APLRes_Success;
+}
 
 public void OnPluginStart()
 {
@@ -75,9 +68,9 @@ public void OnPluginStart()
     HookEvent("bot_player_replace", Event_PlayerSwap);   // 人/机互换
     HookEvent("player_bot_replace", Event_PlayerSwap);
 
-    HookEvent("round_end",       Event_RoundEnd);
-    HookEvent("map_transition",  Event_MapTransition);
-    HookEvent("mission_lost",    Event_MissionLost);
+    HookEvent("round_end",       Event_RoundEnd,      EventHookMode_PostNoCopy);
+    HookEvent("map_transition",  Event_MapTransition, EventHookMode_PostNoCopy);
+    HookEvent("mission_lost",    Event_MissionLost,   EventHookMode_PostNoCopy);
 
     // ConVars
     g_cvEnabled     = CreateConVar("smoker_anim_fix_enabled", "1",
@@ -92,62 +85,86 @@ public void OnPluginStart()
     g_cvEndOnGrab   = CreateConVar("smoker_anim_fix_end_on_grab", "1",
                                    "End the hold window immediately when tongue grabs a target.", FCVAR_NONE, true, 0.0, true, 1.0);
 
-    // Gamedata / SDK / Detour
-    GetGamedata();
-    PrepSDKCall();
-    LoadOffset();
+    g_cvEnabled.AddChangeHook(OnConVarChanged);
+    g_cvHoldWindow.AddChangeHook(OnConVarChanged);
+    g_cvSafetyTimer.AddChangeHook(OnConVarChanged);
+    g_cvEndOnGrab.AddChangeHook(OnConVarChanged);
 
-    // 动画缓存
-    if (g_hAnimCache == null)
-        g_hAnimCache = new StringMap();
-
+    RefreshConVars();
     AutoExecConfig(true, "l4d2_smoker_anim_fix");
+}
+
+public void OnConfigsExecuted()
+{
+    RefreshConVars();
+}
+
+void OnConVarChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+    RefreshConVars();
+    if (!g_bEnabled)
+    {
+        ResetAllSmokers(true);
+    }
+}
+
+void RefreshConVars()
+{
+    g_bEnabled     = g_cvEnabled.BoolValue;
+    g_fHoldWindow  = g_cvHoldWindow.FloatValue;
+    g_fSafetyTimer = g_cvSafetyTimer.FloatValue;
+    g_bEndOnGrab   = g_cvEndOnGrab.BoolValue;
 }
 
 public void OnPluginEnd()
 {
-    if (hSequenceSet != null)
-    {
-        DHookDisableDetour(hSequenceSet, true,  OnSequenceSet_Post);
-    }
+    ResetAllSmokers(true);
 }
 
 public void OnMapStart()
 {
-    // 地图开始清缓存和状态
-    if (g_hAnimCache != null)
-        g_hAnimCache.Clear();
+    ResetAllSmokers(false);
+}
 
+public void OnMapEnd()
+{
+    // Timers carry TIMER_FLAG_NO_MAPCHANGE (only null handles), but explicitly call AnimHookDisable
+    // so left4dhooks decrements its refcount and disables the global SelectWeightedSequence detour.
     for (int i = 1; i <= MaxClients; i++)
-        ResetSmokerFlag(i);
+    {
+        g_bTongueAttacking[i] = false;
+        g_fTongueWindow[i]    = 0.0;
+        g_hSafetyTimer[i]     = null;
+        DisableSmokerAnimHook(i);
+    }
 }
 
 public void OnClientDisconnect(int client)
 {
-    ResetSmokerFlag(client);
+    ResetSmokerState(client, true);
 }
 
 public void OnClientPutInServer(int client)
 {
-    ResetSmokerFlag(client);
+    ResetSmokerState(client, true);
 }
 
 // ====================================================================================================
 // >> EVENT HANDLERS
 // ====================================================================================================
 
-public Action Event_AbilityUse(Event event, const char[] name, bool dontBroadcast)
+void Event_AbilityUse(Event event, const char[] name, bool dontBroadcast)
 {
-    if (!GetConVarBool(g_cvEnabled))
-        return Plugin_Continue;
+    if (!g_bEnabled)
+        return;
 
     int userid = event.GetInt("userid");
     int client = GetClientOfUserId(userid);
 
     if (!IsValidSmoker(client))
-        return Plugin_Continue;
+        return;
 
-    char ability[64];
+    char ability[32];
     event.GetString("ability", ability, sizeof(ability));
     int context = event.GetInt("context");
 
@@ -155,299 +172,209 @@ public Action Event_AbilityUse(Event event, const char[] name, bool dontBroadcas
     if (StrEqual(ability, "ability_tongue") && context == 1)
     {
         g_bTongueAttacking[client] = true;
-        g_fTongueWindow[client]    = GetEngineTime() + g_cvHoldWindow.FloatValue;
-        g_bDidAnimKick[client]     = false;
+        g_fTongueWindow[client]    = GetEngineTime() + g_fHoldWindow;
 
-        // 只在起手踢一次动画
-        if (sdkDoAnim != null && !g_bDidAnimKick[client])
-        {
-            SDKCall(sdkDoAnim, client, 4, 1); // 4 = PLAYERANIMEVENT_ATTACK_PRIMARY
-            g_bDidAnimKick[client] = true;
-        }
+        // 先按需挂载单 client 动画钩子，使下方 DoAnimationEvent 触发的选序列一并受控
+        EnsureSmokerAnimHook(client);
+
+        // 只在起手踢一次动画（与原版 CTerrorPlayer::DoAnimationEvent(client, 4, 1) 语义一致）
+        L4D2Direct_DoAnimationEvent(client, 4, 1);
 
         // 起手兜底（可配）
-        CreateTimer(g_cvSafetyTimer.FloatValue, Timer_ResetTongueFlag, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
+        delete g_hSafetyTimer[client];
+        g_hSafetyTimer[client] = CreateTimer(g_fSafetyTimer, Timer_ResetTongueFlag, userid, TIMER_FLAG_NO_MAPCHANGE);
     }
-
-    return Plugin_Continue;
 }
 
-public Action Event_TongueGrab(Event event, const char[] name, bool dontBroadcast)
+void Event_TongueGrab(Event event, const char[] name, bool dontBroadcast)
 {
-    if (!GetConVarBool(g_cvEnabled))
-        return Plugin_Continue;
+    if (!g_bEnabled)
+        return;
 
     int userid = event.GetInt("userid");
     int client = GetClientOfUserId(userid);
     if (!IsValidSmoker(client))
-        return Plugin_Continue;
+        return;
 
-    if (GetConVarBool(g_cvEndOnGrab))
+    if (g_bEndOnGrab)
     {
-        // 抓住就结束覆盖：马上允许引擎选“拉人/拖拽”等序列
-        ResetSmokerFlag(client);
+        // 抓住就结束覆盖：马上摘钩并允许引擎选“拉人/拖拽”等序列
+        ResetSmokerState(client, true);
     }
     else
     {
         // 维持短窗口（极端条件下的兜底），防止某些边界态视觉抖动
         g_bTongueAttacking[client] = true;
-        if (g_fTongueWindow[client] <= 0.0)
-            g_fTongueWindow[client] = GetEngineTime() + 0.3;
-    }
+        float now = GetEngineTime();
+        if (g_fTongueWindow[client] <= now)
+            g_fTongueWindow[client] = now + 0.3;
 
-    return Plugin_Continue;
+        EnsureSmokerAnimHook(client);
+
+        delete g_hSafetyTimer[client];
+        g_hSafetyTimer[client] = CreateTimer(g_fSafetyTimer, Timer_ResetTongueFlag, userid, TIMER_FLAG_NO_MAPCHANGE);
+    }
 }
 
-public Action Event_TongueRelease(Event event, const char[] name, bool dontBroadcast)
+void Event_TongueRelease(Event event, const char[] name, bool dontBroadcast)
 {
-    if (!GetConVarBool(g_cvEnabled))
-        return Plugin_Continue;
-
-    int userid = event.GetInt("userid");
-    int client = GetClientOfUserId(userid);
-
-    ResetSmokerFlag(client);
-    return Plugin_Continue;
+    int client = GetClientOfUserId(event.GetInt("userid"));
+    ResetSmokerState(client, true);
 }
 
 // 复位相关事件
-public Action Event_PlayerDeath(Event e, const char[] n, bool db)
+void Event_PlayerDeath(Event e, const char[] n, bool db)
 {
-    ResetSmokerFlag(GetClientOfUserId(e.GetInt("userid")));
-    return Plugin_Continue;
+    ResetSmokerState(GetClientOfUserId(e.GetInt("userid")), true);
 }
-public Action Event_PlayerSpawn(Event e, const char[] n, bool db)
+
+void Event_PlayerSpawn(Event e, const char[] n, bool db)
 {
-    ResetSmokerFlag(GetClientOfUserId(e.GetInt("userid")));
-    return Plugin_Continue;
+    ResetSmokerState(GetClientOfUserId(e.GetInt("userid")), true);
 }
-public Action Event_PlayerTeam(Event e, const char[] n, bool db)
+
+void Event_PlayerTeam(Event e, const char[] n, bool db)
 {
-    ResetSmokerFlag(GetClientOfUserId(e.GetInt("userid")));
-    return Plugin_Continue;
+    ResetSmokerState(GetClientOfUserId(e.GetInt("userid")), true);
 }
-public Action Event_PlayerSwap(Event e, const char[] n, bool db)
+
+void Event_PlayerSwap(Event e, const char[] n, bool db)
 {
     // bot_player_replace / player_bot_replace 都清一次
-    ResetSmokerFlag(GetClientOfUserId(e.GetInt("player")));
-    ResetSmokerFlag(GetClientOfUserId(e.GetInt("bot")));
-    return Plugin_Continue;
+    ResetSmokerState(GetClientOfUserId(e.GetInt("player")), true);
+    ResetSmokerState(GetClientOfUserId(e.GetInt("bot")), true);
 }
-public Action Event_RoundEnd(Event e, const char[] n, bool db)
+
+void Event_RoundEnd(Event e, const char[] n, bool db)
 {
-    for (int i = 1; i <= MaxClients; i++) ResetSmokerFlag(i);
-    return Plugin_Continue;
+    ResetAllSmokers(true);
 }
-public Action Event_MapTransition(Event e, const char[] n, bool db)
+
+void Event_MapTransition(Event e, const char[] n, bool db)
 {
-    for (int i = 1; i <= MaxClients; i++) ResetSmokerFlag(i);
-    return Plugin_Continue;
+    ResetAllSmokers(true);
 }
-public Action Event_MissionLost(Event e, const char[] n, bool db)
+
+void Event_MissionLost(Event e, const char[] n, bool db)
 {
-    for (int i = 1; i <= MaxClients; i++) ResetSmokerFlag(i);
-    return Plugin_Continue;
+    ResetAllSmokers(true);
 }
 
 // ====================================================================================================
-// >> TIMERS
+// >> TIMERS & ANIM HOOK CALLBACKS
 // ====================================================================================================
 
-public Action Timer_ResetTongueFlag(Handle timer, int userid)
+Action Timer_ResetTongueFlag(Handle timer, int userid)
 {
     int client = GetClientOfUserId(userid);
-    // 兜底：到时清理强制标志（若仍在窗口内，窗口检查也会结束）
-    if (client > 0 && GetEngineTime() > g_fTongueWindow[client])
-        ResetSmokerFlag(client);
+    if (client <= 0 || client > MaxClients)
+        return Plugin_Stop;
+
+    if (g_hSafetyTimer[client] == timer)
+        g_hSafetyTimer[client] = null;
+
+    // 兜底：到时清理强制标志并摘除钩子
+    if (GetEngineTime() >= g_fTongueWindow[client])
+        ResetSmokerState(client, true);
+
     return Plugin_Stop;
 }
 
-// ====================================================================================================
-// >> DHOOK CALLBACKS
-// ====================================================================================================
-
-public MRESReturn OnSequenceSet_Post(int client, Handle hReturn, Handle hParams)
+Action OnSmokerAnimPre(int client, int &activity)
 {
-    // 若未处于强制期，立即返回（避免对全体生还者和特感每次动作都查 ConVar 与实体属性）
     if (client <= 0 || client > MaxClients || !g_bTongueAttacking[client])
-        return MRES_Ignored;
-
-    if (!g_cvEnabled.BoolValue || !IsValidSmoker(client))
-        return MRES_Ignored;
-
-    float now = GetEngineTime();
-    if (now > g_fTongueWindow[client])
     {
-        // 超时自动清空，避免“长时间吐舌动画”
-        ResetSmokerFlag(client);
-        return MRES_Ignored;
+        if (client > 0 && client <= MaxClients && g_bAnimHooked[client])
+            RequestFrame(Frame_DisableSmokerAnimHook, GetClientUserId(client));
+        return Plugin_Continue;
     }
 
-    int sequence = DHookGetReturn(hReturn);
-
-    // 获取吐舌动画的序列 id（带缓存）
-    int tongueSequence = GetAnimationCached(client, "ACT_TERROR_SMOKER_SENDING_OUT_TONGUE");
-    if (tongueSequence > -1 && sequence != tongueSequence)
+    if (!g_bEnabled || !IsValidSmoker(client) || GetEngineTime() > g_fTongueWindow[client])
     {
-        DHookSetReturn(hReturn, tongueSequence);
-        return MRES_Override;
+        // 超时或状态失效：不直接在 AnimHook 回调内摘钩，交由下一帧安全摘除
+        g_bTongueAttacking[client] = false;
+        g_fTongueWindow[client]    = 0.0;
+        delete g_hSafetyTimer[client];
+        RequestFrame(Frame_DisableSmokerAnimHook, GetClientUserId(client));
+        return Plugin_Continue;
     }
 
-    return MRES_Ignored;
+    if (activity != L4D2_ACT_TERROR_SMOKER_SENDING_OUT_TONGUE)
+    {
+        activity = L4D2_ACT_TERROR_SMOKER_SENDING_OUT_TONGUE;
+        return Plugin_Changed;
+    }
+
+    return Plugin_Continue;
+}
+
+void Frame_DisableSmokerAnimHook(any userid)
+{
+    int client = GetClientOfUserId(userid);
+    if (client <= 0 || client > MaxClients)
+        return;
+
+    // 若下一帧内重新进入吐舌窗口期，则保持挂载
+    if (g_bTongueAttacking[client])
+        return;
+
+    DisableSmokerAnimHook(client);
 }
 
 // ====================================================================================================
 // >> HELPER FUNCTIONS
 // ====================================================================================================
 
-bool IsValidClient(int client)
-{
-    return (client > 0 && client <= MaxClients && IsClientInGame(client));
-}
-
 bool IsValidSmoker(int client)
 {
-    if (!IsValidClient(client) || !IsPlayerAlive(client))
-        return false;
-    if (!IsFakeClient(client))          // 只针对 AI
-        return false;
-    if (GetClientTeam(client) != 3)     // Infected
-        return false;
-    if (GetEntProp(client, Prop_Send, "m_zombieClass") != 1) // 1 = Smoker
-        return false;
-    return true;
+    return client > 0
+        && client <= MaxClients
+        && IsClientInGame(client)
+        && IsPlayerAlive(client)
+        && IsFakeClient(client)
+        && GetClientTeam(client) == 3
+        && GetEntProp(client, Prop_Send, "m_zombieClass") == 1;
 }
 
-void ResetSmokerFlag(int client)
+void EnsureSmokerAnimHook(int client)
+{
+    if (client <= 0 || client > MaxClients || g_bAnimHooked[client])
+        return;
+
+    g_bAnimHooked[client] = AnimHookEnable(client, OnSmokerAnimPre, INVALID_FUNCTION);
+}
+
+void DisableSmokerAnimHook(int client)
+{
+    if (client <= 0 || client > MaxClients || !g_bAnimHooked[client])
+        return;
+
+    g_bAnimHooked[client] = false;
+    AnimHookDisable(client, OnSmokerAnimPre, INVALID_FUNCTION);
+}
+
+void ResetSmokerState(int client, bool unhookAndKillTimer)
 {
     if (client <= 0 || client > MaxClients)
         return;
+
     g_bTongueAttacking[client] = false;
-    g_bDidAnimKick[client]     = false;
     g_fTongueWindow[client]    = 0.0;
-}
 
-/**
- * 获取动画序列（带缓存）：key = "<model>::<activity>"
- */
-int GetAnimationCached(int entity, const char[] activity)
-{
-    if (!IsValidEntity(entity))
-        return -1;
-
-    char model[PLATFORM_MAX_PATH];
-    GetEntPropString(entity, Prop_Data, "m_ModelName", model, sizeof(model));
-
-    char key[PLATFORM_MAX_PATH + 96];
-    Format(key, sizeof(key), "%s::%s", model, activity);
-
-    int seq = -1;
-    if (g_hAnimCache != null && g_hAnimCache.GetValue(key, seq))
-        return seq;
-
-    // 未命中缓存：创建临时 prop_dynamic 读取序列
-    int tempEnt = CreateEntityByName("prop_dynamic");
-    if (tempEnt == -1 || !IsValidEntity(tempEnt))
-        return -1;
-
-    SetEntityModel(tempEnt, model);
-    DispatchSpawn(tempEnt);
-
-    SetVariantString(activity);
-    AcceptEntityInput(tempEnt, "SetAnimation");
-    seq = GetEntProp(tempEnt, Prop_Send, "m_nSequence");
-
-    RemoveEntity(tempEnt);
-
-    if (g_hAnimCache != null && seq > -1)
-        g_hAnimCache.SetValue(key, seq, true);
-
-    return seq;
-}
-
-// ====================================================================================================
-// >> SETUP & INITIALIZATION
-// ====================================================================================================
-
-void PrepSDKCall()
-{
-    if (hConf == null)
-        SetFailState("Error: Gamedata not loaded!");
-
-    StartPrepSDKCall(SDKCall_Player);
-    if (!PrepSDKCall_SetFromConf(hConf, SDKConf_Signature, NAME_DoAnimationEvent))
-        SetFailState("Can't find %s signature in gamedata", NAME_DoAnimationEvent);
-
-    // CTerrorPlayer::DoAnimationEvent(PlayerAnimEvent_t, int)
-    PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain); // PlayerAnimEvent_t
-    PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain); // int
-    sdkDoAnim = EndPrepSDKCall();
-
-    if (sdkDoAnim == null)
-        SetFailState("Can't initialize %s SDKCall", NAME_DoAnimationEvent);
-}
-
-void LoadOffset()
-{
-    if (hConf == null)
-        SetFailState("Error: Gamedata not found");
-
-    hSequenceSet = DHookCreateDetour(Address_Null, CallConv_THISCALL, ReturnType_Int, ThisPointer_CBaseEntity);
-    DHookSetFromConf(hSequenceSet, hConf, SDKConf_Signature, NAME_SelectWeightedSequence);
-    DHookAddParam(hSequenceSet, HookParamType_Int); // Activity
-    DHookEnableDetour(hSequenceSet, true,  OnSequenceSet_Post);
-}
-
-void GetGamedata()
-{
-    char filePath[PLATFORM_MAX_PATH];
-    BuildPath(Path_SM, filePath, sizeof(filePath), "gamedata/%s.txt", GAMEDATA);
-
-    if (FileExists(filePath))
+    if (unhookAndKillTimer)
     {
-        hConf = LoadGameConfigFile(GAMEDATA);
-        if (hConf == null)
-            SetFailState("[SM] Failed to load gamedata file!");
-        return;
+        delete g_hSafetyTimer[client];
+        DisableSmokerAnimHook(client);
     }
+    else
+    {
+        g_hSafetyTimer[client] = null;
+        g_bAnimHooked[client]  = false;
+    }
+}
 
-    PrintToServer("[SM] %s gamedata file not found. Generating...", "Smoker Animation Fix");
-
-    Handle fileHandle = OpenFile(filePath, "a+");
-    if (fileHandle == null)
-        SetFailState("[SM] Couldn't generate gamedata file!");
-
-    WriteFileLine(fileHandle, "\"Games\"");
-    WriteFileLine(fileHandle, "{");
-    WriteFileLine(fileHandle, "    \"left4dead2\"");
-    WriteFileLine(fileHandle, "    {");
-    WriteFileLine(fileHandle, "        \"Signatures\"");
-    WriteFileLine(fileHandle, "        {");
-    // SelectWeightedSequence
-    WriteFileLine(fileHandle, "            \"%s\"", NAME_SelectWeightedSequence);
-    WriteFileLine(fileHandle, "            {");
-    WriteFileLine(fileHandle, "                \"library\"    \"server\"");
-    WriteFileLine(fileHandle, "                \"linux\"      \"%s\"", SIG_SelectWeightedSequence_LINUX);
-    WriteFileLine(fileHandle, "                \"windows\"    \"%s\"", SIG_SelectWeightedSequence_WINDOWS);
-    WriteFileLine(fileHandle, "                \"mac\"        \"%s\"", SIG_SelectWeightedSequence_LINUX);
-    WriteFileLine(fileHandle, "            }");
-    // DoAnimationEvent
-    WriteFileLine(fileHandle, "            \"%s\"", NAME_DoAnimationEvent);
-    WriteFileLine(fileHandle, "            {");
-    WriteFileLine(fileHandle, "                \"library\"    \"server\"");
-    WriteFileLine(fileHandle, "                \"linux\"      \"%s\"", SIG_DoAnimationEvent_LINUX);
-    WriteFileLine(fileHandle, "                \"windows\"    \"%s\"", SIG_DoAnimationEvent_WINDOWS);
-    WriteFileLine(fileHandle, "                \"mac\"        \"%s\"", SIG_DoAnimationEvent_LINUX);
-    WriteFileLine(fileHandle, "            }");
-    WriteFileLine(fileHandle, "        }");
-    WriteFileLine(fileHandle, "    }");
-    WriteFileLine(fileHandle, "}");
-
-    CloseHandle(fileHandle);
-
-    hConf = LoadGameConfigFile(GAMEDATA);
-    if (hConf == null)
-        SetFailState("[SM] Failed to load auto-generated gamedata file!");
-
-    PrintToServer("[SM] %s successfully generated gamedata file!", "Smoker Animation Fix");
+void ResetAllSmokers(bool unhookAndKillTimer)
+{
+    for (int i = 1; i <= MaxClients; i++)
+        ResetSmokerState(i, unhookAndKillTimer);
 }

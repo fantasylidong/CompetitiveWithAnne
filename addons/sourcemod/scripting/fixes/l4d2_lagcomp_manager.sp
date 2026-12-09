@@ -39,6 +39,12 @@ Handle
 GlobalForward
 	g_fwdWantsLagCompensationOnEntity = null;
 
+DynamicDetour
+	g_hDetourWantsLagComp = null;
+
+bool
+	g_bWantsLagCompDetourEnabled = false;
+
 public Plugin myinfo =
 {
 	name = "L4D2 Lag Compensation Manager",
@@ -162,13 +168,9 @@ public void OnPluginStart()
 	if (g_iCUserCmdSize == -1)
 		SetFailState("Missing offset \"sizeof(CUserCmd)\"");
 	
-	DynamicDetour hDetour = DynamicDetour.FromConf(hGameConf, "CTerrorPlayer::WantsLagCompensationOnEntity");
-	if (!hDetour)
+	g_hDetourWantsLagComp = DynamicDetour.FromConf(hGameConf, "CTerrorPlayer::WantsLagCompensationOnEntity");
+	if (!g_hDetourWantsLagComp)
 		SetFailState("Missing detour setup \"CTerrorPlayer::WantsLagCompensationOnEntity\"");
-	if (!hDetour.Enable(Hook_Post, DTR__CTerrorPlayer__WantsLagCompensationOnEntity_Post))
-		SetFailState("Failed to detour \"CTerrorPlayer::WantsLagCompensationOnEntity\"");
-	
-	delete hDetour;
 	
 	delete hGameConf;
 	
@@ -178,11 +180,87 @@ public void OnPluginStart()
 
 	g_hSvUnlag = FindConVar("sv_unlag");
 	g_hSvUnlag.AddChangeHook(SvUnLag_Changed);
+
+	SyncWantsLagCompDetour();
+	CreateTimer(1.0, Timer_SyncWantsLagCompDetour, _, TIMER_REPEAT);
+}
+
+public void OnPluginEnd()
+{
+	if (g_bWantsLagCompDetourEnabled && g_hDetourWantsLagComp != null)
+	{
+		g_hDetourWantsLagComp.Disable(Hook_Post, DTR__CTerrorPlayer__WantsLagCompensationOnEntity_Post);
+		g_bWantsLagCompDetourEnabled = false;
+	}
+}
+
+public void OnAllPluginsLoaded()
+{
+	SyncWantsLagCompDetour();
+}
+
+public void OnMapStart()
+{
+	SyncWantsLagCompDetour();
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+	SyncWantsLagCompDetour();
+}
+
+public void OnLibraryRemoved(const char[] name)
+{
+	SyncWantsLagCompDetour();
 }
 
 public void OnConfigsExecuted()
 {
 	CheckCvar();
+	SyncWantsLagCompDetour();
+}
+
+// Subscribers without a registered library (e.g. pill_passer) do not trigger OnLibraryAdded,
+// and SourceMod has no plugin-loaded forward. Poll the O(1) FunctionCount once per second so
+// a mid-map load/unload of a subscriber takes effect without waiting for the next map.
+public void OnNotifyPluginUnloaded(Handle plugin)
+{
+	RequestFrame(Frame_SyncWantsLagCompDetour);
+}
+
+void Frame_SyncWantsLagCompDetour()
+{
+	SyncWantsLagCompDetour();
+}
+
+Action Timer_SyncWantsLagCompDetour(Handle timer)
+{
+	SyncWantsLagCompDetour();
+	return Plugin_Continue;
+}
+
+void SyncWantsLagCompDetour()
+{
+	if (g_hDetourWantsLagComp == null || g_fwdWantsLagCompensationOnEntity == null)
+		return;
+
+	bool shouldEnable = g_fwdWantsLagCompensationOnEntity.FunctionCount > 0;
+	if (shouldEnable && !g_bWantsLagCompDetourEnabled)
+	{
+		if (g_hDetourWantsLagComp.Enable(Hook_Post, DTR__CTerrorPlayer__WantsLagCompensationOnEntity_Post))
+		{
+			g_bWantsLagCompDetourEnabled = true;
+		}
+		else
+		{
+			LogError("Failed to enable detour \"CTerrorPlayer::WantsLagCompensationOnEntity\"");
+		}
+	}
+	else if (!shouldEnable && g_bWantsLagCompDetourEnabled)
+	{
+		g_hDetourWantsLagComp.Disable(Hook_Post, DTR__CTerrorPlayer__WantsLagCompensationOnEntity_Post);
+		g_bWantsLagCompDetourEnabled = false;
+	}
 }
 
 void SvUnLag_Changed(ConVar hConVar, const char[] sOldValue, const char[] sNewValue)
