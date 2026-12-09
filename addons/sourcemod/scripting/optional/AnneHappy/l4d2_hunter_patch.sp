@@ -6,7 +6,7 @@
 #include <sourcemod>
 #include <sourcescramble> // https://github.com/nosoop/SMExt-SourceScramble
 
-#define MAX_PATCH	4
+#define MAX_PATCH	3
 #define ALWAYS		1
 #define NEVER		2
 
@@ -18,7 +18,6 @@ static const char g_sPatchNames[MAX_PATCH][] =
 	"convert_leap",
 	"crouch_pounce",
 	"bonus_damage",
-	"pounce_interrupt",
 };
 
 public Plugin myinfo =
@@ -39,12 +38,28 @@ public void OnPluginStart()
 	g_cvPatchs[0] = CreateConVar("l4d2_hunter_patch_convert_leap", "0", "Whether convert leap to pounce.\n0=game default, 1=always, 2=never.", FCVAR_NONE);
 	g_cvPatchs[1] = CreateConVar("l4d2_hunter_patch_crouch_pounce", "0", "While on the ground, Whether need press crouch button to pounce.\n0=game default, 1=always, 2=never.", FCVAR_NONE);
 	g_cvPatchs[2] = CreateConVar("l4d2_hunter_patch_bonus_damage", "0", "Whether enable bonus pounce damage.\n0=game default, 1=always, 2=never.", FCVAR_NONE);
-	g_cvPatchs[3] = CreateConVar("l4d2_hunter_patch_pounce_interrupt", "0", "Whether enable pounce interrupt.\n0=game default, 1=always, 2=never.", FCVAR_NONE);
 
 	AutoExecConfig(true, "l4d2_hunter_patch");
 
 	RegAdminCmd("sm_hunter_patch_print_cvars", Cmd_PrintCvars, ADMFLAG_ROOT);
 	HookEvent("lunge_pounce", Event_LungePounce);
+}
+
+public void OnPluginEnd()
+{
+	for (int i = 0; i < MAX_PATCH; i++)
+	{
+		if (g_mPatchs[i][ALWAYS] != null)
+		{
+			g_mPatchs[i][ALWAYS].Disable();
+			delete g_mPatchs[i][ALWAYS];
+		}
+		if (g_mPatchs[i][NEVER] != null)
+		{
+			g_mPatchs[i][NEVER].Disable();
+			delete g_mPatchs[i][NEVER];
+		}
+	}
 }
 
 public void OnConfigsExecuted()
@@ -92,7 +107,6 @@ Action Cmd_PrintCvars(int client, int args)
 	ReplyToCommand(client, "l4d2_hunter_patch_convert_leap = %i", g_cvPatchs[0].IntValue);
 	ReplyToCommand(client, "l4d2_hunter_patch_crouch_pounce = %i", g_cvPatchs[1].IntValue);
 	ReplyToCommand(client, "l4d2_hunter_patch_bonus_damage = %i", g_cvPatchs[2].IntValue);
-	ReplyToCommand(client, "l4d2_hunter_patch_pounce_interrupt = %i", g_cvPatchs[3].IntValue);
 
 	return Plugin_Handled;
 }

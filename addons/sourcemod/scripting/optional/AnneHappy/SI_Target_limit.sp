@@ -25,7 +25,7 @@ char sLogFile[PLATFORM_MAX_PATH] = "addons/sourcemod/logs/SITargetLimit.txt";
 #include <l4d_target_override>
 
 
-#define PLUGIN_VERSION "2.0"
+#define PLUGIN_VERSION "2.1"
 
 ConVar	
 	g_hPluginEnable,
@@ -139,7 +139,8 @@ public void  OnPluginStart()
 	g_hRushmanScope = CreateConVar("SI_target_rushman_scope", "1", "infected_control 检测到跑男时放开上限的范围：0=全体生还者抬到特感总上限（旧行为），1=仅跑男本人放开，其余生还者保持正常上限。", 0, true, 0.0, true, 1.0);
 	BuildPath(Path_SM, g_sLogPath, sizeof(g_sLogPath), "logs/SI_Target_limit.log");
 	
-	// 可动生还者数量会变化的事件：死亡/倒地/救起/救援柜/电击/换队/生还者出生
+	// 可动生还者数量会变化的事件：回合重置/死亡/倒地/救起/救援柜/电击/换队/生还者出生
+	HookEvent("round_start", evt_RoundStart, EventHookMode_PostNoCopy);
 	HookEvent("player_death", evt_SurvivorStateChanged);
 	HookEvent("revive_success", evt_SurvivorStateChanged);
 	HookEvent("player_incapacitated", evt_SurvivorStateChanged);
@@ -187,6 +188,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("IsClientReachLimit", Native_IsClientReachLimit);
 	CreateNative("GetClientTargetLimit", Native_GetClientTargetLimit);
 	CreateNative("IsClassTargetLimited", Native_IsClassTargetLimited);
+	CreateNative("IsTargetCapBlocked", Native_IsTargetCapBlocked);
 	
 	return APLRes_Success;
 }
@@ -377,6 +379,27 @@ public int Native_IsClassTargetLimited(Handle plugin, int numParams)
 	return CheckSIOption(zombieClass) != 0 ? 1 : 0;
 }
 
+//单次原生查询：判断 attacker 切换到 victim 是否会被共享/按人控制类目标上限拦截
+public int Native_IsTargetCapBlocked(Handle plugin, int numParams)
+{
+	int attacker = GetNativeCell(1);
+	int victim = GetNativeCell(2);
+	if (attacker < 1 || attacker > MaxClients || !IsClientInGame(attacker))
+		return 0;
+	if (victim < 1 || victim > MaxClients || !IsClientInGame(victim))
+		return 0;
+	if (!LimitActive())
+		return 0;
+	if (GetClientTeam(attacker) != 3 || !IsPlayerAlive(attacker))
+		return 0;
+	int zc = GetEntProp(attacker, Prop_Send, "m_zombieClass");
+	if (!CheckSIOption(zc))
+		return 0;
+	if (TargetOverrideVictimAvailable() && AnneTarget_GetVictim(attacker) == victim)
+		return 0;
+	return IsReachLimit(victim) ? 1 : 0;
+}
+
 public Action Cmd_TargetLimitStatus(int client, int args)
 {
 	ReplyToCommand(client, "[SI_Target_limit] enable=%d active=%d budget=%d mobile=%d base=%d pushed=%d rushman=%d scope=%d leader=%d",
@@ -502,9 +525,26 @@ void PushTargetedCap(int client, int cap)
 public void OnClientDisconnect(int client)
 {
 	if (client == g_iFlowLeader)
+	{
+		PushTargetedCap(client, 0);
 		g_iFlowLeader = -1;
+	}
 	if (client == g_iRushMan)
+	{
+		PushTargetedCap(client, 0);
 		SetRushMan(-1, "rushman disconnected");
+	}
+}
+
+public void evt_RoundStart(Event event, const char[] name, bool dontBroadcast)
+{
+	int oldLeader = g_iFlowLeader;
+	int oldRushMan = g_iRushMan;
+	g_iFlowLeader = -1;
+	g_iRushMan = -1;
+	PushTargetedCap(oldLeader, 0);
+	PushTargetedCap(oldRushMan, 0);
+	RefreshTargetLimits("round start");
 }
 
 // 事件 event
@@ -584,7 +624,14 @@ void ConVarChanged_Cvars(ConVar convar, const char[] oldValue, const char[] newV
 
 public void OnMapEnd()
 {
-	SetRushMan(-1, "map end");
+	int oldLeader = g_iFlowLeader;
+	int oldRushMan = g_iRushMan;
+	g_iFlowLeader = -1;
+	g_iRushMan = -1;
+	PushTargetedCap(oldLeader, 0);
+	PushTargetedCap(oldRushMan, 0);
+	// Drop the rushman-raised shared cap back to base before the next map's round_start.
+	RefreshTargetLimits("map end");
 }
 
 public void OnMapStart()

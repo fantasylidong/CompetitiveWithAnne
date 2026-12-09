@@ -21,6 +21,17 @@ static void TeleportMonitor_ResetAllInvisibleTime()
         TeleportMonitor_ResetInvisibleTime(client);
 }
 
+void TeleportMonitor_CancelPendingReuse()
+{
+    TeleportMonitor_ResetAllInvisibleTime();
+    TeleportReuseQueue_Clear();
+    for (int client = 1; client <= MaxClients; client++)
+    {
+        gST.teleReuseQueued[client] = false;
+        gST.teleReuseQueuedAt[client] = 0.0;
+    }
+}
+
 static void TeleportMonitor_PauseAllInvisibleTime()
 {
     for (int client = 1; client <= MaxClients; client++)
@@ -46,7 +57,7 @@ Action Timer_TeleportTick(Handle timer)
     g_fTeleportHeartbeat = GetGameTime();
     if (!gST.bLate || !gCV.bTeleport)
     {
-        TeleportMonitor_ResetAllInvisibleTime();
+        TeleportMonitor_CancelPendingReuse();
         gST.hTeleport = INVALID_HANDLE;
         return Plugin_Stop;
     }
@@ -68,15 +79,76 @@ Action Timer_TeleportTick(Handle timer)
 
     float now = GetGameTime();
     Visibility_EnsureCurrentEyeSnapshot();
+    bool antiBaitFastTpActive = AntiBait_IsFastTeleportActive();
+    bool highestSurPctReady = false;
+    int highestSurPct = -1;
 
     for (int c = 1; c <= MaxClients; c++)
     {
         if (!IsInfectedBot(c) || !IsPlayerAlive(c)
-            || IsGhost(c) || IsClientInKickQueue(c)
-            || GetInfectedClass(c) == ZC_TANK)
+            || IsGhost(c) || IsClientInKickQueue(c))
+        {
+            if (gST.teleReuseQueued[c])
+                TeleportReuse_CancelClient(c, "dead_or_invalid_tick");
+            TeleportMonitor_ResetInvisibleTime(c);
+            continue;
+        }
+
+        int zc = GetInfectedClass(c);
+        if (zc == ZC_TANK)
         {
             TeleportMonitor_ResetInvisibleTime(c);
             continue;
+        }
+
+        // 已在原地复用队列中等待找点的特感：防止重复入队/重复踢出，并监督失格取消与等待超时回退。
+        if (gST.teleReuseQueued[c])
+        {
+            if (!TeleportReuseQueue_HasClient(c))
+            {
+                gST.teleReuseQueued[c] = false;
+                gST.teleReuseQueuedAt[c] = 0.0;
+            }
+            else if (!gCV.bTeleportReuseEntity)
+            {
+                TeleportReuse_CancelClient(c, "cvar_disabled_tick");
+            }
+            else
+            {
+                float reuseOrigin[3];
+                GetClientAbsOrigin(c, reuseOrigin);
+                if (!highestSurPctReady)
+                {
+                    highestSurPct = GetHighestSurvivorFlowPercentSafe();
+                    highestSurPctReady = true;
+                }
+
+                bool reuseEligible = CanReuseEntityForTeleport(c, zc, now);
+                TeleportEligibility reuseElig = EvaluateTeleportEligibility(
+                    c, reuseOrigin, now, highestSurPct, false);
+                if (!reuseEligible || reuseElig != TeleportEligible_Allow)
+                {
+                    TeleportReuse_CancelClient(c, "lost_eligibility_tick");
+                    // 仍满足传送条件、只是失去“原地复用”资格（掉血/着火/冷却等）时保留累计隐身时间，
+                    // 下一次巡检直接走 Kick 重刷；真正交战/需暂停时才清零或暂停。
+                    if (reuseElig == TeleportEligible_Pause || reuseElig == TeleportEligible_Allow)
+                        TeleportMonitor_PauseInvisibleTime(c);
+                    else
+                        TeleportMonitor_ResetInvisibleTime(c);
+                    continue;
+                }
+
+                if (gST.teleReuseQueuedAt[c] > 0.0
+                    && (now - gST.teleReuseQueuedAt[c]) >= TELEPORT_REUSE_WAIT_TIMEOUT)
+                {
+                    float invisSecs = gST.teleInvisibleSeconds[c];
+                    TeleportReuse_CancelClient(c, "wait_timeout_tick");
+                    Teleport_ExecuteKickFallback(c, zc, invisSecs, now, false, "reuse-timeout");
+                    continue;
+                }
+
+                continue;
+            }
         }
 
         if (TeleportState_IsInSpawnGrace(c, now))
@@ -98,25 +170,22 @@ Action Timer_TeleportTick(Handle timer)
             continue;
         }
 
-        // 近距离交战或已跑到队伍前方不属于“落后且不可见”；
-        // 这些状态会结束本次连续隐身时段。
-        if (GetClosestSurvivorDistance(c) < gCV.fSpawnMin
-            || IsPosAheadOfHighest(origin))
+        if (!highestSurPctReady)
+        {
+            highestSurPct = GetHighestSurvivorFlowPercentSafe();
+            highestSurPctReady = true;
+        }
+
+        // 单次巡检合并距离、最高进度与控人/Spitter 保护判定，避免与
+        // CanBeTeleport / AntiBait_ShouldFastTeleport 重复计算。
+        TeleportEligibility eligibility = EvaluateTeleportEligibility(
+            c, origin, now, highestSurPct, false);
+        if (eligibility == TeleportEligible_Reset)
         {
             TeleportMonitor_ResetInvisibleTime(c);
             continue;
         }
-
-        // 控人和 Spitter 技能保护期只暂停监督，不丢弃之前已经
-        // 累计的合格隐身时间。
-        if (IsPinningSomeone(c)
-            || (IsSpitter(c) && (now - gST.spitterSpitTime[c]) < SPIT_INTERVAL))
-        {
-            TeleportMonitor_PauseInvisibleTime(c);
-            continue;
-        }
-
-        if (!CanBeTeleport(c))
+        if (eligibility == TeleportEligible_Pause)
         {
             TeleportMonitor_PauseInvisibleTime(c);
             continue;
@@ -124,7 +193,6 @@ Action Timer_TeleportTick(Handle timer)
 
         float invisibleSecs = TeleportMonitor_AccumulateInvisibleTime(c, now);
 
-        int zc = GetInfectedClass(c);
         if (zc == view_as<int>(SI_Smoker))
         {
             if (!IsSmokerReadyToAttack(c))
@@ -137,10 +205,12 @@ Action Timer_TeleportTick(Handle timer)
         }
 
         float needSecs = float(gCV.iTeleportCheckTime);
-        bool runnerFastPath = (gST.bPickRushMan && TeleportQueue_Length() == 0);
+        bool runnerFastPath = (gST.bPickRushMan
+            && TeleportQueue_Length() == 0
+            && TeleportReuseQueue_Length() == 0);
         if (runnerFastPath && gCV.fTeleportRunnerFast > 0.0 && gCV.fTeleportRunnerFast < needSecs)
             needSecs = gCV.fTeleportRunnerFast;
-        if (AntiBait_ShouldFastTeleport(c) && gCV.fAntiBaitFastTeleport < needSecs)
+        if (antiBaitFastTpActive && gCV.fAntiBaitFastTeleport < needSecs)
             needSecs = gCV.fAntiBaitFastTeleport;
         if (needSecs < MIN_TELEPORT_SECONDS) needSecs = MIN_TELEPORT_SECONDS;
 
@@ -148,22 +218,28 @@ Action Timer_TeleportTick(Handle timer)
         {
             if (zc >= 1 && zc <= SI_COUNT)
             {
-                TeleportQueue_Push(zc);
+                int userid = GetClientUserId(c);
+                if (gCV.bTeleportReuseEntity && userid > 0
+                    && CanReuseEntityForTeleport(c, zc, now))
+                {
+                    TeleportReuseQueue_Push(userid, zc, now);
+                    gST.teleReuseQueued[c] = true;
+                    gST.teleReuseQueuedAt[c] = now;
 
-                if (gST.siAlive[zc - 1] > 0) gST.siAlive[zc - 1]--; else gST.siAlive[zc - 1] = 0;
-                if (gST.totalSI > 0) gST.totalSI--; else gST.totalSI = 0;
-                InvalidateBucketShareCache();
-
-                float born = g_LastSpawnTime[c];
-                float age = born > 0.0 ? now - born : -1.0;
-                LogMsg("[TP] %N class=%s invisible for %.2f sec age=%.2f grace=%.2f%s -> teleport respawn",
-                       c, g_sInfectedClassNames[zc], invisibleSecs,
-                       age, gCV.fTeleportSpawnGrace,
-                       runnerFastPath ? " (runner-fast)" : "");
-
-                KickClient(c, "Teleport SI");
-                TeleportState_ClearClient(c);
-                RecalcSiCapFromAlive(false);
+                    float born = g_LastSpawnTime[c];
+                    float age = born > 0.0 ? now - born : -1.0;
+                    LogMsg("[TP REUSE] enqueue %N userid=%d class=%s invisible=%.2f age=%.2f grace=%.2f%s (queue=%d totalSI=%d)",
+                           c, userid, g_sInfectedClassNames[zc], invisibleSecs,
+                           age, gCV.fTeleportSpawnGrace,
+                           runnerFastPath ? " (runner-fast)" : "",
+                           TeleportReuseQueue_Length(), gST.totalSI);
+                }
+                else
+                {
+                    Teleport_ExecuteKickFallback(
+                        c, zc, invisibleSecs, now, runnerFastPath,
+                        gCV.bTeleportReuseEntity ? "reuse-ineligible" : "reuse-disabled");
+                }
             }
         }
     }

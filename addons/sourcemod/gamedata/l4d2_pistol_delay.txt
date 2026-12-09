@@ -2,8 +2,55 @@
 {
 	"left4dead2"
 	{
+		"MemPatches"
+		{
+			// Verified against live Linux server_srv.so:
+			// _ZNK7CPistol13GetRateOfFireEv @ 0x00544f00 (109 bytes)
+			// +0x46 (0x00544f46):
+			//   f3 0f 10 05 ec 58 c3 00  movss  0xc358ec, %xmm0  ; 0.075f (9a 99 99 3d), sole ref in .text
+			//   f3 0f 11 45 f4           movss  %xmm0, -0xc(%ebp)
+			// SourceScramble preserves all 8 bytes during Enable() so original bytes are saved for
+			// automatic restoration in Disable(); plugin then writes MemoryBlock(4) address at +4.
+			"CPistol::GetRateOfFire::DualiesDelay"
+			{
+				"signature"		"CPistol::GetRateOfFire"
+				"linux"
+				{
+					"offset"	"46h"
+					"verify"	"\xF3\x0F\x10\x05\x2A\x2A\x2A\x2A\xF3\x0F\x11\x45\xF4"
+					"preserve"	"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF"
+					"patch"		"\x90\x90\x90\x90\x90\x90\x90\x90"
+				}
+			}
+		}
+
+		"Functions"
+		{
+			"CPistol::GetRateOfFire"
+			{
+				"signature"		"CPistol::GetRateOfFire"
+				"callconv"		"thiscall"
+				"return"		"float"
+				"this"			"entity"
+			}
+		}
+
+		"Signatures"
+		{
+			"CPistol::GetRateOfFire"
+			{
+				"library"		"server"
+				"linux"			"@_ZNK7CPistol13GetRateOfFireEv"
+			}
+		}
+
 		"Offsets"
 		{
+			"CPistol::GetRateOfFire::DualiesDelayOpcodeSize"
+			{
+				"linux"		"4"
+			}
+
 			"CTerrorGun::GetRateOfFire"
 			{
 				"linux"		"454"

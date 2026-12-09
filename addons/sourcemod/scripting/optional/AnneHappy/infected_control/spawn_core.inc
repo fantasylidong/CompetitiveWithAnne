@@ -378,7 +378,8 @@ static bool SpawnCore_EvaluateNavCandidate(int zc,
                                    candidateBucket, scoringCenterBucket, rawBadFlow,
                                    candidateBucketKnown,
                                    refEyeZ, targetFootZ, areaIdx,
-                                   tacticalQuality, kernelProximity, candDbg))
+                                   tacticalQuality, kernelProximity, candDbg,
+                                   true, landingPos))
     {
         stats.flow++;
         SpawnPerf_RecordFilterByFlow();
@@ -524,8 +525,55 @@ static void SpawnSearch_ResetCursor(SpawnSearchCursor cursor)
     cursor.stats.Reset();
 }
 
+static int g_iFrameSharedCacheTick = -1;
+static bool g_bFrameSharedCacheValid = false;
+static float g_fFrameSharedMapMaxFlow = 0.0;
+static bool g_bFrameSharedFinaleArea = false;
+static float g_fFrameSharedAllMaxZ = -1.0e9;
+static int g_iFrameSharedFallbackBucket = -1;
+static int g_iFrameSharedCandidateBudget = 0;
+static bool g_bFrameSharedFirstFit = false;
+static float g_fFrameSharedMinScore = 0.0;
+static float g_fFrameSharedFirstFitScore = 0.0;
+
+static int g_iFrameTargetCacheTick = -1;
+static int g_iFrameTargetCacheClient = -1;
+static bool g_bFrameTargetCacheValid = false;
+static SpawnFrameContext g_CachedSpawnFrame;
+
+void SpawnSearch_InvalidateFrameCache()
+{
+    g_iFrameSharedCacheTick = -1;
+    g_bFrameSharedCacheValid = false;
+    g_iFrameTargetCacheTick = -1;
+    g_iFrameTargetCacheClient = -1;
+    g_bFrameTargetCacheValid = false;
+}
+
+static void SpawnFrame_Copy(SpawnFrameContext dest, const SpawnFrameContext src)
+{
+    dest.mapMaxFlowDist = src.mapMaxFlowDist;
+    dest.finaleArea = src.finaleArea;
+    SpawnCore_CopyPos(dest.center, src.center);
+    dest.allMaxZ = src.allMaxZ;
+    dest.centerBucket = src.centerBucket;
+    dest.positionCheckBucket = src.positionCheckBucket;
+    SpawnCore_CopyPos(dest.targetPoint, src.targetPoint);
+    dest.refEyeZ = src.refEyeZ;
+    dest.targetFootZ = src.targetFootZ;
+    dest.navStart = src.navStart;
+    dest.navStartClient = src.navStartClient;
+    dest.navStartId = src.navStartId;
+    dest.visibilityRayMode = src.visibilityRayMode;
+    dest.candidateBudget = src.candidateBudget;
+    dest.firstFit = src.firstFit;
+    dest.minScore = src.minScore;
+    dest.firstFitScore = src.firstFitScore;
+}
+
 void SpawnSearch_Reset()
 {
+    SpawnSearch_InvalidateFrameCache();
     for (int i = 0; i < SI_COUNT; i++)
     {
         SpawnSearch_ResetCursor(g_NormalSpawnSearchCursors[i]);
@@ -576,35 +624,87 @@ static bool SpawnSearch_BuildFrameContext(
     int targetSurvivor, SpawnFrameContext frame)
 {
     float buildStart = GetEngineTime();
+    int tick = GetGameTickCount();
+
+    if (g_iFrameTargetCacheTick == tick
+        && g_iFrameTargetCacheClient == targetSurvivor
+        && g_AllNavAreasCache != null && g_NavAreasCacheCount > 0
+        && Visibility_HasCurrentEyeSnapshot())
+    {
+        if (!g_bFrameTargetCacheValid)
+        {
+            SpawnPerf_RecordCandidateBuild((GetEngineTime() - buildStart) * 1000.0);
+            return false;
+        }
+        SpawnFrame_Copy(frame, g_CachedSpawnFrame);
+        SpawnPerf_RecordCandidateBuild((GetEngineTime() - buildStart) * 1000.0);
+        return true;
+    }
+
     Visibility_EnsureCurrentEyeSnapshot();
-    if (!GetSurPosData())
+    CleanupLastSpawnsOncePerTick(GetGameTime());
+
+    if (g_iFrameSharedCacheTick != tick)
+    {
+        g_iFrameSharedCacheTick = tick;
+        g_bFrameSharedCacheValid = false;
+        g_iFrameTargetCacheTick = -1;
+        g_bFrameTargetCacheValid = false;
+
+        if (!GetSurPosData())
+        {
+            SpawnPerf_RecordCandidateBuild((GetEngineTime() - buildStart) * 1000.0);
+            Debug_Print("[FIND FAIL] no survivor data");
+            return false;
+        }
+
+        EnsureNavAreasCache();
+        if (g_AllNavAreasCache == null || g_NavAreasCacheCount <= 0)
+        {
+            SpawnPerf_RecordCandidateBuild((GetEngineTime() - buildStart) * 1000.0);
+            return false;
+        }
+        EnsureNavCooldownSlots();
+        SpawnMemory_RefreshKernelSnapshot();
+
+        g_fFrameSharedMapMaxFlow = L4D2Direct_GetMapMaxFlowDistance();
+        g_bFrameSharedFinaleArea = L4D_IsMissionFinalMap()
+            && L4D2_GetCurrentFinaleStage() < FINALE_STAGE_ESCAPE;
+        g_fFrameSharedAllMaxZ = -1.0e9;
+        float bestFlow = -1.0;
+        SurPosData data;
+        for (int i = 0; i < g_iSurPosDataLen; i++)
+        {
+            g_aSurPosData.GetArray(i, data);
+            if (data.fPos[2] > g_fFrameSharedAllMaxZ)
+                g_fFrameSharedAllMaxZ = data.fPos[2];
+            if (data.fFlow > bestFlow)
+                bestFlow = data.fFlow;
+        }
+        g_iFrameSharedFallbackBucket = (bestFlow >= 0.0)
+            ? FlowDistanceToPercent(bestFlow) : -1;
+
+        g_iFrameSharedCandidateBudget = DifficultyStrategy_GetCandidateBudget();
+        // 安全检查实现不应改变刷特节奏。统一限制评分样本，同时保留完整 Nav
+        // 候选源和跨帧游标；找不到足够样本时仍会继续扫描后续区域。
+        if (g_iFrameSharedCandidateBudget > NAV_SCAN_SCORE_BUDGET_CAP)
+            g_iFrameSharedCandidateBudget = NAV_SCAN_SCORE_BUDGET_CAP;
+        g_bFrameSharedFirstFit = gCV.bNavBucketFirstFit;
+        g_fFrameSharedMinScore = gCV.fSpawnScoreFloor;
+        g_fFrameSharedFirstFitScore = FloatMax(ComputeFFThreshold(), g_fFrameSharedMinScore);
+        g_bFrameSharedCacheValid = true;
+    }
+    else if (!g_bFrameSharedCacheValid
+        || g_AllNavAreasCache == null || g_NavAreasCacheCount <= 0)
     {
         SpawnPerf_RecordCandidateBuild((GetEngineTime() - buildStart) * 1000.0);
-        Debug_Print("[FIND FAIL] no survivor data");
         return false;
     }
 
-    EnsureNavAreasCache();
-    if (g_AllNavAreasCache == null || g_NavAreasCacheCount <= 0)
-    {
-        SpawnPerf_RecordCandidateBuild((GetEngineTime() - buildStart) * 1000.0);
-        return false;
-    }
-    EnsureNavCooldownSlots();
-    SpawnMemory_RefreshKernelSnapshot();
-
-    frame.mapMaxFlowDist = L4D2Direct_GetMapMaxFlowDistance();
-    frame.finaleArea = L4D_IsMissionFinalMap()
-        && L4D2_GetCurrentFinaleStage() < FINALE_STAGE_ESCAPE;
+    frame.mapMaxFlowDist = g_fFrameSharedMapMaxFlow;
+    frame.finaleArea = g_bFrameSharedFinaleArea;
+    frame.allMaxZ = g_fFrameSharedAllMaxZ;
     GetTargetAnchorPos(frame.center, targetSurvivor);
-    frame.allMaxZ = -1.0e9;
-    SurPosData data;
-    for (int i = 0; i < g_iSurPosDataLen; i++)
-    {
-        g_aSurPosData.GetArray(i, data);
-        if (data.fPos[2] > frame.allMaxZ)
-            frame.allMaxZ = data.fPos[2];
-    }
 
     frame.positionCheckBucket = -1;
     bool targetUsable = IsValidSurvivor(targetSurvivor)
@@ -616,15 +716,7 @@ static bool SpawnSearch_BuildFrameContext(
     }
     if (frame.positionCheckBucket < 0 && !targetUsable)
     {
-        float bestFlow = -1.0;
-        for (int i = 0; i < g_iSurPosDataLen; i++)
-        {
-            g_aSurPosData.GetArray(i, data);
-            if (data.fFlow > bestFlow)
-                bestFlow = data.fFlow;
-        }
-        if (bestFlow >= 0.0)
-            frame.positionCheckBucket = FlowDistanceToPercent(bestFlow);
+        frame.positionCheckBucket = g_iFrameSharedFallbackBucket;
     }
     frame.centerBucket = frame.positionCheckBucket;
 
@@ -677,20 +769,25 @@ static bool SpawnSearch_BuildFrameContext(
     }
     if (frame.navStart == Address_Null)
     {
+        g_iFrameTargetCacheTick = tick;
+        g_iFrameTargetCacheClient = targetSurvivor;
+        g_bFrameTargetCacheValid = false;
         SpawnPerf_RecordCandidateBuild((GetEngineTime() - buildStart) * 1000.0);
         return false;
     }
     frame.navStartId = L4D_GetNavAreaID(frame.navStart);
 
-    frame.candidateBudget = DifficultyStrategy_GetCandidateBudget();
-    // 安全检查实现不应改变刷特节奏。统一限制评分样本，同时保留完整 Nav
-    // 候选源和跨帧游标；找不到足够样本时仍会继续扫描后续区域。
-    if (frame.candidateBudget > NAV_SCAN_SCORE_BUDGET_CAP)
-        frame.candidateBudget = NAV_SCAN_SCORE_BUDGET_CAP;
+    frame.candidateBudget = g_iFrameSharedCandidateBudget;
     frame.visibilityRayMode = GetEffectiveVisibilityRayMode();
-    frame.firstFit = gCV.bNavBucketFirstFit;
-    frame.minScore = gCV.fSpawnScoreFloor;
-    frame.firstFitScore = FloatMax(ComputeFFThreshold(), frame.minScore);
+    frame.firstFit = g_bFrameSharedFirstFit;
+    frame.minScore = g_fFrameSharedMinScore;
+    frame.firstFitScore = g_fFrameSharedFirstFitScore;
+
+    g_iFrameTargetCacheTick = tick;
+    g_iFrameTargetCacheClient = targetSurvivor;
+    g_bFrameTargetCacheValid = true;
+    SpawnFrame_Copy(g_CachedSpawnFrame, frame);
+
     SpawnPerf_RecordCandidateBuild((GetEngineTime() - buildStart) * 1000.0);
     return true;
 }

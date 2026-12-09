@@ -66,11 +66,11 @@ public void OnPluginStart()
 #endif
 
 #if MODULE_SURVIVORS
-	HookEvent("player_spawn", PlayerSpawn_Event, EventHookMode_PostNoCopy);
+	HookEvent("player_spawn", PlayerSpawn_Event, EventHookMode_Post);
 	HookEvent("player_bot_replace", PlayerBotReplace_Event, EventHookMode_PostNoCopy);
 	HookEvent("bot_player_replace", BotPlayerReplace_Event, EventHookMode_PostNoCopy);
 	HookEvent("defibrillator_used", DefibrillatorUsed_Event, EventHookMode_PostNoCopy);
-	HookEvent("player_team", PlayerTeam_Event, EventHookMode_PostNoCopy);
+	HookEvent("player_team", PlayerTeam_Event, EventHookMode_Post);
 #endif
 
 #if MODULE_MAPINFO
@@ -200,7 +200,7 @@ void PlayerDeath_Event(Event hEvent, const char[] sEventName, bool bDontBroadcas
 #endif
 
 #if MODULE_SURVIVORS
-	Survivors_RebuildArray();
+	Survivors_OnClientEvent(hEvent);
 #endif
 }
 #endif
@@ -209,7 +209,7 @@ void PlayerDeath_Event(Event hEvent, const char[] sEventName, bool bDontBroadcas
 void PlayerDisconnect_Event(Event hEvent, const char[] sEventName, bool bDontBroadcast)
 {
 #if MODULE_SURVIVORS
-	Survivors_RebuildArray();
+	Survivors_OnDisconnect(hEvent);
 #endif
 
 #if MODULE_MAPINFO
@@ -221,7 +221,7 @@ void PlayerDisconnect_Event(Event hEvent, const char[] sEventName, bool bDontBro
 #if MODULE_SURVIVORS
 void PlayerSpawn_Event(Event hEvent, const char[] sEventName, bool bDontBroadcast)
 {
-	Survivors_RebuildArray();
+	Survivors_OnClientEvent(hEvent);
 }
 
 void PlayerBotReplace_Event(Event hEvent, const char[] sEventName, bool bDontBroadcast)
@@ -241,6 +241,6 @@ void DefibrillatorUsed_Event(Event hEvent, const char[] sEventName, bool bDontBr
 
 void PlayerTeam_Event(Event hEvent, const char[] sEventName, bool bDontBroadcast)
 {
-	Survivors_RebuildArray_Delay();
+	Survivors_OnPlayerTeam(hEvent);
 }
 #endif

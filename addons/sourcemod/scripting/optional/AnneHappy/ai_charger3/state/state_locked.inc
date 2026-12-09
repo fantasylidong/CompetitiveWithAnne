@@ -17,16 +17,7 @@
 // =========================================================================
 // State Locked 锁定目标状态
 // 作为转移到 CHARGING 状态的过渡状态, 似乎并没有什么用, 因为 CHARGING 状态还需要预测目标位置并冲锋
-// 注册状态函数
 // =========================================================================
-stock void RegisterState_Locked() {
-    ChargerState stateLocked;
-    strcopy(stateLocked.name, sizeof(stateLocked.name), "State_Locked");
-    stateLocked.OnEnter = StateLocked_OnEnter;
-    stateLocked.OnUpdate = StateLocked_OnUpdate;
-    stateLocked.OnExit = StateLocked_OnExit;
-    g_ChargerStates.PushArray(stateLocked);
-}
 
 // ============================================================
 // OnEnter 函数
@@ -40,14 +31,23 @@ stock void StateLocked_OnEnter(int client) {
 // OnUpdate 函数
 // ============================================================
 stock Action StateLocked_OnUpdate(int client, int& buttons, float vel[3], float ang[3]) {
+    #pragma unused vel
     if (!isAiCharger(client))
         return Plugin_Continue;
     
     static int target, betterTarget;
     target = getChargerTarget(client);
     betterTarget = GetClientOfUserId(g_AiChargers[client].m_iBetterTarget);
-    // 检查更好的目标是否有效
-    target = (IsValidSurvivor(betterTarget) && IsPlayerAlive(betterTarget)) ? betterTarget : target;
+    // 检查更好的目标是否有效且未被目标上限拦截
+    if (IsValidSurvivor(betterTarget) && IsPlayerAlive(betterTarget)
+        && (betterTarget == target || !SITL_TargetCapBlocks(client, betterTarget)))
+    {
+        target = betterTarget;
+    }
+    else if (g_AiChargers[client].m_iBetterTarget != 0)
+    {
+        g_AiChargers[client].m_iBetterTarget = 0;
+    }
     if (!IsValidSurvivor(target) || !IsPlayerAlive(target)) {
         stateLog.error("(%s) Charger (%N)'s target %d is invalid", STATE_LOCKED_NAME, client, target);
         return Plugin_Continue;
@@ -92,5 +92,6 @@ stock Action StateLocked_OnUpdate(int client, int& buttons, float vel[3], float 
 // OnExit 函数
 // ============================================================
 stock void StateLocked_OnExit(int client) {
+    #pragma unused client
     stateLog.debugAll("\n========== State Locked On Exit ===========");
 }

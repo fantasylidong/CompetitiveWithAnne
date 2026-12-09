@@ -51,7 +51,12 @@ def main():
     # The real command must consume before either grounded early-return branch.
     assert command.index(consume) < command.index("if (onLadder)")
     assert command.index(consume) < command.index("if (buttons & IN_ATTACK)")
-    assert "&& owedSpit && hasSight && spitReadyToFire(spitter)" in command
+    assert "bool landingSpit = owedSpit && hasSight && !g_hAirSpit.BoolValue;" in command
+    assert "spitReady = spitReadyToFire(spitter);" in command
+    assert "if (landingSpit || (waitingSpit && hasSight))" in command
+    # Airborne spit suppression must not reset AIPathMovement before air correction.
+    assert "if (buttons & (IN_ATTACK | IN_ATTACK2))\n\t\tAIPathMovement_Reset(spitter);" not in command
+    assert command.index("spitOweMark(spitter);") < command.index("AIPathMovement_IsPathHopActive(spitter)")
     constants = "\n".join(
         line for line in (spitter + setup).splitlines()
         if re.match(r"#define (SPIT_OWE_TTL|PATH_LOOKAHEAD_\w+|JUMP_HEIGHT|TANK_HOP_MAX_DROP|HULL_CENTER_HEIGHT)\s", line)

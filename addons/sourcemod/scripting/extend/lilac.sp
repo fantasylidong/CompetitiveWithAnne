@@ -266,6 +266,9 @@ void lilac_update_url()
 
 public void OnClientPutInServer(int client)
 {
+	if (IsFakeClient(client))
+		return;
+
 	lilac_reset_client(client);
 	lilac_string_check_name(client);
 

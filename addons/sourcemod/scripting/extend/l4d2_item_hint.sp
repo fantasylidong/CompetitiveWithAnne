@@ -52,6 +52,7 @@ StringMap g_smModelToName;
 StringMap g_smModelHeight;
 bool g_bMapStarted;
 bool g_bRoundEnding;
+bool g_bWeaponEquipHooked[MAXPLAYERS + 1];
 
 enum EHintType {
 	eItemHint,
@@ -222,6 +223,8 @@ public void OnPluginStart()
 
 public void OnPluginEnd()
 {
+	for (int i = 1; i <= MaxClients; i++)
+		SetClientWeaponEquipHook(i, false);
 	delete g_smModelToName;
 	delete g_smModelHeight;
 	RemoveAllGlow_Timer();
@@ -437,13 +440,45 @@ public void OnMapEnd()
 {
 	g_bRoundEnding = true;
 	g_bMapStarted = false;
+	for (int i = 1; i <= MaxClients; i++)
+		SetClientWeaponEquipHook(i, false);
 	RemoveAllGlow_Timer();
 }
 
 public void OnClientPutInServer(int client)
 {
 	Clear(client);
-	SDKHook(client, SDKHook_WeaponEquipPost, OnWeaponEquipPost);
+	SetClientWeaponEquipHook(client, GetClientTeam(client) == TEAM_SURVIVOR);
+}
+
+public void OnClientDisconnect(int client)
+{
+	SetClientWeaponEquipHook(client, false);
+	Clear(client);
+}
+
+void SetClientWeaponEquipHook(int client, bool shouldHook)
+{
+	if (client < 1 || client > MaxClients)
+		return;
+
+	if (shouldHook)
+	{
+		if (g_bWeaponEquipHooked[client] || !IsClientInGame(client))
+			return;
+
+		g_bWeaponEquipHooked[client] = true;
+		SDKHook(client, SDKHook_WeaponEquipPost, OnWeaponEquipPost);
+	}
+	else
+	{
+		if (!g_bWeaponEquipHooked[client])
+			return;
+
+		g_bWeaponEquipHooked[client] = false;
+		if (IsClientInGame(client))
+			SDKUnhook(client, SDKHook_WeaponEquipPost, OnWeaponEquipPost);
+	}
 }
 
 public void OnWeaponEquipPost(int client, int weapon)
@@ -499,7 +534,15 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 
 public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast) 
 {
-	RemoveEntityModelGlow(GetClientOfUserId(event.GetInt("userid")));
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client < 1 || client > MaxClients)
+		return;
+
+	RemoveEntityModelGlow(client);
+
+	bool disconnect = event.GetBool("disconnect");
+	int team = event.GetInt("team");
+	SetClientWeaponEquipHook(client, !disconnect && team == TEAM_SURVIVOR);
 }
 
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)

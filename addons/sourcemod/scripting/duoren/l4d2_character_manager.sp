@@ -114,7 +114,12 @@ public void OnPluginStart()
 	
 	HookEvent("bot_player_replace", eBotToPlayer, EventHookMode_Post);
 	HookEvent("player_bot_replace", ePlayerToBot, EventHookMode_Post);
+	HookEvent("player_spawn", ePlayerSpawn, EventHookMode_Post);
+	HookEvent("player_team", ePlayerTeam, EventHookMode_Post);
 	HookEvent("round_start", eRoundStart, EventHookMode_Pre);
+
+	for(int i = 1; i <= MaxClients; i++)
+		TrackClientModel(i);
 	
 	Handle hGameData = LoadGameConfigFile(GAMEDATA);
 	if( hGameData == null ) 
@@ -148,6 +153,12 @@ void CvarsChanged()
 	
 	bIdentityFix = GetConVarInt(hCvar_IdentityFix) > 0;
 	bManagePeople = GetConVarInt(hCvar_ManagePeople) > 0;
+
+	if(bIdentityFix)
+	{
+		for(int i = 1; i <= MaxClients; i++)
+			TrackClientModel(i);
+	}
 }
 
 public void eRoundStart(Handle hEvent, const char[] sName, bool bDontBroadcast)
@@ -176,6 +187,7 @@ public void eBotToPlayer(Handle hEvent, const char[] sName, bool bDontBroadcast)
 	if(iBot < 1 || !IsClientInGame(iBot))
 	{
 		SetCharacter(iClient);
+		TrackClientModel(iClient);
 		return;
 	}
 	
@@ -189,6 +201,7 @@ public void eBotToPlayer(Handle hEvent, const char[] sName, bool bDontBroadcast)
 	else
 		SetCharacter(iClient);
 	
+	TrackClientModel(iClient);
 	bShouldIgnoreOnce[iBot] = false;
 }
 
@@ -202,6 +215,9 @@ public void ePlayerToBot(Handle hEvent, const char[] sName, bool bDontBroadcast)
 	if(iClient < 1 || !IsClientInGame(iClient) || GetClientTeam(iClient) != 2)
 		return;
 	
+	if(!IsFakeClient(iClient) && bIdentityFix)
+		TrackClientModel(iClient);
+
 	if(IsFakeClient(iClient) || !bIdentityFix || sModelTracking[iClient][0] == '\0') // team check before fakeclient check incase of spawning infected with CreateFakeClient()
 	{
 		SetCharacter(iBot);
@@ -224,31 +240,51 @@ public void ePlayerToBot(Handle hEvent, const char[] sName, bool bDontBroadcast)
 	RequestFrame(ResetVar, iBot);
 }
 
-public void OnGameFrame()
+public void ePlayerSpawn(Event hEvent, const char[] sName, bool bDontBroadcast)
 {
-	if(!bIdentityFix)
+	int iClient = GetClientOfUserId(hEvent.GetInt("userid"));
+	TrackClientModel(iClient);
+}
+
+public void ePlayerTeam(Event hEvent, const char[] sName, bool bDontBroadcast)
+{
+	int iClient = GetClientOfUserId(hEvent.GetInt("userid"));
+	if(iClient < 1 || iClient > MaxClients)
 		return;
-	
-	static int i;
-	for(i = 1;i <= MaxClients;i++)
+
+	if(hEvent.GetBool("disconnect") || hEvent.GetInt("team") != 2)
 	{
-		if(!IsClientInGame(i) || IsFakeClient(i))
-			continue;
-		
-		if(GetClientTeam(i) != 2) 
-		{
-			sModelTracking[i][0] = '\0' ;
-			continue;
-		}
-		
-		static int iModelIndex[MAXPLAYERS+1] = {0, ...};
-		if(iModelIndex[i] == GetEntProp(i, Prop_Data, "m_nModelIndex", 2))
-			continue;
-		
-		static char sModel[PLATFORM_MAX_PATH];
-		GetEntPropString(i, Prop_Data, "m_ModelName", sModel, sizeof(sModel));
-		strcopy(sModelTracking[i], PLATFORM_MAX_PATH, sModel);
+		sModelTracking[iClient][0] = '\0';
+		return;
 	}
+
+	TrackClientModel(iClient);
+}
+
+public void OnClientDisconnect(int iClient)
+{
+	if(iClient >= 1 && iClient <= MaxClients)
+	{
+		bShouldIgnoreOnce[iClient] = false;
+		sModelTracking[iClient][0] = '\0';
+	}
+}
+
+void TrackClientModel(int iClient)
+{
+	if(!bIdentityFix || iClient < 1 || iClient > MaxClients || !IsClientInGame(iClient) || IsFakeClient(iClient))
+		return;
+
+	if(GetClientTeam(iClient) != 2)
+	{
+		sModelTracking[iClient][0] = '\0';
+		return;
+	}
+
+	char sModel[PLATFORM_MAX_PATH];
+	GetEntPropString(iClient, Prop_Data, "m_ModelName", sModel, sizeof(sModel));
+	if(sModel[0] != '\0')
+		strcopy(sModelTracking[iClient], PLATFORM_MAX_PATH, sModel);
 }
 
 public void OnEntityCreated(int iEntity, const char[] sClassname)
@@ -279,10 +315,10 @@ This is called before ResetVar() framehook because SpawnPost triggers before eve
 public void NextFrame(int iUserID)
 {
 	int iClient = GetClientOfUserId(iUserID);
-	if(bShouldIgnoreOnce[iClient])
+	if(iClient < 1 || !IsClientInGame(iClient))
 		return;
 	
-	if(iClient < 1 || !IsClientInGame(iClient))
+	if(bShouldIgnoreOnce[iClient])
 		return;
 	
 	SetCharacter(iClient);
@@ -290,7 +326,8 @@ public void NextFrame(int iUserID)
 
 public void ResetVar(int iBot)// this is special called after NextFrame
 {
-	bShouldIgnoreOnce[iBot] = false;
+	if(iBot >= 1 && iBot <= MaxClients)
+		bShouldIgnoreOnce[iBot] = false;
 }
 
 //set iclient to 0 to not ignore, for anyone using this function

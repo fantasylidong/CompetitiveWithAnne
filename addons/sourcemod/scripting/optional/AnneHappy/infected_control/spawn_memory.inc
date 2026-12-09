@@ -32,6 +32,20 @@ stock void TouchNavCooldown(int areaIdx, float now, float cooldown = NAV_CD_SECS
     g_NavCooldownUntil.Set(areaIdx, now + cooldown);
 }
 
+static int g_iLastSpawnsCleanTick = -1;
+
+stock void SpawnMemory_InvalidateLastSpawnsCleanTick()
+{
+    g_iLastSpawnsCleanTick = -1;
+}
+
+stock void SpawnMemory_ClearLastSpawns()
+{
+    if (lastSpawns != null)
+        lastSpawns.Clear();
+    g_iLastSpawnsCleanTick = -1;
+}
+
 stock void CleanupLastSpawns(float now)
 {
     if (lastSpawns == null) return;
@@ -47,6 +61,20 @@ stock void CleanupLastSpawns(float now)
     int cap = GetSepMax();
     while (lastSpawns.Length > cap)
         lastSpawns.Erase(0);
+
+    g_iLastSpawnsCleanTick = GetGameTickCount();
+}
+
+stock void CleanupLastSpawnsOncePerTick(float now)
+{
+    if (lastSpawns == null || lastSpawns.Length == 0)
+        return;
+
+    int tick = GetGameTickCount();
+    if (g_iLastSpawnsCleanTick == tick)
+        return;
+
+    CleanupLastSpawns(now);
 }
 
 // 硬防叠：固定半径，不再叠特感上限缩放和波内占用放宽。
@@ -58,33 +86,24 @@ stock float SpawnMemory_GetEffectiveSepRadius()
 
 stock bool PassMinSeparation(const float pos[3])
 {
-    if (lastSpawns == null || lastSpawns.Length == 0) return true;
     if (gCV.fSepRadius <= 0.0) return true;
+    if (lastSpawns == null || lastSpawns.Length == 0) return true;
 
-    float now = GetGameTime();
-    CleanupLastSpawns(now);
-    if (lastSpawns.Length == 0) return true;
+    CleanupLastSpawnsOncePerTick(GetGameTime());
+    int count = lastSpawns.Length;
+    if (count == 0) return true;
 
     float sepRadiusEff = SpawnMemory_GetEffectiveSepRadius();
     float sep2 = sepRadiusEff * sepRadiusEff;
 
-    for (int i = lastSpawns.Length - 1; i >= 0; i--)
+    float rec[4];
+    for (int i = count - 1; i >= 0; i--)
     {
-        float rec[4];
         lastSpawns.GetArray(i, rec);
-
-        if (now - rec[3] > gCV.fSepTtl)
-        {
-            lastSpawns.Erase(i);
-            continue;
-        }
-
-        float rec3[3];
-        rec3[0] = rec[0];
-        rec3[1] = rec[1];
-        rec3[2] = rec[2];
-
-        if (GetVectorDistance(pos, rec3, true) < sep2)
+        float dx = pos[0] - rec[0];
+        float dy = pos[1] - rec[1];
+        float dz = pos[2] - rec[2];
+        if (dx * dx + dy * dy + dz * dz < sep2)
             return false;
     }
     return true;
@@ -301,6 +320,9 @@ stock void GetTargetAnchorPos(float outPos[3], int targetSur)
 
 stock void RememberSpawn(const float pos[3])
 {
+    if (lastSpawns == null)
+        return;
+
     float now = GetGameTime();
     CleanupLastSpawns(now);
 
@@ -310,6 +332,10 @@ stock void RememberSpawn(const float pos[3])
     rec[2] = pos[2];
     rec[3] = now;
     lastSpawns.PushArray(rec);
+
+    int cap = GetSepMax();
+    while (lastSpawns.Length > cap)
+        lastSpawns.Erase(0);
 }
 
 // 注意这里的顺序是有意的，不是漏判：绝大多数 NavArea 完全没有属性位，

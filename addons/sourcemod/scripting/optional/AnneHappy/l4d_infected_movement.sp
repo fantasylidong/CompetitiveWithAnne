@@ -71,7 +71,7 @@
 
 #include <sourcemod>
 #include <sdktools>
-#include <sdkhooks>
+#include <left4dhooks>
 
 #define CVAR_FLAGS			FCVAR_NONE
 
@@ -81,6 +81,9 @@ int g_iCvarAllow, g_iCvarBots, g_iCvarSmoker, g_iCvarType, g_iClassTank;
 bool g_bCvarAllow, g_bMapStarted, g_bLeft4Dead2;
 float g_fSpeedSmoke, g_fSpeedSmokeDef, g_fSpeedSpit, g_fSpeedSpitDef, g_fSpeedTank, g_fSpeedTankDef;
 float g_fTime[MAXPLAYERS+1];
+bool g_bActive[MAXPLAYERS+1];
+int g_iActiveClass[MAXPLAYERS+1];
+int g_iActiveCount;
 
 enum
 {
@@ -148,8 +151,9 @@ public void OnPluginStart()
 
 	g_hSpeedTankDef = FindConVar("z_tank_speed");
 	g_hSpeedTankDef.AddChangeHook(ConVarChanged_Cvars);
-	g_hSpeedSmokeDef = FindConVar("tongue_victim_max_speed");
-	g_hSpeedSmokeDef.AddChangeHook(ConVarChanged_Cvars);
+	g_hSpeedSmokeDef = FindConVar("z_gas_speed");
+	if( g_hSpeedSmokeDef != null )
+		g_hSpeedSmokeDef.AddChangeHook(ConVarChanged_Cvars);
 
 	if( g_bLeft4Dead2 )
 	{
@@ -173,6 +177,12 @@ public void OnMapStart()
 public void OnMapEnd()
 {
 	g_bMapStarted = false;
+	ResetPlugin(false);
+}
+
+public void OnPluginEnd()
+{
+	ResetPlugin(true);
 }
 
 public void OnConfigsExecuted()
@@ -198,7 +208,7 @@ void GetCvars()
 		g_fSpeedSpitDef = g_hSpeedSpitDef.FloatValue;
 	}
 	g_fSpeedSmoke = g_hSpeedSmoke.FloatValue;
-	g_fSpeedSmokeDef = g_hSpeedSmokeDef.FloatValue;
+	g_fSpeedSmokeDef = g_hSpeedSmokeDef != null ? g_hSpeedSmokeDef.FloatValue : 210.0;
 	g_fSpeedTank = g_hSpeedTank.FloatValue;
 	g_fSpeedTankDef = g_hSpeedTankDef.FloatValue;
 	g_iCvarSmoker = g_hCvarSmoker.IntValue;
@@ -220,15 +230,20 @@ void IsAllowed()
 		HookEvent("ability_use",		Event_Use);
 		HookEvent("player_death",		Event_Death);
 		HookEvent("tongue_release",		Event_Death);
+		HookEvent("player_spawn",		Event_ClientReset);
+		HookEvent("player_team",		Event_ClientReset);
 	}
 	else if( g_bCvarAllow == true && (g_iCvarAllow == 0 || bAllowMode == false) )
 	{
 		g_bCvarAllow = false;
+		ResetPlugin(true);
 		UnhookEvent("round_end",		Event_Reset);
 		UnhookEvent("round_start",		Event_Reset);
 		UnhookEvent("ability_use",		Event_Use);
 		UnhookEvent("player_death",		Event_Death);
 		UnhookEvent("tongue_release",	Event_Death);
+		UnhookEvent("player_spawn",		Event_ClientReset);
+		UnhookEvent("player_team",		Event_ClientReset);
 	}
 }
 
@@ -309,31 +324,81 @@ public void OnGamemode(const char[] output, int caller, int activator, float del
 // ====================================================================================================
 public void Event_Reset(Event event, const char[] name, bool dontBroadcast)
 {
-	ResetPlugin();
+	ResetPlugin(false);
 }
 
-void ResetPlugin()
+void ActivateClient(int client, int zombieClass, float endTime)
 {
-	for( int i = 0; i < sizeof(g_fTime); i++ )
+	if( !g_bActive[client] )
 	{
-		g_fTime[i] = 0.0;
+		g_bActive[client] = true;
+		g_iActiveCount++;
+	}
+	g_iActiveClass[client] = zombieClass;
+	g_fTime[client] = endTime;
+}
+
+void DeactivateClient(int client, bool restoreSpeed)
+{
+	if( client <= 0 || client > MaxClients )
+		return;
+
+	bool wasActive = g_bActive[client];
+	g_bActive[client] = false;
+	g_iActiveClass[client] = 0;
+	g_fTime[client] = 0.0;
+
+	if( wasActive && g_iActiveCount > 0 )
+		g_iActiveCount--;
+
+	if( restoreSpeed && wasActive && IsClientInGame(client) && IsPlayerAlive(client) && GetClientTeam(client) == 3 )
+	{
+		int class = GetEntProp(client, Prop_Send, "m_zombieClass");
+		if( class == 1 || class == 4 || class == g_iClassTank )
+		{
+			SetEntPropFloat(client, Prop_Send, "m_flMaxspeed", class == 1 ? g_fSpeedSmokeDef : class == 4 ? g_fSpeedSpitDef : g_fSpeedTankDef);
+		}
+	}
+}
+
+void ResetPlugin(bool restoreSpeed)
+{
+	for( int i = 1; i <= MaxClients; i++ )
+	{
+		if( g_bActive[i] || g_fTime[i] != 0.0 || g_iActiveClass[i] != 0 )
+		{
+			DeactivateClient(i, restoreSpeed);
+		}
+	}
+	g_iActiveCount = 0;
+}
+
+public void OnClientPutInServer(int client)
+{
+	DeactivateClient(client, false);
+}
+
+public void OnClientDisconnect(int client)
+{
+	DeactivateClient(client, false);
+}
+
+public void Event_ClientReset(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if( client > 0 && client <= MaxClients )
+	{
+		DeactivateClient(client, false);
 	}
 }
 
 public void Event_Death(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
-	if( !client || !IsClientInGame(client) || GetClientTeam(client) != 3 ) return;
+	if( !client || !IsClientInGame(client) ) return;
 
-	int class = GetEntProp(client, Prop_Send, "m_zombieClass");
-	if( class == 1 || class == 4 || class == g_iClassTank )
-	{
-		SDKUnhook(client, SDKHook_PostThinkPost, OnThinkFunk);
-		SDKUnhook(client, SDKHook_PreThink, OnThinkFunk);
-		SDKUnhook(client, SDKHook_PreThinkPost, OnThinkFunk);
-
-		SetEntPropFloat(client, Prop_Send, "m_flMaxspeed", class == 1 ? g_fSpeedSmokeDef : class == 4 ? g_fSpeedSpitDef : g_fSpeedTankDef);
-	}
+	bool isTongueRelease = strcmp(name, "tongue_release") == 0;
+	DeactivateClient(client, isTongueRelease);
 }
 
 public void Event_Use(Event event, const char[] name, bool dontBroadcast)
@@ -343,31 +408,28 @@ public void Event_Use(Event event, const char[] name, bool dontBroadcast)
 
 
 	// Class check
-	// Smoker = 1; Spitter = 4; Tank = 8
-	int class = GetEntProp(client, Prop_Send, "m_zombieClass");
-	if( !g_bLeft4Dead2 && class == 5 ) class = 8;
-	switch( class )
-	{
-		case 1: class = 0;
-		case 4: class = 1;
-		case 8: class = 2;
-		default: class = 99;
-	}
+	// Smoker = 1; Spitter = 4; Tank = 8 (5 in L4D1)
+	int zombieClass = GetEntProp(client, Prop_Send, "m_zombieClass");
+	int classBit;
+	if( zombieClass == 1 ) classBit = 0;
+	else if( zombieClass == 4 && g_bLeft4Dead2 ) classBit = 1;
+	else if( zombieClass == g_iClassTank ) classBit = 2;
+	else return;
 
-	if( IsFakeClient(client) )
+	bool fake = IsFakeClient(client);
+	if( fake )
 	{
-		if( !(g_iCvarBots & (1 << class)) ) return;
+		if( !(g_iCvarBots & (1 << classBit)) ) return;
 	}
 	else
 	{
-		if( !(g_iCvarType & (1 << class)) ) return;
+		if( !(g_iCvarType & (1 << classBit)) ) return;
 	}
 
 
 	// Bots check
 	if( g_iCvarAllow != 3 )
 	{
-		bool fake = IsFakeClient(client);
 		if( g_iCvarAllow == 1 && fake ) return;
 		if( g_iCvarAllow == 2 && !fake ) return;
 	}
@@ -382,71 +444,71 @@ public void Event_Use(Event event, const char[] name, bool dontBroadcast)
 		|| strcmp(sUse, "ability_tongue") == 0
 	)
 	{
-		if( g_fTime[client] - GetGameTime() < 0.0 )
+		float now = GetGameTime();
+		if( !g_bActive[client] || g_fTime[client] - now < 0.0 )
 		{
-			g_fTime[client] = GetGameTime() + 3.0;
-			// Hooked 3 times, because each alone is not enough, this creates the smoothest play with minimal movement stutter
-			SDKHook(client, SDKHook_PostThinkPost, OnThinkFunk);
-			SDKHook(client, SDKHook_PreThink, OnThinkFunk);
-			SDKHook(client, SDKHook_PreThinkPost, OnThinkFunk);
+			float duration = (zombieClass == 1 && g_iCvarSmoker == 0) ? 1.2 : 3.0;
+			ActivateClient(client, zombieClass, now + duration);
 		}
 	}
 }
 
-public void OnThinkFunk(int client) //Dance
+public Action L4D_OnGetRunTopSpeed(int target, float &retVal)
 {
-	if( IsClientInGame(client) )
+	if( !g_bCvarAllow || g_iActiveCount <= 0 || target <= 0 || target > MaxClients || !g_bActive[target] )
+		return Plugin_Continue;
+
+	if( !IsClientInGame(target) || !IsPlayerAlive(target) || GetClientTeam(target) != 3 )
 	{
-		int class = GetEntProp(client, Prop_Send, "m_zombieClass");
+		DeactivateClient(target, false);
+		return Plugin_Continue;
+	}
 
-		if( g_fTime[client] - GetGameTime() > 0.0 )
+	int class = GetEntProp(target, Prop_Send, "m_zombieClass");
+	if( class != g_iActiveClass[target] || (class != 1 && class != 4 && class != g_iClassTank) )
+	{
+		DeactivateClient(target, false);
+		return Plugin_Continue;
+	}
+
+	float now = GetGameTime();
+	if( g_fTime[target] - now <= 0.0 )
+	{
+		DeactivateClient(target, true);
+		return Plugin_Continue;
+	}
+
+	// Allow continuous smoker movement while pulling someone.
+	if( class == 1 )
+	{
+		// Only on shooting
+		if( g_iCvarSmoker == 0 )
 		{
-			if( class == 1 || class == 4 || class == g_iClassTank )
+			if( g_fTime[target] - now > 1.2 )
+				g_fTime[target] = now + 1.2;
+		}
+		else
+		{
+			// Always or Not hanging (31) and not missed hit (2|5), else restore
+			int anim = GetEntProp(target, Prop_Send, "m_nSequence");
+
+			if( (g_iCvarSmoker == 2 || anim != 31) && (anim != 2 && anim != 5) )
 			{
-				SetEntPropFloat(client, Prop_Send, "m_flMaxspeed", class == 1 ? g_fSpeedSmoke : class == 4 ? g_fSpeedSpit : g_fSpeedTank);
+				g_fTime[target] = now + 0.5;
 			}
-
-			// Allow continuous smoker movement while pulling someone.
-			if( class == 1 )
+			else
 			{
-				// Allow continuous smoker movement when victim hanging from tongue
-				// Only on shooting
-				if( g_iCvarSmoker == 0 )
-				{
-					if( g_fTime[client] - GetGameTime() > 1.2 ) g_fTime[client] = GetGameTime() + 1.2;
-				}
-				else
-				{
-					// Always or Not hanging (31) and not missed hit (2|5), else restore
-					int anim = GetEntProp(client, Prop_Send, "m_nSequence");
-
-					if( (g_iCvarSmoker == 2 || anim != 31) && (anim != 2 && anim != 5) )
-					{
-						g_fTime[client] = GetGameTime() + 0.5;
-					}
-					else
-					{
-						g_fTime[client] = 0.0;
-						SDKUnhook(client, SDKHook_PostThinkPost, OnThinkFunk);
-						SDKUnhook(client, SDKHook_PreThink, OnThinkFunk);
-						SDKUnhook(client, SDKHook_PreThinkPost, OnThinkFunk);
-
-						SetEntPropFloat(client, Prop_Send, "m_flMaxspeed", g_fSpeedSmokeDef);
-					}
-				}
-			}
-
-			SetEntPropFloat(client, Prop_Send, "m_flStamina", 0.0);
-		} else {
-			g_fTime[client] = 0.0;
-			SDKUnhook(client, SDKHook_PostThinkPost, OnThinkFunk);
-			SDKUnhook(client, SDKHook_PreThink, OnThinkFunk);
-			SDKUnhook(client, SDKHook_PreThinkPost, OnThinkFunk);
-
-			if( class == 1 || class == 4 || class == g_iClassTank )
-			{
-				SetEntPropFloat(client, Prop_Send, "m_flMaxspeed", class == 1 ? g_fSpeedSmokeDef : class == 4 ? g_fSpeedSpitDef : g_fSpeedTankDef);
+				DeactivateClient(target, true);
+				return Plugin_Continue;
 			}
 		}
 	}
+
+	if( GetEntPropFloat(target, Prop_Send, "m_flStamina") > 0.0 )
+	{
+		SetEntPropFloat(target, Prop_Send, "m_flStamina", 0.0);
+	}
+
+	retVal = (class == 1) ? g_fSpeedSmoke : (class == 4) ? g_fSpeedSpit : g_fSpeedTank;
+	return Plugin_Handled;
 }

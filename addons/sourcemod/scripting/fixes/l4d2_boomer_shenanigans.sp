@@ -23,10 +23,10 @@ public Action L4D_OnShovedBySurvivor(int client, int victim, const float vecDire
 		return Plugin_Continue;
 
 	// Get the Ability
-	int iAbility = GetEntPropEnt(victim, Prop_Send,"m_customAbility")
+	int iAbility = GetEntPropEnt(victim, Prop_Send, "m_customAbility");
 
 	// Make sure it's a valid Ability.
-	if (!IsValidEntity(iAbility)) return Plugin_Continue;
+	if (iAbility <= MaxClients || !IsValidEntity(iAbility)) return Plugin_Continue;
 
 	// timestamp is when the Boomer can boom again.
 	float timestamp = GetEntPropFloat(iAbility, Prop_Send, "m_timestamp");
@@ -35,9 +35,8 @@ public Action L4D_OnShovedBySurvivor(int client, int victim, const float vecDire
 
 	// - 2 Scenarios where we'll have to "reinforce" the shove.
 	// If bUsed is false the Boomer hasn't boomed yet in this lifetime (Respawning will reset this to false)
-	// If bUsed is true but the Boomer is able to bile (If boomer kept his spawn and is going for another attack)
-	if (!bUsed ||
-	gametime >= timestamp) 
+	// If bUsed is true and remaining cooldown is less than 1.0s (don't shorten a longer normal post-vomit cooldown)
+	if (!bUsed || timestamp < gametime + 1.0)
 		SetEntPropFloat(iAbility, Prop_Send, "m_timestamp", gametime + 1.0);
 
 	return Plugin_Continue;

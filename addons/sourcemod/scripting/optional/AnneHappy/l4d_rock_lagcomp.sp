@@ -18,6 +18,7 @@
 #define MAX_WEAPON_NAME 64
 #define MAX_HISTORY_FRAMES 100
 #define ROCK_HEALTH 100.0
+#define MAX_ROCK_EDICTS 2049
 
 #define BLOCK_ENT_REF 0
 #define BLOCK_POS_HISTORY 1
@@ -26,7 +27,22 @@
 #define BLOCK_RELEASE_TIME 4
 #define BLOCK_DETONATING 5
 #define BLOCK_PROTECTED_UNTIL 6
-#define BLOCK_COUNT 7
+#define BLOCK_RENDER_STATE 7
+#define BLOCK_ENT_INDEX 8
+#define BLOCK_COUNT 9
+
+#define RENDER_STATE_UNSET 0
+#define RENDER_STATE_PROTECTED 1
+#define RENDER_STATE_NORMAL 2
+
+enum struct WeaponAttrCacheEntry
+{
+	bool valid;
+	char normalized[MAX_WEAPON_NAME];
+	float damage;
+	float range;
+	float rangeModifier;
+}
 
 ConVar g_cvRockPrint;
 ConVar g_cvRockHitbox;
@@ -38,15 +54,21 @@ ConVar g_cvRockHitboxRadius;
 ConVar g_cvRangeMinAll;
 ConVar g_cvRangeMaxAll;
 ConVar g_cvMaxUnlag;
+ConVar g_cvZonemodWeapon;
 
 ArrayList g_aRockEntities;
+bool g_bTrackedRock[MAX_ROCK_EDICTS];
+int g_iTrackedRockCount;
+
+StringMap g_hWeaponAttrIndex;
+ArrayList g_aWeaponAttrEntries;
 
 public Plugin myinfo =
 {
 	name = "L4D(2) Tank Rock Lag Compensation",
 	author = "Luckylockm, harry, Silvers, AnneHappy",
 	description = "Provides lag compensation and weapon-attribute damage handling for tank rocks",
-	version = "2.2.2-anne",
+	version = "2.3.0-anne",
 	url = "https://github.com/LuckyServ/"
 };
 
@@ -65,11 +87,34 @@ public void OnPluginStart()
 	g_cvMaxUnlag = FindConVar("sv_maxunlag");
 
 	g_aRockEntities = new ArrayList(BLOCK_COUNT);
+	g_hWeaponAttrIndex = new StringMap();
+	g_aWeaponAttrEntries = new ArrayList(sizeof(WeaponAttrCacheEntry));
 
 	HookEvent("weapon_fire", Event_WeaponFire, EventHookMode_Post);
+	HookEvent("round_start", Event_RoundStart, EventHookMode_PostNoCopy);
+	AddCommandListener(Cmd_OnWeaponAttrChanged, "sm_weapon");
+	AddCommandListener(Cmd_OnWeaponAttrChanged, "sm_weapon_attributes_reset");
+}
+
+public void OnAllPluginsLoaded()
+{
+	BindZonemodWeaponHook();
+	ClearWeaponAttrCache();
+}
+
+public void OnConfigsExecuted()
+{
+	BindZonemodWeaponHook();
+	ClearWeaponAttrCache();
 }
 
 public void OnMapStart()
+{
+	ClearTrackedRocks();
+	ClearWeaponAttrCache();
+}
+
+public void OnMapEnd()
 {
 	ClearTrackedRocks();
 }
@@ -79,9 +124,53 @@ public void OnPluginEnd()
 	ClearTrackedRocks();
 }
 
+void BindZonemodWeaponHook()
+{
+	if (g_cvZonemodWeapon != null) {
+		return;
+	}
+	g_cvZonemodWeapon = FindConVar("ZonemodWeapon");
+	if (g_cvZonemodWeapon != null) {
+		g_cvZonemodWeapon.AddChangeHook(OnZonemodWeaponChanged);
+	}
+}
+
+void OnZonemodWeaponChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	ClearWeaponAttrCache();
+	RequestFrame(Frame_ClearWeaponAttrCache);
+}
+
+void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
+{
+	ClearWeaponAttrCache();
+}
+
+Action Cmd_OnWeaponAttrChanged(int client, const char[] command, int argc)
+{
+	ClearWeaponAttrCache();
+	RequestFrame(Frame_ClearWeaponAttrCache);
+	return Plugin_Continue;
+}
+
+void Frame_ClearWeaponAttrCache()
+{
+	ClearWeaponAttrCache();
+}
+
+void ClearWeaponAttrCache()
+{
+	if (g_hWeaponAttrIndex != null) {
+		g_hWeaponAttrIndex.Clear();
+	}
+	if (g_aWeaponAttrEntries != null) {
+		g_aWeaponAttrEntries.Clear();
+	}
+}
+
 public void OnEntityCreated(int entity, const char[] classname)
 {
-	if (!StrEqual(classname, "tank_rock")) {
+	if (classname[0] != 't' || !StrEqual(classname, "tank_rock")) {
 		return;
 	}
 
@@ -106,9 +195,12 @@ public void OnRockSpawnPost(int entity)
 
 public void OnEntityDestroyed(int entity)
 {
-	if (IsRock(entity)) {
-		RemoveTrackedRock(EntIndexToEntRef(entity));
+	if (entity <= MaxClients || entity >= MAX_ROCK_EDICTS || !g_bTrackedRock[entity]) {
+		return;
 	}
+
+	g_bTrackedRock[entity] = false;
+	RemoveTrackedRock(EntIndexToEntRef(entity));
 }
 
 public void L4D_TankRock_OnRelease_Post(int tank, int rock, const float vecPos[3], const float vecAng[3], const float vecVel[3], const float vecRot[3])
@@ -139,12 +231,13 @@ public void L4D_TankRock_OnRelease_Post(int tank, int rock, const float vecPos[3
 
 public void OnGameFrame()
 {
-	if (g_aRockEntities == null || g_aRockEntities.Length == 0) {
+	if (g_iTrackedRockCount == 0) {
 		return;
 	}
 
 	float pos[3];
-	int historyIndex = GetHistoryIndex(GetGameTickCount());
+	int tick = GetGameTickCount();
+	int historyIndex = GetHistoryIndex(tick);
 
 	for (int i = g_aRockEntities.Length - 1; i >= 0; i--) {
 		int rockRef = g_aRockEntities.Get(i, BLOCK_ENT_REF);
@@ -159,7 +252,7 @@ public void OnGameFrame()
 
 		ArrayList posHistory = view_as<ArrayList>(g_aRockEntities.Get(i, BLOCK_POS_HISTORY));
 		posHistory.SetArray(historyIndex, pos, sizeof(pos));
-		posHistory.Set(historyIndex, GetGameTickCount(), 3);
+		posHistory.Set(historyIndex, tick, 3);
 
 		UpdateRockRender(i);
 	}
@@ -205,7 +298,7 @@ public Action OnRockTakeDamage(int victim, int &attacker, int &inflictor, float 
 
 public Action Event_WeaponFire(Event event, const char[] name, bool dontBroadcast)
 {
-	if (!g_cvRockHitbox.BoolValue || g_aRockEntities.Length == 0) {
+	if (g_iTrackedRockCount == 0 || !g_cvRockHitbox.BoolValue) {
 		return Plugin_Continue;
 	}
 
@@ -214,14 +307,14 @@ public Action Event_WeaponFire(Event event, const char[] name, bool dontBroadcas
 		return Plugin_Continue;
 	}
 
+	char rawWeaponName[MAX_WEAPON_NAME];
 	char weaponName[MAX_WEAPON_NAME];
-	event.GetString("weapon", weaponName, sizeof(weaponName));
-	NormalizeWeaponName(weaponName, weaponName, sizeof(weaponName));
+	event.GetString("weapon", rawWeaponName, sizeof(rawWeaponName));
 
 	float weaponDamage;
 	float weaponRange;
 	float weaponRangeModifier;
-	if (!GetHitscanWeaponAttributes(weaponName, weaponDamage, weaponRange, weaponRangeModifier)) {
+	if (!GetCachedHitscanWeaponAttributes(rawWeaponName, weaponName, sizeof(weaponName), weaponDamage, weaponRange, weaponRangeModifier)) {
 		return Plugin_Continue;
 	}
 
@@ -279,6 +372,42 @@ public Action Event_WeaponFire(Event event, const char[] name, bool dontBroadcas
 	}
 
 	return Plugin_Continue;
+}
+
+bool GetCachedHitscanWeaponAttributes(const char[] rawWeaponName, char[] normalizedOut, int maxlen, float &damage, float &range, float &rangeModifier)
+{
+	int entryIdx;
+	WeaponAttrCacheEntry entry;
+
+	if (g_hWeaponAttrIndex != null && g_hWeaponAttrIndex.GetValue(rawWeaponName, entryIdx)) {
+		g_aWeaponAttrEntries.GetArray(entryIdx, entry, sizeof(entry));
+		if (!entry.valid) {
+			return false;
+		}
+		strcopy(normalizedOut, maxlen, entry.normalized);
+		damage = entry.damage;
+		range = entry.range;
+		rangeModifier = entry.rangeModifier;
+		return true;
+	}
+
+	NormalizeWeaponName(rawWeaponName, entry.normalized, sizeof(entry.normalized));
+	entry.valid = GetHitscanWeaponAttributes(entry.normalized, entry.damage, entry.range, entry.rangeModifier);
+
+	if (g_hWeaponAttrIndex != null && g_aWeaponAttrEntries != null) {
+		entryIdx = g_aWeaponAttrEntries.PushArray(entry, sizeof(entry));
+		g_hWeaponAttrIndex.SetValue(rawWeaponName, entryIdx, true);
+	}
+
+	if (!entry.valid) {
+		return false;
+	}
+
+	strcopy(normalizedOut, maxlen, entry.normalized);
+	damage = entry.damage;
+	range = entry.range;
+	rangeModifier = entry.rangeModifier;
+	return true;
 }
 
 void NormalizeWeaponName(const char[] input, char[] output, int maxlen)
@@ -413,7 +542,10 @@ bool TraceFilter_RockShot(int entity, int contentsMask, any client)
 		return false;
 	}
 	// Tracked rocks are tested at their historical position, not their current one.
-	return entity <= MaxClients || FindTrackedRock(EntIndexToEntRef(entity)) == -1;
+	if (entity <= MaxClients || entity >= MAX_ROCK_EDICTS || !g_bTrackedRock[entity]) {
+		return true;
+	}
+	return FindTrackedRock(EntIndexToEntRef(entity)) == -1;
 }
 
 int GetRollbackTicks(int client)
@@ -513,6 +645,7 @@ void AddTrackedRock(int rockRef)
 		return;
 	}
 
+	int entity = EntRefToEntIndex(rockRef);
 	int index = g_aRockEntities.Push(rockRef);
 	ArrayList posHistory = new ArrayList(4, MAX_HISTORY_FRAMES);
 	g_aRockEntities.Set(index, posHistory, BLOCK_POS_HISTORY);
@@ -521,10 +654,13 @@ void AddTrackedRock(int rockRef)
 	g_aRockEntities.Set(index, -1.0, BLOCK_RELEASE_TIME);
 	g_aRockEntities.Set(index, 0, BLOCK_DETONATING);
 	g_aRockEntities.Set(index, 0.0, BLOCK_PROTECTED_UNTIL);
+	g_aRockEntities.Set(index, RENDER_STATE_UNSET, BLOCK_RENDER_STATE);
+	g_aRockEntities.Set(index, entity, BLOCK_ENT_INDEX);
+	g_iTrackedRockCount = g_aRockEntities.Length;
 
 	float pos[3];
-	int entity = EntRefToEntIndex(rockRef);
-	if (entity != INVALID_ENT_REFERENCE && IsValidEntity(entity)) {
+	if (entity != INVALID_ENT_REFERENCE && entity > MaxClients && entity < MAX_ROCK_EDICTS && IsValidEntity(entity)) {
+		g_bTrackedRock[entity] = true;
 		GetEntPropVector(entity, Prop_Send, "m_vecOrigin", pos);
 	}
 
@@ -541,20 +677,29 @@ void RemoveTrackedRock(int rockRef)
 
 void RemoveTrackedRockByIndex(int index)
 {
+	int storedEntity = g_aRockEntities.Get(index, BLOCK_ENT_INDEX);
+	if (storedEntity > MaxClients && storedEntity < MAX_ROCK_EDICTS) {
+		g_bTrackedRock[storedEntity] = false;
+	}
+
 	ArrayList posHistory = view_as<ArrayList>(g_aRockEntities.Get(index, BLOCK_POS_HISTORY));
 	delete posHistory;
 	g_aRockEntities.Erase(index);
+	g_iTrackedRockCount = g_aRockEntities.Length;
 }
 
 void ClearTrackedRocks()
 {
-	if (g_aRockEntities == null) {
-		return;
+	if (g_aRockEntities != null) {
+		for (int i = g_aRockEntities.Length - 1; i >= 0; i--) {
+			RemoveTrackedRockByIndex(i);
+		}
 	}
 
-	for (int i = g_aRockEntities.Length - 1; i >= 0; i--) {
-		RemoveTrackedRockByIndex(i);
+	for (int i = 0; i < MAX_ROCK_EDICTS; i++) {
+		g_bTrackedRock[i] = false;
 	}
+	g_iTrackedRockCount = 0;
 }
 
 int FindTrackedRock(int rockRef)
@@ -615,7 +760,14 @@ void UpdateRockRender(int rockIndex)
 		return;
 	}
 
-	if (g_cvRockHitbox.BoolValue && g_cvRockGodframesRender.BoolValue && !IsRockDamageAllowed(rockIndex, GetGameTime())) {
+	bool wantProtected = g_cvRockHitbox.BoolValue && g_cvRockGodframesRender.BoolValue && !IsRockDamageAllowed(rockIndex, GetGameTime());
+	int desiredState = wantProtected ? RENDER_STATE_PROTECTED : RENDER_STATE_NORMAL;
+	if (g_aRockEntities.Get(rockIndex, BLOCK_RENDER_STATE) == desiredState) {
+		return;
+	}
+
+	g_aRockEntities.Set(rockIndex, desiredState, BLOCK_RENDER_STATE);
+	if (wantProtected) {
 		SetEntityRenderMode(entity, RENDER_TRANSCOLOR);
 		SetEntityRenderColor(entity, 255, 255, 255, 200);
 		return;
@@ -629,17 +781,6 @@ int GetHistoryIndex(int tick)
 {
 	int index = tick % MAX_HISTORY_FRAMES;
 	return index < 0 ? index + MAX_HISTORY_FRAMES : index;
-}
-
-bool IsRock(int entity)
-{
-	if (entity <= MaxClients || !IsValidEntity(entity)) {
-		return false;
-	}
-
-	char classname[32];
-	GetEntityClassname(entity, classname, sizeof(classname));
-	return StrEqual(classname, "tank_rock");
 }
 
 bool IsSurvivor(int client)

@@ -1184,27 +1184,23 @@ public void OnClientDisconnect(int client)
 
 
 	// Remove client from hooked list
-	int index = g_iAnimationHookedClients.FindValue(client);
-	if( index != -1 )
+	int index;
+	while( (index = g_iAnimationHookedClients.FindValue(client)) != -1 )
 	{
 		g_iAnimationHookedClients.Erase(index);
-
-		// Remove PrivateForward for client
-		Handle hIterator = GetPluginIterator();
-		Handle hPlugin;
-
-		while( MorePlugins(hIterator) )
-		{
-			hPlugin = ReadPlugin(hIterator);
-
-			if( g_hAnimationCallbackPre[client] ) g_hAnimationCallbackPre[client].RemoveAllFunctions(hPlugin);
-			if( g_hAnimationCallbackPost[client] ) g_hAnimationCallbackPost[client].RemoveAllFunctions(hPlugin);
-		}
-
-		delete hIterator;
 	}
 
-
+	// Reset this client's dedicated PrivateForwards in O(1) without iterating plugins or touching potentially unloaded plugin handles
+	if( g_hAnimationCallbackPre[client] && g_hAnimationCallbackPre[client].FunctionCount > 0 )
+	{
+		delete g_hAnimationCallbackPre[client];
+		g_hAnimationCallbackPre[client] = new PrivateForward(ET_Event, Param_Cell, Param_CellByRef);
+	}
+	if( g_hAnimationCallbackPost[client] && g_hAnimationCallbackPost[client].FunctionCount > 0 )
+	{
+		delete g_hAnimationCallbackPost[client];
+		g_hAnimationCallbackPost[client] = new PrivateForward(ET_Event, Param_Cell, Param_CellByRef);
+	}
 
 	// Loop through all anim hooks for specific client
 	int length = g_iAnimationHookedPlugins.Length;
@@ -1255,6 +1251,31 @@ public void OnNotifyPluginUnloaded(Handle plugin)
 		{
 			if( g_hAnimationCallbackPre[i] ) g_hAnimationCallbackPre[i].RemoveAllFunctions(plugin);
 			if( g_hAnimationCallbackPost[i] ) g_hAnimationCallbackPost[i].RemoveAllFunctions(plugin);
+		}
+
+		if( g_iAnimationHookedPlugins )
+		{
+			for( int i = g_iAnimationHookedPlugins.Length - 1; i >= 0; i-- )
+			{
+				if( g_iAnimationHookedPlugins.Get(i, 0) == plugin )
+				{
+					// Keep g_iAnimationHookedClients in step: one entry was pushed per AnimHookEnable
+					int hookedClient = g_iAnimationHookedPlugins.Get(i, 1);
+					g_iAnimationHookedPlugins.Erase(i);
+
+					int clientIndex = g_iAnimationHookedClients ? g_iAnimationHookedClients.FindValue(hookedClient) : -1;
+					if( clientIndex != -1 )
+						g_iAnimationHookedClients.Erase(clientIndex);
+				}
+			}
+
+			// No plugin uses anim hooks any more: release the global SelectWeightedSequence detour
+			int detourIndex = g_aForwardIndex.Get(g_iAnimationDetourIndex);
+			if( g_iAnimationHookedPlugins.Length == 0 && g_aDetoursHooked.Get(detourIndex) == 1 && g_aForceDetours.Get(g_iAnimationDetourIndex) == 1 )
+			{
+				g_bAnimationRemoveHook = true;
+				RequestFrame(OnFrameRemoveDetour);
+			}
 		}
 
 		// Remove AcceptInput callbacks for plugin and unhook detour if not being used

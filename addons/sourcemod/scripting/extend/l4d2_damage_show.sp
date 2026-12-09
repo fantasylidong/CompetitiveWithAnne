@@ -121,6 +121,7 @@ bool g_bDamageHooksActive = false;
 bool g_bLateLoad = false;
 bool g_bMapActive = false;
 bool g_bGateReconcilePending = false;
+bool g_bPendingRefresh = false;
 
 ConVar g_hMaxTE;
 // ★ 新增：按管理员 Flag 白名单控制
@@ -1198,11 +1199,23 @@ public void OnClientPostAdminCheck(int client)
 
 public void E_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
 {
+    if (event.GetBool("isbot"))
+        return;
+
+    int client = GetClientOfUserId(event.GetInt("userid"));
+    if (client > 0 && IsClientConnected(client) && IsFakeClient(client))
+        return;
+
+    if (g_bPendingRefresh)
+        return;
+
+    g_bPendingRefresh = true;
     RequestFrame(Frame_ReconcileDamageHooks);
 }
 
 public void Frame_ReconcileDamageHooks(any data)
 {
+    g_bPendingRefresh = false;
     DamageHooks_Reconcile();
 }
 
@@ -1249,6 +1262,7 @@ public void OnMapEnd()
     // 数据库连接保持跨地图运行。
     g_DbConnecting = false;
     g_bMapActive = false;
+    g_bPendingRefresh = false;
     Sum_ClearAllActive();
     DamageHooks_DisableAll();
 }
@@ -1256,6 +1270,7 @@ public void OnMapEnd()
 public void OnMapStart()
 {
     g_bMapActive = true;
+    g_bPendingRefresh = false;
     g_sprite = PrecacheModel(SPRITE_MATERIAL, true);
 
     // 仅清理运行期缓存（不要重置 g_Plr 的持久化字段）

@@ -22,16 +22,7 @@
 
 // =========================================================================
 // State Bait 接近目标时的博弈状态 (dist < g_cvBhopMinDist.FloatValue 时进入 BAIT_STATE)
-// 注册状态函数
 // =========================================================================
-stock void RegisterState_Bait() {
-    ChargerState stateBait;
-    strcopy(stateBait.name, sizeof(stateBait.name), "State_Bait");
-    stateBait.OnEnter = StateBait_OnEnter;
-    stateBait.OnUpdate = StateBait_OnUpdate;
-    stateBait.OnExit = StateBait_OnExit;
-    g_ChargerStates.PushArray(stateBait);
-}
 
 // ============================================================
 // OnEnter 函数
@@ -119,10 +110,14 @@ stock Action StateBait_OnUpdate(int client, int& buttons, float vel[3], float an
     // 这避免了如果在与手持近战的目标博弈时, 另一个生还者在 charger 身后疯狂输出的行为
     // 若 charger 身后突然出现另一个生还者, 且 charger 此时距离到他更近且他无法躲避冲锋, 直接向他冲锋, 否则, 继续朝着原目标冲锋
     // ============================================================
-    if (isOnGround) {
+    float now = GetGameTime();
+    if (isOnGround && now >= g_AiChargers[client].m_flNextBetterTargetCheck) {
+        g_AiChargers[client].m_flNextBetterTargetCheck = now + BETTER_TARGET_CHECK_INTERVAL;
         static int betterTarget;
         betterTarget = getChargeUnavoidableTarget(client, target, pos, dist, g_cvBhopMinDist.FloatValue);
         if (IsValidSurvivor(betterTarget) && IsPlayerAlive(betterTarget) &&
+            !SITL_TargetCapBlocks(client, betterTarget) &&
+            !isChargerTargetInvulnerable(betterTarget) &&
             isChargeAbilityReady(client) &&
             isChargeTargetHeightReachable(client, betterTarget) &&
             !isChargePathBlocked(client, betterTarget)
@@ -130,6 +125,7 @@ stock Action StateBait_OnUpdate(int client, int& buttons, float vel[3], float an
             stateLog.debugAll("Charger (%N) find a better charge target %N, transition to LOCKED STATE", client, betterTarget);
             resetMeleeStalemate(client);
             g_AiChargers[client].m_iBetterTarget = GetClientUserId(betterTarget);
+            SITL_CommitVictim(client, betterTarget);
             g_ChargerStateContext[client].transitionTo(CH_STATE_LOCKED);
             return Plugin_Changed;
         }
@@ -227,6 +223,7 @@ stock Action StateBait_OnUpdate(int client, int& buttons, float vel[3], float an
 #define BAIT_RETREAT_FORWARD    -1
 
 Action maintainMeleeBaitDistance(int client, int target, float dist, bool visible, float cmdVel[3], int& buttons, float ang[3]) {
+    #pragma unused visible
     static float pos[3], targetPos[3], currentVel[3], awayDir[3];
     GetClientAbsOrigin(client, pos);
     GetClientAbsOrigin(target, targetPos);
@@ -291,10 +288,14 @@ Action maintainMeleeBaitDistance(int client, int target, float dist, bool visibl
     orbiting = g_cvMeleeBaitOrbit != null && g_cvMeleeBaitOrbit.BoolValue;
 
     /*
-    * 死区内且没开绕圈: 不再每帧把水平速度硬清零 (那是 "按一下马上停止" 的直接来源),
-    * 改成逐帧衰减, 观感上是滑停而不是卡停
+    * 死区内且没开绕圈: 开启 AnneChargerBait 时走原生 ILocomotion::FaceTowards 自然停驻不覆写速度；
+    * 开关为 0 时回退原有逐帧衰减滑停
     */
     if (moveSign == BAIT_RETREAT_NONE && !orbiting) {
+        if (isChargerActionBaitEnabled()) {
+            requestChargerBaitMoveAction(client, pos, targetPos, 0.0, true);
+            return Plugin_Continue;
+        }
         buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
         cmdVel[0] = 0.0;
         cmdVel[1] = 0.0;
@@ -320,12 +321,13 @@ Action maintainMeleeBaitDistance(int client, int target, float dist, bool visibl
     static float desiredVel[3];
     buildBaitMoveVelocity(client, awayDir, moveSign, radialSpeed, baseSpeed, orbiting, desiredVel);
 
-    if (!nextTickPosCheck(client, desiredVel, visible)) {
+    if (!isBaitGroundMoveSafeCached(client, pos, desiredVel)) {
         // 绕圈方向被挡住时先换个方向再试一次, 换向本身有冷却, 不会贴着墙每帧左右横跳
-        if (orbiting && flipBaitOrbitDir(client))
+        bool flipped = orbiting && flipBaitOrbitDir(client);
+        if (flipped)
             buildBaitMoveVelocity(client, awayDir, moveSign, radialSpeed, baseSpeed, orbiting, desiredVel);
 
-        if (!nextTickPosCheck(client, desiredVel, visible)) {
+        if (!flipped || !isBaitGroundMoveSafeCached(client, pos, desiredVel, true)) {
             resetBaitMoveControl(client);
 
             /*
@@ -333,6 +335,10 @@ Action maintainMeleeBaitDistance(int client, int target, float dist, bool visibl
             * 这里如果把控制权交回原生寻路, PathFollower 会直接把 Charger 往目标身上送, 然后触发紧急后跳, 反而更抖
             */
             if (moveSign == BAIT_RETREAT_NONE) {
+                if (isChargerActionBaitEnabled()) {
+                    requestChargerBaitMoveAction(client, pos, targetPos, 0.0, true);
+                    return Plugin_Continue;
+                }
                 buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
                 cmdVel[0] = 0.0;
                 cmdVel[1] = 0.0;
@@ -344,8 +350,35 @@ Action maintainMeleeBaitDistance(int client, int target, float dist, bool visibl
 
             // 确实需要移动但方向不安全, 不接管移动
             // handleMeleeThreat 已在这个函数之前执行, 此时保留其朝着目标右键打拳或者冲锋决策及原生 PathFollower 输入
+            if (isChargerActionBaitEnabled() && g_AiChargers[client].m_eActionBaitMode == CHARGER_ACTION_BAIT_MOVE) {
+                g_AiChargers[client].m_bActionBaitWanted = false;
+                g_AiChargers[client].m_flActionBaitValidUntil = 0.0;
+            }
             return Plugin_Continue;
         }
+    }
+
+    if (isChargerActionBaitEnabled()) {
+        float moveDir[3], goalPos[3];
+        moveDir[0] = desiredVel[0];
+        moveDir[1] = desiredVel[1];
+        moveDir[2] = 0.0;
+        float desiredSpeed = NormalizeVector(moveDir, moveDir);
+        float weight = (baseSpeed > 1.0) ? (desiredSpeed / baseSpeed) : 1.0;
+        if (weight < BAIT_MOVE_MIN_SPEED_RATIO)
+            weight = BAIT_MOVE_MIN_SPEED_RATIO;
+        else if (weight > 1.0)
+            weight = 1.0;
+        goalPos[0] = pos[0] + moveDir[0] * ACTION_BAIT_GOAL_STEP;
+        goalPos[1] = pos[1] + moveDir[1] * ACTION_BAIT_GOAL_STEP;
+        goalPos[2] = pos[2];
+        requestChargerBaitMoveAction(client, goalPos, targetPos, weight, false);
+
+        g_AiChargers[client].m_BhopType = BhopType_None;
+        g_AiChargers[client].m_flLastHopSpeed = 0.0;
+        ZeroVector(g_AiChargers[client].m_vecAirCorrGoal);
+        g_AiChargers[client].m_AirStrafe.init();
+        return Plugin_Continue;
     }
 
     buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
@@ -466,6 +499,76 @@ bool flipBaitOrbitDir(int client) {
 void resetBaitMoveControl(int client) {
     g_AiChargers[client].m_iBaitMoveSign = BAIT_RETREAT_NONE;
     g_AiChargers[client].m_flBaitMoveHoldUntil = 0.0;
+    g_AiChargers[client].m_flBaitMoveCheckTime = 0.0;
+    ZeroVector(g_AiChargers[client].m_vecBaitMoveCheckDir);
+    g_AiChargers[client].m_bBaitMoveCheckSafe = false;
+}
+
+/**
+* 近战博弈地面短距安全检查（1 次短距 Hull + 1 次落点地面射线，替代跳跃级 7~10 Trace）
+**/
+bool isBaitGroundMoveSafe(int client, const float pos[3], const float dir[3], float speed) {
+    float checkDist = speed * BAIT_GROUND_CHECK_HORIZON;
+    if (checkDist < BAIT_GROUND_CHECK_MIN_DIST)
+        checkDist = BAIT_GROUND_CHECK_MIN_DIST;
+    else if (checkDist > BAIT_GROUND_CHECK_MAX_DIST)
+        checkDist = BAIT_GROUND_CHECK_MAX_DIST;
+
+    static float endPos[3], hullStart[3], hullEnd[3];
+    endPos[0] = pos[0] + dir[0] * checkDist;
+    endPos[1] = pos[1] + dir[1] * checkDist;
+    endPos[2] = pos[2];
+
+    hullStart = pos;
+    hullStart[2] += 36.0;
+    hullEnd = endPos;
+    hullEnd[2] += 36.0;
+
+    Handle hTrace = TR_TraceHullFilterEx(
+        hullStart,
+        hullEnd,
+        {-16.0, -16.0, -16.0},
+        {16.0, 16.0, 16.0},
+        MASK_PLAYERSOLID,
+        _TraceWallFilter,
+        client
+    );
+    bool blocked = TR_StartSolid(hTrace) || TR_DidHit(hTrace);
+    delete hTrace;
+    if (blocked)
+        return false;
+
+    float groundZ;
+    return AIPathMovement_TryFindGround(client, endPos, pos[2], false, JUMP_HEIGHT, groundZ);
+}
+
+/**
+* 带 0.08s 节流的地面短距安全检查；当移动方向显著改变或 forceCheck=true 时立即重测
+**/
+bool isBaitGroundMoveSafeCached(int client, const float pos[3], const float desiredVel[3], bool forceCheck = false) {
+    static float dir[3];
+    dir[0] = desiredVel[0];
+    dir[1] = desiredVel[1];
+    dir[2] = 0.0;
+
+    float speed = NormalizeVector(dir, dir);
+    if (speed <= 1.0)
+        return true;
+
+    float now = GetGameTime();
+    if (!forceCheck &&
+        g_AiChargers[client].m_flBaitMoveCheckTime > 0.0 &&
+        (now - g_AiChargers[client].m_flBaitMoveCheckTime) < BAIT_GROUND_CHECK_INTERVAL &&
+        GetVectorDotProduct(dir, g_AiChargers[client].m_vecBaitMoveCheckDir) >= 0.94
+    ) {
+        return g_AiChargers[client].m_bBaitMoveCheckSafe;
+    }
+
+    bool safe = isBaitGroundMoveSafe(client, pos, dir, speed);
+    g_AiChargers[client].m_flBaitMoveCheckTime = now;
+    g_AiChargers[client].m_vecBaitMoveCheckDir = dir;
+    g_AiChargers[client].m_bBaitMoveCheckSafe = safe;
+    return safe;
 }
 
 /**
@@ -587,7 +690,7 @@ Action handleMeleeThreat(int client, int target, float dist, bool visible, bool 
     static float chargerPos[3], targetPos[3], targetVel[3], targetToCharger[3];
     GetClientAbsOrigin(client, chargerPos);
     GetClientAbsOrigin(target, targetPos);
-    AITargetVel_Get(target, targetVel);
+    getChargerTargetVelocity(target, targetVel);
 
     MakeVectorFromPoints(targetPos, chargerPos, targetToCharger);
     targetToCharger[2] = 0.0;
@@ -631,14 +734,22 @@ bool shouldChargeInMeleeBait(int client, int target, int health, bool visible, b
     // 能力未就绪, 不允许冲锋
     if (!isChargeAbilityReady(client))
         return false;
+    // 目标处于无敌帧, 暂缓冲锋避免浪费冷却
+    if (isChargerTargetInvulnerable(target))
+        return false;
     // 0. 无目标视野, 不允许冲锋
     if (!visible)
         return false;
+    // 0.5 附近刚发生跨特感进攻协同信号时积极冲锋补压
+    float coopTargetPos[3];
+    GetClientAbsOrigin(target, coopTargetPos);
+    if (isChargerCoopWindowActive(target, coopTargetPos))
+        return true;
     // 1. 目标手持近战, 但是没有看着自己, 且没有其他生还者看着自己, 概率冲锋
     if (!isWatching && watchers <= 0 && isChargerProbCharge(client))
         return true;
-    // 2. 目标手持近战, 且处于易受攻击状态, 直接冲锋
-    if (isTargetVulnerable(client, target))
+    // 2. 目标手持近战, 且处于易受攻击状态, 直接冲锋（复用同帧已算 watchers，避免重复全员扫描）
+    if (isTargetVulnerable(client, target, watchers))
         return true;
     /*
     * 3. 目标刚挥空一刀, 抓后摇冲锋
@@ -838,8 +949,16 @@ Action pressTowardMeleeTarget(int client, int target, int& buttons, float ang[3]
     desiredVel[1] = dir[1] * speed;
     desiredVel[2] = 0.0;
 
-    if (!nextTickPosCheck(client, desiredVel, true))
+    if (!isBaitGroundMoveSafeCached(client, pos, desiredVel))
         return Plugin_Continue;
+
+    if (isChargerActionBaitEnabled()) {
+        requestChargerBaitMoveAction(client, targetPos, targetPos, 1.0, false);
+        buttons &= ~(IN_ATTACK | IN_ATTACK2);
+        g_AiChargers[client].m_BhopType = BhopType_None;
+        g_AiChargers[client].m_flLastHopSpeed = 0.0;
+        return Plugin_Changed;
+    }
 
     GetEntPropVector(client, Prop_Data, "m_vecAbsVelocity", currentVel);
     desiredVel[2] = currentVel[2];
@@ -938,6 +1057,8 @@ Action handleShotgunThreat(int client, int target, float dist, bool visible) {
     if (!isChargeAbilityReady(client))
         return Plugin_Continue;
     if (!visible || dist > g_cvBhopMinDist.FloatValue)
+        return Plugin_Continue;
+    if (isChargerTargetInvulnerable(target))
         return Plugin_Continue;
 
     stateLog.debugAll("Charger (%N) handling shotgun threat, charging to target (%N), transition to LOCKED STATE", client, target);
@@ -1041,7 +1162,7 @@ bool canLandTwoChargerClaws(int client, int target, float dist, float clawRange)
     if (GetVectorDistance(pos, targetPos) > clawRange)
         return false;
 
-    AITargetVel_Get(target, targetVel);
+    getChargerTargetVelocity(target, targetVel);
 
     MakeVectorFromPoints(pos, targetPos, awayDir);
     awayDir[2] = 0.0;
@@ -1103,6 +1224,8 @@ Action performBaitClaw(int client, int target, int& buttons, float ang[3]) {
 }
 
 Action beginNonMeleeCharge(int client, int target, float dist, const char[] reason) {
+    if (isChargerTargetInvulnerable(target))
+        return Plugin_Continue;
     stateLog.debugAll("Charger (%N) %s, charging (%N) dist %.2f, transition to LOCKED STATE",
         client, reason, target, dist);
     g_ChargerStateContext[client].transitionTo(CH_STATE_LOCKED);
@@ -1115,6 +1238,11 @@ Action beginNonMeleeCharge(int client, int target, float dist, const char[] reas
 stock void StateBait_OnExit(int client) {
     stateLog.debugAll("\n========== Charger (%N) State Bait On Exit ===========", client);
     resetBaitMoveControl(client);
+    if (g_AiChargers[client].m_eActionBaitMode == CHARGER_ACTION_BAIT_MOVE) {
+        g_AiChargers[client].m_eActionBaitMode = CHARGER_ACTION_NONE;
+        g_AiChargers[client].m_bActionBaitWanted = false;
+        g_AiChargers[client].m_flActionBaitValidUntil = 0.0;
+    }
     if (g_AiChargers[client].m_BhopType == BhopType_BaitRetreat) {
         g_AiChargers[client].m_BhopType = BhopType_None;
         g_AiChargers[client].m_flLastHopSpeed = 0.0;

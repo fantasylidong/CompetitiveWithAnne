@@ -28,6 +28,7 @@
 #define PLUGIN_VERSION	"1.1"
 
 static float g_fPreventDamage[MAXPLAYERS+1][MAXPLAYERS+1];
+static bool g_bHooked[MAXPLAYERS+1];
 
 Address Collision_Address = Address_Null;
 
@@ -90,6 +91,24 @@ public void OnPluginStart()
 		LogError("Error: the Nothing is correct!");
 	}
 	delete hGamedata;
+
+	// Late-load support: hook already connected human players and existing survivor bots.
+	for(int i = 1; i <= MaxClients; i++)
+	{
+		if(!IsClientInGame(i))
+			continue;
+
+		if(!IsFakeClient(i) || GetClientTeam(i) == 2)
+		{
+			HookTakeDamage(i);
+			continue;
+		}
+
+		char sClassname[32];
+		GetEntityClassname(i, sClassname, sizeof(sClassname));
+		if(StrEqual(sClassname, "survivor_bot"))
+			HookTakeDamage(i);
+	}
 }
 
 public void ScaleDownCvar(ConVar hConvar, const char[] sOldValue, const char[] sNewValue)
@@ -116,18 +135,60 @@ public void eChargerImpact(Event hEvent, const char[] sEventName, bool bDontBroa
 	g_fPreventDamage[iCharger][iVictim] = GetEngineTime() + 0.5;
 }
 
+void HookTakeDamage(int iClient)
+{
+	if(iClient < 1 || iClient > MaxClients || g_bHooked[iClient])
+		return;
+
+	SDKHook(iClient, SDKHook_OnTakeDamage, BlockRecursiveDamage);
+	g_bHooked[iClient] = true;
+}
+
+void UnhookTakeDamage(int iClient)
+{
+	if(iClient < 1 || iClient > MaxClients || !g_bHooked[iClient])
+		return;
+
+	if(IsClientInGame(iClient))
+		SDKUnhook(iClient, SDKHook_OnTakeDamage, BlockRecursiveDamage);
+	g_bHooked[iClient] = false;
+}
+
 public void OnEntityCreated(int iEntity, const char[] sClassname)
 {
 	if(sClassname[0] != 's' || !StrEqual(sClassname, "survivor_bot"))
 	 	return;
 	 
-	SDKHook(iEntity, SDKHook_OnTakeDamage, BlockRecursiveDamage);
+	HookTakeDamage(iEntity);
 }
 
 public void OnClientPutInServer(int iClient)
 {
 	if(!IsFakeClient(iClient))
-		SDKHook(iClient, SDKHook_OnTakeDamage, BlockRecursiveDamage);
+	{
+		g_bHooked[iClient] = false;
+		HookTakeDamage(iClient);
+	}
+}
+
+public void OnMapEnd()
+{
+	for(int i = 1; i <= MaxClients; i++)
+	{
+		g_bHooked[i] = false;
+		for(int j = 1; j <= MaxClients; j++)
+			g_fPreventDamage[i][j] = 0.0;
+	}
+}
+
+public void OnClientDisconnect(int iClient)
+{
+	UnhookTakeDamage(iClient);
+	for(int i = 1; i <= MaxClients; i++)
+	{
+		g_fPreventDamage[iClient][i] = 0.0;
+		g_fPreventDamage[i][iClient] = 0.0;
+	}
 }
 
 public Action BlockRecursiveDamage(int iVictim, int &iCharger, int &iInflictor, float &fDamage, int &iDamagetype)
@@ -159,6 +220,9 @@ public Action BlockRecursiveDamage(int iVictim, int &iCharger, int &iInflictor, 
 
 public void OnPluginEnd()
 {
+	for(int i = 1; i <= MaxClients; i++)
+		UnhookTakeDamage(i);
+
 	if(Collision_Address == Address_Null)
 		return;
 	

@@ -62,16 +62,7 @@ enum struct ChargeMotion {
 // State Charging 冲锋状态, Charger 以 500 速度冲锋目标无法躲避的距离大概在 36.0 左右
 // 但是连跳到这个距离之内再冲撞是十分困难的, 大多时候都是在空中达到这个距离, 由于目标
 // 持续的移动, Charger 落地时可能已经大于这个距离, 因此无法 100% 冲锋命中, 建议安装 air_ability patch
-// 注册状态函数
 // =========================================================================
-stock void RegisterState_Charging() {
-    ChargerState stateCharging;
-    strcopy(stateCharging.name, sizeof(stateCharging.name), "State_Charging");
-    stateCharging.OnEnter = StateCharging_OnEnter;
-    stateCharging.OnUpdate = StateCharging_OnUpdate;
-    stateCharging.OnExit = StateCharging_OnExit;
-    g_ChargerStates.PushArray(stateCharging);
-}
 
 // ============================================================
 // OnEnter 函数
@@ -88,14 +79,23 @@ stock void StateCharging_OnEnter(int client) {
 // OnUpdate 函数
 // ============================================================
 stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], float ang[3]) {
+    #pragma unused vel
     if (!isAiCharger(client))
         return Plugin_Continue;
     
     static int target, betterTarget;
     target = getChargerTarget(client);
     betterTarget = GetClientOfUserId(g_AiChargers[client].m_iBetterTarget);
-    // 检查更好的目标是否有效
-    target = (IsValidSurvivor(betterTarget) && IsPlayerAlive(betterTarget)) ? betterTarget : target;
+    // 检查更好的目标是否有效且未被目标上限拦截
+    if (IsValidSurvivor(betterTarget) && IsPlayerAlive(betterTarget)
+        && (betterTarget == target || !SITL_TargetCapBlocks(client, betterTarget)))
+    {
+        target = betterTarget;
+    }
+    else if (g_AiChargers[client].m_iBetterTarget != 0)
+    {
+        g_AiChargers[client].m_iBetterTarget = 0;
+    }
     if (!IsValidSurvivor(target) || !IsPlayerAlive(target)) {
         stateLog.debugAll("(%s) Charger (%N)'s target %d is invalid, transition to APPROACH STATE", STATE_CHARGING_NAME, client, target);
         g_ChargerStateContext[client].transitionTo(CH_STATE_APPROACH);
@@ -187,10 +187,10 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
     // 能力准备就绪, 发起冲锋
     // ============================================================
 
-    // 获取目标当前速度
+    // 获取目标当前平滑速度（优先共享黑板，无黑板时回退本地采样）
     static float chargeSpeed, targetAbsVel[3];
     chargeSpeed = !cvChargeSpeed ? DEFAULT_CHARGE_SPEED : cvChargeSpeed.FloatValue;
-    AITargetVel_Get(target, targetAbsVel, false);
+    getChargerTargetVelocity(target, targetAbsVel, false);
 
     /*
     * 计算 Charging 状态下真正允许冲锋的距离阈值
@@ -296,19 +296,46 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
     }
 
     if (!isCharging && !isPinning) {
+        // 冲锋前规避生还者无敌帧，短暂延后冲锋等待无敌帧结束
+        if (isChargerTargetInvulnerable(target)) {
+            buttons &= ~IN_ATTACK;
+            setChargerAbilityCooldown(client, 0.35);
+            return Plugin_Changed;
+        }
+
         static float aimPos[3];
         if (!calculateChargeAimPosition(pos, targetPos, targetAbsVel, chargeSpeed, aimPos))
             aimPos = targetPos;
+
+        // 对预测瞄点 aimPos 做 IsChargeBlocked 防撞柱检测，避免侧向提前量把冲锋线带向柱子/门框
+        if (isChargePosBlocked(client, aimPos)) {
+            static float midAim[3];
+            midAim[0] = (targetPos[0] + aimPos[0]) * 0.5;
+            midAim[1] = (targetPos[1] + aimPos[1]) * 0.5;
+            midAim[2] = targetPos[2];
+            if (!isChargePosBlocked(client, midAim)) {
+                aimPos = midAim;
+            } else if (!isChargePosBlocked(client, targetPos)) {
+                aimPos = targetPos;
+            } else {
+                stateLog.debugAll("Charger (%N) aimPos and targetPos blocked by obstacle, abort charge launch", client);
+                buttons &= ~IN_ATTACK;
+                setChargerAbilityCooldown(client, 0.5);
+                g_ChargerStateContext[client].transitionTo(CH_STATE_APPROACH);
+                return Plugin_Changed;
+            }
+        }
 
         // 设置视角方向
         static float dir[3];
         MakeVectorFromPoints(pos, aimPos, dir);
         dir[2] = 0.0;
 
-        // 设置立即冲锋
+        // 设置立即冲锋（同步写入 usercmd 视角 ang，防止引擎用旧 usercmd 角度覆写 TeleportEntity 朝向）
         setChargerAbilityCooldown(client, -1.0);
-        GetVectorAngles(dir, dir);
-        TeleportEntity(client, NULL_VECTOR, dir, NULL_VECTOR);
+        GetVectorAngles(dir, ang);
+        ang[2] = 0.0;
+        TeleportEntity(client, NULL_VECTOR, ang, NULL_VECTOR);
 
         // 发起冲锋
         buttons |= IN_ATTACK2;
@@ -717,14 +744,7 @@ stock Action performFinalBhopBeforeCharge(int client, const float pos[3], const 
     // 缩放最后一跳的速度向量
     ScaleVector(dir, requiredSpeed);
 
-    static float landPos[3];
-    landPos[0] = pos[0] + (dir[0] * airTime);
-    landPos[1] = pos[1] + (dir[1] * airTime);
-    landPos[2] = pos[2];
-
-    if (hasPotentialGap2(client, pos, landPos, JUMP_HEIGHT))
-        return Plugin_Continue;
-
+    // nextTickPosCheck 内部已执行 Hull 撞墙 + HasPotentialGap，避免同帧重复扫描落点间隙
     if (!nextTickPosCheck(client, dir, visible))
         return Plugin_Continue;
 

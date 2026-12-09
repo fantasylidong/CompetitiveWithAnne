@@ -28,6 +28,26 @@
                 "linux"     "@_ZN12PathFollower6UpdateEP8INextBot"
                 "windows"   "\x55\x8B\xEC\x83\xEC\x70\xA1\x2A\x2A\x2A\x2A\x53\x56\x33\xF6\x89\x75\xE8\x89\x75\xEC\x57\x8B\xF9\x39\x70\x08\x74\x37\x8B\x40\x08\x68\x2A\x2A\x2A\x2A"
             }
+            "SurvivorBot::IsReachable"
+            {
+                "library"   "server"
+                "linux"     "@_ZNK11SurvivorBot11IsReachableEP11CBaseEntity"
+            }
+            "CSteam3Server::SendUpdatedServerDetails"
+            {
+                "library"   "engine"
+                "linux"     "@_ZN13CSteam3Server24SendUpdatedServerDetailsEv"
+            }
+            "CServerGameClients::ClientActive"
+            {
+                "library"   "server"
+                "linux"     "@_ZN18CServerGameClients12ClientActiveEP7edict_tb"
+            }
+            "EndRestoreEntities"
+            {
+                "library"   "server"
+                "linux"     "@_Z18EndRestoreEntitiesv"
+            }
         }
         "Offsets"
         {
@@ -65,6 +85,11 @@
             {
                 "windows"   "23"
                 "linux"     "24"
+            }
+            "CBaseEntity::EyeAngles"
+            {
+                "windows"   "141"
+                "linux"     "142"
             }
         }
     }

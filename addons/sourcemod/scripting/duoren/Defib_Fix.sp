@@ -1,4 +1,4 @@
-/*  
+/*
 *    Fixes for gamebreaking bugs and stupid gameplay aspects
 *    Copyright (C) 2019  LuxLuma		acceliacat@gmail.com
 *
@@ -27,16 +27,19 @@
 
 #define GAMEDATA "defib_fix"
 
-#define PLUGIN_VERSION	"2.0.1"
+#define PLUGIN_VERSION	"2.1.0"
 
 GlobalForward g_hForward_SurvivorDeathModelCreated;
 
 Handle hOnActionComplete;
 Handle hOnStartAction;
+DynamicDetour g_hDetourGetPlayerByChar;
 
 bool g_bFixChar;
+bool g_bGetPlayerByCharEnabled;
+int g_iDefibActionDepth;
 int g_iCurrentDeathModel;
-int g_iDeathModelOwner[2048+1];
+int g_iDeathModelOwner[2048 + 1];
 
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
@@ -46,7 +49,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 		strcopy(error, err_max, "Plugin only supports Left 4 Dead 2");
 		return APLRes_SilentFailure;
 	}
-	
+
 	g_hForward_SurvivorDeathModelCreated = new GlobalForward("L4D2_OnSurvivorDeathModelCreated", ET_Event, Param_Cell, Param_Cell);
 	RegPluginLibrary("Defib_Fix");
 	return APLRes_Success;
@@ -63,46 +66,79 @@ public Plugin myinfo =
 
 public void OnPluginStart()
 {
-	Handle hGamedata = LoadGameConfigFile(GAMEDATA);
-	if(hGamedata == null) 
+	GameData hGamedata = new GameData(GAMEDATA);
+	if(hGamedata == null)
 		SetFailState("Failed to load \"%s.txt\" gamedata.", GAMEDATA);
-	
+
 	hOnActionComplete = DHookCreateFromConf(hGamedata, "CItemDefibrillator::OnActionComplete");
 	if(hOnActionComplete == null)
 		SetFailState("Failed to make hook for 'CItemDefibrillator::OnActionComplete'");
-	
+
 	hOnStartAction = DHookCreateFromConf(hGamedata, "CItemDefibrillator::OnStartAction");
 	if(hOnStartAction == null)
 		SetFailState("Failed to make hook for 'CItemDefibrillator::OnStartAction'");
-	
-	Handle hDetour;
-	hDetour = DHookCreateFromConf(hGamedata, "CTerrorPlayer::GetPlayerByCharacter");
-	if(!hDetour)
+
+	// Persisted detour handle: toggled only across CItemDefibrillator::OnActionComplete Pre..Post.
+	g_hDetourGetPlayerByChar = DynamicDetour.FromConf(hGamedata, "CTerrorPlayer::GetPlayerByCharacter");
+	if(g_hDetourGetPlayerByChar == null)
 		SetFailState("Failed to find 'CTerrorPlayer::GetPlayerByCharacter' signature");
-	
-	if(!DHookEnableDetour(hDetour, false, GetPlayerByCharacter))
-		SetFailState("Failed to detour 'CTerrorPlayer::GetPlayerByCharacter'");
-	
-	hDetour = DHookCreateFromConf(hGamedata, "CSurvivorDeathModel::Create");
-	if(!hDetour)
+
+	DynamicDetour hDeathModelDetour = DynamicDetour.FromConf(hGamedata, "CSurvivorDeathModel::Create");
+	if(hDeathModelDetour == null)
 		SetFailState("Failed to find 'CSurvivorDeathModel::Create' signature");
-	
-	if(!DHookEnableDetour(hDetour, false, DeathModelCreatePre))
+
+	if(!hDeathModelDetour.Enable(Hook_Pre, DeathModelCreatePre))
 		SetFailState("Failed to detour 'CSurvivorDeathModel::Create'");
-	
-	if(!DHookEnableDetour(hDetour, true, DeathModelCreatePost))
+
+	if(!hDeathModelDetour.Enable(Hook_Post, DeathModelCreatePost))
 		SetFailState("Failed to detour 'CSurvivorDeathModel::Create'");
-	
+
+	delete hDeathModelDetour;
 	delete hGamedata;
-	
+
 	CreateConVar("defib_fix_version", PLUGIN_VERSION, "", FCVAR_NONE|FCVAR_DONTRECORD);
+}
+
+public void OnPluginEnd()
+{
+	DisableGetPlayerByCharDetour();
+}
+
+public void OnMapEnd()
+{
+	DisableGetPlayerByCharDetour();
+	g_bFixChar = false;
+	g_iDefibActionDepth = 0;
+	g_iCurrentDeathModel = 0;
+	for(int i = 0; i < sizeof(g_iDeathModelOwner); i++)
+		g_iDeathModelOwner[i] = 0;
+}
+
+void EnableGetPlayerByCharDetour()
+{
+	if(g_bGetPlayerByCharEnabled || g_hDetourGetPlayerByChar == null)
+		return;
+
+	if(g_hDetourGetPlayerByChar.Enable(Hook_Pre, GetPlayerByCharacter))
+		g_bGetPlayerByCharEnabled = true;
+	else
+		LogError("Failed to enable detour 'CTerrorPlayer::GetPlayerByCharacter'");
+}
+
+void DisableGetPlayerByCharDetour()
+{
+	if(!g_bGetPlayerByCharEnabled || g_hDetourGetPlayerByChar == null)
+		return;
+
+	g_hDetourGetPlayerByChar.Disable(Hook_Pre, GetPlayerByCharacter);
+	g_bGetPlayerByCharEnabled = false;
 }
 
 public void OnEntityCreated(int iEntity, const char[] sClassname)
 {
 	if(sClassname[0] != 'w' || !StrEqual(sClassname, "weapon_defibrillator", false))
-	 	return;
-	
+		return;
+
 	DHookEntity(hOnActionComplete, false, iEntity, _, OnActionCompletePre);
 	DHookEntity(hOnActionComplete, true, iEntity, _, OnActionCompletePost);
 	DHookEntity(hOnStartAction, false, iEntity, _, OnStartActionPre);
@@ -111,27 +147,48 @@ public void OnEntityCreated(int iEntity, const char[] sClassname)
 public MRESReturn OnActionCompletePre(Handle hReturn, Handle hParams)
 {
 	int iDeathModel = DHookGetParam(hParams, 2);
-	if(!iDeathModel)
+	if(iDeathModel <= 0 || iDeathModel >= sizeof(g_iDeathModelOwner))
 		return MRES_Ignored;
-	
+
 	if(IsAllSurvivorsAlive())//rare case
 	{
 		KillAllDeathModels();
 		DHookSetReturn(hReturn, 0);
 		return MRES_Supercede;
 	}
-	
+
 	g_iCurrentDeathModel = iDeathModel;
 	g_bFixChar = true;
+	g_iDefibActionDepth++;
+	EnableGetPlayerByCharDetour();
+	// Safety net: if the Post callback never runs (entity removed mid-call), release the detour next frame.
+	RequestFrame(Frame_ReleaseDefibWindow);
 	return MRES_Ignored;
+}
+
+void Frame_ReleaseDefibWindow()
+{
+	if(g_iDefibActionDepth <= 0)
+		return;
+
+	g_iDefibActionDepth = 0;
+	g_bFixChar = false;
+	DisableGetPlayerByCharDetour();
 }
 
 public MRESReturn OnActionCompletePost(Handle hReturn, Handle hParams)
 {
+	g_bFixChar = false;//just incase
+	if(g_iDefibActionDepth > 0)
+	{
+		g_iDefibActionDepth--;
+		if(g_iDefibActionDepth == 0)
+			DisableGetPlayerByCharDetour();
+	}
+
 	if(IsAllSurvivorsAlive())
 		KillAllDeathModels();
-	
-	g_bFixChar = false;//just incase	
+
 	return MRES_Ignored;
 }
 
@@ -140,18 +197,18 @@ public MRESReturn GetPlayerByCharacter(Handle hReturn, Handle hParams)
 	if(!g_bFixChar)
 		return MRES_Ignored;
 	g_bFixChar = false;
-	
+
 	static int iChar[MAXPLAYERS+1];
-	
+
 	int iCurrentChar = GetClientOfUserId(g_iDeathModelOwner[g_iCurrentDeathModel]);
 	if(iCurrentChar > 0 && IsClientInGame(iCurrentChar) && !IsPlayerAlive(iCurrentChar) && GetClientTeam(iCurrentChar) == 2)//check if owner of model death model is dead
 	{
 		DHookSetReturn(hReturn, iCurrentChar);
 		return MRES_Supercede;
 	}
-	
+
 	iCurrentChar = DHookGetParam(hParams, 1);
-	
+
 	for(int i = 1; i <= MaxClients; i++)
 	{
 		if(IsClientInGame(i) && !IsPlayerAlive(i) && GetClientTeam(i) == 2)
@@ -168,14 +225,14 @@ public MRESReturn GetPlayerByCharacter(Handle hReturn, Handle hParams)
 			iChar[i] = -1;
 		}
 	}
-	
+
 	int iFoundPlayer;
 	iCurrentChar = ConvertToInternalCharacter(iCurrentChar);
 	for(int i = 1; i <= MaxClients; i++)
 	{
 		if(iChar[i] != -1)
 			iFoundPlayer = i;//fallback incase noone matches
-		
+
 		if(iCurrentChar == iChar[i])
 		{
 			iFoundPlayer = i;
@@ -184,7 +241,7 @@ public MRESReturn GetPlayerByCharacter(Handle hReturn, Handle hParams)
 	}
 	if(!iFoundPlayer)
 		return MRES_Ignored;//better safe than sorry
-	
+
 	DHookSetReturn(hReturn, iFoundPlayer);
 	return MRES_Supercede;
 }
@@ -204,14 +261,14 @@ int g_iTempClient;
 public MRESReturn DeathModelCreatePost(int pThis, Handle hReturn)
 {
 	int iDeathModel = DHookGetReturn(hReturn);
-	if(!iDeathModel)
+	if(iDeathModel <= 0 || iDeathModel >= sizeof(g_iDeathModelOwner))
 		return MRES_Ignored;
-	
+
 	float vPos[3];
 	GetClientAbsOrigin(g_iTempClient, vPos);
-	
+
 	TeleportEntity(iDeathModel, vPos, NULL_VECTOR, NULL_VECTOR);
-	
+
 	g_iDeathModelOwner[iDeathModel] = GetClientUserId(g_iTempClient);
 
 	Call_StartForward(g_hForward_SurvivorDeathModelCreated);
@@ -230,9 +287,9 @@ public MRESReturn DeathModelCreatePre(int pThis)
 
 public void OnEntityDestroyed(int iEntity)
 {
-	if(iEntity < 1)
+	if(iEntity < 1 || iEntity >= sizeof(g_iDeathModelOwner))
 		return;
-	
+
 	g_iDeathModelOwner[iEntity] = 0;
 }
 

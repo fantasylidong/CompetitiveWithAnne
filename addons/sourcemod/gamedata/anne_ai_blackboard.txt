@@ -1,0 +1,44 @@
+"Games"
+{
+	"left4dead2"
+	{
+		"Signatures"
+		{
+			/*
+			 * CBaseAbility::StartActivationTimer(float duration, float timestamp)
+			 * Verified Linux symbol on live L4D2 server_srv.so (0x004c2650).
+			 */
+			"CBaseAbility::StartActivationTimer"
+			{
+				"library"	"server"
+				"linux"		"@_ZN12CBaseAbility20StartActivationTimerEff"
+				"windows"	"\x55\x8B\xEC\xF3\x0F\x10\x4D\x0C\x0F\x2E\x0D"
+				/* 55 8B EC F3 0F 10 4D 0C 0F 2E 0D */
+			}
+
+			/*
+			 * CCharge::EndCharge(void)
+			 * Verified Linux symbol on live L4D2 server_srv.so (0x004c3ab0).
+			 */
+			"CCharge::EndCharge"
+			{
+				"library"	"server"
+				"linux"		"@_ZN7CCharge9EndChargeEv"
+				"windows"	"\x55\x8B\xEC\x51\xA1\x2A\x2A\x2A\x2A\xF3\x0F\x10\x40\x2A\x57\x8B\xF9"
+				/* 55 8B EC 51 A1 ? ? ? ? F3 0F 10 40 ? 57 8B F9 */
+			}
+
+			/*
+			 * CTerrorPlayer::IsInvulnerable(void) const
+			 * Verified Linux symbol on live L4D2 server_srv.so (0x00992e40).
+			 */
+			"CTerrorPlayer::IsInvulnerable"
+			{
+				"library"	"server"
+				"linux"		"@_ZNK13CTerrorPlayer14IsInvulnerableEv"
+				"windows"	"\x56\x8B\x2A\x8B\x2A\x8B\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x84\x2A\x74\x2A\xB0\x2A\x5E\xC3"
+				/* 56 8B ? 8B ? 8B ? ? ? ? ? ? ? 84 ? 74 ? B0 ? 5E C3 */
+			}
+		}
+	}
+}

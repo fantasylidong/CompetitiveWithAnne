@@ -13,14 +13,20 @@
 
 #include <sourcemod>
 #include <sdktools>
+#include <sdkhooks>
 #include <left4dhooks>
 #include <colors>
 #include <treeutil>
 #include <logger2>
 #include <anne_nextbot>
 #include "ai_path_movement.inc"
+#undef REQUIRE_EXTENSIONS
+#include <actions>
+#define REQUIRE_EXTENSIONS
 #undef REQUIRE_PLUGIN
 #include <si_target_limit>
+#include <anne_ai_blackboard>
+#include <anne_spawn_accel>
 #define REQUIRE_PLUGIN
 // 判定 AI Tank / 可见性等公共方法
 #include "../../archive/AnneHappy/stocks.sp"
@@ -32,13 +38,15 @@
 #include "ai_tank3/overhead.inc"
 #include "ai_tank3/movement.inc"
 #include "ai_tank3/combat.inc"
+#include "ai_tank3/actions_reflex.inc"
+#include "ai_tank3/hit_prop.inc"
 
 public Plugin myinfo =
 {
     name        = "Ai-Tank 3",
     author      = "夜羽真白, AnneHappy",
-    description = "Ai Tank 增强 3.0 版本（路径感知连跳、梯子让行、寻路距离选目标、反头顶卡、骑头反制、投石瞄准等）",
-    version     = "2.3.3",
+    description = "Ai Tank 增强 3.0 版本（路径感知连跳、梯子让行、寻路距离选目标、反头顶卡、骑头反制、投石瞄准、Actions 事件反射与主动打铁等）",
+    version     = "2.4.0",
     url         = "https://steamcommunity.com/id/saku_ra/"
 };
 
@@ -50,11 +58,18 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
         return APLRes_SilentFailure;
     }
 
+    g_bLateLoad = late;
     MarkNativeAsOptional("L4D_NavArea_GetLadder");
+    MarkNativeAsOptional("L4D_NavArea_GetAdjacentAreas");
+    MarkNativeAsOptional("L4D_GetMass");
+    MarkNativeAsOptional("L4D_GetEntityWorldSpaceCenter");
     MarkNativeAsOptional("AnneNextBot_IsActive");
     MarkNativeAsOptional("AnneNextBot_SetPathConsumer");
     MarkNativeAsOptional("AnneNextBot_GetPathSnapshotInfo");
     MarkNativeAsOptional("AnneNextBot_GetPathSegment");
+    MarkNativeAsOptional("AnneSpawn_IsActive");
+    MarkNativeAsOptional("AnneSpawn_NavGraphGetPathDistance");
+    MarkNativeAsOptional("AnneSpawn_PathExists");
     return APLRes_Success;
 }
 
@@ -123,6 +138,12 @@ public void OnPluginStart()
     g_cvLadderNearbyRadius = CreateConVar("ai_tank3_ladder_nearby_radius", "180.0", "沿路径距离梯子入口多近算即将爬梯（路径快照不可用时按到梯子包围盒的水平距离）", CVAR_FLAGS, true, 0.0);
     g_cvLadderNearbyCacheTime = CreateConVar("ai_tank3_ladder_nearby_cache", "0.20", "路径快照不可用时，梯子实体检测的缓存时间（秒）", CVAR_FLAGS, true, 0.0);
 
+    // Actions 原生反射 / 躲火 / 躲集火 / 受压取消投石 / 主动打铁
+    g_cvEvadeFire = CreateConVar("ai_tank3_evade_fire", "1", "Tank 着火或踩火时通过 AnneTankEvade 规避/绕开火区再继续施压，0=禁用，1=启用", CVAR_FLAGS, true, 0.0, true, 1.0);
+    g_cvEvadeFocus = CreateConVar("ai_tank3_evade_focus", "1", "Tank 短时间承受高集火且距目标较远时通过 AnneTankEvade 撤向掩体并优先掩体投石，0=禁用，1=启用", CVAR_FLAGS, true, 0.0, true, 1.0);
+    g_cvCancelRockPressure = CreateConVar("ai_tank3_cancel_rock_pressure", "1", "Tank 面对贴脸突进或极高近距集火时拦截/取消投石转平拳反打，0=禁用，1=启用", CVAR_FLAGS, true, 0.0, true, 1.0);
+    g_cvHitProp = CreateConVar("ai_tank3_hit_prop", "1", "AI Tank 主动顺路打铁状态机 AnneTankHitProp（仅高价值 100 血铁器，100% 原版物理），0=禁用，1=启用", CVAR_FLAGS, true, 0.0, true, 1.0);
+
     // 日志
     g_cvPluginName = CreateConVar("ai_tank3_plugin_name", "ai_tank3");
     char cvName[64];
@@ -137,8 +158,20 @@ public void OnPluginStart()
     HookEvent("player_hurt", Event_PlayerHurt);
 
     g_hLadderNavList = new ArrayList();
+    g_hMapLadders = new ArrayList(sizeof(CachedLadder));
+    g_bMapLaddersBuilt = false;
+    g_hHitProps = new ArrayList(sizeof(CachedHitProp));
+    g_bHitPropsBuilt = false;
+    g_hActiveInfernos = new ArrayList();
+    g_hAdjNavList = new ArrayList();
     for (int client = 0; client <= MaxClients; client++)
         State_ResetClient(client, 0);
+
+    if (g_bLateLoad)
+    {
+        g_bMapStarted = true;
+        RequestFrame(HitProp_FrameRebuildCache);
+    }
 }
 
 public void OnAllPluginsLoaded()
@@ -164,29 +197,83 @@ public void OnAllPluginsLoaded()
         SetFailState("Failed to find signature for CTankClaw::SweepFist.");
 
     Path_EnableConsumer();
+    Actions_RefreshAvailability();
+    Actions_InitGameData();
+    Actions_HookExistingTanks();
 }
 
 public void OnLibraryAdded(const char[] name)
 {
     if (StrEqual(name, ANNE_NEXTBOT_LIBRARY))
         Path_EnableConsumer();
+    else if (StrEqual(name, "Actions", false))
+    {
+        Actions_RefreshAvailability();
+        Actions_HookExistingTanks();
+    }
 }
 
 public void OnLibraryRemoved(const char[] name)
 {
     if (StrEqual(name, ANNE_NEXTBOT_LIBRARY))
         g_bPathConsumerEnabled = false;
+    else if (StrEqual(name, "Actions", false))
+        g_bActionsReady = false;
 }
 
 public void OnMapStart()
 {
+    g_bMapStarted = true;
     // left4dhooks 换图时会移除全部动画钩子
     for (int client = 0; client <= MaxClients; client++)
     {
         g_bAnimHooked[client] = false;
         State_ResetClient(client, 0);
     }
+    Ladder_ClearCache();
+    HitProp_ClearCache();
+    Inferno_ClearCache();
     Path_EnableConsumer();
+    RequestFrame(HitProp_FrameRebuildCache);
+}
+
+public void OnMapEnd()
+{
+    g_bMapStarted = false;
+    Ladder_ClearCache();
+    HitProp_ClearCache();
+    Inferno_ClearCache();
+    g_bAnimHooked[0] = false;
+    State_ResetClient(0, 0);
+    for (int client = 1; client <= MaxClients; client++)
+    {
+        Anim_RemoveHook(client);
+        State_ResetClient(client, 0);
+    }
+}
+
+public void OnEntityCreated(int entity, const char[] classname)
+{
+    if (!g_bMapStarted || entity <= MaxClients)
+        return;
+
+    if (HitProp_IsClassCandidate(classname))
+    {
+        SDKHook(entity, SDKHook_SpawnPost, HitProp_OnSpawnPost);
+        return;
+    }
+
+    if (classname[0] == 'i' && strcmp(classname, "inferno", false) == 0)
+        Inferno_AddEntity(entity);
+}
+
+public void OnEntityDestroyed(int entity)
+{
+    if (entity <= MaxClients)
+        return;
+
+    HitProp_RemoveEntity(entity);
+    Inferno_RemoveEntity(entity);
 }
 
 public void OnConfigsExecuted()
@@ -207,18 +294,30 @@ void ConVarChanged_SwingRange(ConVar convar, const char[] oldValue, const char[]
 
 public void OnPluginEnd()
 {
-    // 卸载时不能把正在执行撤离 MOVE 的 Tank 留在原地
+    // 卸载时不能把正在执行撤离 MOVE 或自定义 Actions 子状态机的 Tank 留在原地
     bool canCommand = GetFeatureStatus(FeatureType_Native, "L4D2_CommandABot") == FeatureStatus_Available;
     for (int client = 1; client <= MaxClients; client++)
     {
-        if (g_Tank[client].moveActive && canCommand && IsClientInGame(client) && IsFakeClient(client) && IsPlayerAlive(client))
+        bool needReset = g_Tank[client].moveActive || g_TankSubAction[client] != INVALID_ACTION;
+        if (needReset && canCommand && IsClientInGame(client) && IsFakeClient(client) && IsPlayerAlive(client))
             L4D2_CommandABot(client, 0, BOT_CMD_RESET);
         g_Tank[client].moveActive = false;
+        Actions_UnhookTankAttack(client);
+        g_TankSubAction[client] = INVALID_ACTION;
         Anim_RemoveHook(client);
+        State_ResetClient(client, 0);
     }
 
     Path_DisableConsumer();
+    Actions_ShutdownGameData();
+    delete g_hSdkTankClawSweepFist;
     delete g_hLadderNavList;
+    delete g_hMapLadders;
+    g_bMapLaddersBuilt = false;
+    delete g_hHitProps;
+    g_bHitPropsBuilt = false;
+    delete g_hActiveInfernos;
+    delete g_hAdjNavList;
     delete log;
 }
 
@@ -230,8 +329,14 @@ public void OnClientDisconnect(int client)
 
 void Event_RoundReset(Event event, const char[] name, bool dontBroadcast)
 {
+    Ladder_ClearCache();
+    HitProp_ClearCache();
+    Inferno_ClearCache();
     for (int client = 1; client <= MaxClients; client++)
         State_ResetClient(client, 0);
+
+    if (g_bMapStarted && strcmp(name, "round_start", false) == 0)
+        RequestFrame(HitProp_FrameRebuildCache);
 }
 
 void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
@@ -252,9 +357,11 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 {
     if (!g_cvEnable.BoolValue)
     {
-        // 运行中关掉插件时，别把正在撤离的 Tank 留在 MOVE 命令里
+        // 运行中关掉插件时，别把正在撤离或子状态机的 Tank 留在原地
         if (g_Tank[client].moveActive && isAiTank(client))
             Command_Reset(client, "plugin disabled");
+        if (Actions_IsSubActionActive(client))
+            Actions_RequestSubActionDone(client, "plugin disabled");
         return Plugin_Continue;
     }
     if (!isAiTank(client))
@@ -262,6 +369,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 
     State_EnsureOwner(client);
     Anim_EnsureHook(client);
+    Combat_UpdateThrowState(client);
 
     // 只有最终返回 Plugin_Changed 时按键/视角修改才会生效，各子逻辑的结果必须聚合后返回
     Action result = Plugin_Continue;
@@ -325,6 +433,18 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
     if (Combat_LimitThrowDistance(client, buttons))
         result = Plugin_Changed;
 
+    // 受压主动取消正在前摇中的投石转平拳反打
+    if (Reflex_TryCancelActiveThrow(client, buttons, angles, pos, now))
+        result = Plugin_Changed;
+
+    // AnneTankHitProp / AnneTankEvade 子状态机接管期间：让权跳过连跳、挥拳锁视角与通背拳
+    if (Actions_HandleSubActionRunCmd(client, buttons, vel, angles, pos, now, result))
+    {
+        Movement_Reset(client);
+        HeadBlock_Reset(client);
+        return result;
+    }
+
     if (rider > 0 || holdMovement || target <= 0)
     {
         Movement_Reset(client);
@@ -347,6 +467,10 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
         Movement_Reset(client);
         return result;
     }
+
+    // 躲集火抵达掩体后，优先在安全窗口触发一次掩体投石
+    if (Reflex_TryCoverRock(client, buttons, pos, onGround, ladderZone, now))
+        result = Plugin_Changed;
 
     Combat_PunchLockVision(client, pos, targetPos);
 

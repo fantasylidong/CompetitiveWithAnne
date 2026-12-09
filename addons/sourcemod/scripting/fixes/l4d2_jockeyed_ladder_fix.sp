@@ -4,12 +4,17 @@
 #include <sourcemod>
 #include <collisionhook>
 
+#undef REQUIRE_EXTENSIONS
+#include <anne_fixes>
+#define REQUIRE_EXTENSIONS
+
 #define Z_JOCKEY 5
 #define TEAM_SURVIVOR 2
 #define TEAM_INFECTED 3
 #define MAX_EDICTS 2048
 
 bool g_bIsLadder[MAX_EDICTS + 1];
+bool g_bAnnePassFilterActive;
 
 public Plugin myinfo =
 {
@@ -30,6 +35,44 @@ public void OnPluginStart()
 			OnEntityCreated(i, strClassName);
 		}
 	}
+
+	SyncAnneFixes();
+}
+
+public void OnAllPluginsLoaded()
+{
+	SyncAnneFixes();
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0) {
+		SyncAnneFixes();
+	}
+}
+
+public void OnLibraryRemoved(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0) {
+		g_bAnnePassFilterActive = false;
+	}
+}
+
+public void AnneFixes_OnModuleStateChanged(AnneFixesModule module, bool enabled)
+{
+	if (module == AnneFixesModule_PassFilter) {
+		g_bAnnePassFilterActive = enabled;
+	}
+}
+
+void SyncAnneFixes()
+{
+	if (LibraryExists(ANNE_FIXES_LIBRARY)
+		&& GetFeatureStatus(FeatureType_Native, "AnneFixes_SetPassFilterRule") == FeatureStatus_Available) {
+		g_bAnnePassFilterActive = AnneFixes_SetPassFilterRule(AnneFixesPassFilter_JockeyedLadder, true);
+	} else {
+		g_bAnnePassFilterActive = false;
+	}
 }
 
 public void OnEntityCreated(int entity, const char[] classname)
@@ -41,6 +84,10 @@ public void OnEntityCreated(int entity, const char[] classname)
 
 public Action CH_PassFilter(int entity1, int entity2, bool &result)
 {
+	if (g_bAnnePassFilterActive) {
+		return Plugin_Continue;
+	}
+
 	int client;
 
 	if (entity1 > MaxClients && entity1 <= MAX_EDICTS && g_bIsLadder[entity1]) {

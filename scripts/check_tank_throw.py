@@ -16,15 +16,15 @@ def main():
     run_cmd = function(main_source, "OnPlayerRunCmd")
     assert run_cmd.index("Combat_LimitThrowDistance(client, buttons)") < run_cmd.index("rider > 0 || holdMovement || target <= 0")
     bodies = cpp("\n".join(function(combat, name) for name in (
-        "Combat_IsNormalRockTarget", "Combat_SelectNormalRockTarget", "Combat_LimitThrowDistance",
-        "Combat_SolveThrowPitch", "L4D_TankRock_OnRelease",
+        "Combat_SolveThrowPitch", "Combat_BuildThrowVelocity", "Combat_IsNormalRockTarget",
+        "Combat_SelectNormalRockTarget", "Combat_LimitThrowDistance", "L4D_TankRock_OnRelease",
     )))
     bodies = bodies.replace("public ", "").replace("null", "nullptr")
     bodies = re.sub(r"\b(throwForce|svGravity)\.", r"\1->", bodies)
     bodies = re.sub(r"\blog\b", "logger", bodies).replace("logger.", "logger->")
     setup = (ROOT / "addons/sourcemod/scripting/optional/AnneHappy/ai_tank3/setup.inc").read_text()
     constants = "\n".join(line for line in setup.splitlines()
-                          if re.match(r"#define (DEFAULT_THROW_FORCE|DEFAULT_SV_GRAVITY|PLAYER_CHEST)\s", line))
+                          if re.match(r"#define (DEFAULT_THROW_FORCE|DEFAULT_SV_GRAVITY|PLAYER_CHEST|ROCK_RELEASE_HEIGHT|ROCK_ARC_TRACE_STEPS)\s", line))
     prelude = r'''
 #include <array>
 #include <cassert>
@@ -45,7 +45,7 @@ struct Logger { template<class... Args> void debugAll(const char *,Args...) {} }
 Logger *logger=nullptr;
 struct Tank { bool throwing=false; float rockPendingUntil=0; int rockAimUser=0; } g_Tank[6];
 Vec pos[6]{}, targetVelocity[6]{};
-float gravityScale=1;
+float gravityScale=1, rockCeilingZ=1000000;
 bool alive[6]{}, visible[6]{}, incap[6]{}, hanging[6]{}, pinned[6]{};
 int current=1;
 float GetEngineTime() { return 10; }
@@ -55,6 +55,16 @@ bool IsValidEntity(int entity) { return entity==10; }
 bool HasEntProp(int,int,const char *) { return true; }
 float GetEntPropFloat(int,int,const char *) { return gravityScale; }
 void GetEntPropVector(int c,int,const char *,Vec &v) { v=targetVelocity[c]; }
+void Tank_GetTargetVelocity(int c,Vec &v) { v=targetVelocity[c]; }
+bool Combat_IsRockArcClear(int,const Vec &from,const Vec &vel,float g,float flight) {
+    float check=flight*0.9f; if (check>1.5f) check=1.5f; if (check<=0.05f) return true;
+    for (int s=1; s<=ROCK_ARC_TRACE_STEPS; ++s) {
+        float t=0.04f+(check-0.04f)*(float(s)/float(ROCK_ARC_TRACE_STEPS));
+        float z=from[2]+vel[2]*t-0.5f*g*t*t;
+        if (z+10.0f>rockCeilingZ) return false;
+    }
+    return true;
+}
 bool IsValidSurvivor(int c) { return c>=1 && c<=4; }
 bool IsPlayerAlive(int c) { return alive[c]; }
 bool IsClientIncapped(int c) { return incap[c]; }
@@ -86,7 +96,7 @@ void GetAngleVectors(const Vec &angles,Vec &forward,std::nullptr_t,std::nullptr_
     tests = r'''
 void reset() {
     g_Tank[5]={}; current=1; g_cvRockTargetAdjust.BoolValue=true;
-    g_cvEnable.BoolValue=true; gravityScale=1;
+    g_cvEnable.BoolValue=true; gravityScale=1; rockCeilingZ=1000000;
     for(int c=1;c<=4;c++) {
         pos[c]={float(600+c*100),0,0}; alive[c]=visible[c]=true;
         incap[c]=hanging[c]=pinned[c]=false;
@@ -175,7 +185,11 @@ int main() {
     g_Tank[5].rockPendingUntil=11; g_Tank[5].rockAimUser=3;
     assert(release(velocity)==Plugin_Changed); assertHitsStationaryTarget(velocity,3);
     assert(g_Tank[5].rockPendingUntil==0 && g_Tank[5].rockAimUser==0);
-    std::cout << "PASS: throw boundaries, retargeting, release ballistics outside range, lead, native/forced throws\n";
+    // Low ceiling blocks starting a high-arc throw and flattens release velocity to clear the doorway.
+    reset(); pos[1]={420,0,0}; rockCeilingZ=95.0f;
+    assert(blocked());
+    assert(release(velocity)==Plugin_Changed && velocity[2]<0);
+    std::cout << "PASS: throw boundaries, retargeting, release ballistics outside range, lead, ceiling clearance, native/forced throws\n";
 }
 '''
     with tempfile.TemporaryDirectory(prefix="tank-throw-test-") as directory:

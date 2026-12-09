@@ -52,10 +52,12 @@
 native bool L4D2HordeEqualiser_IsFiniteEventActive();
 native int L4D2HordeEqualiser_GetFiniteEventLimit();
 #undef REQUIRE_PLUGIN
+#include <anne_nextbot>     // 可选：原地传送后失效 NextBot 旧路径
 #include <anne_traitor_quota> // 可选：每日配额与 Tank 封禁持久化
 #include <si_target_limit>  // 可选
 #include <pause>            // 可选
 #include <l4dstats>         // 可选：普通玩家内鬼资格读取
+native bool SIPush_ApplyOnTeleport(int client, const float pos[3]);
 
 // =========================
 // 常量/宏
@@ -161,7 +163,8 @@ float g_BucketMinZ[FLOW_BUCKETS];
 float g_BucketMaxZ[FLOW_BUCKETS];
 float g_LastSpawnTime[MAXPLAYERS+1];
 
-StringMap g_NavIdToIndex = null;  // navid -> areaIdx
+ArrayList g_NavIdHashTable = null; // 开放定址整数哈希表: [navid, areaIdx]
+int g_NavIdHashMask = -1;
 ArrayList g_AreaNavIds = null;     // areaIdx -> navid
 char g_sBucketCachePath[PLATFORM_MAX_PATH] = "";
 
@@ -173,6 +176,7 @@ char g_sBucketCachePath[PLATFORM_MAX_PATH] = "";
 // —— 可选库可用性 —— 
 bool g_bPauseLib       = false;
 bool g_bTargetLimitLib = false;
+bool g_bSiPushLib      = false;
 bool g_bInfectedControlStarted = false;
 
 // —— 分散度：最近扇区 & 最近刷点 —— //
@@ -338,6 +342,8 @@ public APLRes AskPluginLoad2(Handle plugin, bool late, char[] error, int err_max
     MarkNativeAsOptional("AnneSpawn_ClearPathCache");
     MarkNativeAsOptional("L4D2HordeEqualiser_IsFiniteEventActive");
     MarkNativeAsOptional("L4D2HordeEqualiser_GetFiniteEventLimit");
+    MarkNativeAsOptional("AnneNextBot_InvalidatePath");
+    MarkNativeAsOptional("SIPush_ApplyOnTeleport");
     RegPluginLibrary("infected_control");                           // 供其他插件依赖
     g_hRushManNotifyForward = CreateGlobalForward("OnDetectRushman", // 跑男 forward：传入幸存者 index
                                                   ET_Ignore, Param_Cell);
@@ -357,6 +363,7 @@ public void OnAllPluginsLoaded()
 {
     g_bTargetLimitLib = LibraryExists("si_target_limit");
     g_bPauseLib       = LibraryExists("pause");
+    g_bSiPushLib      = LibraryExists("si_push_when_spawn");
     SpawnAccel_UpdateAvailability();
     EventPressure_SyncEqualiserState("horde_equaliser_all_plugins_loaded");
 }
@@ -374,6 +381,7 @@ public void OnLibraryAdded(const char[] name)
 
     if (StrEqual(name, "si_target_limit")) g_bTargetLimitLib = true;
     else if (StrEqual(name, "pause"))         g_bPauseLib    = true;
+    else if (StrEqual(name, "si_push_when_spawn")) g_bSiPushLib = true;
     else if (StrEqual(name, "l4d2_horde_equaliser"))
         EventPressure_SyncEqualiserState("horde_equaliser_library_added");
 }
@@ -391,8 +399,39 @@ public void OnLibraryRemoved(const char[] name)
 
     if (StrEqual(name, "si_target_limit")) g_bTargetLimitLib = false;
     else if (StrEqual(name, "pause"))         g_bPauseLib    = false;
+    else if (StrEqual(name, "si_push_when_spawn")) g_bSiPushLib = false;
     else if (StrEqual(name, "l4d2_horde_equaliser"))
         EventPressure_OnEqualiserLibraryRemoved();
+}
+
+public void AnneNextBot_OnChargerPathSnapshotUpdated(int client)
+{
+    TeleportReuse_TryDeferredPathInvalidate(client);
+}
+
+public void AnneNextBot_OnBoomerPathSnapshotUpdated(int client)
+{
+    TeleportReuse_TryDeferredPathInvalidate(client);
+}
+
+public void AnneNextBot_OnSpitterPathSnapshotUpdated(int client)
+{
+    TeleportReuse_TryDeferredPathInvalidate(client);
+}
+
+public void AnneNextBot_OnSmokerPathSnapshotUpdated(int client)
+{
+    TeleportReuse_TryDeferredPathInvalidate(client);
+}
+
+public void AnneNextBot_OnHunterPathSnapshotUpdated(int client)
+{
+    TeleportReuse_TryDeferredPathInvalidate(client);
+}
+
+public void AnneNextBot_OnJockeyPathSnapshotUpdated(int client)
+{
+    TeleportReuse_TryDeferredPathInvalidate(client);
 }
 public int Native_GetSpawnQueue(Handle plugin, int numParams)
 {
@@ -588,7 +627,7 @@ public void OnMapEnd()
     AssaultBurst_Reset();
     SpawnAttempts_ResetSearchProgress();
     if (g_NavCooldownUntil != null) g_NavCooldownUntil.Clear();
-    if (lastSpawns != null) lastSpawns.Clear();
+    SpawnMemory_ClearLastSpawns();
 
     g_LastSpawnOkTime = 0.0;
     g_SupportShortageStart = 0.0;
@@ -599,15 +638,10 @@ public void OnMapEnd()
     ClearNavBuckets();
     g_BucketsReady = false;
     for (int i = 0; i <= MAXPLAYERS; i++) g_LastSpawnTime[i] = 0.0;
-    if (g_NavIdToIndex != null) { delete g_NavIdToIndex; g_NavIdToIndex = null; }
     ClearPathCache();
     ClearNavAreasCache();
     Visibility_ResetHurtTriggers();
-
-    if (SpawnPerfConfig_ShowStats())
-    {
-        SpawnPerf_OnMapEnd();
-    }
+    SpawnPerf_OnMapEnd();
 }
 
 public void OnMapStart()
@@ -804,7 +838,7 @@ static void StopAll()
     Traitor_ShutdownDamageHooks();
     AntiBait_OnRoundStart();
     WaveDecider_OnRoundStart();
-    if (lastSpawns != null) lastSpawns.Clear();
+    SpawnMemory_ClearLastSpawns();
     Tactical_ResetSupportGateWaiver();
 
     ResetDeathState();
@@ -862,6 +896,7 @@ static void SyncTeleportTimer(bool recovery)
 {
     if (!gST.bLate || !gCV.bTeleport)
     {
+        TeleportMonitor_CancelPendingReuse();
         StopTrackedTimer(gST.hTeleport);
         g_fTeleportHeartbeat = 0.0;
         return;
@@ -1018,7 +1053,10 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dont_broadcas
     if (!client || !IsClientInGame(client)) return;
 
     if (IsValidSurvivor(client))
+    {
+        SpawnSearch_InvalidateFrameCache();
         Traitor_OnSurvivorRevived(client);
+    }
 
     if (!IsFakeClient(client)) return;
     TeleportState_StampSpawn(client, "player_spawn");
@@ -1070,12 +1108,14 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dont_broadcast
 public void Event_PlayerIncapacitated(Event event, const char[] name, bool dontBroadcast)
 {
     int client = GetClientOfUserId(event.GetInt("userid"));
+    SpawnSearch_InvalidateFrameCache();
     Traitor_OnSurvivorIncapacitated(client);
 }
 
 public void Event_PlayerLedgeGrab(Event event, const char[] name, bool dontBroadcast)
 {
     int client = GetClientOfUserId(event.GetInt("userid"));
+    SpawnSearch_InvalidateFrameCache();
     Traitor_OnSurvivorIncapacitated(client);
 }
 
@@ -1085,6 +1125,7 @@ public void Event_PlayerReviveSuccess(Event event, const char[] name, bool dontB
     if (client <= 0)
         client = GetClientOfUserId(event.GetInt("userid"));
 
+    SpawnSearch_InvalidateFrameCache();
     Traitor_OnSurvivorRevived(client);
 }
 
@@ -1094,7 +1135,10 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
     TeleportState_ClearClient(client);
 
     if (IsValidSurvivor(client))
+    {
+        SpawnSearch_InvalidateFrameCache();
         Traitor_OnSurvivorDeath(client);
+    }
 
     if (Traitor_OnPlayerDeath(client))
         return;
@@ -1126,6 +1170,7 @@ public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
     if (!client)
         return;
 
+    SpawnSearch_InvalidateFrameCache();
     Traitor_OnClientTeamChanged(client, event.GetInt("oldteam"), event.GetInt("team"));
 }
 
@@ -1158,6 +1203,7 @@ public void Event_PlayerDisconnect(Event event, const char[] name, bool dontBroa
 
 public void OnClientDisconnect(int client)
 {
+    SpawnSearch_InvalidateFrameCache();
     TraitorQuota_InvalidateClientCache(client);
     Traitor_UnhookClientDamage(client);
     Traitor_OnClientDisconnect(client);
@@ -1214,11 +1260,14 @@ public void OnUnpause()
 void OnCfgChanged(ConVar convar, const char[] ov, const char[] nv)
 {
     SpawnAttempts_ResetSearchProgress();
+    SpawnMemory_InvalidateLastSpawnsCleanTick();
     bool traitorDisabled = convar == gCV.TraitorEnable && StringToInt(ov) != 0 && StringToInt(nv) == 0;
     gCV.Refresh();
     gCV.ApplyMaxZombieBound();
     if (convar == gCV.SpawnAccelNativeSafety)
         SpawnAccel_UpdateAvailability(true);
+    if (gCV.bTeleport && convar == gCV.TeleportReuseEntity && !gCV.bTeleportReuseEntity)
+        TeleportReuse_FlushToKickFallback("cvar_disabled");
     SyncTeleportTimer(false);
 
     if (traitorDisabled)
@@ -1410,9 +1459,11 @@ public void OnGameFrame()
     float now = GetGameTime();
     RuntimeWatchdog(now);
 
+    bool teleportReuseWork = gCV.bTeleport && TeleportReuseQueue_Length() > 0;
     bool teleportWork = TeleportQueue_Length() > 0
         && !SpawnAttempts_IsTeleportQueueBlocked(now);
     bool hasSpawnWork = (gST.bLate && (Traitor_HasSpawnWork()
+        || teleportReuseWork
         || (gST.totalSI < gCV.iSiLimit
             && (teleportWork || gST.siQueueCount > 0 || SpawnQueue_Length() > 0))));
     float releaseEta = WaveDecider_GetReleaseEta();
@@ -1440,6 +1491,14 @@ public void OnGameFrame()
         nextThinkStep = FloatMin(nextThinkStep, 0.01);
     gST.nextFrameThink = now + nextThinkStep;
 
+    // 原地实体复用不增加存活特感数，满场（totalSI >= iSiLimit）时仍必须正常执行；
+    // 放在总上限闸门之前，既保证满场卡位可零 Kick 复用，也严格守住上限门控不放行任何新生成。
+    if (gST.bLate && teleportReuseWork)
+    {
+        if (SpawnAttempts_ProcessTeleportReuseBurst())
+            return;
+    }
+
     if (gST.totalSI >= gCV.iSiLimit)
         return;
 
@@ -1457,20 +1516,23 @@ public void OnGameFrame()
 
     float burstStart = GetEngineTime();
     int burstAttempts = 0;
+    int frameSpawns = 0;
     bool budgetStop = false;
     while (burstAttempts < gCV.iSpawnAttemptsPerFrame
+        && frameSpawns < gCV.iMaxSpawnsPerFrame
         && gST.totalSI < gCV.iSiLimit)
     {
         bool attempted = false;
+        bool spawned = false;
         if (TeleportQueue_Length() > 0
             && !SpawnAttempts_IsTeleportQueueBlocked(now))
         {
-            TryTeleportSpawnOnce();
+            spawned = TryTeleportSpawnOnce();
             attempted = true;
         }
         else if (gST.siQueueCount > 0 && SpawnQueue_Length() > 0)
         {
-            TryNormalSpawnOnce();
+            spawned = TryNormalSpawnOnce();
             attempted = true;
         }
 
@@ -1478,6 +1540,12 @@ public void OnGameFrame()
             break;
 
         burstAttempts++;
+        if (spawned)
+        {
+            frameSpawns++;
+            if (frameSpawns >= gCV.iMaxSpawnsPerFrame)
+                break;
+        }
         float elapsedMs = (GetEngineTime() - burstStart) * 1000.0;
         if (elapsedMs >= gCV.fSpawnFrameBudgetMs)
         {

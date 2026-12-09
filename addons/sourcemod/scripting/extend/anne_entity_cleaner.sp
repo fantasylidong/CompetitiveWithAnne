@@ -7,7 +7,7 @@
 
 // Threshold/batch diagnostics inspired by Ahri's 4.3.0 SMX (static analysis).
 // Deliberately no general prop/effect/projectile removal or forced map cleanup.
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "1.1.0"
 #define MAX_EDICTS 2048
 #define MAX_BATCH 128
 
@@ -32,9 +32,16 @@ ConVar g_Enable, g_Threshold, g_Target, g_Batch, g_Age, g_DropAge, g_Distance;
 int g_Refs[MAX_EDICTS];
 CleanupKind g_Kinds[MAX_EDICTS];
 float g_Since[MAX_EDICTS];
+
+// Compact tracked entity list for O(tracked) scans instead of O(MAX_EDICTS).
+int g_TrackedList[MAX_EDICTS];
+int g_TrackedPos[MAX_EDICTS];
+int g_TrackedCount;
+
 int g_QueuedRefs[MAX_BATCH], g_QueuedCount, g_BeforeUsed;
 float g_NextReport, g_NextCleanup;
-bool g_MapRunning, g_Baseline, g_Cleaning;
+bool g_LateLoad, g_MapRunning, g_Baseline, g_Cleaning;
+bool g_bWeaponHooked[MAXPLAYERS + 1];
 char g_LogPath[PLATFORM_MAX_PATH];
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
@@ -44,6 +51,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
         strcopy(error, errMax, "Anne Entity Cleaner requires L4D2.");
         return APLRes_SilentFailure;
     }
+    g_LateLoad = late;
     return APLRes_Success;
 }
 
@@ -64,14 +72,22 @@ public void OnPluginStart()
     BuildPath(Path_SM, g_LogPath, sizeof(g_LogPath), "logs/anne_entity_cleaner.log");
     RegAdminCmd("sm_anne_entities", Command_Stats, ADMFLAG_ROOT, "Print edict counts, safe candidates and largest classes to console.");
     RegAdminCmd("sm_anne_entityclean", Command_Clean, ADMFLAG_ROOT, "Run one bounded pass with the same safety checks; console output only.");
-    HookEvent("player_death", Event_Death, EventHookMode_Pre);
+    HookEvent("player_death", Event_Death, EventHookMode_Post);
     HookEvent("weapon_drop", Event_Drop);
+    HookEvent("player_team", Event_PlayerTeam);
+
     ResetTracking();
     for (int client = 1; client <= MaxClients; client++)
-        if (IsClientInGame(client))
-            OnClientPutInServer(client);
+        g_bWeaponHooked[client] = false;
+
     // Persistent timer: OnMapEnd blocks it, and OnMapStart resets all references.
     CreateTimer(2.0, Timer_Check, _, TIMER_REPEAT);
+}
+
+public void OnPluginEnd()
+{
+    for (int client = 1; client <= MaxClients; client++)
+        UnhookClientWeapon(client);
 }
 
 public void OnMapStart()
@@ -80,25 +96,74 @@ public void OnMapStart()
     g_MapRunning = true;
     g_Baseline = true;
     g_NextReport = 0.0;
+
+    if (g_LateLoad)
+    {
+        ScanExistingItemBeams();
+        g_LateLoad = false;
+    }
+
+    for (int client = 1; client <= MaxClients; client++)
+        if (IsClientInGame(client))
+            SyncClientWeaponHooks(client, GetClientTeam(client));
 }
 
 public void OnMapEnd()
 {
     g_MapRunning = false;
     ResetTracking();
+    for (int client = 1; client <= MaxClients; client++)
+        g_bWeaponHooked[client] = false;
 }
 
 void ResetTracking()
 {
     for (int entity = 0; entity < MAX_EDICTS; entity++)
-        ForgetEntity(entity);
+    {
+        g_Refs[entity] = INVALID_ENT_REFERENCE;
+        g_Kinds[entity] = Cleanup_None;
+        g_Since[entity] = 0.0;
+        g_TrackedPos[entity] = -1;
+    }
+    g_TrackedCount = 0;
     g_QueuedCount = 0;
     g_NextCleanup = 0.0;
     g_Cleaning = false;
 }
 
+void TrackEntity(int entity, CleanupKind kind)
+{
+    if (entity <= MaxClients || entity >= MAX_EDICTS)
+        return;
+
+    g_Refs[entity] = EntIndexToEntRef(entity);
+    g_Kinds[entity] = kind;
+    g_Since[entity] = GetGameTime();
+
+    if (g_TrackedPos[entity] == -1)
+    {
+        g_TrackedPos[entity] = g_TrackedCount;
+        g_TrackedList[g_TrackedCount++] = entity;
+    }
+}
+
 void ForgetEntity(int entity)
 {
+    if (entity <= MaxClients || entity >= MAX_EDICTS)
+        return;
+
+    int pos = g_TrackedPos[entity];
+    if (pos != -1)
+    {
+        int lastEntity = g_TrackedList[--g_TrackedCount];
+        if (pos < g_TrackedCount)
+        {
+            g_TrackedList[pos] = lastEntity;
+            g_TrackedPos[lastEntity] = pos;
+        }
+        g_TrackedPos[entity] = -1;
+    }
+
     g_Refs[entity] = INVALID_ENT_REFERENCE;
     g_Kinds[entity] = Cleanup_None;
     g_Since[entity] = 0.0;
@@ -106,27 +171,112 @@ void ForgetEntity(int entity)
 
 public void OnEntityCreated(int entity, const char[] classname)
 {
-    if (entity > MaxClients && entity < MAX_EDICTS)
+    if (entity <= MaxClients || entity >= MAX_EDICTS)
+        return;
+
+    if (g_TrackedPos[entity] != -1 || g_Kinds[entity] != Cleanup_None)
         ForgetEntity(entity);
+
+    if (classname[0] == 'b' && StrEqual(classname, "beam_spotlight"))
+        SDKHook(entity, SDKHook_SpawnPost, BeamSpotlightSpawnPost);
 }
 
 public void OnEntityDestroyed(int entity)
 {
-    if (entity > MaxClients && entity < MAX_EDICTS)
+    if (entity > MaxClients && entity < MAX_EDICTS && g_TrackedPos[entity] != -1)
         ForgetEntity(entity);
+}
+
+void BeamSpotlightSpawnPost(int entity)
+{
+    SDKUnhook(entity, SDKHook_SpawnPost, BeamSpotlightSpawnPost);
+
+    if (!g_MapRunning || !IsNetworkEntity(entity))
+        return;
+
+    if (g_Kinds[entity] == Cleanup_None && HasEntProp(entity, Prop_Data, "m_iName"))
+    {
+        char name[128];
+        GetEntPropString(entity, Prop_Data, "m_iName", name, sizeof(name));
+        // Its owning plugin clears its own references in OnEntityDestroyed.
+        if (StrEqual(name, "l4d_random_beam_item"))
+            TrackEntity(entity, Cleanup_ItemBeam);
+    }
+}
+
+void ScanExistingItemBeams()
+{
+    char classname[64], name[128];
+    int maxEnts = GetMaxEntities();
+    if (maxEnts > MAX_EDICTS)
+        maxEnts = MAX_EDICTS;
+
+    for (int entity = MaxClients + 1; entity < maxEnts; entity++)
+    {
+        if (!IsNetworkEntity(entity) || g_Kinds[entity] != Cleanup_None)
+            continue;
+        GetEntityClassname(entity, classname, sizeof(classname));
+        if (classname[0] == 'b' && StrEqual(classname, "beam_spotlight")
+            && HasEntProp(entity, Prop_Data, "m_iName"))
+        {
+            GetEntPropString(entity, Prop_Data, "m_iName", name, sizeof(name));
+            if (StrEqual(name, "l4d_random_beam_item"))
+                TrackEntity(entity, Cleanup_ItemBeam);
+        }
+    }
 }
 
 public void OnClientPutInServer(int client)
 {
-    SDKHook(client, SDKHook_WeaponDropPost, WeaponDropPost);
-    SDKHook(client, SDKHook_WeaponEquipPost, WeaponEquipPost);
+    g_bWeaponHooked[client] = false;
+    SyncClientWeaponHooks(client, GetClientTeam(client));
 }
 
-void TrackEntity(int entity, CleanupKind kind)
+public void OnClientDisconnect(int client)
 {
-    g_Refs[entity] = EntIndexToEntRef(entity);
-    g_Kinds[entity] = kind;
-    g_Since[entity] = GetGameTime();
+    UnhookClientWeapon(client);
+}
+
+void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
+{
+    int client = GetClientOfUserId(event.GetInt("userid"));
+    if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+        return;
+
+    SyncClientWeaponHooks(client, event.GetInt("team"));
+}
+
+void SyncClientWeaponHooks(int client, int team)
+{
+    if (client <= 0 || client > MaxClients)
+        return;
+
+    if (team == 2 && IsClientInGame(client))
+    {
+        if (!g_bWeaponHooked[client])
+        {
+            SDKHook(client, SDKHook_WeaponDropPost, WeaponDropPost);
+            SDKHook(client, SDKHook_WeaponEquipPost, WeaponEquipPost);
+            g_bWeaponHooked[client] = true;
+        }
+    }
+    else
+    {
+        UnhookClientWeapon(client);
+    }
+}
+
+void UnhookClientWeapon(int client)
+{
+    if (client <= 0 || client > MaxClients || !g_bWeaponHooked[client])
+        return;
+
+    if (IsClientInGame(client))
+    {
+        SDKUnhook(client, SDKHook_WeaponDropPost, WeaponDropPost);
+        SDKUnhook(client, SDKHook_WeaponEquipPost, WeaponEquipPost);
+    }
+    g_bWeaponHooked[client] = false;
 }
 
 void WeaponDropPost(int client, int weapon)
@@ -141,7 +291,7 @@ void WeaponDropPost(int client, int weapon)
 
 void WeaponEquipPost(int client, int weapon)
 {
-    if (weapon > MaxClients && weapon < MAX_EDICTS)
+    if (weapon > MaxClients && weapon < MAX_EDICTS && g_TrackedPos[weapon] != -1)
         ForgetEntity(weapon);
 }
 
@@ -190,34 +340,25 @@ bool IsOrdinaryWeapon(const char[] classname)
     return false;
 }
 
-void RefreshCandidates()
+void PruneTrackedCandidates()
 {
-    char classname[64], name[128];
-    for (int entity = MaxClients + 1; entity < GetMaxEntities(); entity++)
+    for (int i = g_TrackedCount - 1; i >= 0; i--)
     {
-        if (!IsNetworkEntity(entity))
+        int entity = g_TrackedList[i];
+        if (!IsNetworkEntity(entity) || EntRefToEntIndex(g_Refs[entity]) != entity)
         {
             ForgetEntity(entity);
             continue;
         }
-        if (EntRefToEntIndex(g_Refs[entity]) != entity)
-            ForgetEntity(entity);
 
-        GetEntityClassname(entity, classname, sizeof(classname));
-        if (g_Kinds[entity] == Cleanup_None && StrEqual(classname, "beam_spotlight")
-            && HasEntProp(entity, Prop_Data, "m_iName"))
-        {
-            GetEntPropString(entity, Prop_Data, "m_iName", name, sizeof(name));
-            // Its owning plugin clears its own references in OnEntityDestroyed.
-            if (StrEqual(name, "l4d_random_beam_item"))
-                TrackEntity(entity, Cleanup_ItemBeam);
-        }
         if (g_Kinds[entity] == Cleanup_DroppedWeapon
             && ((HasEntProp(entity, Prop_Data, "m_hOwnerEntity")
                 && GetEntPropEnt(entity, Prop_Data, "m_hOwnerEntity") != -1)
                 || (HasEntProp(entity, Prop_Send, "m_hOwner")
                 && GetEntPropEnt(entity, Prop_Send, "m_hOwner") != -1)))
+        {
             ForgetEntity(entity);
+        }
     }
 }
 
@@ -276,14 +417,9 @@ bool IsAttachedOrOwned(int entity)
     return false;
 }
 
-bool IsFarFromPlayers(int entity)
+int CollectProtectedPlayerPositions(float positions[MAXPLAYERS + 1][3])
 {
-    if (!HasEntProp(entity, Prop_Data, "m_vecAbsOrigin"))
-        return false;
-    float origin[3], player[3];
-    GetEntPropVector(entity, Prop_Data, "m_vecAbsOrigin", origin);
-    float distance = g_Distance.FloatValue;
-    int protectedPlayers = 0;
+    int count = 0;
     for (int client = 1; client <= MaxClients; client++)
     {
         if (!IsClientInGame(client))
@@ -292,15 +428,25 @@ bool IsFarFromPlayers(int entity)
         if (team != 2 && (team != 3 || IsFakeClient(client)))
             continue;
         // Include dead/incapacitated survivors; their equipment may still be recovered.
-        protectedPlayers++;
-        GetClientAbsOrigin(client, player);
-        if (GetVectorDistance(origin, player, true) <= distance * distance)
-            return false;
+        GetClientAbsOrigin(client, positions[count]);
+        count++;
     }
-    return protectedPlayers > 0;
+    return count;
 }
 
-bool IsEligible(int entity, float now)
+bool IsFarFromPlayerPositions(int entity, const float positions[MAXPLAYERS + 1][3], int playerCount, float distSq)
+{
+    if (playerCount <= 0 || !HasEntProp(entity, Prop_Data, "m_vecAbsOrigin"))
+        return false;
+    float origin[3];
+    GetEntPropVector(entity, Prop_Data, "m_vecAbsOrigin", origin);
+    for (int i = 0; i < playerCount; i++)
+        if (GetVectorDistance(origin, positions[i], true) <= distSq)
+            return false;
+    return true;
+}
+
+bool IsEligible(int entity, float now, const float playerPos[MAXPLAYERS + 1][3], int playerCount, float distSq)
 {
     if (!IsNetworkEntity(entity) || EntRefToEntIndex(g_Refs[entity]) != entity)
         return false;
@@ -324,13 +470,14 @@ bool IsEligible(int entity, float now)
             || GetEntProp(entity, Prop_Data, "m_iHealth") > 0)
             return false;
     }
-    return IsFarFromPlayers(entity);
+    return IsFarFromPlayerPositions(entity, playerPos, playerCount, distSq);
 }
 
 int CountUsedEdicts()
 {
     int count = 0;
-    for (int entity = 0; entity < GetMaxEntities(); entity++)
+    int maxEnts = GetMaxEntities();
+    for (int entity = 0; entity < maxEnts; entity++)
         if (IsValidEdict(entity))
             count++;
     return count;
@@ -340,31 +487,57 @@ int CleanupBatch(int budget)
 {
     int refs[MAX_BATCH], count = 0;
     float now = GetGameTime();
-    if (budget <= 0 || g_QueuedCount > 0 || now < g_NextCleanup)
+    if (budget <= 0 || g_QueuedCount > 0 || now < g_NextCleanup || g_TrackedCount == 0)
         return 0;
     if (budget > MAX_BATCH)
         budget = MAX_BATCH;
+
+    float playerPos[MAXPLAYERS + 1][3];
+    int playerCount = CollectProtectedPlayerPositions(playerPos);
+    if (playerCount <= 0)
+        return 0;
+    float dist = g_Distance.FloatValue;
+    float distSq = dist * dist;
+
     // Reclaim decorative beams before equipment; never expand the allowlist under pressure.
     for (int pass = 0; pass < 3 && count < budget; pass++)
     {
         CleanupKind kind = pass == 0 ? Cleanup_ItemBeam : (pass == 1 ? Cleanup_DeadCommon : Cleanup_DroppedWeapon);
-        for (int entity = MaxClients + 1; entity < GetMaxEntities() && count < budget; entity++)
-            if (g_Kinds[entity] == kind && IsEligible(entity, now))
+        for (int i = 0; i < g_TrackedCount && count < budget; i++)
+        {
+            int entity = g_TrackedList[i];
+            if (g_Kinds[entity] == kind && IsEligible(entity, now, playerPos, playerCount, distSq))
                 refs[count++] = g_Refs[entity];
+        }
     }
+
+    if (count == 0)
+        return 0;
+
+    char timestamp[32];
+    FormatTime(timestamp, sizeof(timestamp), "%m/%d/%Y - %H:%M:%S");
+    File logFile = OpenFile(g_LogPath, "a");
+
     for (int i = 0; i < count; i++)
     {
         int entity = EntRefToEntIndex(refs[i]);
         // Other plugins' destruction callbacks may have invalidated a later candidate.
-        if (!IsNetworkEntity(entity) || !IsEligible(entity, now))
+        if (!IsNetworkEntity(entity) || !IsEligible(entity, now, playerPos, playerCount, distSq))
             continue;
         char classname[64];
         GetEntityClassname(entity, classname, sizeof(classname));
-        LogToFileEx(g_LogPath, "queue ref=%d class=%s kind=%d age=%.1f", refs[i], classname, g_Kinds[entity], now - g_Since[entity]);
+        if (logFile != null)
+        {
+            WriteFileLine(logFile, "L %s: queue ref=%d class=%s kind=%d age=%.1f",
+                timestamp, refs[i], classname, g_Kinds[entity], now - g_Since[entity]);
+        }
         g_QueuedRefs[g_QueuedCount++] = refs[i];
         ForgetEntity(entity);
         RemoveEntity(entity);
     }
+
+    delete logFile;
+
     if (g_QueuedCount > 0)
         g_NextCleanup = now + 2.0;
     return g_QueuedCount;
@@ -387,26 +560,37 @@ Action Timer_Check(Handle timer)
 {
     if (!g_MapRunning)
         return Plugin_Continue;
-    RefreshCandidates();
+
+    int threshold = g_Threshold.IntValue;
+
+    // Idle fast-path: when no baseline report, no pending batch, not actively cleaning,
+    // and engine entity count (always >= occupied edicts) is below threshold, skip full edict count.
+    if (!g_Baseline && g_QueuedCount == 0 && !g_Cleaning && GetEntityCount() < threshold)
+        return Plugin_Continue;
+
+    PruneTrackedCandidates();
     int used = CountUsedEdicts();
     VerifyPreviousBatch(used);
+
     // Count occupied edict slots explicitly. Keep the engine-reported value in
     // diagnostics only; it must not cause deletion if it acts as a high-water mark.
     int pressure = used;
     float now = GetGameTime();
     int target = g_Target.IntValue;
-    if (target >= g_Threshold.IntValue)
-        target = g_Threshold.IntValue - 1;
+    if (target >= threshold)
+        target = threshold - 1;
     if (!g_Enable.BoolValue || pressure <= target)
         g_Cleaning = false;
-    else if (pressure >= g_Threshold.IntValue)
+    else if (pressure >= threshold)
         g_Cleaning = true;
-    if (g_Baseline || ((g_Cleaning || pressure >= g_Threshold.IntValue) && now >= g_NextReport))
+
+    if (g_Baseline || ((g_Cleaning || pressure >= threshold) && now >= g_NextReport))
     {
         WriteSnapshot(-1);
         g_Baseline = false;
         g_NextReport = now + 60.0;
     }
+
     if (g_Cleaning)
     {
         int budget = pressure - target;
@@ -422,7 +606,7 @@ public Action Command_Stats(int client, int args)
 {
     if (g_MapRunning)
     {
-        RefreshCandidates();
+        PruneTrackedCandidates();
         WriteSnapshot(client);
     }
     return Plugin_Handled;
@@ -441,7 +625,7 @@ public Action Command_Clean(int client, int args)
         ConsoleLine(client, "[AnneCleaner] Waiting for batch verification and the two-second cleanup window.");
         return Plugin_Handled;
     }
-    RefreshCandidates();
+    PruneTrackedCandidates();
     g_BeforeUsed = CountUsedEdicts();
     int queued = CleanupBatch(g_Batch.IntValue);
     ConsoleLine(client, "[AnneCleaner] Queued %d safe candidates; release is checked on the next scan.", queued);
@@ -455,7 +639,13 @@ void WriteSnapshot(int client)
     char classname[64], map[128];
     int eligible = 0, tracked = 0;
     float now = GetGameTime();
-    for (int entity = MaxClients + 1; entity < GetMaxEntities(); entity++)
+    float playerPos[MAXPLAYERS + 1][3];
+    int playerCount = CollectProtectedPlayerPositions(playerPos);
+    float dist = g_Distance.FloatValue;
+    float distSq = dist * dist;
+
+    int maxEnts = GetMaxEntities();
+    for (int entity = MaxClients + 1; entity < maxEnts; entity++)
     {
         if (!IsNetworkEntity(entity))
             continue;
@@ -464,16 +654,24 @@ void WriteSnapshot(int client)
         counts.GetValue(classname, count);
         counts.SetValue(classname, count + 1);
         if (g_Kinds[entity] != Cleanup_None)
+        {
             tracked++;
-        if (IsEligible(entity, now))
-            eligible++;
+            if (IsEligible(entity, now, playerPos, playerCount, distSq))
+                eligible++;
+        }
     }
+
     GetCurrentMap(map, sizeof(map));
     int used = CountUsedEdicts();
     char line[256];
+    char timestamp[32];
+    FormatTime(timestamp, sizeof(timestamp), "%m/%d/%Y - %H:%M:%S");
+    File logFile = OpenFile(g_LogPath, "a");
+
     FormatEx(line, sizeof(line), "[AnneCleaner] map=%s used=%d/%d engine=%d tracked=%d eligible=%d enabled=%d",
-        map, used, GetMaxEntities(), GetEntityCount(), tracked, eligible, g_Enable.BoolValue);
-    SnapshotLine(client, line);
+        map, used, maxEnts, GetEntityCount(), tracked, eligible, g_Enable.BoolValue);
+    SnapshotLine(client, logFile, timestamp, line);
+
     StringMapSnapshot snapshot = counts.Snapshot();
     for (int rank = 0; rank < 20; rank++)
     {
@@ -493,16 +691,18 @@ void WriteSnapshot(int client)
         if (largest == 0)
             break;
         FormatEx(line, sizeof(line), "  class=%s edicts=%d", largestClass, largest);
-        SnapshotLine(client, line);
+        SnapshotLine(client, logFile, timestamp, line);
         counts.SetValue(largestClass, 0);
     }
+    delete logFile;
     delete snapshot;
     delete counts;
 }
 
-void SnapshotLine(int client, const char[] line)
+void SnapshotLine(int client, File logFile, const char[] timestamp, const char[] line)
 {
-    LogToFileEx(g_LogPath, "%s", line);
+    if (logFile != null)
+        WriteFileLine(logFile, "L %s: %s", timestamp, line);
     if (client >= 0)
         ConsoleLine(client, "%s", line);
 }

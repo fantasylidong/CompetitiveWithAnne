@@ -44,7 +44,18 @@ native int GetClientTargetLimit(int client);
 native int IsClassTargetLimited(int zombieClass);
 
 /**
- * Helper for AI plugins rewriting targets in L4D2_OnChooseVictim:
+ * Single-call native check: whether switching attacker to victim is blocked by
+ * the control-SI target limit (keeping the attacker's current ledger victim is never blocked).
+ *
+ * @param attacker    The AI Special Infected client index.
+ * @param victim      The candidate Survivor client index.
+ * @return            1 if blocked by cap, 0 otherwise.
+ */
+native int IsTargetCapBlocked(int attacker, int victim);
+
+/**
+ * Helper for AI plugins rewriting targets in L4D2_OnChooseVictim or switching
+ * targets in AI state machines (e.g. Charger m_iBetterTarget):
  * returns true when the candidate victim must be rejected because the
  * attacker's class is limited and the victim already carries the maximum
  * number of control-SI locks. Falls back to "never block" when either
@@ -55,8 +66,12 @@ native int IsClassTargetLimited(int zombieClass);
  */
 stock bool SITL_TargetCapBlocks(int attacker, int victim)
 {
+	if (attacker < 1 || attacker > MaxClients || !IsClientInGame(attacker))
+		return false;
 	if (victim < 1 || victim > MaxClients || !IsClientInGame(victim))
 		return false;
+	if (GetFeatureStatus(FeatureType_Native, "IsTargetCapBlocked") == FeatureStatus_Available)
+		return IsTargetCapBlocked(attacker, victim) != 0;
 	if (GetFeatureStatus(FeatureType_Native, "IsClassTargetLimited") != FeatureStatus_Available
 		|| GetFeatureStatus(FeatureType_Native, "IsClientReachLimit") != FeatureStatus_Available)
 	{
@@ -108,5 +123,6 @@ public void __pl_SI_Target_limit_SetNTVOptional()
 	MarkNativeAsOptional("IsClientReachLimit");
 	MarkNativeAsOptional("GetClientTargetLimit");
 	MarkNativeAsOptional("IsClassTargetLimited");
+	MarkNativeAsOptional("IsTargetCapBlocked");
 }
 #endif

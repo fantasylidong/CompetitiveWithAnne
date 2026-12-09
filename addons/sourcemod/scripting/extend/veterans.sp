@@ -229,13 +229,14 @@ public void l4dstats_AnnounceGameTime(int client)
 
 public Action:event_PlayerTeam(Handle:event, const String:name[], bool:dontBroadcast)
 {
+	if (GetEventBool(event, "isbot"))
+		return Plugin_Continue;
+
 	new Player = GetClientOfUserId(GetEventInt(event, "userid"));
-	char steamId[64];
-	GetClientAuthId(Player, AuthId_Steam2, steamId, sizeof(steamId));
+	if(Player <= 0 || !IsClientInGame(Player) || IsFakeClient(Player))
+		return Plugin_Continue;
 
 	new NewTeam = GetEventInt(event, "team");
-	if(!IsClientInGame(Player) || IsFakeClient(Player) )
-		return Plugin_Continue;
 	if(NewTeam == 2 || NewTeam == 3)
 	{
 		//QueryCachedData(SteamIdToInt(steamId), player[Player].totalplaytime, player[Player].last2weektime, player[Player].isGroupMember, player[Player].servertime, player[Player].realplaytime);
@@ -288,14 +289,17 @@ public OnMapEnd()
 
 public OnClientDisconnect(client)
 {
+	g_bVeteransConnectAnnounce[client] = false;
+
+	if (IsFakeClient(client))
+		return;
+
 	if (!g_bVeteransMapChanging)
 	{
 		char steamId[64];
 		if (GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId)) && !StrEqual(steamId, "BOT", false) && g_hVeteransConnectAnnounceTrie != INVALID_HANDLE)
 			RemoveFromTrie(g_hVeteransConnectAnnounceTrie, steamId);
 	}
-
-	g_bVeteransConnectAnnounce[client] = false;
 }
 
 void Veterans_StopMapChangeConnectAnnounces()

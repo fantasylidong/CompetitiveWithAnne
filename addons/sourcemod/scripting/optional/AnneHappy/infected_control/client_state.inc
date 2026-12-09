@@ -18,6 +18,10 @@ void TeleportState_ClearClient(int client)
     gST.teleInvisibleSeconds[client] = 0.0;
     gST.teleLastSampleTime[client] = 0.0;
     gST.spitterSpitTime[client] = 0.0;
+    gST.teleReuseQueued[client] = false;
+    gST.teleReuseQueuedAt[client] = 0.0;
+    gST.teleReusePathInvalidateUntil[client] = 0.0;
+    TeleportReuseQueue_RemoveClient(client);
     SpawnTarget_ReleaseReservation(client);
 }
 
@@ -30,6 +34,9 @@ void TeleportState_StampSpawn(int client, const char[] source)
     g_LastSpawnTime[client] = now;
     gST.teleInvisibleSeconds[client] = 0.0;
     gST.teleLastSampleTime[client] = 0.0;
+    gST.teleReuseQueued[client] = false;
+    gST.teleReuseQueuedAt[client] = 0.0;
+    TeleportReuseQueue_RemoveClient(client);
     if (IsClientInGame(client) && IsInfectedBot(client)
         && GetInfectedClass(client) == view_as<int>(SI_Spitter))
     {
@@ -326,24 +333,75 @@ bool IsPinningSomeone(int client)
         || GetEntPropEnt(client, Prop_Send, "m_carryVictim")   > 0;
 }
 
-float GetClosestSurvivorDistance(int client)
+enum TeleportEligibility
 {
-    float p[3];
-    GetClientAbsOrigin(client, p);
+    TeleportEligible_Allow = 0,
+    TeleportEligible_Reset,
+    TeleportEligible_Pause
+}
 
-    float best = 999999.0;
+float GetClosestSurvivorDistanceFromPos(const float pos[3])
+{
+    float bestSq = -1.0;
     float s[3];
     for (int i = 1; i <= MaxClients; i++)
     {
         if (!IsValidSurvivor(i) || !IsPlayerAlive(i)) continue;
         GetClientAbsOrigin(i, s);
-        float d = GetVectorDistance(p, s);
-        if (d < best) best = d;
+        float dSq = GetVectorDistance(pos, s, true);
+        if (bestSq < 0.0 || dSq < bestSq) bestSq = dSq;
     }
-    return best;
+    return (bestSq >= 0.0) ? SquareRoot(bestSq) : 999999.0;
 }
 
-bool CanBeTeleport(int client)
+stock float GetClosestSurvivorDistance(int client)
+{
+    float p[3];
+    GetClientAbsOrigin(client, p);
+    return GetClosestSurvivorDistanceFromPos(p);
+}
+
+// 单次评估传送资格：合并距离与最高进度判定，供 Timer_TeleportTick 与 CanBeTeleport 共享。
+// highestSurPct >= -1 表示调用方已缓存本轮最高生还者进度（-1 表示无有效进度），-2 表示现场查询。
+TeleportEligibility EvaluateTeleportEligibility(
+    int client, float origin[3], float now,
+    int highestSurPct = -2, bool checkBasicState = true)
+{
+    if (checkBasicState)
+    {
+        if (!IsInfectedBot(client) || !IsClientInGame(client) || !IsPlayerAlive(client))
+            return TeleportEligible_Reset;
+        if (IsGhost(client) || IsClientInKickQueue(client))
+            return TeleportEligible_Reset;
+        if (GetEntProp(client, Prop_Send, "m_zombieClass") == ZC_TANK)
+            return TeleportEligible_Reset;
+        if (TeleportState_IsInSpawnGrace(client, now))
+            return TeleportEligible_Reset;
+    }
+
+    // 近距离交战或已跑到队伍前方不属于“落后且不可见”；
+    // 这些状态会结束本次连续隐身时段。
+    if (GetClosestSurvivorDistanceFromPos(origin) < gCV.fSpawnMin)
+        return TeleportEligible_Reset;
+
+    bool ahead = (highestSurPct == -2)
+        ? IsPosAheadOfHighest(origin)
+        : IsPosAheadOfFlowPercent(origin, highestSurPct);
+    if (ahead)
+        return TeleportEligible_Reset;
+
+    // 控人和 Spitter 技能保护期只暂停监督，不丢弃之前已经
+    // 累计的合格隐身时间。
+    if (IsPinningSomeone(client)
+        || (IsSpitter(client) && (now - gST.spitterSpitTime[client]) < SPIT_INTERVAL))
+    {
+        return TeleportEligible_Pause;
+    }
+
+    return TeleportEligible_Allow;
+}
+
+stock bool CanBeTeleport(int client)
 {
     if (!IsInfectedBot(client) || !IsClientInGame(client) || !IsPlayerAlive(client))
         return false;
@@ -354,25 +412,19 @@ bool CanBeTeleport(int client)
     if (IsPinningSomeone(client))
         return false;
 
-    if (TeleportState_IsInSpawnGrace(client, GetGameTime()))
+    float now = GetGameTime();
+    if (TeleportState_IsInSpawnGrace(client, now))
         return false;
 
-    if (IsSpitter(client) && (GetGameTime() - gST.spitterSpitTime[client]) < SPIT_INTERVAL)
-        return false;
-
-    if (GetClosestSurvivorDistance(client) < gCV.fSpawnMin)
+    if (IsSpitter(client) && (now - gST.spitterSpitTime[client]) < SPIT_INTERVAL)
         return false;
 
     // Smoker 技能是否就绪由 Timer_TeleportTick 处理：未就绪只累计隐身
     // 计时、不踢出。在这里直接拒绝会让监督内的该分支永远走不到，导致
     // Smoker 必须“技能就绪后再重新攒满隐身秒数”才能传送。
-
     float p[3];
     GetClientAbsOrigin(client, p);
-    if (IsPosAheadOfHighest(p))
-        return false;
-
-    return true;
+    return EvaluateTeleportEligibility(client, p, now, -2, false) == TeleportEligible_Allow;
 }
 
 bool Survivors_AllPinnedOrDown()

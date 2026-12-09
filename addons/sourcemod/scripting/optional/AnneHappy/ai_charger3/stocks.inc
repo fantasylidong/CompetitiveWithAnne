@@ -323,7 +323,18 @@ stock void setChargerAbilityCooldown(int client, float duration) {
         if (timestamp > gameTime && !g_AiChargers[client].m_bChargeDelayed)
             return;
         float delayedUntil = gameTime + duration;
-        SetEntPropFloat(ability, Prop_Send, "m_timestamp", delayedUntil);
+        // 仅当未处于憋冲，或剩余憋冲窗口低于 CHARGE_DELAY_RENEW_THRESHOLD(0.3s) 时再写回，
+        // 避免 100Hz 标脏网络属性，同时保持原憋冲不提前起冲语义。
+        if (g_AiChargers[client].m_bChargeDelayed &&
+            timestamp >= gameTime + CHARGE_DELAY_RENEW_THRESHOLD &&
+            timestamp <= delayedUntil + 0.05)
+            return;
+        if (!LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+            || GetFeatureStatus(FeatureType_Native, "AnneAI_StartAbilityTimer") != FeatureStatus_Available
+            || !AnneAI_StartAbilityTimer(ability, duration, 0.0))
+        {
+            SetEntPropFloat(ability, Prop_Send, "m_timestamp", delayedUntil);
+        }
         g_AiChargers[client].m_bChargeDelayed = true;
         g_AiChargers[client].m_flChargeDelayedUntil = delayedUntil;
     } else {
@@ -331,10 +342,159 @@ stock void setChargerAbilityCooldown(int client, float duration) {
         if (timestamp > gameTime && !g_AiChargers[client].m_bChargeDelayed)
             return;
         // 只有是人为延迟的，或者已经就绪的，才允许重置, 并重置标记
-        SetEntPropFloat(ability, Prop_Send, "m_timestamp", gameTime + duration);
+        if (LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+            && GetFeatureStatus(FeatureType_Native, "AnneAI_StartAbilityTimer") == FeatureStatus_Available)
+        {
+            AnneAI_StartAbilityTimer(ability, 0.0, 0.0);
+        }
+        if (duration < 0.0 || GetEntPropFloat(ability, Prop_Send, "m_timestamp") > gameTime)
+            SetEntPropFloat(ability, Prop_Send, "m_timestamp", gameTime + duration);
         g_AiChargers[client].m_bChargeDelayed = false;
         g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
     }
+}
+
+/**
+* 优先从共享黑板读取目标平滑速度，黑板未加载时回退本地 AITargetVel_Get。
+**/
+stock void getChargerTargetVelocity(int target, float vel[3], bool horizontalOnly = true) {
+    if (LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+        && GetFeatureStatus(FeatureType_Native, "AnneAI_GetTargetVelocity") == FeatureStatus_Available
+        && AnneAI_GetTargetVelocity(target, vel))
+    {
+        if (horizontalOnly)
+            vel[2] = 0.0;
+        return;
+    }
+    AITargetVel_Get(target, vel, horizontalOnly);
+}
+
+/**
+* 共享黑板无敌帧检测（冲锋前规避刚起/刚解控无敌帧，防止浪费冷却）。
+**/
+stock bool isChargerTargetInvulnerable(int target) {
+    if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
+        return false;
+    if (!LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+        || GetFeatureStatus(FeatureType_Native, "AnneAI_IsSurvivorInvulnerable") != FeatureStatus_Available)
+        return false;
+    return AnneAI_IsSurvivorInvulnerable(target);
+}
+
+/**
+* 跨特感进攻协同信号：附近有队友刚控住/喷中/打倒生还者时允许更积极发起冲锋。
+**/
+stock bool isChargerCoopWindowActive(int target, const float targetPos[3]) {
+    if (!LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+        || GetFeatureStatus(FeatureType_Native, "AnneAI_GetRecentTeamAttack") != FeatureStatus_Available)
+        return false;
+
+    float ageSec, attackPos[3];
+    int victim;
+    if (!AnneAI_GetRecentTeamAttack(ageSec, attackPos, victim))
+        return false;
+    if (ageSec < 0.0 || ageSec > CHARGE_COOP_WINDOW)
+        return false;
+    if (victim == target)
+        return true;
+    return GetVectorDistance(targetPos, attackPos) <= CHARGE_COOP_RADIUS;
+}
+
+/**
+* 空冲越过所有目标或撞死角失速时，按严格安全条件调用 AnneAI_EndCharge 提前收冲接平拳。
+* 严禁在携人/砸地/排队砸地/硬直/起冲初期调用。
+**/
+stock bool tryAbortWhiffedCharge(int client, int ability) {
+    if (!LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+        || GetFeatureStatus(FeatureType_Native, "AnneAI_EndCharge") != FeatureStatus_Available)
+        return false;
+    if (!IsValidEdict(ability) || !IsClientOnGround(client))
+        return false;
+    if (IsValidSurvivor(L4D_GetVictimCarry(client))
+        || IsValidSurvivor(L4D_GetVictimCharger(client))
+        || IsValidSurvivor(L4D2_GetQueuedPummelVictim(client))
+        || L4D_IsPlayerStaggering(client))
+        return false;
+
+    float now = GetGameTime();
+    if (g_AiChargers[client].m_flChargeStartTime <= 0.0)
+        return false;
+    float elapsed = now - g_AiChargers[client].m_flChargeStartTime;
+    if (elapsed < CHARGE_END_MIN_TIME)
+        return false;
+    if (now < g_AiChargers[client].m_flNextEndChargeCheck)
+        return false;
+    g_AiChargers[client].m_flNextEndChargeCheck = now + CHARGE_END_CHECK_INTERVAL;
+
+    float selfPos[3], vel[3], velDir[3];
+    GetClientAbsOrigin(client, selfPos);
+    GetEntPropVector(client, Prop_Data, "m_vecAbsVelocity", vel);
+    float speed2D = getVectorLength2D(vel);
+
+    velDir = vel;
+    velDir[2] = 0.0;
+    bool hasDir = (NormalizeVector(velDir, velDir) > 0.01);
+
+    bool anyAhead = false;
+    bool anyBehindPast = false;
+    float nearestDist = 999999.0;
+    float survPos[3], toSurv[3];
+    for (int i = 1; i <= MaxClients; i++) {
+        if (!IsValidSurvivor(i) || !IsPlayerAlive(i) || IsClientIncapped(i) || IsClientHanging(i))
+            continue;
+        GetClientAbsOrigin(i, survPos);
+        float d = getVectorDistance2D(selfPos, survPos);
+        if (d < nearestDist)
+            nearestDist = d;
+
+        if (hasDir && d > 1.0) {
+            MakeVectorFromPoints(selfPos, survPos, toSurv);
+            toSurv[2] = 0.0;
+            NormalizeVector(toSurv, toSurv);
+            float dot = GetVectorDotProduct(velDir, toSurv);
+            // 前方锥内任意距离仍有生还者（如越过身边一人冲向远处真正目标）都不算空冲。
+            if (dot > 0.35)
+                anyAhead = true;
+            else if (dot < -0.35 && d >= 150.0 && d <= 550.0)
+                anyBehindPast = true;
+        }
+    }
+
+    // 1. 冲锋贴角失速（滑墙/卡死角但未触发撞停硬直），附近有生还者时提前收冲接平拳
+    bool cornerStalled = (elapsed >= CHARGE_END_STALL_TIME && speed2D < CHARGE_END_STALL_SPEED && nearestDist <= 240.0);
+    // 2. 空冲越过全部生还者继续冲向远处空地，且前方锥内再无任何生还者
+    bool whiffedPast = (speed2D >= 180.0 && !anyAhead && anyBehindPast);
+
+    if (!cornerStalled && !whiffedPast)
+        return false;
+
+    if (!AnneAI_EndCharge(ability))
+        return false;
+
+    g_AiChargers[client].m_flChargeStartTime = 0.0;
+    g_AiChargers[client].m_flNextEndChargeCheck = 0.0;
+    g_AiChargers[client].m_iBetterTarget = 0;
+    AIPathMovement_Reset(client);
+    if (nearestDist <= g_cvBhopMinDist.FloatValue + STATE_TOLERANCE_DIST)
+        g_ChargerStateContext[client].transitionTo(CH_STATE_BAIT);
+    else
+        g_ChargerStateContext[client].transitionTo(CH_STATE_APPROACH);
+    stockLog.debugAll("Charger (%N) ended whiffed/stalled charge early (stalled=%d whiff=%d nearest=%.0f)",
+        client, cornerStalled, whiffedPast, nearestDist);
+    return true;
+}
+
+/**
+* 检查 Charger 冲锋路径 start 和任意终点坐标 endPos 之间是否被障碍物/柱子阻挡
+**/
+stock bool isChargePosBlocked(int client, const float endPos[3]) {
+    if (!isAiCharger(client) || g_hSdkIsChargeBlocked == null)
+        return false;
+
+    static float start[3], end[3];
+    L4D_GetEntityWorldSpaceCenter(client, start);
+    end = endPos;
+    return SDKCall(g_hSdkIsChargeBlocked, client, start, end);
 }
 
 /**
@@ -362,7 +522,7 @@ stock bool isChargePathBlocked(int client, int target) {
 * @param target 目标索引
 * @return bool, true 表示易受攻击, false 表示非易受攻击
 **/
-stock bool isTargetVulnerable(int client, int target) {
+stock bool isTargetVulnerable(int client, int target, int watchers = -1) {
     if (!isAiCharger(client))
         return false;
     if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
@@ -402,8 +562,11 @@ stock bool isTargetVulnerable(int client, int target) {
         return true;
     }
 
-    // 如果除了目标以外, 有另外的生还者正在看着 charger, 可以直接冲撞
-    if (isAnySurvivorWatchingCharger(client, target) >= 1) {
+    // 如果除了目标以外, 有另外的生还者正在看着 charger, 可以直接冲撞（优先复用调用方同帧已算结果）
+    int otherWatchers = (watchers >= 0)
+        ? watchers
+        : isAnySurvivorWatchingCharger(client, target, g_cvTargetWatchMaxDeg.FloatValue);
+    if (otherWatchers >= 1) {
         stockLog.debugAll("Charger (%N)'s target (%N) is being watched by another survivor, can charge", client, target);
         return true;
     }
@@ -891,26 +1054,24 @@ stock bool _TraceWallFilter(int entity, int contentsMask, any data) {
     // 忽略所有玩家 (生还和特感)
     if (entity > 0 && entity <= MaxClients)
         return false;
-
-    // 忽略普通感染者和 witch
-    static char clsName[32];
-    if (IsValidEntity(entity)) {
-        GetEntityClassname(entity, clsName, sizeof(clsName));
-        if (strcmp(clsName, "infected", false) == 0 ||
-            strcmp(clsName, "witch", false) == 0)
-            return false;
-    }
+    if (!IsValidEntity(entity))
+        return false;
 
     static char className[64];
     GetEntityClassname(entity, className, sizeof(className));
+    // 忽略普通感染者和 witch
+    if (strcmp(className, "infected", false) == 0 ||
+        strcmp(className, "witch", false) == 0)
+        return false;
+
     if (StrContains(className, "trigger_", false) >= 0)
         return false;
     if (strcmp(className, "func_illusionary", false) == 0)
         return false;
     // 忽略玻璃
-    static int solidType, effects;
-    solidType = GetEntProp(entity, Prop_Data, "m_nSolidType");
-    if (strcmp(className, "func_breakable", false) == 0 && solidType == 1)
+    if (strcmp(className, "func_breakable", false) == 0 &&
+        HasEntProp(entity, Prop_Data, "m_nSolidType") &&
+        GetEntProp(entity, Prop_Data, "m_nSolidType") == 1)
         return false;
     // 忽略阻挡玩家或特感的空气墙
     if (strcmp(className, "func_playerclip", false) == 0 ||
@@ -918,8 +1079,8 @@ stock bool _TraceWallFilter(int entity, int contentsMask, any data) {
         strcmp(className, "func_playerinfected_clip", false) == 0)
         return false;
     // 忽略效果包含 EF_NODRAW 的实体
-    effects = GetEntProp(entity, Prop_Send, "m_fEffects");
-    if (effects & 32)
+    if (HasEntProp(entity, Prop_Send, "m_fEffects") &&
+        (GetEntProp(entity, Prop_Send, "m_fEffects") & 32))
         return false;
 
     return true;
@@ -962,6 +1123,20 @@ stock float angleNormalize(float angle) {
     return angle;
 }
 
+stock void resetChargerVisibilityMemo(int client) {
+    if (client < 1 || client > MaxClients)
+        return;
+
+    g_iVisibilityMemoSerial[client] = 0;
+    g_iVisibilityMemoClientUserid[client] = 0;
+    for (int target = 1; target <= MaxClients; target++) {
+        g_iVisibilityMemoEntrySerial[client][target] = 0;
+        g_bVisibilityMemoResult[client][target] = false;
+        g_flVisibilityMemoExpiry[client][target] = 0.0;
+        g_iVisibilityMemoTargetUserid[client][target] = 0;
+    }
+}
+
 stock void beginChargerVisibilityMemo(int client) {
     int userid = GetClientUserId(client);
     if (g_iVisibilityMemoClientUserid[client] != userid) {
@@ -999,7 +1174,8 @@ stock bool isSurvivorVisibleToCharger(int client, int target, float targetEyePos
         return cached;
     }
 
-    bool visible = L4D2_IsVisibleToPlayer(client, TEAM_INFECTED, TEAM_SURVIVOR, 0, targetEyePos);
+    // 第 3 参为引擎 IsVisibleToPlayer 的 VisibilityModifiers 标志位，0=常规视线判定（不可传入 TEAM_SURVIVOR）
+    bool visible = L4D2_IsVisibleToPlayer(client, TEAM_INFECTED, 0, 0, targetEyePos);
     g_iVisibilityMemoTargetUserid[client][target] = targetUserid;
     g_flVisibilityMemoExpiry[client][target] = now + 0.04;
     g_bVisibilityMemoResult[client][target] = visible;
@@ -1036,7 +1212,39 @@ static float s_watchCandidateSince[MAXPLAYERS + 1][MAXPLAYERS + 1][2];
 static int s_watchUserId[MAXPLAYERS + 1][MAXPLAYERS + 1][2];
 static int s_watchChargerUserId[MAXPLAYERS + 1][MAXPLAYERS + 1][2];
 
+stock void resetChargerWatchLatch(int client) {
+    if (client < 1 || client > MaxClients)
+        return;
+
+    for (int i = 1; i <= MaxClients; i++) {
+        for (int slot = 0; slot < 2; slot++) {
+            s_watchLatched[client][i][slot] = false;
+            s_watchCandidate[client][i][slot] = false;
+            s_watchCandidateSince[client][i][slot] = 0.0;
+            s_watchUserId[client][i][slot] = 0;
+            s_watchChargerUserId[client][i][slot] = 0;
+
+            s_watchLatched[i][client][slot] = false;
+            s_watchCandidate[i][client][slot] = false;
+            s_watchCandidateSince[i][client][slot] = 0.0;
+            s_watchUserId[i][client][slot] = 0;
+            s_watchChargerUserId[i][client][slot] = 0;
+        }
+    }
+}
+
 stock bool isTargetWatchingChargerSlot(int client, int target, float fovDeg) {
+    // 优先使用共享黑板 O(S) 防抖视线判定，淘汰本地 [33][33] 重复采样；黑板离线时回退本地锁存
+    if (LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+        && GetFeatureStatus(FeatureType_Native, "AnneAI_IsSurvivorWatchingClient") == FeatureStatus_Available)
+    {
+        if (!AnneAI_IsSurvivorWatchingClient(target, client, fovDeg, AI_WATCH_DWELL))
+            return false;
+        static float bbTargetEyePos[3];
+        GetClientEyePosition(target, bbTargetEyePos);
+        return isSurvivorVisibleToCharger(client, target, bbTargetEyePos);
+    }
+
     int slot = fovDeg <= 40.0 ? 0 : 1;
     int userId = GetClientUserId(target);
     int chargerUserId = GetClientUserId(client);
@@ -1487,50 +1695,6 @@ stock float calcVectorAngle(const float v1[3], const float v2[3], bool ignoreZ =
 }
 
 /**
-* 从 Client Index 获取该 Bot 的 ILocomotion 指针
-* @param client 客户端索引
-* @return Address ILocomotion 指针地址, 无效返回 Address Null
-**/
-stock Address clientGetLocomotionInterface(int client) {
-    if (!IsValidClient(client))
-        return Address_Null;
-    
-    Address pEntity = GetEntityAddress(client);
-    if (!pEntity)
-        return Address_Null;
-    
-    Address pNextBot = view_as<Address>(SDKCall(g_hSdkMyNextBotPointer, pEntity));
-    if (!pNextBot)
-        return Address_Null;
-    
-    Address pLocomotion = view_as<Address>(SDKCall(g_hSdkGetLocomotionInterface, pNextBot));
-    if (!pLocomotion)
-        return Address_Null;
-    
-    return pLocomotion;
-}
-
-/**
-* 检查 start 坐标和 end 坐标中间有没有纵向高差超过 MaxJumpHeight 的下坠, 有则返回 true, 无返回 false
-* 底层采用从 start 到 end 进行步进然后向下作射线检测, 检测是否有超过 MaxJumpHeight 的高差
-* @param start 起点坐标
-* @param end 终点坐标
-* @return bool
-**/
-stock bool hasPotentialGap(Address pLocomotion, const float start[3], const float end[3]) {
-    if (!pLocomotion)
-        return false;
-
-    /*
-        bool ILocomotion::HasPotentialGap( const Vector &from, const Vector &desiredTo, float *fraction ) const
-        最后一个参数 fraction 表示射线检测的进度, 射线检测到 has gap, 这个 fraction 表示从 start 到高度差的距离占 start 到 end 的距离的百分比
-    */
-    float fraction = 0.0;
-
-    return SDKCall(g_hSdkHasPotentialGap, pLocomotion, start, end, fraction);
-}
-
-/**
 * 调试输出 PathSegment 结构体信息
 * @param segment PathSegment 结构体
 * @return void
@@ -1546,4 +1710,155 @@ stock void debugPrintPathSegment(PathSegment segment) {
     PrintToConsoleAll("\tLength: %f", segment.m_flLength);
     PrintToConsoleAll("\tDistFromStart: %f", segment.m_flDistFromStart);
     PrintToConsoleAll("\n");
+}
+
+// =========================================================================
+// AnneChargerBait: ILocomotion 原生移动与绕障辅助
+// =========================================================================
+
+stock bool isChargerActionBaitEnabled() {
+    return g_cvActionBait != null && g_cvActionBait.BoolValue
+        && g_bChargerLocoReady && g_bChargerActionsCreateReady;
+}
+
+stock Address chargerGetLocomotionInterface(int client) {
+    if (!g_bChargerLocoReady || !IsValidClient(client))
+        return Address_Null;
+
+    Address pEntity = GetEntityAddress(client);
+    if (pEntity == Address_Null)
+        return Address_Null;
+
+    Address pNextBot = view_as<Address>(SDKCall(g_hSdkMyNextBotPointer, pEntity));
+    if (pNextBot == Address_Null)
+        return Address_Null;
+
+    return view_as<Address>(SDKCall(g_hSdkGetLocomotion, pNextBot));
+}
+
+stock void chargerLocoApproach(Address loco, const float goal[3], float weight = 1.0) {
+    if (loco == Address_Null || g_hSdkLocoApproach == null)
+        return;
+    float pos[3];
+    pos = goal;
+    SDKCall(g_hSdkLocoApproach, loco, pos, weight);
+}
+
+stock void chargerLocoFaceTowards(Address loco, const float target[3]) {
+    if (loco == Address_Null || g_hSdkLocoFaceTowards == null)
+        return;
+    float pos[3];
+    pos = target;
+    SDKCall(g_hSdkLocoFaceTowards, loco, pos);
+}
+
+stock void clearChargerActionBaitState(int client) {
+    if (client < 1 || client > MaxClients)
+        return;
+    g_AiChargers[client].m_eActionBaitMode = CHARGER_ACTION_NONE;
+    g_AiChargers[client].m_bActionBaitWanted = false;
+    g_AiChargers[client].m_bActionBaitHold = false;
+    ZeroVector(g_AiChargers[client].m_vecActionBaitGoal);
+    ZeroVector(g_AiChargers[client].m_vecActionBaitFace);
+    g_AiChargers[client].m_flActionBaitWeight = 0.0;
+    g_AiChargers[client].m_flActionBaitValidUntil = 0.0;
+    g_AiChargers[client].m_flActionEvadeProgressTime = 0.0;
+    ZeroVector(g_AiChargers[client].m_vecActionEvadeProgressPos);
+    g_AiChargers[client].m_pActionEvadeLastArea = Address_Null;
+    g_AiChargers[client].m_pActionEvadeCurArea = Address_Null;
+}
+
+stock void requestChargerBaitMoveAction(int client, const float goalPos[3], const float facePos[3], float weight, bool holdOnly) {
+    g_AiChargers[client].m_eActionBaitMode = CHARGER_ACTION_BAIT_MOVE;
+    g_AiChargers[client].m_bActionBaitWanted = true;
+    g_AiChargers[client].m_bActionBaitHold = holdOnly;
+    g_AiChargers[client].m_vecActionBaitGoal = goalPos;
+    g_AiChargers[client].m_vecActionBaitFace = facePos;
+    g_AiChargers[client].m_flActionBaitWeight = weight;
+    g_AiChargers[client].m_flActionBaitValidUntil = GetGameTime() + ACTION_BAIT_VALID_TTL;
+}
+
+stock bool isChargerShortHullClear(int client, const float from[3], const float to[3]) {
+    float s[3], e[3];
+    s = from;
+    e = to;
+    s[2] += 28.0;
+    e[2] += 28.0;
+    Handle tr = TR_TraceHullFilterEx(
+        s,
+        e,
+        {-16.0, -16.0, -10.0},
+        {16.0, 16.0, 24.0},
+        MASK_PLAYERSOLID,
+        _TraceWallFilter,
+        client
+    );
+    bool blocked = TR_StartSolid(tr) || TR_DidHit(tr);
+    delete tr;
+    return !blocked;
+}
+
+stock bool resolveChargerEvadeApproachGoal(int client, int target, float outGoal[3]) {
+    if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
+        return false;
+
+    float selfPos[3], targetPos[3], targetEye[3];
+    GetClientAbsOrigin(client, selfPos);
+    GetClientAbsOrigin(target, targetPos);
+    GetClientEyePosition(target, targetEye);
+
+    // 直视或短距无阻挡时直接走目标位置，避免绕远
+    if (isSurvivorVisibleToCharger(client, target, targetEye)
+        || (getVectorDistance2D(selfPos, targetPos) <= 260.0 && isChargerShortHullClear(client, selfPos, targetPos))) {
+        outGoal = targetPos;
+        return true;
+    }
+
+    // 拐角/隔墙追击：优先通过相邻 NavArea 选出朝目标推进的无阻挡中间路点
+    Address curArea = L4D_GetLastKnownArea(client);
+    if (curArea == Address_Null) {
+        float q[3];
+        q = selfPos;
+        q[2] += 20.0;
+        curArea = L4D_GetNearestNavArea(q, 200.0, false, false, true, TEAM_INFECTED);
+    }
+    if (curArea != Address_Null && curArea != g_AiChargers[client].m_pActionEvadeCurArea) {
+        g_AiChargers[client].m_pActionEvadeLastArea = g_AiChargers[client].m_pActionEvadeCurArea;
+        g_AiChargers[client].m_pActionEvadeCurArea = curArea;
+    }
+
+    if (curArea != Address_Null && g_hChargerNavScratch != null
+        && GetFeatureStatus(FeatureType_Native, "L4D_NavArea_GetAdjacentAreas") == FeatureStatus_Available) {
+        float bestScore = 1.0e18;
+        bool foundAdj = false;
+        float bestCenter[3];
+
+        for (int dir = 0; dir < 4; dir++) {
+            g_hChargerNavScratch.Clear();
+            int n = L4D_NavArea_GetAdjacentAreas(curArea, dir, g_hChargerNavScratch);
+            for (int i = 0; i < n; i++) {
+                Address adj = view_as<Address>(g_hChargerNavScratch.Get(i));
+                if (adj == Address_Null || adj == curArea)
+                    continue;
+
+                float center[3];
+                L4D_GetNavAreaCenter(adj, center);
+                float score = GetVectorDistance(center, targetPos);
+                if (adj == g_AiChargers[client].m_pActionEvadeLastArea)
+                    score += 240.0;
+                if (score < bestScore && isChargerShortHullClear(client, selfPos, center)) {
+                    bestScore = score;
+                    bestCenter = center;
+                    foundAdj = true;
+                }
+            }
+        }
+        if (foundAdj) {
+            outGoal = bestCenter;
+            return true;
+        }
+    }
+
+    outGoal = targetPos;
+    return true;
 }

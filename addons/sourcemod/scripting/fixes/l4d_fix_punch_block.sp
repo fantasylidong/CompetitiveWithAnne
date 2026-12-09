@@ -6,6 +6,10 @@
 #include <collisionhook>
 #include <left4dhooks>
 
+#undef REQUIRE_EXTENSIONS
+#include <anne_fixes>
+#define REQUIRE_EXTENSIONS
+
 #define PLUGIN_VERSION "1.2.3"
 
 public Plugin myinfo =
@@ -38,6 +42,7 @@ int
 	g_iRadiusOffset;
 
 bool g_bIsCommon[MAX_EDICTS + 1];
+bool g_bAnnePassFilterActive;
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
@@ -96,6 +101,44 @@ public void OnPluginStart()
 		if (entity > MaxClients && entity <= MAX_EDICTS)
 			g_bIsCommon[entity] = true;
 	}
+
+	SyncAnneFixes();
+}
+
+public void OnAllPluginsLoaded()
+{
+	SyncAnneFixes();
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0)
+		SyncAnneFixes();
+}
+
+public void OnLibraryRemoved(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0)
+		g_bAnnePassFilterActive = false;
+}
+
+public void AnneFixes_OnModuleStateChanged(AnneFixesModule module, bool enabled)
+{
+	if (module == AnneFixesModule_PassFilter)
+		g_bAnnePassFilterActive = enabled;
+}
+
+void SyncAnneFixes()
+{
+	if (LibraryExists(ANNE_FIXES_LIBRARY)
+		&& GetFeatureStatus(FeatureType_Native, "AnneFixes_SetPassFilterRule") == FeatureStatus_Available)
+	{
+		g_bAnnePassFilterActive = AnneFixes_SetPassFilterRule(AnneFixesPassFilter_PunchBlock, true);
+	}
+	else
+	{
+		g_bAnnePassFilterActive = false;
+	}
 }
 
 public void OnEntityCreated(int entity, const char[] classname)
@@ -106,6 +149,9 @@ public void OnEntityCreated(int entity, const char[] classname)
 
 public Action CH_PassFilter(int touch, int pass, bool &result)
 {
+	if (g_bAnnePassFilterActive)
+		return Plugin_Continue;
+
 	// (pass == tank) && (touch == infected)
 	if (touch <= MaxClients || touch > MAX_EDICTS || !g_bIsCommon[touch])
 		return Plugin_Continue;

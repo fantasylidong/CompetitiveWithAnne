@@ -224,37 +224,44 @@ public int Menu_Listener(Handle hMenu, MenuAction iAction, int iClient, int iInd
 
 public void Event_PlayerTeam(Event hEvent, const char[] sEventName, bool bDontBroadcast)
 {
-	int iclient = GetClientOfUserId(GetEventInt(hEvent, "userid"));
-	int iteam   = GetEventInt(hEvent, "team");
-	if (IsValidClientIndex(iclient) && IsValidClient(iclient))
+	if (hEvent.GetBool("isbot"))
 	{
-		switch (iteam)
+		return;
+	}
+
+	int iclient = GetClientOfUserId(hEvent.GetInt("userid"));
+	if (!IsValidClientIndex(iclient) || !IsClientConnected(iclient) || IsFakeClient(iclient) || !IsValidClient(iclient))
+	{
+		return;
+	}
+
+	int iteam = hEvent.GetInt("team");
+	switch (iteam)
+	{
+		case view_as<int>(L4D2Team_Spectator):
 		{
-			case view_as<int>(L4D2Team_Spectator):
+			if(GetCookie(iclient))
 			{
-				if(GetCookie(iclient))
-				{
-					SetClientListeningFlags(iclient, VOICE_LISTENALL);
-				}
-#if DEBUG
-				PrintToChat(iclient, "%t", "SpecListener_Enabled");
-				PrintToChat(iclient, "%t", "SpecListener_Cookie", GetCookie(iclient));
-#endif
+				SetClientListeningFlags(iclient, VOICE_LISTENALL);
 			}
-			case view_as<int>(L4D2Team_Survivor):
-			{
-				SetClientListeningFlags(iclient, VOICE_NORMAL);
 #if DEBUG
-				PrintToChat(iclient, "%t", "SpecListener_Disable");
+			PrintToChat(iclient, "%t", "SpecListener_Enabled");
+			PrintToChat(iclient, "%t", "SpecListener_Cookie", GetCookie(iclient));
 #endif
-			}
-			case view_as<int>(L4D2Team_Infected):
-			{
-				SetClientListeningFlags(iclient, VOICE_NORMAL);
+		}
+		case view_as<int>(L4D2Team_Survivor):
+		{
+			SetClientListeningFlags(iclient, VOICE_NORMAL);
 #if DEBUG
-				PrintToChat(iclient, "%t", "SpecListener_Disable");
+			PrintToChat(iclient, "%t", "SpecListener_Disable");
 #endif
-			}
+		}
+		case view_as<int>(L4D2Team_Infected):
+		{
+			SetClientListeningFlags(iclient, VOICE_NORMAL);
+#if DEBUG
+			PrintToChat(iclient, "%t", "SpecListener_Disable");
+#endif
 		}
 	}
 }

@@ -8,6 +8,10 @@
 #include <sourcescramble>
 #include <collisionhook>
 
+#undef REQUIRE_EXTENSIONS
+#include <anne_fixes>
+#define REQUIRE_EXTENSIONS
+
 #define PLUGIN_VERSION "1.22"
 
 public Plugin myinfo =
@@ -61,6 +65,7 @@ int g_iDetonateObj = -1;
 ArrayList g_aDetonatePuddles;
 
 bool g_bIsInsectSwarm[MAX_EDICTS + 1];
+bool g_bAnnePassFilterActive;
 
 //======================================================================================================
 // spread configuration
@@ -208,6 +213,66 @@ public void OnPluginStart()
 	g_aDetonatePuddles = new ArrayList();
 
 	HookEvent("round_start", Event_RoundStart);
+
+	SyncAnneFixes();
+}
+
+public void OnAllPluginsLoaded()
+{
+	SyncAnneFixes();
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0)
+		SyncAnneFixes();
+}
+
+public void OnLibraryRemoved(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0)
+		g_bAnnePassFilterActive = false;
+}
+
+public void AnneFixes_OnModuleStateChanged(AnneFixesModule module, bool enabled)
+{
+	if (module == AnneFixesModule_PassFilter)
+		g_bAnnePassFilterActive = enabled;
+}
+
+bool IsAnneFixesAvailable()
+{
+	return LibraryExists(ANNE_FIXES_LIBRARY)
+		&& GetFeatureStatus(FeatureType_Native, "AnneFixes_SetPassFilterRule") == FeatureStatus_Available;
+}
+
+void SyncAnneFixes()
+{
+	if (IsAnneFixesAvailable())
+	{
+		AnneFixes_ClearSpitFilterClasses();
+		if (g_smFilterClasses != null)
+		{
+			StringMapSnapshot snap = g_smFilterClasses.Snapshot();
+			char key[64];
+			int val;
+			for (int i = 0; i < snap.Length; i++)
+			{
+				snap.GetKey(i, key, sizeof(key));
+				if (g_smFilterClasses.GetValue(key, val) && val == 0)
+				{
+					AnneFixes_AddSpitFilterClass(key);
+				}
+			}
+			delete snap;
+		}
+		AnneFixes_SetSpitDetonateEntity(g_iDetonateObj);
+		g_bAnnePassFilterActive = AnneFixes_SetPassFilterRule(AnneFixesPassFilter_SpitSpread, true);
+	}
+	else
+	{
+		g_bAnnePassFilterActive = false;
+	}
 }
 
 void CvarChange_SaferoomSpread(ConVar convar, const char[] oldValue, const char[] newValue)
@@ -501,17 +566,24 @@ bool IsSaferoomSpreadAllowed(bool isStartSaferoom)
 MRESReturn DTR_OnDetonate_Pre(int pThis)
 {
 	g_iDetonateObj = pThis;
+	if (IsAnneFixesAvailable())
+		AnneFixes_SetSpitDetonateEntity(pThis);
 	return MRES_Ignored;
 }
 
 MRESReturn DTR_OnDetonate_Post(int pThis)
 {
 	g_iDetonateObj = -1;
+	if (IsAnneFixesAvailable())
+		AnneFixes_SetSpitDetonateEntity(-1);
 	return MRES_Ignored;
 }
 
 public Action CH_PassFilter(int touch, int pass, bool &result)
 {
+	if (g_bAnnePassFilterActive)
+		return Plugin_Continue;
+
 	static char touch_cls[64];
 
 	if (pass > MaxClients)

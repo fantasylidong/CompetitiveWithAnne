@@ -50,8 +50,9 @@
 #include <dhooks>
 #include <left4dhooks>
 #include <l4d_target_override>
+#include <anne_spawn_accel>
 
-#define PLUGIN_VERSION		"3.1"
+#define PLUGIN_VERSION		"3.3"
 #define GAMEDATA			"l4d_target_override"
 #define CONFIG_DATA			"data/l4d_target_override.cfg"
 
@@ -87,13 +88,15 @@ enum struct ClassRule
 
 ClassRule g_Rule[CLASS_COUNT];
 
-// 账本：特感 -> 当前登记的目标
+// 账本：特感 -> 当前登记的目标（同步维护 O(1) 受害者分职业计数）
 int g_iVictim[MAXPLAYERS + 1];
+int g_iVictimClass[MAXPLAYERS + 1];		// -1=未计入, 0..CLASS_COUNT-1=计入的职业下标
 int g_iVictimOrder[MAXPLAYERS + 1];
 float g_fSwitchAt[MAXPLAYERS + 1];
-bool g_bPreHandled[MAXPLAYERS + 1];
-bool g_bDeferred[MAXPLAYERS + 1];		// pre 没找到可见人选，由 post 校验游戏的选择
 bool g_bExternalSet[MAXPLAYERS + 1];	// 本次 ChooseVictim 里 AI 插件已通过 AnneTarget_SetVictim 登记目标
+
+int g_iVictimClassCount[MAXPLAYERS + 1][CLASS_COUNT];
+int g_iVictimTotalCount[MAXPLAYERS + 1];
 
 // order 7：最近一次用子弹/近战打这只特感的生还者
 int g_iLastAttacker[MAXPLAYERS + 1];	// userid
@@ -113,6 +116,13 @@ Address g_pFixAddr;
 int g_iFixCount;
 int g_iFixBytes[64];
 bool g_bPatched;
+
+// anne_spawn_accel O(1) 路网距离场选敌
+ConVar g_hNavField;
+bool g_bNavFieldEnabled = true;
+bool g_bNavFieldAvailable;
+int g_iNavFieldHits;
+int g_iNavFieldFallbacks;
 
 public Plugin myinfo =
 {
@@ -151,6 +161,10 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 
 	g_hLegacyForward = new GlobalForward("L4D_OnTargetOverride", ET_Hook, Param_Cell, Param_CellByRef, Param_Cell);
 
+	MarkNativeAsOptional("AnneSpawn_IsActive");
+	MarkNativeAsOptional("AnneSpawn_GetNavDistToSurvivor");
+	MarkNativeAsOptional("AnneSpawn_PickNearestSurvivorByNav");
+
 	RegPluginLibrary("l4d_target_override");
 	return APLRes_Success;
 }
@@ -187,16 +201,59 @@ public void OnPluginStart()
 	SetPatch(true);
 
 	CreateConVar("l4d_target_override_version", PLUGIN_VERSION, "Target Override plugin version.", FCVAR_DONTRECORD);
+	g_hNavField = CreateConVar("l4d_target_override_nav_field", "1", "Use anne_spawn_accel O(1) reverse nav distance field for survivor target distance (0=Euclidean fallback).", 0, true, 0.0, true, 1.0);
+	g_hNavField.AddChangeHook(OnNavFieldConVarChanged);
+	g_bNavFieldEnabled = g_hNavField.BoolValue;
 
 	HookEvent("round_start",	Event_RoundStart, EventHookMode_PostNoCopy);
 	HookEvent("player_spawn",	Event_PlayerReset);
 	HookEvent("player_death",	Event_PlayerReset);
 	HookEvent("player_team",	Event_PlayerReset);
+	// Bot<->player takeover keeps the infected alive without death/team events; clear both sides
+	// so the O(1) per-victim counters never keep a stale slot occupied.
+	HookEvent("player_bot_replace",	Event_BotReplace);
+	HookEvent("bot_player_replace",	Event_BotReplace);
 
 	RegAdminCmd("sm_to_reload",	CmdReload,	ADMFLAG_ROOT, "Reloads the data config.");
 	RegAdminCmd("sm_to_status",	CmdStatus,	ADMFLAG_ROOT, "Shows the targeting ledger and caps.");
 
+	RefreshNavFieldAvailability();
+	ResetAllLedger();
 	LoadConfig();
+}
+
+public void OnAllPluginsLoaded()
+{
+	RefreshNavFieldAvailability();
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+	if( StrEqual(name, ANNE_SPAWN_ACCEL_LIBRARY) )
+		RefreshNavFieldAvailability();
+}
+
+public void OnLibraryRemoved(const char[] name)
+{
+	if( StrEqual(name, ANNE_SPAWN_ACCEL_LIBRARY) )
+		g_bNavFieldAvailable = false;
+}
+
+void OnNavFieldConVarChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	g_bNavFieldEnabled = convar.BoolValue;
+}
+
+void RefreshNavFieldAvailability()
+{
+	g_bNavFieldAvailable = LibraryExists(ANNE_SPAWN_ACCEL_LIBRARY)
+		&& GetFeatureStatus(FeatureType_Native, "AnneSpawn_GetNavDistToSurvivor") == FeatureStatus_Available
+		&& GetFeatureStatus(FeatureType_Native, "AnneSpawn_PickNearestSurvivorByNav") == FeatureStatus_Available;
+}
+
+bool UseNavField()
+{
+	return g_bNavFieldEnabled && g_bNavFieldAvailable;
 }
 
 public void OnPluginEnd()
@@ -220,6 +277,13 @@ void SetPatch(bool patch)
 public void OnMapStart()
 {
 	LoadConfig();
+}
+
+public void OnMapEnd()
+{
+	g_iNavFieldHits = 0;
+	g_iNavFieldFallbacks = 0;
+	ResetAllLedger();
 }
 
 Action CmdReload(int client, int args)
@@ -304,13 +368,15 @@ void UpdateHurtHook()
 public void OnClientDisconnect(int client)
 {
 	g_iClientCap[client] = 0;
+	g_bExternalSet[client] = false;
 	ResetClient(client);
 }
 
 void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
-	for( int i = 1; i <= MaxClients; i++ )
-		ResetClient(i);
+	g_iNavFieldHits = 0;
+	g_iNavFieldFallbacks = 0;
+	ResetAllLedger();
 }
 
 void Event_PlayerReset(Event event, const char[] name, bool dontBroadcast)
@@ -318,6 +384,16 @@ void Event_PlayerReset(Event event, const char[] name, bool dontBroadcast)
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if( client )
 		ResetClient(client);
+}
+
+void Event_BotReplace(Event event, const char[] name, bool dontBroadcast)
+{
+	int player = GetClientOfUserId(event.GetInt("player"));
+	int bot = GetClientOfUserId(event.GetInt("bot"));
+	if( player )
+		ResetClient(player);
+	if( bot )
+		ResetClient(bot);
 }
 
 void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
@@ -328,6 +404,24 @@ void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 	{
 		g_iLastAttacker[client] = attacker;
 		g_fLastAttack[client] = GetGameTime();
+	}
+}
+
+void ResetAllLedger()
+{
+	for( int i = 0; i <= MAXPLAYERS; i++ )
+	{
+		g_iVictim[i] = 0;
+		g_iVictimClass[i] = -1;
+		g_iVictimOrder[i] = 0;
+		g_fSwitchAt[i] = 0.0;
+		g_bExternalSet[i] = false;
+		g_iLastAttacker[i] = 0;
+		g_fLastAttack[i] = 0.0;
+		g_iClientCap[i] = 0;
+		g_iVictimTotalCount[i] = 0;
+		for( int c = 0; c < CLASS_COUNT; c++ )
+			g_iVictimClassCount[i][c] = 0;
 	}
 }
 
@@ -347,19 +441,53 @@ void ResetClient(int client)
 
 void ClearLedger(int attacker)
 {
+	int oldVictim = g_iVictim[attacker];
+	int oldCls = g_iVictimClass[attacker];
+	if( oldVictim >= 1 && oldVictim <= MAXPLAYERS && oldVictim != attacker && oldCls >= 0 && oldCls < CLASS_COUNT )
+	{
+		if( g_iVictimClassCount[oldVictim][oldCls] > 0 )
+			g_iVictimClassCount[oldVictim][oldCls]--;
+		if( g_iVictimTotalCount[oldVictim] > 0 )
+			g_iVictimTotalCount[oldVictim]--;
+	}
+
 	g_iVictim[attacker] = 0;
+	g_iVictimClass[attacker] = -1;
 	g_iVictimOrder[attacker] = 0;
 	g_fSwitchAt[attacker] = 0.0;
 }
 
 void RegisterVictim(int attacker, int victim, int order, int cls)
 {
-	if( g_iVictim[attacker] == victim )
+	if( victim <= 0 || victim > MaxClients )
+	{
+		ClearLedger(attacker);
 		return;
+	}
+
+	int newCls = (victim != attacker && cls >= 0 && cls < CLASS_COUNT) ? cls : -1;
+	if( g_iVictim[attacker] == victim && g_iVictimClass[attacker] == newCls )
+	{
+		if( order != 0 )
+			g_iVictimOrder[attacker] = order;
+		return;
+	}
+
+	ClearLedger(attacker);
 
 	g_iVictim[attacker] = victim;
 	g_iVictimOrder[attacker] = order;
-	g_fSwitchAt[attacker] = (victim && cls >= 0) ? GetGameTime() + g_Rule[cls].wait : 0.0;
+	g_iVictimClass[attacker] = newCls;
+	if( newCls >= 0 )
+	{
+		g_iVictimClassCount[victim][newCls]++;
+		g_iVictimTotalCount[victim]++;
+		g_fSwitchAt[attacker] = GetGameTime() + g_Rule[newCls].wait;
+	}
+	else
+	{
+		g_fSwitchAt[attacker] = 0.0;
+	}
 }
 
 // ====================================================================================================
@@ -370,34 +498,61 @@ MRESReturn ChooseVictim_Pre(int attacker, DHookReturn hReturn)
 	if( attacker < 1 || attacker > MaxClients )
 		return MRES_Ignored;
 
-	g_bPreHandled[attacker] = false;
-	g_bDeferred[attacker] = false;
 	g_bExternalSet[attacker] = false;
 
 	int cls = GetClassIndex(attacker);
 	if( cls < 0 )
+	{
+		ClearLedger(attacker);
+		return MRES_Ignored;
+	}
+
+	// Tank 的最终选靶由 ai_tank3 在 L4D2_OnChooseVictim 按寻路距离与爬梯冻结结算，
+	// Pre 阶段直接放行，消除无用的 PVS 与直线距离遍历；Post 阶段统一回填账本供 spechud 读取。
+	if( cls == 0 )
 		return MRES_Ignored;
 
 	float now = GetGameTime();
 
-	bool allIncap, allPinned;
-	ScanTeam(cls, allIncap, allPinned);
+	// 槽位未经过事件直接换职业时清掉旧账，保证分职业计数不漂移
+	int last = g_iVictim[attacker];
+	if( last > 0 && last != attacker && g_iVictimClass[attacker] != cls )
+	{
+		ClearLedger(attacker);
+		last = 0;
+	}
 
 	// =========================
-	// 保持当前目标：wait 时间内或在 dist 范围内，且目标仍符合职业规则
+	// 保持当前目标：wait 时间内或在 dist 范围内，且目标仍存活并符合职业规则。
+	// 目标死亡 / 倒地 / 被控 / 进安全屋 / 失效时绕过 wait 立即重选。
 	// =========================
-	int last = g_iVictim[attacker];
+	bool teamScanned = false;
+	bool allIncap = false;
+	bool allPinned = false;
+
 	if( last > 0 && last != attacker )
 	{
-		bool keep = IsAliveSurvivor(last) && PassesRules(cls, last, allIncap)
-			&& (g_iVictimOrder[attacker] == 0 || OrderTest(attacker, last, cls, g_iVictimOrder[attacker]) == last);
+		bool keep = IsAliveSurvivor(last);
+		if( keep )
+		{
+			if( g_Rule[cls].incap == 3 && IsIncapped(last) )
+			{
+				ScanTeam(cls, allIncap, allPinned);
+				teamScanned = true;
+			}
+			keep = PassesRules(cls, last, allIncap)
+				&& (g_iVictimOrder[attacker] == 0 || OrderTest(attacker, last, cls, g_iVictimOrder[attacker]) == last);
+		}
 
 		if( keep )
 		{
+			if( g_fSwitchAt[attacker] > now + g_Rule[cls].wait + 1.0 )
+				g_fSwitchAt[attacker] = 0.0;
+
 			if( now <= g_fSwitchAt[attacker] )
 				return Override(attacker, last, hReturn);
 
-			if( g_Rule[cls].dist > 0.0 && DistanceBetween(attacker, last) < g_Rule[cls].dist )
+			if( g_Rule[cls].dist > 0.0 && TargetDistanceBetween(attacker, last) < g_Rule[cls].dist )
 			{
 				g_fSwitchAt[attacker] = now + g_Rule[cls].wait;
 				return Override(attacker, last, hReturn);
@@ -406,8 +561,13 @@ MRESReturn ChooseVictim_Pre(int attacker, DHookReturn hReturn)
 	}
 	ClearLedger(attacker);
 
+	if( !teamScanned )
+		ScanTeam(cls, allIncap, allPinned);
+
 	// =========================
-	// 选人：先看可见范围（PVS）内的人；没有合适的交给 post detour 校验游戏的选择
+	// 选人：先看可见范围（PVS）内的人；若 PVS 内无合适人选或均已满上限，
+	// 直接在 Pre 阶段按规则与 SI_Target_limit 上限在全队结算，确保
+	// left4dhooks L4D2_OnChooseVictim 与 AnneTarget_GetVictim 账本顺序确定、无 PVS 外缓存撕裂。
 	// =========================
 	int candidates[MAXPLAYERS + 1];
 	int overflow, newOrder;
@@ -417,44 +577,31 @@ MRESReturn ChooseVictim_Pre(int attacker, DHookReturn hReturn)
 		count = GatherCandidates(attacker, cls, allIncap, true, candidates, overflow, true);
 	int newVictim = PickByOrder(attacker, cls, allIncap, candidates, count, newOrder);
 
-	// 可见范围内没有合适人选：先让游戏按自己的寻路逻辑选，post detour 再按规则和上限校验
 	if( !newVictim )
 	{
-		g_bDeferred[attacker] = true;
-		return MRES_Ignored;
+		int teamOverflow;
+		count = GatherCandidates(attacker, cls, allIncap, false, candidates, teamOverflow);
+		if( !g_Rule[cls].voms2 && count == 0 && teamOverflow == 0 )
+			count = GatherCandidates(attacker, cls, allIncap, false, candidates, teamOverflow, true);
+		newVictim = PickByOrder(attacker, cls, allIncap, candidates, count, newOrder);
+
+		if( !newVictim && teamOverflow )
+		{
+			newVictim = teamOverflow;
+			newOrder = 0;
+		}
+		else if( !newVictim && allPinned )
+		{
+			newVictim = attacker;
+			newOrder = 0;
+		}
 	}
+
+	if( !newVictim )
+		return MRES_Ignored;
 
 	RegisterVictim(attacker, newVictim, newOrder, cls);
 	return Override(attacker, newVictim, hReturn);
-}
-
-// 游戏的选择不符合规则或已锁满时，在全队里重新挑；返回 0 表示保留游戏的选择
-int PickFallback(int attacker, int cls, int gameVictim, int &pickedOrder)
-{
-	pickedOrder = 0;
-
-	bool allIncap, allPinned;
-	ScanTeam(cls, allIncap, allPinned);
-
-	if( gameVictim != attacker && IsAliveSurvivor(gameVictim) && PassesRules(cls, gameVictim, allIncap) && !IsCapFull(attacker, cls, gameVictim) )
-		return 0;
-
-	int candidates[MAXPLAYERS + 1];
-	int overflow;
-	int count = GatherCandidates(attacker, cls, allIncap, false, candidates, overflow);
-	if( !g_Rule[cls].voms2 && count == 0 && overflow == 0 )
-		count = GatherCandidates(attacker, cls, allIncap, false, candidates, overflow, true);
-	int victim = PickByOrder(attacker, cls, allIncap, candidates, count, pickedOrder);
-	if( victim )
-		return victim;
-
-	// 候选都锁满：分给超出上限最少的人，避免游戏把它们全叠到同一个人身上
-	if( overflow )
-		return overflow;
-
-	if( allPinned )
-		return attacker;
-	return 0;
 }
 
 // incap 3：全员倒地才打倒地；pinned：全员被控时选自己，避免去打被控的人
@@ -485,7 +632,8 @@ void ScanTeam(int cls, bool &allIncap, bool &allPinned)
 	}
 }
 
-// 收集通过职业规则、未锁满的生还者，按直线距离由近到远排列。
+// 收集通过职业规则、未锁满的生还者，优先按 O(1) 路网距离场由近到远排列，
+// 扩展未就绪或禁用时无缝回退直线距离。
 // 锁满的人里记下超出上限最少（同数取最近）的一个到 overflow，用于全员锁满时分流。
 int GatherCandidates(int attacker, int cls, bool allIncap, bool visibleOnly, int[] candidates, int &overflow, bool ignoreBile = false)
 {
@@ -507,11 +655,14 @@ int GatherCandidates(int attacker, int cls, bool allIncap, bool visibleOnly, int
 
 	int mask;
 	int classCap = GetActiveCap(cls, mask);
+	bool useNav = UseNavField();
 
-	float dists[MAXPLAYERS + 1];
-	int count;
-	int overflowExcess = 2147483647;
-	float overflowDist;
+	int eligible[MAXPLAYERS + 1];
+	float euclidDists[MAXPLAYERS + 1];
+	float navDists[MAXPLAYERS + 1];
+	bool hasNav[MAXPLAYERS + 1];
+	int eligibleCount;
+	bool anyNavHit;
 
 	for( int i = 0; i < poolCount; i++ )
 	{
@@ -520,7 +671,45 @@ int GatherCandidates(int attacker, int cls, bool allIncap, bool visibleOnly, int
 			continue;
 
 		GetClientAbsOrigin(victim, vPos);
-		float dist = GetVectorDistance(vEye, vPos);
+		eligible[eligibleCount] = victim;
+		euclidDists[eligibleCount] = GetVectorDistance(vEye, vPos);
+		if( useNav )
+		{
+			float navDist;
+			if( AnneSpawn_GetNavDistToSurvivor(attacker, victim, navDist) )
+			{
+				hasNav[eligibleCount] = true;
+				navDists[eligibleCount] = navDist;
+				anyNavHit = true;
+			}
+			else
+			{
+				hasNav[eligibleCount] = false;
+				navDists[eligibleCount] = 0.0;
+			}
+		}
+		eligibleCount++;
+	}
+
+	if( eligibleCount > 0 && useNav )
+	{
+		if( anyNavHit )
+			g_iNavFieldHits++;
+		else
+			g_iNavFieldFallbacks++;
+	}
+
+	float dists[MAXPLAYERS + 1];
+	int count;
+	int overflowExcess = 2147483647;
+	float overflowDist;
+
+	for( int i = 0; i < eligibleCount; i++ )
+	{
+		int victim = eligible[i];
+		float dist = anyNavHit
+			? (hasNav[i] ? navDists[i] : (100000.0 + euclidDists[i]))
+			: euclidDists[i];
 
 		if( classCap > 0 )
 		{
@@ -559,8 +748,21 @@ int PickByOrder(int attacker, int cls, bool allIncap, const int[] candidates, in
 	if( count <= 0 )
 		return 0;
 	if( allIncap )
+	{
+		if( count > 1 && UseNavField() )
+		{
+			float navDist;
+			int picked = AnneSpawn_PickNearestSurvivorByNav(attacker, candidates, count, navDist);
+			if( picked > 0 )
+			{
+				g_iNavFieldHits++;
+				return picked;
+			}
+		}
 		return candidates[0];
+	}
 
+	int matched[MAXPLAYERS + 1];
 	for( int o = 0; o < g_Rule[cls].orderCount; o++ )
 	{
 		int order = g_Rule[cls].order[o];
@@ -582,13 +784,26 @@ int PickByOrder(int attacker, int cls, bool allIncap, const int[] candidates, in
 			continue;
 		}
 
+		int matchedCount = 0;
 		for( int i = 0; i < count; i++ )
 		{
 			if( OrderTest(attacker, candidates[i], cls, order) )
+				matched[matchedCount++] = candidates[i];
+		}
+		if( matchedCount > 0 )
+		{
+			pickedOrder = order;
+			if( matchedCount > 1 && UseNavField() )
 			{
-				pickedOrder = order;
-				return candidates[i];
+				float navDist;
+				int picked = AnneSpawn_PickNearestSurvivorByNav(attacker, matched, matchedCount, navDist);
+				if( picked > 0 )
+				{
+					g_iNavFieldHits++;
+					return picked;
+				}
 			}
+			return matched[0];
 		}
 	}
 	return 0;
@@ -611,60 +826,48 @@ MRESReturn Override(int attacker, int victim, DHookReturn hReturn)
 		if( result == Plugin_Changed && changed >= 0 && changed <= MaxClients )
 		{
 			victim = changed;
-			g_iVictim[attacker] = changed;
+			RegisterVictim(attacker, changed, g_iVictimOrder[attacker], GetClassIndex(attacker));
 		}
 	}
 
 	hReturn.Value = victim;
-	g_bPreHandled[attacker] = true;
 	return MRES_Supercede;
 }
 
-// pre detour 没接管时把游戏自己的选择登记进账本，让每只特感都计入 targeted 上限。
-// 可见范围内没有人选时（Anne 的特感大多刷在视线外），游戏的选择不符合规则或已锁满就在全队里重新挑。
+// 统一收口账本：left4dhooks 的 L4D2_OnChooseVictim 跑完后，
+// 把最终返回给引擎的目标（含 Tank 的 ai_tank3 选靶及任意 AI 改靶）同步写入账本，
+// 确保 AnneTarget_GetVictim、O(1) 计数与引擎/spechud 一致。
 MRESReturn ChooseVictim_Post(int attacker, DHookReturn hReturn)
 {
 	if( attacker < 1 || attacker > MaxClients )
 		return MRES_Ignored;
 
-	bool handled = g_bPreHandled[attacker];
-	bool deferred = g_bDeferred[attacker];
 	bool external = g_bExternalSet[attacker];
-	g_bPreHandled[attacker] = false;
-	g_bDeferred[attacker] = false;
 	g_bExternalSet[attacker] = false;
 
-	// 本插件的 pre 已经接管，或 AI 插件在 L4D2_OnChooseVictim 里改写并登记了目标：账本已是最新
-	if( handled || external )
+	int cls = GetClassIndex(attacker);
+	if( cls < 0 )
+	{
+		ClearLedger(attacker);
 		return MRES_Ignored;
+	}
 
 	int victim = hReturn.Value;
+	if( victim == -1 )
+		victim = 0;
 
-	// left4dhooks 的 L4D2_OnChooseVictim 也是 post 回调，先后顺序不固定；AI 插件晚于这里改写时会自己登记。
-	// Tank 的最终选人交给 ai_tank3，这里不替它改。
-	int cls = GetClassIndex(attacker);
-	if( deferred && cls > 0 )
-	{
-		int order;
-		int picked = PickFallback(attacker, cls, victim, order);
-		if( picked )
-		{
-			RegisterVictim(attacker, picked, order, cls);
-			if( Override(attacker, picked, hReturn) == MRES_Supercede )
-			{
-				g_bPreHandled[attacker] = false;
-				return MRES_Override;
-			}
-		}
-	}
+	if( external && g_iVictim[attacker] == victim && (victim == attacker || g_iVictimClass[attacker] == cls) )
+		return MRES_Ignored;
 
 	if( victim >= 1 && victim <= MaxClients && victim != attacker && IsAliveSurvivor(victim) )
 	{
-		if( g_iVictim[attacker] != victim )
-		{
-			g_iVictim[attacker] = victim;
-			g_iVictimOrder[attacker] = 0;
-		}
+		if( g_iVictim[attacker] != victim || g_iVictimClass[attacker] != cls )
+			RegisterVictim(attacker, victim, 0, cls);
+	}
+	else if( victim == attacker )
+	{
+		if( g_iVictim[attacker] != attacker )
+			RegisterVictim(attacker, attacker, 0, cls);
 	}
 	else
 	{
@@ -782,19 +985,6 @@ int GetActiveCap(int cls, int &mask)
 	return g_Rule[cls].targeted;
 }
 
-bool IsCapFull(int attacker, int cls, int victim)
-{
-	int mask;
-	int cap = GetActiveCap(cls, mask);
-	if( cap <= 0 )
-		return false;
-
-	if( g_iClientCap[victim] > 0 )
-		cap = g_iClientCap[victim];
-
-	return CountOnVictim(victim, attacker, mask) >= cap;
-}
-
 // 所有生效上限覆盖的职业掩码（0=全部职业）
 int GetCountedMask()
 {
@@ -820,18 +1010,27 @@ int CountOnVictim(int victim, int exclude, int mask)
 		return 0;
 
 	int total;
-	for( int i = 1; i <= MaxClients; i++ )
+	if( mask == 0 )
 	{
-		if( i == exclude || g_iVictim[i] != victim )
-			continue;
-		if( !IsClientInGame(i) || GetClientTeam(i) != TEAM_INFECTED || !IsPlayerAlive(i) )
+		total = g_iVictimTotalCount[victim];
+	}
+	else
+	{
+		for( int c = 0; c < CLASS_COUNT; c++ )
 		{
-			ClearLedger(i);
-			continue;
+			if( (ClassBit(c) & mask) != 0 )
+				total += g_iVictimClassCount[victim][c];
 		}
-		if( mask && !(ClassBit(GetClassIndex(i)) & mask) )
-			continue;
-		total++;
+	}
+
+	if( exclude >= 1 && exclude <= MaxClients && g_iVictim[exclude] == victim )
+	{
+		int exCls = g_iVictimClass[exclude];
+		if( exCls >= 0 && exCls < CLASS_COUNT && (mask == 0 || (ClassBit(exCls) & mask) != 0) )
+		{
+			if( total > 0 )
+				total--;
+		}
 	}
 	return total;
 }
@@ -856,7 +1055,10 @@ int Native_SetVictim(Handle plugin, int numParams)
 	if( victim < 0 || victim > MaxClients )
 		return ThrowNativeError(SP_ERROR_NATIVE, "Invalid victim index (%d)", victim);
 
-	RegisterVictim(attacker, victim, 0, GetClassIndex(attacker));
+	if( victim > 0 && victim != attacker && !IsAliveSurvivor(victim) )
+		ClearLedger(attacker);
+	else
+		RegisterVictim(attacker, victim, 0, GetClassIndex(attacker));
 	g_bExternalSet[attacker] = true;
 	return 0;
 }
@@ -995,7 +1197,10 @@ int Legacy_SetOption(Handle plugin, int numParams)
 Action CmdStatus(int client, int args)
 {
 	int countedMask = GetCountedMask();
-	PrintReply(client, "[TargetOverride] shared cap=%d mask=%d counted mask=%d", g_iSharedCap, g_iSharedMask, countedMask);
+	PrintReply(client, "[TargetOverride] shared cap=%d mask=%d counted mask=%d nav_field=%d ext=%d hits=%d fallback=%d",
+		g_iSharedCap, g_iSharedMask, countedMask,
+		g_bNavFieldEnabled ? 1 : 0, g_bNavFieldAvailable ? 1 : 0,
+		g_iNavFieldHits, g_iNavFieldFallbacks);
 
 	for( int i = 1; i <= MaxClients; i++ )
 	{
@@ -1074,6 +1279,21 @@ float DistanceBetween(int a, int b)
 	GetClientAbsOrigin(a, va);
 	GetClientAbsOrigin(b, vb);
 	return GetVectorDistance(va, vb);
+}
+
+float TargetDistanceBetween(int attacker, int victim)
+{
+	if( UseNavField() )
+	{
+		float navDist;
+		if( AnneSpawn_GetNavDistToSurvivor(attacker, victim, navDist) )
+		{
+			g_iNavFieldHits++;
+			return navDist;
+		}
+		g_iNavFieldFallbacks++;
+	}
+	return DistanceBetween(attacker, victim);
 }
 
 // 游戏 zombieClass（1..6，8=Tank）-> 规则下标

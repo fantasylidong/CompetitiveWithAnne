@@ -100,7 +100,6 @@
 
 bool g_NextFrame;
 ArrayList g_aCommandList;
-char g_sCurrentCommand[ARGS_BUFFER_LENGTH];
 
 public Plugin myinfo =
 {
@@ -132,9 +131,6 @@ public void OnPluginStart()
 
 	if( !hDetour )
 		SetFailState("Failed to find \"CCommandBuffer::InsertCommand\" signature.");
-
-	if( !DHookEnableDetour(hDetour, false, InsertCommand) )
-		SetFailState("Failed to detour \"CCommandBuffer::InsertCommand\".");
 
 	if( !DHookEnableDetour(hDetour, true, InsertCommandPost) )
 		SetFailState("Failed to detour post \"CCommandBuffer::InsertCommand\".");
@@ -174,19 +170,16 @@ Action sm_cvar_test(int client, int args)
 // ====================================================================================================
 // Detour
 // ====================================================================================================
-MRESReturn InsertCommand(Handle hReturn, Handle hParams)
-{
-	// Get command argument.
-	DHookGetParamString(hParams, 1, g_sCurrentCommand, sizeof(g_sCurrentCommand));
-	return MRES_Ignored;
-}
-
 MRESReturn InsertCommandPost(Handle hReturn, Handle hParams)
 {
 	// See if the server was able to insert the command just fine.
 	bool bSuccess = DHookGetReturn(hReturn);
 	if( bSuccess )
 		return MRES_Ignored;
+
+	// Only copy pArgS on actual buffer overflow; CCommandBuffer::InsertCommand keeps pArgS valid until return.
+	static char sCommand[ARGS_BUFFER_LENGTH];
+	DHookGetParamString(hParams, 1, sCommand, sizeof(sCommand));
 
 	// The command buffer overflowed. Add the commands again on the next frame.
 	if( !g_NextFrame )
@@ -197,10 +190,10 @@ MRESReturn InsertCommandPost(Handle hReturn, Handle hParams)
 
 	// Debug print
 	#if DEBUGGING
-		PrintToServer("Fix: [%s]", g_sCurrentCommand);
+		PrintToServer("Fix: [%s]", sCommand);
 	#endif
 
-	g_aCommandList.PushString(g_sCurrentCommand);
+	g_aCommandList.PushString(sCommand);
 
 	// Prevent "Cbuf_AddText: buffer overflow" message
 	DHookSetReturn(hReturn, true);

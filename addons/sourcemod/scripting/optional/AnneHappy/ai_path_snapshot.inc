@@ -198,6 +198,12 @@ int AIPathSnapshot_FindForwardStart(int client, const float position[3], int cur
 
 bool AIPathSnapshot_GetLookAheadGoal(int client, float maxDistance, float lateralOffset, float goal[3], int maxDepth)
 {
+    if (GetFeatureStatus(FeatureType_Native, "AnneNextBot_GetLookAheadGoal") == FeatureStatus_Available &&
+        LibraryExists(ANNE_NEXTBOT_LIBRARY) && AnneNextBot_IsActive())
+    {
+        return AnneNextBot_GetLookAheadGoal(client, maxDistance, lateralOffset, goal, maxDepth);
+    }
+
     if (maxDistance <= 0.0)
         return false;
 

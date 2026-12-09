@@ -12,13 +12,13 @@ void SI_OnModuleStart()
 {
 	HookEvent("round_start", SI_BuildIndex_Event, EventHookMode_PostNoCopy);
 	HookEvent("round_end", SI_BuildIndex_Event, EventHookMode_PostNoCopy);
-	HookEvent("player_spawn", SI_BuildIndex_Event, EventHookMode_PostNoCopy);
-	HookEvent("player_disconnect", SI_BuildIndex_Event, EventHookMode_PostNoCopy);
-	HookEvent("player_death", SI_BuildIndex_Event, EventHookMode_PostNoCopy);
+	HookEvent("player_spawn", SI_BuildIndexClient_Event, EventHookMode_Post);
+	HookEvent("player_disconnect", SI_BuildIndexDisconnect_Event, EventHookMode_Post);
+	HookEvent("player_death", SI_BuildIndexClient_Event, EventHookMode_Post);
 	HookEvent("player_bot_replace", SI_BuildIndex_Event, EventHookMode_PostNoCopy);
 	HookEvent("bot_player_replace", SI_BuildIndex_Event, EventHookMode_PostNoCopy);
 	HookEvent("defibrillator_used", SI_BuildIndex_Event, EventHookMode_PostNoCopy);
-	HookEvent("player_team", SI_BuildIndexDelay_Event, EventHookMode_PostNoCopy);
+	HookEvent("player_team", SI_BuildIndexDelay_Event, EventHookMode_Post);
 }
 
 static void SI_BuildIndex()
@@ -62,6 +62,12 @@ static void SI_BuildIndex()
 
 static void SI_BuildIndexDelay_Event(Event hEvent, const char[] sEventName, bool bDontBroadcast)
 {
+	int team = hEvent.GetInt("team");
+	int oldTeam = hEvent.GetInt("oldteam");
+	if (team != L4D2Team_Survivor && oldTeam != L4D2Team_Survivor) {
+		return;
+	}
+
 	CreateTimer(0.3, SI_BuildIndex_Timer, _, TIMER_FLAG_NO_MAPCHANGE);
 }
 
@@ -70,6 +76,26 @@ static Action SI_BuildIndex_Timer(Handle hTimer)
 	SI_BuildIndex();
 
 	return Plugin_Stop;
+}
+
+static void SI_BuildIndexClient_Event(Event hEvent, const char[] sEventName, bool bDontBroadcast)
+{
+	int client = GetClientOfUserId(hEvent.GetInt("userid"));
+	if (client <= 0 || !IsClientInGame(client) || GetClientTeam(client) != L4D2Team_Survivor) {
+		return;
+	}
+
+	SI_BuildIndex();
+}
+
+static void SI_BuildIndexDisconnect_Event(Event hEvent, const char[] sEventName, bool bDontBroadcast)
+{
+	int client = GetClientOfUserId(hEvent.GetInt("userid"));
+	if (client > 0 && IsClientInGame(client) && GetClientTeam(client) != L4D2Team_Survivor) {
+		return;
+	}
+
+	SI_BuildIndex();
 }
 
 static void SI_BuildIndex_Event(Event hEvent, const char[] sEventName, bool bDontBroadcast)

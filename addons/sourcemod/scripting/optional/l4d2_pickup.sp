@@ -101,7 +101,8 @@ public Plugin myinfo =
 bool
 	g_bCantSwitchDropped[MAXPLAYERS+1],
 	g_bCantSwitchGun[MAXPLAYERS+1],
-	g_bContinueValveSwitch[MAXPLAYERS+1];
+	g_bContinueValveSwitch[MAXPLAYERS+1],
+	g_bClientHooked[MAXPLAYERS+1];
 
 int
 	g_iSwitchOnPickup[MAXPLAYERS+1];
@@ -228,6 +229,8 @@ public void OnPluginStart()
 		HookEvent("player_hurt", Event_PlayerHurt);
 	}
 
+	HookEvent("player_team", Event_PlayerTeam);
+
 	LateLoad();
 }
 
@@ -235,7 +238,21 @@ public void OnPluginEnd()
 {
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (IsClientInGame(i)) OnClientDisconnect(i);
+		HookValidClient(i, false);
+		g_bCantSwitchDropped[i] = false;
+		g_bCantSwitchGun[i] = false;
+		g_bContinueValveSwitch[i] = false;
+	}
+}
+
+public void OnMapEnd()
+{
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		HookValidClient(i, false);
+		g_bCantSwitchDropped[i] = false;
+		g_bCantSwitchGun[i] = false;
+		g_bContinueValveSwitch[i] = false;
 	}
 }
 
@@ -258,9 +275,9 @@ void LateLoad()
 // -------------------------------*/
 public void OnClientPutInServer(int client)
 {
-	HookValidClient(client, true);
+	HookValidClient(client, GetClientTeam(client) == TEAM_SURVIVOR);
 	g_iSwitchOnPickup[client] = g_iSwitchFlags & (FLAGS_SWITCH_MELEE|FLAGS_SWITCH_GUNS);
-	if (AreClientCookiesCached(client))
+	if (!IsFakeClient(client) && AreClientCookiesCached(client))
 		QuerySwitchCookie(client, g_iSwitchOnPickup[client]);
 }
 
@@ -273,6 +290,20 @@ public void OnClientCookiesCached(int client)
 public void OnClientDisconnect(int client)
 {
 	HookValidClient(client, false);
+	g_bCantSwitchDropped[client] = false;
+	g_bCantSwitchGun[client] = false;
+	g_bContinueValveSwitch[client] = false;
+}
+
+void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client < 1 || client > MaxClients)
+		return;
+
+	bool disconnect = event.GetBool("disconnect");
+	int team = event.GetInt("team");
+	HookValidClient(client, !disconnect && team == TEAM_SURVIVOR);
 }
 
 Action ChangePrimaryFlags(int client, int args)
@@ -642,14 +673,27 @@ void SetSwitchCookie(int client, int val)
 // -------------------------------*/
 void HookValidClient(int client, bool Hook)
 {
+	if (client < 1 || client > MaxClients)
+		return;
+
 	if (Hook) {
+		if (g_bClientHooked[client] || !IsClientInGame(client))
+			return;
+
+		g_bClientHooked[client] = true;
 		SDKHook(client, SDKHook_WeaponCanSwitchTo, SDK_OnWeaponCanSwitchTo);
 		SDKHook(client, SDKHook_WeaponEquip, SDK_OnWeaponEquip);
 		SDKHook(client, SDKHook_WeaponDrop, SDK_OnWeaponDrop);
 	} else {
-		SDKUnhook(client, SDKHook_WeaponCanSwitchTo, SDK_OnWeaponCanSwitchTo);
-		SDKUnhook(client, SDKHook_WeaponEquip, SDK_OnWeaponEquip);
-		SDKUnhook(client, SDKHook_WeaponDrop, SDK_OnWeaponDrop);
+		if (!g_bClientHooked[client])
+			return;
+
+		g_bClientHooked[client] = false;
+		if (IsClientInGame(client)) {
+			SDKUnhook(client, SDKHook_WeaponCanSwitchTo, SDK_OnWeaponCanSwitchTo);
+			SDKUnhook(client, SDKHook_WeaponEquip, SDK_OnWeaponEquip);
+			SDKUnhook(client, SDKHook_WeaponDrop, SDK_OnWeaponDrop);
+		}
 	}
 }
 

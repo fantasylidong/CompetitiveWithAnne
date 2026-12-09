@@ -263,13 +263,16 @@ public void PlayerLeftStartArea_Event(Event hEvent, const char[] eName, bool don
  */
 public void PlayerTeam_Event(Event hEvent, const char[] name, bool dontBroadcast)
 {
+    if (hEvent.GetBool("isbot"))
+        return;
+
+    int client = GetClientOfUserId(hEvent.GetInt("userid"));
+    if (client < 1 || client > MaxClients || !IsClientConnected(client) || IsFakeClient(client))
+        return;
+
     int team = hEvent.GetInt("team");
     int oldTeam = hEvent.GetInt("oldteam");
-    int client = GetClientOfUserId(hEvent.GetInt("userid"));
     char tmpSteamId[64];
-
-    if (client < 1 || client > MaxClients)
-        return;
 
     if (oldTeam == TEAM_INFECTED)
     {
@@ -277,7 +280,7 @@ public void PlayerTeam_Event(Event hEvent, const char[] name, bool dontBroadcast
         * Triggers for disconnects as well as forced-swaps and whatnot.
         * Allows us to always reliably detect when the current Tank player loses control due to unnatural reasons.
         */
-        if (!IsFakeClient(client))
+        if (IsClientInGame(client))
         {
             int zombieClass = GetEntProp(client, Prop_Send, "m_zombieClass");
             if (zombieClass == ZOMBIECLASS_TANK)
@@ -304,7 +307,7 @@ public void PlayerTeam_Event(Event hEvent, const char[] name, bool dontBroadcast
         }
     }
 
-    if (team == TEAM_INFECTED && !IsFakeClient(client) && !StrEqual(tankInitiallyChosen, ""))
+    if (team == TEAM_INFECTED && !StrEqual(tankInitiallyChosen, ""))
     {
         GetClientAuthId(client, AuthId_Steam2, tmpSteamId, sizeof(tmpSteamId));
         if (strcmp(tankInitiallyChosen, tmpSteamId) == 0)

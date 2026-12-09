@@ -91,6 +91,33 @@
                 "linux"  "52"
                 "windows" "52"
             }
+            // Verified against live Linux server_srv.so (CNavArea::Load,
+            // CNavArea::DrawHidingSpots, CNavArea::IsHidingSpotCollision):
+            // CUtlVectorUltraConservative<HidingSpot*> at CNavArea + 0xCC (204).
+            // Optional: falls back to NavArea centers + visibility table when absent.
+            "CNavArea::HidingSpots"
+            {
+                "linux"  "204"
+            }
+            // Verified against HidingSpot::HidingSpot / Load / Save / DrawHidingSpots:
+            // vtable@0x00, Vector m_pos@0x04, id@0x10, marker@0x14, area@0x18, flags@0x1C.
+            "HidingSpot::Pos"
+            {
+                "linux"  "4"
+                "windows" "4"
+            }
+            "HidingSpot::Flags"
+            {
+                "linux"  "28"
+                "windows" "28"
+            }
+            // Verified against CTerrorPlayer vtable in server_srv.so (index 331)
+            // and left4dhooks.l4d2.txt (linux 331 / windows 330). Optional.
+            "CTerrorPlayer::GetLastKnownArea"
+            {
+                "linux"  "331"
+                "windows" "330"
+            }
         }
 
         "Signatures"

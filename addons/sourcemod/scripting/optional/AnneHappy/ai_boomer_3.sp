@@ -11,12 +11,14 @@
 #include "ai_path_movement.inc"
 #undef REQUIRE_PLUGIN
 #include <si_target_limit>
+#include <anne_ai_blackboard>
 #define REQUIRE_PLUGIN
+#undef REQUIRE_EXTENSIONS
+#include <actions>
+#define REQUIRE_EXTENSIONS
 
 #define CVAR_FLAG FCVAR_NONE
 #define EYE_ANGLE_UP_HEIGHT 15.0
-#define NAV_MESH_HEIGHT 20.0
-#define FALL_DETECT_HEIGHT 120.0
 #define COMMAND_INTERVAL 1.0
 #define PLAYER_HEIGHT 72.0
 // 平滑转身：对准判定容差、单个目标最长转向时间与对准后最长停留时间（秒，独立于服务器 tickrate）
@@ -24,7 +26,12 @@
 #define SPRAY_TURN_MAX_TIME 1.2
 #define SPRAY_DWELL_HUMAN_TIME 0.10
 #define SPRAY_DWELL_PARTICLE_TIME 0.35
+#define SPRAY_REFRESH_INTERVAL 0.12
+#define SPRAY_COOP_WINDOW 2.5
 #define SHOVE_SUPPRESS_TIME 1.5
+#define BOOMER_SHOVE_REACT_ARM_TTL 2.2
+#define BOOMER_SHOVE_EVADE_TIME 0.55
+#define BOOMER_STUCK_EVADE_TIME 0.45
 // 排序键偏移：普通目标整体后移一圈，倒地 / 被控目标恒排在前面
 #define SPRAY_HELPLESS_SORT_OFFSET 360.0
 // 被挡住的倒地 / 被控目标再后移一圈：先扫能直接喷到的人，最后再试这些人
@@ -65,7 +72,24 @@ ConVar
 	g_hHumanVomit,
 	g_hTurnInterval,
 	g_hAllowAutoFrame,
-	g_hSprayTurnRate;
+	g_hSprayTurnRate,
+	g_hActionReflex;
+
+// Actions.ext 原生反射状态（OnShoved / OnStuck，无 actions.ext 时自动降级）
+bool
+	g_bActionsExtReady = false,
+	g_bBoomerShoveArmed[MAXPLAYERS + 1] = { false, ... };
+int
+	g_iBoomerLastShovedTick[MAXPLAYERS + 1] = { -1, ... },
+	g_iBoomerLastStuckTick[MAXPLAYERS + 1] = { -1, ... },
+	g_iBoomerShoveSide[MAXPLAYERS + 1] = { 1, ... },
+	g_iBoomerStuckSide[MAXPLAYERS + 1] = { 1, ... };
+float
+	g_fBoomerShoveArmExpire[MAXPLAYERS + 1] = { 0.0, ... },
+	g_fBoomerShoveEvadeUntil[MAXPLAYERS + 1] = { 0.0, ... },
+	g_fBoomerStuckEvadeUntil[MAXPLAYERS + 1] = { 0.0, ... },
+	g_fBoomerStuckLastJump[MAXPLAYERS + 1] = { 0.0, ... },
+	g_vecBoomerShoveAway[MAXPLAYERS + 1][3];
 
 // 上一帧是否在喷吐，用来识别喷吐开始与结束的边沿
 bool
@@ -81,9 +105,13 @@ float
 	sprayTurnElapsed[MAXPLAYERS + 1],
 	sprayDwellElapsed[MAXPLAYERS + 1];
 
-// 当前扫喷目标队列索引
+// 当前扫喷目标队列索引与动态补扫状态
 int
 	sprayTargetIndex[MAXPLAYERS + 1];
+float
+	g_fSprayNextRefresh[MAXPLAYERS + 1] = { 0.0, ... };
+bool
+	g_bSprayQueuedVisible[MAXPLAYERS + 1][MAXPLAYERS + 1];
 
 // Lists
 ArrayList
@@ -93,6 +121,12 @@ ArrayList
 #define CLOSEST_TARGET_CACHE_TIME 0.2
 int cachedClosestTarget[MAXPLAYERS + 1] = { 0, ... };
 float nextClosestTargetRefresh[MAXPLAYERS + 1] = { 0.0, ... };
+
+// 喷吐前主目标直视短缓存（防贴墙空喷的同时控制 Trace 频次）
+#define VOMIT_SIGHT_CACHE_TIME 0.05
+int g_iVomitSightTarget[MAXPLAYERS + 1] = { 0, ... };
+float g_fVomitSightExpiry[MAXPLAYERS + 1] = { 0.0, ... };
+bool g_bVomitSightResult[MAXPLAYERS + 1] = { false, ... };
 
 int GetCachedClosestSurvivor(int client)
 {
@@ -131,6 +165,7 @@ public void OnPluginStart()
 	CreateConVar("ai_BoomerDegreeForceBile", "0", "保留兼容旧配置（已废弃，不再强制给生还者刷胆汁状态）", CVAR_FLAG, true, 0.0);
 	g_hAllowAutoFrame = CreateConVar("ai_BoomerAutoFrame", "1", "ai_BoomerSprayTurnRate = 0 时是否按夹角自动计算停留时间", CVAR_FLAG, true, 0.0, true, 1.0);
 	g_hSprayTurnRate = CreateConVar("ai_BoomerSprayTurnRate", "120.0", "喷吐时每秒最多转多少度（按 tick 时间步进），像真人一样依次扫过目标；0 = 直接对准", CVAR_FLAG, true, 0.0, true, 720.0);
+	g_hActionReflex = CreateConVar("ai_boomer3_action_reflex", "1", "启用原生 Actions OnShoved/OnStuck 事件反射（被推拉距变向与受卡脱困，无 actions.ext 自动降级）", CVAR_FLAG, true, 0.0, true, 1.0);
 
 	/* 其他 Cvar */
 	g_hVomitRange = FindConVar("z_vomit_range");
@@ -141,14 +176,12 @@ public void OnPluginStart()
 	HookEvent("player_death", evt_PlayerDeath);
 	HookEvent("player_shoved", evt_PlayerShoved);
 	HookEvent("round_start", evt_RoundStart);
-
-	// SetConVars
-	SetConVarFloat(FindConVar("boomer_exposed_time_tolerance"), 10000.0);
-	SetConVarFloat(FindConVar("boomer_vomit_delay"), 0.1);
+	RefreshBoomerActionsAvailability();
 }
 
 public void OnAllPluginsLoaded()
 {
+	RefreshBoomerActionsAvailability();
 	if (!LibraryExists(ANNE_NEXTBOT_LIBRARY) || !AnneNextBot_IsActive())
 		SetFailState("ai_boomer3 requires anne_nextbot");
 	if (!AIPathSnapshot_Setup())
@@ -176,8 +209,6 @@ public void OnPluginEnd()
 	{
 		AnneNextBot_SetPathConsumer(AnneNextBotPathConsumer_Boomer, false);
 	}
-	FindConVar("boomer_exposed_time_tolerance").RestoreDefault();
-	FindConVar("boomer_vomit_delay").RestoreDefault();
 	for (int i = 0; i < MAXPLAYERS + 1; i++)
 	{
 		ResetBoomerState(i);
@@ -222,12 +253,9 @@ public void evt_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
 public void evt_PlayerShoved(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
+	int attacker = GetClientOfUserId(event.GetInt("attacker"));
 	if (!IsBoomer(client)) { return; }
-	AIPathMovement_Reset(client);
-	// 被推立刻中止本次扫喷状态，仅记录独立短抑制窗口，不覆盖引擎 z_vomit_interval 自然冷却
-	ResetSprayQueue(client);
-	wasSpraying[client] = false;
-	g_fShoveSuppressUntil[client] = GetGameTime() + SHOVE_SUPPRESS_TIME;
+	RecordBoomerShoved(client, attacker);
 }
 
 public void evt_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)
@@ -249,6 +277,9 @@ void ResetSprayQueue(int client)
 	sprayTargetIndex[client] = 0;
 	sprayTurnElapsed[client] = 0.0;
 	sprayDwellElapsed[client] = 0.0;
+	g_fSprayNextRefresh[client] = 0.0;
+	for (int i = 0; i <= MaxClients; i++)
+		g_bSprayQueuedVisible[client][i] = false;
 }
 
 void ResetBoomerState(int client)
@@ -257,6 +288,43 @@ void ResetBoomerState(int client)
 	ResetSprayQueue(client);
 	wasSpraying[client] = false;
 	g_fShoveSuppressUntil[client] = 0.0;
+	cachedClosestTarget[client] = 0;
+	nextClosestTargetRefresh[client] = 0.0;
+	g_iVomitSightTarget[client] = 0;
+	g_fVomitSightExpiry[client] = 0.0;
+	g_bVomitSightResult[client] = false;
+	g_bBoomerShoveArmed[client] = false;
+	g_iBoomerLastShovedTick[client] = -1;
+	g_iBoomerLastStuckTick[client] = -1;
+	g_fBoomerShoveArmExpire[client] = 0.0;
+	g_fBoomerShoveEvadeUntil[client] = 0.0;
+	g_fBoomerStuckEvadeUntil[client] = 0.0;
+	g_fBoomerStuckLastJump[client] = 0.0;
+	g_vecBoomerShoveAway[client][0] = 0.0;
+	g_vecBoomerShoveAway[client][1] = 0.0;
+	g_vecBoomerShoveAway[client][2] = 0.0;
+}
+
+bool CanSeeVomitTarget(int client, int target, const float selfEye[3], const float targetEye[3])
+{
+	float now = GetGameTime();
+	int targetUserId = GetClientUserId(target);
+	if (targetUserId != 0
+		&& g_iVomitSightTarget[client] == targetUserId
+		&& now < g_fVomitSightExpiry[client])
+	{
+		return g_bVomitSightResult[client];
+	}
+
+	Handle hTrace = TR_TraceRayFilterEx(selfEye, targetEye, MASK_VISIBLE, RayType_EndPoint, TR_VomitClientFilter, client);
+	int hitEnt = TR_DidHit(hTrace) ? TR_GetEntityIndex(hTrace) : -1;
+	bool visible = (hitEnt == -1 || hitEnt == target || IsValidSurvivor(hitEnt));
+	delete hTrace;
+
+	g_iVomitSightTarget[client] = targetUserId;
+	g_fVomitSightExpiry[client] = now + VOMIT_SIGHT_CACHE_TIME;
+	g_bVomitSightResult[client] = visible;
+	return visible;
 }
 
 bool IsHumanVomitActive()
@@ -315,7 +383,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	if (!IsBoomer(client) || !IsPlayerAlive(client)) { return Plugin_Continue; }
 
 	sprayAimWritten[client] = false;
-	Action result = BoomerRunCmd(client, buttons, angles);
+	Action result = BoomerRunCmd(client, buttons, vel, angles);
 	// 即使这帧没有可扫的目标，限速扫喷结束前仍沿用最后的视角。
 	bool holdSprayAim = wasSpraying[client] && g_hTurnVision.BoolValue && g_hSprayTurnRate.FloatValue > 0.0;
 	if (holdSprayAim && !sprayAimWritten[client])
@@ -338,7 +406,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	return result;
 }
 
-Action BoomerRunCmd(int client, int &buttons, float angles[3])
+Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 {
 	float self_pos[3], self_eye_pos[3], targetPos[3], target_eye_pos[3], vec_speed[3], aim_angles[3], vel_buffer[3], targetDist, cur_speed;
 	int flags, target, ability, isAbilityUsing;
@@ -353,7 +421,9 @@ Action BoomerRunCmd(int client, int &buttons, float angles[3])
 	if (onGround || onLadder)
 		AIPathMovement_NotifyGrounded(client, onLadder);
 
-	target = AnneTarget_GetVictimOrDefault(client, GetCachedClosestSurvivor(client));
+	target = AnneTarget_GetVictimOrDefault(client, 0);
+	if (!IsValidSurvivor(target))
+		target = GetCachedClosestSurvivor(client);
 	ability = GetEntPropEnt(client, Prop_Send, "m_customAbility");
 	if (!IsValidEntity(ability))
 	{
@@ -433,6 +503,11 @@ Action BoomerRunCmd(int client, int &buttons, float angles[3])
 	}
 
 	// === 喷吐中多目标平滑扫喷（仅在真实喷吐期间运行，完全交由引擎判定命中） ==========
+	if (!pathAirFacing && sprayingNow && g_hTurnVision.BoolValue)
+	{
+		// 喷吐持续期间按节流周期动态补扫新进入射程/视野的生还者，避免开喷瞬间未露面者漏扫
+		RefreshSprayQueue(client);
+	}
 	if (!pathAirFacing && sprayingNow && targetList[client].Length >= 1 && g_hTurnVision.BoolValue)
 	{
 		while (sprayTargetIndex[client] < targetList[client].Length)
@@ -501,30 +576,28 @@ Action BoomerRunCmd(int client, int &buttons, float angles[3])
 	}
 
 	// 默认只允许落地主动喷吐；音理开关仅解除空中限制，不改变连跳决策和触发距离。
+	// 先做所有廉价条件判断，再对主目标本身做带短缓存的视线校验，防 m_hasVisibleThreats 误触贴墙空喷。
 	bool validVomitTarget = IsValidSurvivor(target) && has_sight;
-	bool canUseVomitHere = onGround || g_hJumpVomit.BoolValue;
+	bool canUseVomitHere = !onLadder && (onGround || g_hJumpVomit.BoolValue);
 	float vomitRange = (g_hVomitRange != null) ? g_hVomitRange.FloatValue : 300.0;
 	if (validVomitTarget && canUseVomitHere && !staggering && !shoveSuppressed && abilityReady
-		&& targetDist <= 0.8 * vomitRange)
+		&& targetDist <= 0.8 * vomitRange
+		&& CanSeeVomitTarget(client, target, self_eye_pos, target_eye_pos))
 	{
 		buttons |= IN_FORWARD;
 		buttons |= IN_ATTACK;
 	}
 
 	// === 倒地/被控近战：有条件触发；若正在喷吐或本帧喷吐则清掉右键（修正 A） =========
-	if (!sprayingNow && IsValidSurvivor(target) && (IsClientIncapped(target) || IsClientPinned(target)) && targetDist <= 80.0)
+	// 只有喷吐不可用（在引擎 CD/被推）或当前没视线时，才允许右键；先判廉价布尔条件再做视线检测
+	if (!sprayingNow && (!abilityReady || shoveSuppressed || !has_sight)
+		&& IsValidSurvivor(target) && (IsClientIncapped(target) || IsClientPinned(target)) && targetDist <= 80.0)
 	{
 		if (FloatAbs(self_pos[2] - targetPos[2]) <= PLAYER_HEIGHT)
 		{
-			float tgtEye[3];
-			GetClientEyePosition(target, tgtEye);
-			if (L4D2_IsVisibleToPlayer(client, TEAM_INFECTED, 0, 0, tgtEye))
+			if (L4D2_IsVisibleToPlayer(client, TEAM_INFECTED, 0, 0, target_eye_pos))
 			{
-				// 只有喷吐不可用（在引擎 CD/被推）或当前没视线时，才允许右键
-				if (!abilityReady || shoveSuppressed || !has_sight)
-				{
-					buttons |= IN_ATTACK2;
-				}
+				buttons |= IN_ATTACK2;
 			}
 		}
 	}
@@ -553,61 +626,84 @@ Action BoomerRunCmd(int client, int &buttons, float angles[3])
 			float laneOffset = AIPathSnapshot_GetSuggestedLateralOffset(client, g_hPathLaneOffset.FloatValue);
 			pathGuided = AIPathSnapshot_GetLookAheadGoal(client, maxEstimateDist, laneOffset, bhopTarget, g_hPathLookAheadDepth.IntValue);
 		}
-		// 从跑动直接起跳的第一跳按 first_hop_ratio 折算推力 (0 = 不加), 完整推力留到落地再起跳时追加, 否则离地瞬间凭空多出一整份速度
-		float hopImpulse = AIPathMovement_GetHopImpulse(client, g_hBhopSpeed.FloatValue, g_hBhopFirstHopRatio.FloatValue);
-		vel_buffer = CalculateVel(self_pos, bhopTarget, hopImpulse);
-		float proposedVelocity[3];
-		BuildBhopVelocity(client, vel_buffer, hopImpulse > 0.0, proposedVelocity);
-		float airTime = AIPathMovement_GetJumpAirTime();
-		// 路线检查使用起跳后的实际速度而不是单独的推力向量, 第一跳没有推力时才能检查到真正的落点
-		if (!AIPathMovement_IsJumpRouteSafe(client, proposedVelocity, airTime, 56.0, has_sight, 89.0))
+		bool hasMoveInput = (buttons & (IN_FORWARD | IN_MOVELEFT | IN_MOVERIGHT)) != 0;
+		if (pathGuided || hasMoveInput)
 		{
-			if (!pathGuided || !has_sight)
-			{
-				AIPathMovement_MarkRouteCheckFailure(client);
-				return (pathAirFacing || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
-			}
-
-			bhopTarget = targetPos;
+			// 从跑动直接起跳的第一跳按 first_hop_ratio 折算推力 (0 = 不加), 完整推力留到落地再起跳时追加, 否则离地瞬间凭空多出一整份速度
+			float hopImpulse = AIPathMovement_GetHopImpulse(client, g_hBhopSpeed.FloatValue, g_hBhopFirstHopRatio.FloatValue);
 			vel_buffer = CalculateVel(self_pos, bhopTarget, hopImpulse);
+			float proposedVelocity[3];
 			BuildBhopVelocity(client, vel_buffer, hopImpulse > 0.0, proposedVelocity);
-			pathGuided = false;
-			if (!AIPathMovement_IsJumpRouteSafe(client, proposedVelocity, airTime, 56.0, true, 89.0))
+			float airTime = AIPathMovement_GetJumpAirTime();
+			// 路线检查使用起跳后的实际速度而不是单独的推力向量, 第一跳没有推力时才能检查到真正的落点；
+			// 路径引导与非路径直追分支均由 AIPathMovement_IsJumpRouteSafe 统一完成撞墙与坠崖防护
+			if (!AIPathMovement_IsJumpRouteSafe(client, proposedVelocity, airTime, 56.0, has_sight, 89.0))
 			{
-				AIPathMovement_MarkRouteCheckFailure(client);
-				return (pathAirFacing || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
+				if (!pathGuided || !has_sight || !hasMoveInput)
+				{
+					AIPathMovement_MarkRouteCheckFailure(client);
+					return (pathAirFacing || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
+				}
+
+				bhopTarget = targetPos;
+				vel_buffer = CalculateVel(self_pos, bhopTarget, hopImpulse);
+				BuildBhopVelocity(client, vel_buffer, hopImpulse > 0.0, proposedVelocity);
+				pathGuided = false;
+				if (!AIPathMovement_IsJumpRouteSafe(client, proposedVelocity, airTime, 56.0, true, 89.0))
+				{
+					AIPathMovement_MarkRouteCheckFailure(client);
+					return (pathAirFacing || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
+				}
 			}
-		}
-		if (pathGuided)
-		{
-			buttons &= ~(IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_LEFT | IN_RIGHT);
-			buttons |= IN_FORWARD;
-		}
-		buttons |= IN_JUMP;
-		buttons |= IN_DUCK;
-		if (Do_Bhop(client, buttons, proposedVelocity))
-		{
-			// 消费掉本次落地推力授权, 引擎拒跳时下一帧不会重复领取
-			AIPathMovement_MarkHopStart(client);
 			if (pathGuided)
 			{
-				AIPathMovement_AlignFacing(proposedVelocity, angles);
-				AIPathMovement_BeginPathHop(client, bhopTarget, AIPathMovement_GetHorizontalSpeed(proposedVelocity), g_hBhopMaxSpeed.FloatValue);
+				buttons &= ~(IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_LEFT | IN_RIGHT);
+				buttons |= IN_FORWARD;
 			}
-			return Plugin_Changed;
+			if (Do_Bhop(client, buttons, proposedVelocity))
+			{
+				buttons |= IN_JUMP;
+				buttons |= IN_DUCK;
+				// 消费掉本次落地推力授权, 引擎拒跳时下一帧不会重复领取
+				AIPathMovement_MarkHopStart(client);
+				if (pathGuided)
+				{
+					AIPathMovement_AlignFacing(proposedVelocity, angles);
+					AIPathMovement_BeginPathHop(client, bhopTarget, AIPathMovement_GetHorizontalSpeed(proposedVelocity), g_hBhopMaxSpeed.FloatValue);
+				}
+				return Plugin_Changed;
+			}
 		}
-		AIPathMovement_MarkRouteCheckFailure(client);
 	}
 
 	/* 爬梯子时，禁止连跳，蹲下与喷吐 */
-	if (GetEntityMoveType(client) & MOVETYPE_LADDER)
+	if (onLadder)
 	{
 		buttons &= ~IN_ATTACK;
 		buttons &= ~IN_ATTACK2;
 		buttons &= ~IN_JUMP;
 		buttons &= ~IN_DUCK;
+		return (pathAirFacing || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
 	}
-	return (pathAirFacing || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
+
+	// 原生 Actions OnShoved / OnStuck 反射：非喷吐/非硬直地面态执行平滑拉距变向或短时脱困转向
+	bool reflexSteered = false;
+	if (!staggering)
+	{
+		float now = GetGameTime();
+		if (g_bBoomerShoveArmed[client])
+		{
+			g_bBoomerShoveArmed[client] = false;
+			if (now <= g_fBoomerShoveArmExpire[client] && IsBoomerActionReflexEnabled())
+				g_fBoomerShoveEvadeUntil[client] = now + BOOMER_SHOVE_EVADE_TIME;
+		}
+		if (onGround && !sprayingNow && !(buttons & IN_ATTACK))
+		{
+			reflexSteered = ApplyBoomerShoveEvadeCmd(client, now, buttons, vel, angles)
+				|| ApplyBoomerStuckEvadeCmd(client, now, buttons, vel, angles);
+		}
+	}
+	return (pathAirFacing || reflexSteered || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
 }
 
 bool TR_VomitClientFilter(int entity, int contentsMask, int self)
@@ -617,7 +713,7 @@ bool TR_VomitClientFilter(int entity, int contentsMask, int self)
 	return entity != self;
 }
 
-// 获取目标
+// 获取目标：在范围内优先选最近且未被喷过的倒地/被控生还者（消除按槽位序覆盖最近目标的退化）
 public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
 {
 	if (IsBoomer(specialInfected) && IsPlayerAlive(specialInfected))
@@ -628,27 +724,51 @@ public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
 		if (maxRange <= 0.0)
 			return Plugin_Continue;
 		float maxRangeSq = maxRange * maxRange;
-		// 寻找范围内符合要求的玩家，优先找被控或者倒地的
+
+		int bestTarget = -1;
+		bool bestUnbiled = false;
+		float bestDistSq = maxRangeSq + 1.0;
+
 		for (int i = 1; i <= MaxClients; i++)
 		{
-			if (IsClientInGame(i) && GetClientTeam(i) == TEAM_SURVIVOR && IsPlayerAlive(i) && (IsClientIncapped(i) || IsClientPinned(i)))
+			if (!IsClientInGame(i) || GetClientTeam(i) != TEAM_SURVIVOR || !IsPlayerAlive(i))
+				continue;
+			if (!IsClientIncapped(i) && !IsClientPinned(i))
+				continue;
+
+			GetClientEyePosition(i, targetEyePos);
+			float dx = eyePos[0] - targetEyePos[0];
+			float dy = eyePos[1] - targetEyePos[1];
+			float distSq = dx * dx + dy * dy;
+			if (distSq > maxRangeSq)
+				continue;
+
+			bool unbiled = !IsSurvivorBiledNow(i);
+			// 未被喷的目标恒优先于已被喷的；同层按水平距离平方升序取最近，不可能超越当前最优时跳过射线
+			if (bestTarget != -1)
 			{
-				GetClientEyePosition(i, targetEyePos);
-				float dx = eyePos[0] - targetEyePos[0];
-				float dy = eyePos[1] - targetEyePos[1];
-				if ((dx * dx + dy * dy) <= maxRangeSq)
-				{
-					Handle hTrace = TR_TraceRayFilterEx(eyePos, targetEyePos, MASK_VISIBLE, RayType_EndPoint, TR_VomitClientFilter, specialInfected);
-					if (!TR_DidHit(hTrace) || TR_GetEntityIndex(hTrace) == i)
-					{
-						delete hTrace;
-						curTarget = i;
-						SITL_CommitVictim(specialInfected, i);
-						return Plugin_Changed;
-					}
-					delete hTrace;
-				}
+				if (bestUnbiled && !unbiled)
+					continue;
+				if (bestUnbiled == unbiled && distSq >= bestDistSq)
+					continue;
 			}
+
+			Handle hTrace = TR_TraceRayFilterEx(eyePos, targetEyePos, MASK_VISIBLE, RayType_EndPoint, TR_VomitClientFilter, specialInfected);
+			bool visible = !TR_DidHit(hTrace) || TR_GetEntityIndex(hTrace) == i;
+			delete hTrace;
+			if (!visible)
+				continue;
+
+			bestTarget = i;
+			bestUnbiled = unbiled;
+			bestDistSq = distSq;
+		}
+
+		if (bestTarget != -1)
+		{
+			curTarget = bestTarget;
+			SITL_CommitVictim(specialInfected, bestTarget);
+			return Plugin_Changed;
 		}
 	}
 	return Plugin_Continue;
@@ -685,87 +805,6 @@ float[] CalculateVel(float self_pos[3], float target_pos[3], float force)
 	return vecbuffer;
 }
 
-// 检测下一帧的位置是否会撞墙或向下受到伤害或会掉落
-bool Dont_HitWall_Or_Fall(int client, float vel[3])
-{
-	bool hullrayhit = false;
-	int down_hullray_hitent = -1;
-	char down_hullray_hitent_classname[16] = {'\0'};
-	float selfpos[3] = {0.0}, resultpos[3] = {0.0}, mins[3] = {0.0}, maxs[3] = {0.0}, hullray_endpos[3] = {0.0}, down_hullray_startpos[3] = {0.0}, down_hullray_endpos[3] = {0.0}, down_hullray_hitpos[3] = {0.0};
-
-	GetClientAbsOrigin(client, selfpos);
-	AddVectors(selfpos, vel, resultpos);
-	GetClientMins(client, mins);
-	GetClientMaxs(client, maxs);
-
-	selfpos[2] += NAV_MESH_HEIGHT;
-	resultpos[2] += NAV_MESH_HEIGHT;
-
-	// 由自身位置 +NAV_MESH_HEIGHT 高度 向前射出大小为 mins，maxs 的固体，检测前方 NAV_MESH_HEIGHT 距离是否能撞到，撞到则不允许连跳
-	Handle hTrace = TR_TraceHullFilterEx(selfpos, resultpos, mins, maxs, MASK_NPCSOLID_BRUSHONLY, TR_EntityFilter);
-	if (TR_DidHit(hTrace))
-	{
-		hullrayhit = true;
-		TR_GetEndPosition(hullray_endpos, hTrace);
-		if (GetVectorDistance(selfpos, hullray_endpos) <= NAV_MESH_HEIGHT)
-		{
-			delete hTrace;
-			return false;
-		}
-	}
-	delete hTrace;
-
-	resultpos[2] -= NAV_MESH_HEIGHT;
-
-	// 没有撞到，说明前方无障碍物；撞到且距离 > NAV_MESH_HEIGHT，则从撞停点还原脚底高度向下检测悬崖/伤害体
-	if (!hullrayhit)
-	{
-		down_hullray_startpos = resultpos;
-	}
-	else
-	{
-		down_hullray_startpos = hullray_endpos;
-		down_hullray_startpos[2] -= NAV_MESH_HEIGHT;
-	}
-	CopyVectors(down_hullray_startpos, down_hullray_endpos);
-	down_hullray_endpos[2] -= 100000.0;
-
-	Handle hDownTrace = TR_TraceHullFilterEx(down_hullray_startpos, down_hullray_endpos, mins, maxs, MASK_NPCSOLID_BRUSHONLY, TR_EntityFilter);
-	if (TR_DidHit(hDownTrace))
-	{
-		TR_GetEndPosition(down_hullray_hitpos, hDownTrace);
-		// 如果向下的射线撞到的位置减去起始位置的高度大于 FALL_DETECT_HEIGHT 则说明会掉下去，返回 false
-		if (FloatAbs(down_hullray_startpos[2] - down_hullray_hitpos[2]) > FALL_DETECT_HEIGHT)
-		{
-			delete hDownTrace;
-			return false;
-		}
-		down_hullray_hitent = TR_GetEntityIndex(hDownTrace);
-		GetEdictClassname(down_hullray_hitent, down_hullray_hitent_classname, sizeof(down_hullray_hitent_classname));
-		if (strcmp(down_hullray_hitent_classname, "trigger_hurt") == 0)
-		{
-			delete hDownTrace;
-			return false;
-		}
-		delete hDownTrace;
-		return true;
-	}
-	delete hDownTrace;
-	return false;
-}
-
-bool TR_EntityFilter(int entity, int mask)
-{
-	if (entity > 0 && entity <= MaxClients) { return false; }
-	else
-	{
-		char classname[32] = {'\0'};
-		GetEdictClassname(entity, classname, sizeof(classname));
-		if (strcmp(classname, "infected") == 0 || strcmp(classname, "witch") == 0 || strcmp(classname, "prop_physics") == 0 || strcmp(classname, "tank_rock") == 0) { return false; }
-	}
-	return true;
-}
-
 // 由当前速度与本次推力构造起跳速度, 路线检查与实际 Teleport 使用同一份速度
 void BuildBhopVelocity(int client, const float push[3], bool applyMinSpeed, float outVelocity[3])
 {
@@ -781,19 +820,13 @@ void BuildBhopVelocity(int client, const float push[3], bool applyMinSpeed, floa
 	}
 }
 
-// 胖子连跳
-bool Do_Bhop(int client, int &buttons, const float velocity[3])
+// 胖子连跳（起跳速度已由调用方通过 AIPathMovement_IsJumpRouteSafe 完成撞墙与坠崖校验，此处直接写回）
+bool Do_Bhop(int client, int buttons, const float velocity[3])
 {
-	if (buttons & IN_FORWARD || buttons & IN_MOVELEFT || buttons & IN_MOVERIGHT) { if (ClientPush(client, velocity)) { return true; } }
-	return false;
-}
-
-bool ClientPush(int client, const float velocity[3])
-{
-	float vel[3];
-	vel = velocity;
-	if (Dont_HitWall_Or_Fall(client, vel))
+	if (buttons & (IN_FORWARD | IN_MOVELEFT | IN_MOVERIGHT))
 	{
+		float vel[3];
+		vel = velocity;
 		TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vel);
 		return true;
 	}
@@ -838,27 +871,6 @@ void LiftVomitAim(float &pitch, float distance, float eyeHeightDelta)
 		pitch = -5.0;
 }
 
-static float getSelfTargetAngle(int attacker, int target)
-{
-	if (!IsBoomer(attacker) || !IsPlayerAlive(attacker) || !IsValidSurvivor(target) || !IsPlayerAlive(target)) { return -1.0; }
-	static float selfEyePos[3], targetEyePos[3], resultPos[3], selfEyeVector[3];
-	// 和目标的方向向量，要在 NormalizeVector 前将向量 xz 方向设置为 0
-	GetClientEyePosition(attacker, selfEyePos);
-	GetClientEyePosition(target, targetEyePos);
-	selfEyePos[2] = targetEyePos[2] = 0.0;
-	MakeVectorFromPoints(selfEyePos, targetEyePos, resultPos);
-	if (NormalizeVector(resultPos, resultPos) <= 0.0) { return 0.0; }
-	// 自己眼睛看的方向向量
-	GetClientEyeAngles(attacker, selfEyePos);
-	selfEyePos[0] = selfEyePos[2] = 0.0;
-	GetAngleVectors(selfEyePos, selfEyeVector, NULL_VECTOR, NULL_VECTOR);
-	NormalizeVector(selfEyeVector, selfEyeVector);
-	float dot = GetVectorDotProduct(selfEyeVector, resultPos);
-	if (dot > 1.0) { dot = 1.0; }
-	else if (dot < -1.0) { dot = -1.0; }
-	return RadToDeg(ArcCosine(dot));
-}
-
 // 把视角写到 aim；喷吐中且开了限速时按每秒 ai_BoomerSprayTurnRate 度步进（独立于 tickrate）。
 // 返回是否已经对准（限速关闭或不在喷吐时总是 true）。
 bool ApplySprayAim(int client, const float aim[3], bool spraying)
@@ -901,14 +913,97 @@ float NormalizeSprayAngle(float angle)
 	return angle;
 }
 
-// 本次喷吐的目标队列：倒地 / 被控的人整组排在最前（最没法躲，身上压着的特感还会挡胆汁，越早喷越好），
-// 组内与普通目标都按离当前视线的夹角从小到大排，Boomer 顺着一个方向扫过去而不是左右甩头。
+static float getAngleFromAimYaw(int attacker, const float refAngles[3], int target)
+{
+	if (!IsBoomer(attacker) || !IsPlayerAlive(attacker) || !IsValidSurvivor(target) || !IsPlayerAlive(target)) { return -1.0; }
+	float selfEyePos[3], targetEyePos[3], resultPos[3], refYawAngles[3], selfEyeVector[3];
+	GetClientEyePosition(attacker, selfEyePos);
+	GetClientEyePosition(target, targetEyePos);
+	selfEyePos[2] = targetEyePos[2] = 0.0;
+	MakeVectorFromPoints(selfEyePos, targetEyePos, resultPos);
+	if (NormalizeVector(resultPos, resultPos) <= 0.0) { return 0.0; }
+	refYawAngles[0] = 0.0;
+	refYawAngles[1] = refAngles[1];
+	refYawAngles[2] = 0.0;
+	GetAngleVectors(refYawAngles, selfEyeVector, NULL_VECTOR, NULL_VECTOR);
+	NormalizeVector(selfEyeVector, selfEyeVector);
+	float dot = GetVectorDotProduct(selfEyeVector, resultPos);
+	if (dot > 1.0) { dot = 1.0; }
+	else if (dot < -1.0) { dot = -1.0; }
+	return RadToDeg(ArcCosine(dot));
+}
+
+int SortSprayQueueAsc(int index1, int index2, Handle array, Handle hndl)
+{
+	ArrayList list = view_as<ArrayList>(array);
+	float key1 = list.Get(index1, 0);
+	float key2 = list.Get(index2, 0);
+	return FloatCompare(key1, key2);
+}
+
+int GetBoomerCoopAttackVictim()
+{
+	if (!LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+		|| GetFeatureStatus(FeatureType_Native, "AnneAI_GetRecentTeamAttack") != FeatureStatus_Available)
+	{
+		return 0;
+	}
+	float ageSec, attackPos[3];
+	int victim;
+	if (!AnneAI_GetRecentTeamAttack(ageSec, attackPos, victim))
+		return 0;
+	if (ageSec < 0.0 || ageSec > SPRAY_COOP_WINDOW)
+		return 0;
+	return victim;
+}
+
+bool IsTargetPendingInSprayQueue(int client, int target)
+{
+	if (targetList[client] == null)
+		return false;
+	for (int idx = sprayTargetIndex[client]; idx < targetList[client].Length; idx++)
+	{
+		if (targetList[client].Get(idx, 1) == target)
+			return true;
+	}
+	return false;
+}
+
+void InsertSortedSprayEntry(int client, int startIdx, float sortKey, int target)
+{
+	int len = targetList[client].Length;
+	int insertPos = len;
+	for (int idx = startIdx; idx < len; idx++)
+	{
+		float existingKey = targetList[client].Get(idx, 0);
+		if (sortKey < existingKey)
+		{
+			insertPos = idx;
+			break;
+		}
+	}
+
+	int newRow = targetList[client].Push(sortKey);
+	targetList[client].Set(newRow, target, 1);
+	if (insertPos < newRow)
+	{
+		targetList[client].ShiftUp(insertPos);
+		targetList[client].Set(insertPos, sortKey, 0);
+		targetList[client].Set(insertPos, target, 1);
+		// ShiftUp 在尾部多插一行，pop 掉原末尾重复项
+		targetList[client].Erase(targetList[client].Length - 1);
+	}
+}
+
+// 本次喷吐的目标队列：倒地 / 被控及协同集火目标整组排在最前，
+// 组内与普通目标都按离当前视线的夹角从小到大排（显式按浮点键排序），Boomer 顺着一个方向扫过去而不是按槽位序乱甩。
 // 倒地 / 被控目标眼位很低，常被矮掩体或救人的队友挡住，所以看不见也保留在队列里，
 // 但排到所有能直接喷到的目标之后，避免一开始就转向墙后的人空耗喷吐时间；已经被喷的人不进队列。
 void BuildSprayQueue(int client)
 {
 	float eyePos[3], targetEyePos[3];
 	float effectiveRange = GetEffectiveSprayRange();
+	int coopVictim = GetBoomerCoopAttackVictim();
 	GetClientEyePosition(client, eyePos);
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -920,10 +1015,245 @@ void BuildSprayQueue(int client)
 		bool visible = !TR_DidHit(trace) || TR_GetEntityIndex(trace) == i;
 		delete trace;
 		if (!visible && !helpless) { continue; }
-		float angle = getSelfTargetAngle(client, i);
+		float angle = getAngleFromAimYaw(client, sprayAim[client], i);
 		if (angle < 0.0) { continue; }
-		float sortOffset = !visible ? SPRAY_HIDDEN_SORT_OFFSET : (helpless ? 0.0 : SPRAY_HELPLESS_SORT_OFFSET);
-		targetList[client].Set(targetList[client].Push(angle + sortOffset), i, 1);
+		bool highPriority = helpless || (i == coopVictim);
+		float sortOffset = !visible ? SPRAY_HIDDEN_SORT_OFFSET : (highPriority ? 0.0 : SPRAY_HELPLESS_SORT_OFFSET);
+		int row = targetList[client].Push(angle + sortOffset);
+		targetList[client].Set(row, i, 1);
+		g_bSprayQueuedVisible[client][i] = visible;
 	}
-	if (targetList[client].Length > 1) { targetList[client].Sort(Sort_Ascending, Sort_Float); }
+	if (targetList[client].Length > 1) { targetList[client].SortCustom(SortSprayQueueAsc); }
+	g_fSprayNextRefresh[client] = GetGameTime() + SPRAY_REFRESH_INTERVAL;
+}
+
+// 扫喷持续期间动态补扫：将新进入射程/视野的未沾胆汁生还者按当前视角夹角有序补入剩余队列
+void RefreshSprayQueue(int client)
+{
+	if (targetList[client] == null)
+		return;
+
+	float now = GetGameTime();
+	if (now < g_fSprayNextRefresh[client])
+		return;
+	g_fSprayNextRefresh[client] = now + SPRAY_REFRESH_INTERVAL;
+
+	float eyePos[3], targetEyePos[3];
+	float effectiveRange = GetEffectiveSprayRange();
+	int coopVictim = GetBoomerCoopAttackVictim();
+	GetClientEyePosition(client, eyePos);
+
+	// 若当前仍有正在瞄准的目标，新目标插在当前目标之后；若原队列已扫完，则直接从队尾续扫
+	int insertStart = sprayTargetIndex[client];
+	if (insertStart < targetList[client].Length)
+		insertStart += 1;
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || GetClientTeam(i) != TEAM_SURVIVOR || !IsPlayerAlive(i) || IsSurvivorBiledNow(i))
+			continue;
+		if (g_bSprayQueuedVisible[client][i] || IsTargetPendingInSprayQueue(client, i))
+			continue;
+
+		GetClientEyePosition(i, targetEyePos);
+		if (GetVectorDistance(eyePos, targetEyePos) > effectiveRange)
+			continue;
+
+		Handle trace = TR_TraceRayFilterEx(eyePos, targetEyePos, MASK_VISIBLE, RayType_EndPoint, TR_VomitClientFilter, client);
+		bool visible = !TR_DidHit(trace) || TR_GetEntityIndex(trace) == i;
+		delete trace;
+		if (!visible)
+			continue;
+
+		float angle = getAngleFromAimYaw(client, sprayAim[client], i);
+		if (angle < 0.0)
+			continue;
+
+		bool highPriority = IsClientIncapped(i) || IsClientPinned(i) || (i == coopVictim);
+		float sortOffset = highPriority ? 0.0 : SPRAY_HELPLESS_SORT_OFFSET;
+		InsertSortedSprayEntry(client, insertStart, angle + sortOffset, i);
+		g_bSprayQueuedVisible[client][i] = true;
+	}
+}
+
+// =========================================================================
+// Actions.ext 原生反射 (OnShoved / OnStuck，无 actions.ext 时自动降级)
+// =========================================================================
+
+void RefreshBoomerActionsAvailability()
+{
+	g_bActionsExtReady =
+		GetFeatureStatus(FeatureType_Native, "__action_setlistener") == FeatureStatus_Available;
+}
+
+bool IsBoomerActionReflexEnabled()
+{
+	return g_hActionReflex != null && g_hActionReflex.BoolValue;
+}
+
+void RecordBoomerShoved(int client, int shover)
+{
+	int tick = GetGameTickCount();
+	if (g_iBoomerLastShovedTick[client] == tick)
+		return;
+	g_iBoomerLastShovedTick[client] = tick;
+
+	float now = GetGameTime();
+	AIPathMovement_Reset(client);
+	// 被推立刻中止本次扫喷状态，仅记录独立短抑制窗口，不覆盖引擎 z_vomit_interval 自然冷却
+	ResetSprayQueue(client);
+	wasSpraying[client] = false;
+	g_fShoveSuppressUntil[client] = now + SHOVE_SUPPRESS_TIME;
+
+	if (!IsBoomerActionReflexEnabled())
+		return;
+
+	float away[3] = { 0.0, 0.0, 0.0 };
+	if (shover >= 1 && shover <= MaxClients && IsClientInGame(shover))
+	{
+		float selfPos[3], shoverPos[3];
+		GetClientAbsOrigin(client, selfPos);
+		GetClientAbsOrigin(shover, shoverPos);
+		SubtractVectors(selfPos, shoverPos, away);
+	}
+	else
+	{
+		float eyeAng[3];
+		GetClientEyeAngles(client, eyeAng);
+		eyeAng[0] = 0.0;
+		eyeAng[1] += 180.0;
+		eyeAng[2] = 0.0;
+		GetAngleVectors(eyeAng, away, NULL_VECTOR, NULL_VECTOR);
+	}
+	if (AIPathMovement_NormalizeHorizontal(away))
+	{
+		g_vecBoomerShoveAway[client] = away;
+		g_iBoomerShoveSide[client] = (GetRandomInt(0, 1) == 0) ? -1 : 1;
+		g_bBoomerShoveArmed[client] = true;
+		g_fBoomerShoveArmExpire[client] = now + BOOMER_SHOVE_REACT_ARM_TTL;
+	}
+}
+
+void RecordBoomerStuck(int client)
+{
+	int tick = GetGameTickCount();
+	if (g_iBoomerLastStuckTick[client] == tick)
+		return;
+	g_iBoomerLastStuckTick[client] = tick;
+
+	AIPathMovement_Reset(client);
+	if (!IsBoomerActionReflexEnabled())
+		return;
+
+	g_iBoomerStuckSide[client] = (g_iBoomerStuckSide[client] >= 0) ? -1 : 1;
+	g_fBoomerStuckEvadeUntil[client] = GetGameTime() + BOOMER_STUCK_EVADE_TIME;
+}
+
+void ApplyBoomerWorldSteerCmd(const float worldDir[3], const float angles[3], int &buttons, float vel[3])
+{
+	float flatAng[3], fwd[3], right[3];
+	flatAng[0] = 0.0;
+	flatAng[1] = angles[1];
+	flatAng[2] = 0.0;
+	GetAngleVectors(flatAng, fwd, right, NULL_VECTOR);
+
+	float fwdProj = worldDir[0] * fwd[0] + worldDir[1] * fwd[1];
+	float rightProj = worldDir[0] * right[0] + worldDir[1] * right[1];
+	vel[0] = fwdProj * 450.0;
+	vel[1] = rightProj * 450.0;
+	buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
+	if (fwdProj > 0.25)
+		buttons |= IN_FORWARD;
+	else if (fwdProj < -0.25)
+		buttons |= IN_BACK;
+	if (rightProj > 0.25)
+		buttons |= IN_MOVERIGHT;
+	else if (rightProj < -0.25)
+		buttons |= IN_MOVELEFT;
+}
+
+bool ApplyBoomerShoveEvadeCmd(int client, float now, int &buttons, float vel[3], const float angles[3])
+{
+	if (!IsBoomerActionReflexEnabled() || now >= g_fBoomerShoveEvadeUntil[client])
+		return false;
+
+	float away[3];
+	away = g_vecBoomerShoveAway[client];
+	if (!AIPathMovement_NormalizeHorizontal(away))
+		return false;
+
+	float sideSign = float(g_iBoomerShoveSide[client]);
+	float moveDir[3];
+	moveDir[0] = away[0] * 0.65 + (-away[1] * sideSign) * 0.76;
+	moveDir[1] = away[1] * 0.65 + (away[0] * sideSign) * 0.76;
+	moveDir[2] = 0.0;
+	if (!AIPathMovement_NormalizeHorizontal(moveDir))
+		return false;
+
+	ApplyBoomerWorldSteerCmd(moveDir, angles, buttons, vel);
+	buttons &= ~IN_JUMP;
+	return true;
+}
+
+bool ApplyBoomerStuckEvadeCmd(int client, float now, int &buttons, float vel[3], const float angles[3])
+{
+	if (!IsBoomerActionReflexEnabled() || now >= g_fBoomerStuckEvadeUntil[client])
+		return false;
+
+	float flatAng[3], fwd[3], right[3], moveDir[3];
+	flatAng[0] = 0.0;
+	flatAng[1] = angles[1];
+	flatAng[2] = 0.0;
+	GetAngleVectors(flatAng, fwd, right, NULL_VECTOR);
+
+	float sideSign = float(g_iBoomerStuckSide[client]);
+	moveDir[0] = right[0] * sideSign * 0.85 - fwd[0] * 0.35;
+	moveDir[1] = right[1] * sideSign * 0.85 - fwd[1] * 0.35;
+	moveDir[2] = 0.0;
+	if (!AIPathMovement_NormalizeHorizontal(moveDir))
+		return false;
+
+	ApplyBoomerWorldSteerCmd(moveDir, angles, buttons, vel);
+	float curVel[3];
+	GetEntPropVector(client, Prop_Data, "m_vecVelocity", curVel);
+	if (SquareRoot(curVel[0] * curVel[0] + curVel[1] * curVel[1]) < 35.0
+		&& now - g_fBoomerStuckLastJump[client] >= 0.35)
+	{
+		g_fBoomerStuckLastJump[client] = now;
+		buttons |= IN_JUMP;
+	}
+	return true;
+}
+
+public void OnActionCreated(BehaviorAction action, int actor, const char[] name)
+{
+	if (!g_bActionsExtReady || action == INVALID_ACTION || !IsBoomer(actor))
+		return;
+
+	if (strcmp(name, "BoomerBehavior", false) == 0
+		|| strcmp(name, "BoomerAttack", false) == 0
+		|| strcmp(name, "BoomerAssault", false) == 0
+		|| strcmp(name, "BoomerRetreatToCover", false) == 0)
+	{
+		action.OnShoved = OnBoomerNativeShoved;
+		action.OnStuck = OnBoomerNativeStuck;
+	}
+	else if (strcmp(name, "BoomerVomitOnVictim", false) == 0 || strcmp(name, "BoomerHide", false) == 0)
+	{
+		action.OnShoved = OnBoomerNativeShoved;
+	}
+}
+
+Action OnBoomerNativeShoved(BehaviorAction action, int actor, int entity, ActionDesiredResult result)
+{
+	if (IsBoomer(actor) && IsPlayerAlive(actor))
+		RecordBoomerShoved(actor, entity);
+	return Plugin_Continue;
+}
+
+Action OnBoomerNativeStuck(BehaviorAction action, int actor, ActionDesiredResult result)
+{
+	if (IsBoomer(actor) && IsPlayerAlive(actor))
+		RecordBoomerStuck(actor);
+	return Plugin_Continue;
 }

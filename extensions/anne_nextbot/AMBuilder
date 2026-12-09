@@ -8,6 +8,11 @@ if 'l4d2' in SM.sdks:
       continue
 
     binary = SM.HL2Library(builder, cxx, 'anne_nextbot.ext.' + sdk['extension'], sdk)
+    if binary.compiler.like('gcc'):
+      # Keep debug format compatible with Breakpad/Accelerator and avoid
+      # runtime GCC_7.0.0 symbol dependency against Valve's bundled libgcc_s.
+      binary.compiler.cxxflags += ['-fPIC', '-gdwarf-4']
+      binary.compiler.linkflags += ['-static-libgcc', '-Wl,--strip-debug']
     SM.AddCDetour(binary)
     binary.sources += [
       'extension.cpp',

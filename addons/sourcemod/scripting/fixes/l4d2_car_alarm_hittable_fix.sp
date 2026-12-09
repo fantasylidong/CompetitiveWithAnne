@@ -155,7 +155,7 @@ void OnTouch(int car, int other)
 			AcceptEntityInput(car, "Disable");
 
 			// Fake damage to Car to stop the glass from still blinking, delay it to prevent issues.
-			CreateTimer(0.3, DisableAlarm, car);
+			CreateTimer(0.3, DisableAlarm, EntIndexToEntRef(car), TIMER_FLAG_NO_MAPCHANGE);
 
 			// Unhook car, we don't need it anymore.
 			SDKUnhook(car, SDKHook_Touch, OnTouch);
@@ -163,8 +163,12 @@ void OnTouch(int car, int other)
 	}
 }
 
-Action DisableAlarm(Handle timer, any car)
+Action DisableAlarm(Handle timer, any carRef)
 {
+	int car = EntRefToEntIndex(carRef);
+	if (car == INVALID_ENT_REFERENCE || !IsValidEntity(car))
+		return Plugin_Stop;
+
 	int Tank = -1;
 
 	for (int i = 1; i <= MaxClients; i++)

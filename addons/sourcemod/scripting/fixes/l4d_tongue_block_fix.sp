@@ -6,6 +6,10 @@
 #include <sourcescramble>
 #include <dhooks>
 
+#undef REQUIRE_EXTENSIONS
+#include <anne_fixes>
+#define REQUIRE_EXTENSIONS
+
 #define PLUGIN_VERSION "1.2.2"
 
 public Plugin myinfo =
@@ -39,6 +43,7 @@ int
 
 bool g_bIsTongue[MAX_EDICTS + 1];
 bool g_bUpdateTongueTarget = false;
+bool g_bAnnePassFilterActive = false;
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
@@ -125,6 +130,70 @@ public void OnPluginStart()
 								true, 0.0, true, 3.0);
 	CvarChg_FlyThroughTeammate(cv, "", "");
 	cv.AddChangeHook(CvarChg_FlyThroughTeammate);
+
+	SyncAnneFixes();
+}
+
+public void OnAllPluginsLoaded()
+{
+	SyncAnneFixes();
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0)
+		SyncAnneFixes();
+}
+
+public void OnLibraryRemoved(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0)
+	{
+		g_bAnnePassFilterActive = false;
+		ToggleDetour(g_iTipFlag > 0);
+	}
+}
+
+public void OnPluginPauseChange(bool pause)
+{
+	if (pause)
+		ToggleDetour(false);
+	else
+		SyncAnneFixes();
+}
+
+public void AnneFixes_OnUnloading()
+{
+	ToggleDetour(false);
+}
+
+public void AnneFixes_OnModuleStateChanged(AnneFixesModule module, bool enabled)
+{
+	if (module == AnneFixesModule_PassFilter)
+	{
+		g_bAnnePassFilterActive = enabled;
+		ToggleDetour(!g_bAnnePassFilterActive && g_iTipFlag > 0);
+	}
+}
+
+bool IsAnneFixesAvailable()
+{
+	return LibraryExists(ANNE_FIXES_LIBRARY)
+		&& GetFeatureStatus(FeatureType_Native, "AnneFixes_SetPassFilterRule") == FeatureStatus_Available;
+}
+
+void SyncAnneFixes()
+{
+	if (IsAnneFixesAvailable())
+	{
+		AnneFixes_SetTongueBlockConfig(g_iTipFlag, g_iFlyFlag);
+		g_bAnnePassFilterActive = AnneFixes_SetPassFilterRule(AnneFixesPassFilter_TongueBlock, true);
+	}
+	else
+	{
+		g_bAnnePassFilterActive = false;
+	}
+	ToggleDetour(!g_bAnnePassFilterActive && g_iTipFlag > 0);
 }
 
 public void OnEntityCreated(int entity, const char[] classname)
@@ -136,12 +205,16 @@ public void OnEntityCreated(int entity, const char[] classname)
 void CvarChg_TipThroughTeammate(ConVar convar, const char[] oldValue, const char[] newValue)
 {
 	g_iTipFlag = convar.IntValue;
-	ToggleDetour(g_iTipFlag > 0);
+	if (IsAnneFixesAvailable())
+		AnneFixes_SetTongueBlockConfig(g_iTipFlag, g_iFlyFlag);
+	ToggleDetour(!g_bAnnePassFilterActive && g_iTipFlag > 0);
 }
 
 void CvarChg_FlyThroughTeammate(ConVar convar, const char[] oldValue, const char[] newValue)
 {
 	g_iFlyFlag = convar.IntValue;
+	if (IsAnneFixesAvailable())
+		AnneFixes_SetTongueBlockConfig(g_iTipFlag, g_iFlyFlag);
 }
 
 void ToggleDetour(bool enable)
@@ -179,6 +252,9 @@ MRESReturn DTR_OnUpdateTongueTarget_Post(int pThis)
 
 public Action CH_PassFilter(int touch, int pass, bool &result)
 {
+	if (g_bAnnePassFilterActive)
+		return Plugin_Continue;
+
 	if (touch < 1 || touch > MaxClients)
 		return Plugin_Continue;
 

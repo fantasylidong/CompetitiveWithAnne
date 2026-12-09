@@ -1743,7 +1743,7 @@ public void HookEvents()
         HookEvent("infected_death", Event_InfectedDeath);
         HookEvent("round_start", Event_RoundStart);
         HookEvent("round_end", Event_RoundEnd);
-        HookEvent("player_team", Event_PlayerTeam, EventHookMode_PostNoCopy);
+        HookEvent("player_team", Event_PlayerTeam, EventHookMode_Post);
         return;
     }
 
@@ -1758,7 +1758,7 @@ public void HookEvents()
         UnhookEvent("infected_death", Event_InfectedDeath);
         UnhookEvent("round_start", Event_RoundStart);
         UnhookEvent("round_end", Event_RoundEnd);
-        UnhookEvent("player_team", Event_PlayerTeam, EventHookMode_PostNoCopy);
+        UnhookEvent("player_team", Event_PlayerTeam, EventHookMode_Post);
         return;
     }
 }
@@ -1774,8 +1774,17 @@ public void Event_PlayerDeathPre(Event event, const char[] name, bool dontBroadc
 // next update tick.
 public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
 {
-    if (g_bCvar_Enabled)
-        UpdateHUD();
+    if (!g_bCvar_Enabled)
+        return;
+
+    if (event.GetBool("isbot"))
+        return;
+
+    int client = GetClientOfUserId(event.GetInt("userid"));
+    if (client > 0 && IsClientConnected(client) && IsFakeClient(client))
+        return;
+
+    UpdateHUD();
 }
 
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)

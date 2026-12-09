@@ -4,6 +4,10 @@
 #include <sourcemod>
 #include <dhooks>
 
+#undef REQUIRE_EXTENSIONS
+#include <anne_fixes>
+#define REQUIRE_EXTENSIONS
+
 #define PLUGIN_VERSION "1.0"
 
 public Plugin myinfo = 
@@ -36,11 +40,98 @@ methodmap GameDataWrapper < GameData {
 	}
 }
 
+DynamicDetour g_hSetGroundDetour;
+bool g_bDetourEnabled;
+bool g_bAnneRocketJumpActive;
+
 public void OnPluginStart()
 {
 	GameDataWrapper gd = new GameDataWrapper("l4d_fix_rocket_jump");
-	delete gd.CreateDetourOrFail("CGameMovement::SetGroundEntity", DTR_SetGroundEntity, DTR_SetGroundEntity_Post);
+	g_hSetGroundDetour = DynamicDetour.FromConf(gd, "CGameMovement::SetGroundEntity");
 	delete gd;
+	if (!g_hSetGroundDetour)
+		SetFailState("Missing detour setup \"CGameMovement::SetGroundEntity\"");
+
+	SyncAnneFixes();
+}
+
+public void OnAllPluginsLoaded()
+{
+	SyncAnneFixes();
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0)
+		SyncAnneFixes();
+}
+
+public void OnLibraryRemoved(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0)
+	{
+		g_bAnneRocketJumpActive = false;
+		ToggleDetour(true);
+	}
+}
+
+public void OnPluginPauseChange(bool pause)
+{
+	if (pause)
+		ToggleDetour(false);
+	else
+		SyncAnneFixes();
+}
+
+public void AnneFixes_OnUnloading()
+{
+	ToggleDetour(false);
+}
+
+public void AnneFixes_OnModuleStateChanged(AnneFixesModule module, bool enabled)
+{
+	if (module == AnneFixesModule_RocketJump)
+	{
+		g_bAnneRocketJumpActive = enabled;
+		ToggleDetour(!g_bAnneRocketJumpActive);
+	}
+}
+
+void SyncAnneFixes()
+{
+	if (LibraryExists(ANNE_FIXES_LIBRARY)
+		&& GetFeatureStatus(FeatureType_Native, "AnneFixes_SetModulePlugin") == FeatureStatus_Available)
+	{
+		g_bAnneRocketJumpActive = AnneFixes_SetModulePlugin(AnneFixesModule_RocketJump, true);
+	}
+	else
+	{
+		g_bAnneRocketJumpActive = false;
+	}
+	ToggleDetour(!g_bAnneRocketJumpActive);
+}
+
+void ToggleDetour(bool enable)
+{
+	if (!g_hSetGroundDetour || enable == g_bDetourEnabled)
+		return;
+
+	if (enable)
+	{
+		if (!g_hSetGroundDetour.Enable(Hook_Pre, DTR_SetGroundEntity))
+			SetFailState("Failed to pre-detour \"CGameMovement::SetGroundEntity\"");
+		if (!g_hSetGroundDetour.Enable(Hook_Post, DTR_SetGroundEntity_Post))
+			SetFailState("Failed to post-detour \"CGameMovement::SetGroundEntity\"");
+		g_bDetourEnabled = true;
+	}
+	else
+	{
+		if (!g_hSetGroundDetour.Disable(Hook_Pre, DTR_SetGroundEntity))
+			SetFailState("Failed to remove pre-detour \"CGameMovement::SetGroundEntity\"");
+		if (!g_hSetGroundDetour.Disable(Hook_Post, DTR_SetGroundEntity_Post))
+			SetFailState("Failed to remove post-detour \"CGameMovement::SetGroundEntity\"");
+		g_bDetourEnabled = false;
+	}
 }
 
 // https://github.com/ValveSoftware/source-sdk-2013/blob/39f6dde8fbc238727c020d13b05ecadd31bda4c0/src/game/shared/gamemovement.cpp#L3611

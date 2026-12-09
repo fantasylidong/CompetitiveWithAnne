@@ -79,7 +79,7 @@ Action TeamSay_Callback(int client, char[] command, int args)
         GetCmdArgString(sChat, 256);
         StripQuotes(sChat);
         int i = 1;
-        while (i <= 65)
+        while (i <= MaxClients)
         {
             if (IsValidClient(i) && GetClientTeam(i) == 1)
             {

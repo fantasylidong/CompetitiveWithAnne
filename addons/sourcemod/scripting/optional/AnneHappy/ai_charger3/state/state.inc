@@ -31,9 +31,6 @@ stock void State_OnModuleStart(ConVar& cvPluginName) {
     }
 
     stateLog = new Logger(STATE_LOG_PREFIX, g_cvStateLogLevel.IntValue);
-
-    // 注册状态
-    registerStates();
 }
 
 stock void State_OnModuleEnd() {
@@ -44,17 +41,3 @@ stock void State_OnModuleEnd() {
 #include "./state_bait.inc"
 #include "./state_locked.inc"
 #include "./state_charging.inc"
-
-// =========================================================================
-// 按 enum 顺序注册状态到 g_ChargerStates 中
-// =========================================================================
-stock void registerStates() {
-    // 注册 Approach State
-    RegisterState_Approach();
-    // 注册 Bait_State
-    RegisterState_Bait();
-    // 注册 Locked_State
-    RegisterState_Locked();
-    // 注册 Charging_State
-    RegisterState_Charging();
-}

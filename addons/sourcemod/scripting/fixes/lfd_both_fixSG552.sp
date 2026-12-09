@@ -3,6 +3,7 @@
 
 #include <sourcemod>
 #include <sdktools>
+#include <sdkhooks>
 #include <sourcescramble>
 #define L4D2IWA_CLIPSIZE 2
 native int L4D2_GetIntWeaponAttribute(const char[] weaponName, int attr);
@@ -12,7 +13,7 @@ public Plugin myinfo =
 	name = "SG-552 Tickrate Fix",
 	author = "bullet28",
 	description = "Tries to fix strange FOV behavior when using SG-552 with increased tickrate",
-	version = "2.1",
+	version = "2.2",
 	url = "https://forums.alliedmods.net/showthread.php?p=2687318"
 }
 
@@ -22,6 +23,9 @@ MemoryPatch hZoomPatch;
 bool bPatched;
 bool bLastFrameWasInZoom[MAXPLAYERS + 1];
 bool bUnZooming[MAXPLAYERS + 1];
+bool g_bHooked[MAXPLAYERS + 1];
+bool g_bHoldingSG552[MAXPLAYERS + 1];
+int g_iSG552Ref[MAXPLAYERS + 1] = {INVALID_ENT_REFERENCE, ...};
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max) {
 	MarkNativeAsOptional("L4D2_GetIntWeaponAttribute");
@@ -61,6 +65,18 @@ public void OnPluginStart() {
 	delete hGameData;
 
 	HookEvent("weapon_fire", eventWeaponFire);
+	HookEvent("round_start", eventRoundStart, EventHookMode_PostNoCopy);
+	HookEvent("player_death", eventPlayerReset);
+	HookEvent("player_team", eventPlayerTeam);
+	HookEvent("bot_player_replace", eventBotPlayerReplace);
+
+	for (int i = 1; i <= MaxClients; i++) {
+		ResetClientState(i);
+		if (IsClientInGame(i) && !IsFakeClient(i)) {
+			HookHumanClient(i);
+			SyncClientSG552(i);
+		}
+	}
 }
 
 public void OnPluginEnd() {
@@ -68,11 +84,143 @@ public void OnPluginEnd() {
 		hZoomPatch.Disable();
 		bPatched = false;
 	}
+
+	for (int i = 1; i <= MaxClients; i++) {
+		UnhookHumanClient(i);
+	}
+}
+
+public void OnMapEnd() {
+	for (int i = 1; i <= MaxClients; i++) {
+		ResetClientState(i);
+	}
+}
+
+public void OnClientPutInServer(int client) {
+	ResetClientState(client);
+	if (!IsFakeClient(client)) {
+		HookHumanClient(client);
+		SyncClientSG552(client);
+	}
 }
 
 public void OnClientDisconnect(int client) {
+	UnhookHumanClient(client);
 	bLastFrameWasInZoom[client] = false;
 	bUnZooming[client] = false;
+}
+
+void ResetClientState(int client) {
+	bLastFrameWasInZoom[client] = false;
+	bUnZooming[client] = false;
+	g_bHooked[client] = false;
+	g_bHoldingSG552[client] = false;
+	g_iSG552Ref[client] = INVALID_ENT_REFERENCE;
+}
+
+void HookHumanClient(int client) {
+	if (g_bHooked[client] || !IsClientInGame(client) || IsFakeClient(client)) {
+		return;
+	}
+
+	SDKHook(client, SDKHook_WeaponSwitchPost, OnWeaponSwitchPost);
+	g_bHooked[client] = true;
+}
+
+void UnhookHumanClient(int client) {
+	if (client < 1 || client > MaxClients) {
+		return;
+	}
+
+	if (g_bHooked[client]) {
+		if (IsClientInGame(client)) {
+			SDKUnhook(client, SDKHook_WeaponSwitchPost, OnWeaponSwitchPost);
+		}
+		g_bHooked[client] = false;
+	}
+
+	g_bHoldingSG552[client] = false;
+	g_iSG552Ref[client] = INVALID_ENT_REFERENCE;
+}
+
+void eventPlayerReset(Event event, const char[] name, bool dontBroadcast) {
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client >= 1 && client <= MaxClients) {
+		g_bHoldingSG552[client] = false;
+		g_iSG552Ref[client] = INVALID_ENT_REFERENCE;
+		bLastFrameWasInZoom[client] = false;
+	}
+}
+
+void eventRoundStart(Event event, const char[] name, bool dontBroadcast) {
+	for (int i = 1; i <= MaxClients; i++) {
+		bLastFrameWasInZoom[i] = false;
+		bUnZooming[i] = false;
+		if (IsClientInGame(i) && !IsFakeClient(i)) {
+			SyncClientSG552(i);
+		} else {
+			g_bHoldingSG552[i] = false;
+			g_iSG552Ref[i] = INVALID_ENT_REFERENCE;
+		}
+	}
+}
+
+void eventPlayerTeam(Event event, const char[] name, bool dontBroadcast) {
+	int userid = event.GetInt("userid");
+	int client = GetClientOfUserId(userid);
+	if (client < 1 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client)) {
+		return;
+	}
+
+	if (event.GetInt("team") == 2) {
+		RequestFrame(Frame_SyncClientSG552, userid);
+	} else {
+		g_bHoldingSG552[client] = false;
+		g_iSG552Ref[client] = INVALID_ENT_REFERENCE;
+		bLastFrameWasInZoom[client] = false;
+	}
+}
+
+void Frame_SyncClientSG552(any userid) {
+	int client = GetClientOfUserId(userid);
+	if (client >= 1 && client <= MaxClients && IsClientInGame(client) && !IsFakeClient(client)) {
+		SyncClientSG552(client);
+	}
+}
+
+void eventBotPlayerReplace(Event event, const char[] name, bool dontBroadcast) {
+	int player = GetClientOfUserId(event.GetInt("player"));
+	if (player >= 1 && player <= MaxClients && IsClientInGame(player) && !IsFakeClient(player)) {
+		HookHumanClient(player);
+		SyncClientSG552(player);
+	}
+}
+
+void OnWeaponSwitchPost(int client, int weapon) {
+	UpdateClientSG552(client, weapon);
+}
+
+void SyncClientSG552(int client) {
+	if (!IsClientInGame(client) || GetClientTeam(client) != 2 || !IsPlayerAlive(client)) {
+		g_bHoldingSG552[client] = false;
+		g_iSG552Ref[client] = INVALID_ENT_REFERENCE;
+		bLastFrameWasInZoom[client] = false;
+		return;
+	}
+
+	UpdateClientSG552(client, GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon"));
+}
+
+void UpdateClientSG552(int client, int weapon) {
+	if (isWeaponSG552(weapon)) {
+		g_bHoldingSG552[client] = true;
+		g_iSG552Ref[client] = EntIndexToEntRef(weapon);
+		return;
+	}
+
+	g_bHoldingSG552[client] = false;
+	g_iSG552Ref[client] = INVALID_ENT_REFERENCE;
+	bLastFrameWasInZoom[client] = false;
 }
 
 public void eventWeaponFire(Event event, const char[] name, bool dontBroadcast) {
@@ -98,7 +246,13 @@ public void eventWeaponFire(Event event, const char[] name, bool dontBroadcast) 
 }
 
 public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float fAngles[3], int &weapon) {
+	if (!g_bHoldingSG552[client]) {
+		return Plugin_Continue;
+	}
+
 	if (!IsClientInGame(client) || IsFakeClient(client) || GetClientTeam(client) != 2 || !IsPlayerAlive(client)) {
+		g_bHoldingSG552[client] = false;
+		g_iSG552Ref[client] = INVALID_ENT_REFERENCE;
 		bLastFrameWasInZoom[client] = false;
 		return Plugin_Continue;
 	}
@@ -109,9 +263,11 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	}
 
 	int activeWeapon = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
-	if (!isWeaponSG552(activeWeapon)) {
-		bLastFrameWasInZoom[client] = false;
-		return Plugin_Continue;
+	if (activeWeapon <= MaxClients || EntIndexToEntRef(activeWeapon) != g_iSG552Ref[client]) {
+		UpdateClientSG552(client, activeWeapon);
+		if (!g_bHoldingSG552[client]) {
+			return Plugin_Continue;
+		}
 	}
 
 	if (!(GetEntityFlags(client) & FL_ONGROUND)) {

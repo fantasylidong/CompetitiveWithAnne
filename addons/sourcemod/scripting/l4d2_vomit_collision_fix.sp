@@ -5,9 +5,14 @@
 #include <sdktools>
 #include <dhooks>
 
+#undef REQUIRE_EXTENSIONS
+#include <anne_fixes>
+#define REQUIRE_EXTENSIONS
+
 #define PLUGIN_VERSION "1.1-anne1"
 #define GAMEDATA_FILE "l4d2_vomit_collision_fix"
 #define TEAM_SURVIVOR 2
+#define MAX_EDICTS 2048
 
 // What CVomit and CVomitParticle return from PhysicsSolidMaskForEntity
 #define VOMIT_MASK (MASK_SOLID & ~CONTENTS_GRATE)
@@ -32,7 +37,9 @@ int g_iDownCheckTick = -1;
 bool g_bAnyDown;
 
 int g_iHitboxHook[MAXPLAYERS + 1] = {INVALID_HOOK_ID, ...};
+int g_iVomitMaskHook[MAX_EDICTS + 1] = {INVALID_HOOK_ID, ...};
 bool g_bHitboxHooked;
+bool g_bAnneVomitHitboxesActive;
 Handle g_hUnhookTimer;
 
 // How often to check whether the hitbox hooks are still needed
@@ -66,15 +73,93 @@ public void OnPluginStart()
 		SetFailState("Failed to set up hooks from gamedata \"%s\"", GAMEDATA_FILE);
 	}
 
+	SyncAnneFixes();
+}
+
+public void OnAllPluginsLoaded()
+{
+	SyncAnneFixes();
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0)
+	{
+		SyncAnneFixes();
+	}
+}
+
+public void OnLibraryRemoved(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0)
+	{
+		g_bAnneVomitHitboxesActive = false;
+		SyncVomitHooks();
+	}
+}
+
+public void AnneFixes_OnModuleStateChanged(AnneFixesModule module, bool enabled)
+{
+	if (module == AnneFixesModule_VomitHitboxes)
+	{
+		g_bAnneVomitHitboxesActive = enabled;
+		SyncVomitHooks();
+	}
+}
+
+void SyncAnneFixes()
+{
+	if (LibraryExists(ANNE_FIXES_LIBRARY)
+		&& GetFeatureStatus(FeatureType_Native, "AnneFixes_SetModulePlugin") == FeatureStatus_Available)
+	{
+		g_bAnneVomitHitboxesActive = AnneFixes_SetModulePlugin(AnneFixesModule_VomitHitboxes, true);
+	}
+	else
+	{
+		g_bAnneVomitHitboxesActive = false;
+	}
+	SyncVomitHooks();
+}
+
+void HookVomitEntity(int entity)
+{
+	if (entity > 0 && entity <= MAX_EDICTS && g_iVomitMaskHook[entity] == INVALID_HOOK_ID)
+	{
+		g_iVomitMaskHook[entity] = g_hPhysicsSolidMask.HookEntity(Hook_Post, entity, Vomit_PhysicsSolidMaskForEntity_Post);
+	}
+}
+
+void UnhookAllVomitEntities()
+{
+	for (int i = 1; i <= MAX_EDICTS; i++)
+	{
+		if (g_iVomitMaskHook[i] != INVALID_HOOK_ID)
+		{
+			DynamicHook.RemoveHook(g_iVomitMaskHook[i]);
+			g_iVomitMaskHook[i] = INVALID_HOOK_ID;
+		}
+	}
+}
+
+void SyncVomitHooks()
+{
+	if (g_bAnneVomitHitboxesActive)
+	{
+		UnhookAllVomitEntities();
+		UnhookPlayerHitboxes();
+		return;
+	}
+
 	int entity = -1;
 	while ((entity = FindEntityByClassname(entity, "ability_vomit")) != -1)
 	{
-		OnEntityCreated(entity, "ability_vomit");
+		HookVomitEntity(entity);
 	}
 
+	entity = -1;
 	while ((entity = FindEntityByClassname(entity, "vomit_particle")) != -1)
 	{
-		OnEntityCreated(entity, "vomit_particle");
+		HookVomitEntity(entity);
 	}
 }
 
@@ -85,6 +170,7 @@ public void OnMapStart()
 
 public void OnMapEnd()
 {
+	UnhookAllVomitEntities();
 	UnhookPlayerHitboxes();
 }
 
@@ -99,7 +185,7 @@ public void OnClientDisconnect(int client)
 
 public void OnClientPutInServer(int client)
 {
-	if (g_bHitboxHooked && g_iHitboxHook[client] == INVALID_HOOK_ID)
+	if (!g_bAnneVomitHitboxesActive && g_bHitboxHooked && g_iHitboxHook[client] == INVALID_HOOK_ID)
 	{
 		g_iHitboxHook[client] = g_hTestHitboxes.HookEntity(Hook_Pre, client, CTerrorPlayer_TestHitboxes);
 	}
@@ -107,10 +193,24 @@ public void OnClientPutInServer(int client)
 
 public void OnEntityCreated(int entity, const char[] classname)
 {
+	if (g_bAnneVomitHitboxesActive)
+	{
+		return;
+	}
+
 	// Just to cover both scenarios, we check vomit_particle to support AI Boomers
 	if ((classname[0] == 'a' && strcmp(classname, "ability_vomit") == 0) || (classname[0] == 'v' && strcmp(classname, "vomit_particle") == 0))
 	{
-		g_hPhysicsSolidMask.HookEntity(Hook_Post, entity, Vomit_PhysicsSolidMaskForEntity_Post);
+		HookVomitEntity(entity);
+	}
+}
+
+public void OnEntityDestroyed(int entity)
+{
+	if (entity > 0 && entity <= MAX_EDICTS && g_iVomitMaskHook[entity] != INVALID_HOOK_ID)
+	{
+		DynamicHook.RemoveHook(g_iVomitMaskHook[entity]);
+		g_iVomitMaskHook[entity] = INVALID_HOOK_ID;
 	}
 }
 
