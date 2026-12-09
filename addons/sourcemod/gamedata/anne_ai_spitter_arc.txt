@@ -1,0 +1,60 @@
+"Games"
+{
+	"left4dead2"
+	{
+		"Functions"
+		{
+			// Verified against live Linux server_srv.so @ 0x0054bf50:
+			// CSpitterProjectile* CSpitterProjectile::Create(
+			//     const Vector &vecOrigin,
+			//     const QAngle &vecAngles,
+			//     const Vector &vecVelocity,
+			//     const Vector &vecRotation,
+			//     CBaseCombatCharacter *pOwner)
+			// Static cdecl function: [ebp+0x08]=vecOrigin, [ebp+0x0c]=vecAngles,
+			// [ebp+0x10]=vecVelocity, [ebp+0x14]=vecRotation, [ebp+0x18]=pOwner.
+			// Sets m_flGravity=0.75f (0x3f400000 @ +0x2c8), fuse=1.5f (0x3fc00000),
+			// MOVETYPE_FLYGRAVITY / MOVECOLLIDE_FLY_BOUNCE, speed from z_spit_velocity (900).
+			"CSpitterProjectile::Create"
+			{
+				"signature"		"CSpitterProjectile::Create"
+				"callconv"		"cdecl"
+				"return"		"cbaseentity"
+				"this"			"ignore"
+				"arguments"
+				{
+					"vecOrigin"
+					{
+						"type"	"vectorptr"
+					}
+					"vecAngles"
+					{
+						"type"	"vectorptr"
+					}
+					"vecVelocity"
+					{
+						"type"	"vectorptr"
+					}
+					"vecRotation"
+					{
+						"type"	"vectorptr"
+					}
+					"pOwner"
+					{
+						"type"	"cbaseentity"
+					}
+				}
+			}
+		}
+
+		"Signatures"
+		{
+			"CSpitterProjectile::Create"
+			{
+				"library"		"server"
+				"linux"			"@_ZN18CSpitterProjectile6CreateERK6VectorRK6QAngleS2_S2_P20CBaseCombatCharacter"
+				"windows"		"\x55\x8B\x2A\x8B\x2A\x2A\x8B\x2A\x2A\x53\x8B\x2A\x2A\x56\x57\x50\x51\x53\x68\x2A\x2A\x2A\x2A\xE8\x2A\x2A\x2A\x2A\x8B\x2A\x2A\x2A\x2A\x2A\x83\x2A\x2A\x2A\x2A\x2A\x2A\x8B\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x68\x2A\x2A\x2A\x2A\xE8\x2A\x2A\x2A\x2A\xD9\x2A\x2A\x2A\x2A\x2A\x83\x2A\x2A\x8B\x2A\xD9\x2A\x2A\xE8\x2A\x2A\x2A\x2A\x57\x8B\x2A\xE8\x2A\x2A\x2A\x2A\x57\x8B\x2A\xE8\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x57"
+			}
+		}
+	}
+}
