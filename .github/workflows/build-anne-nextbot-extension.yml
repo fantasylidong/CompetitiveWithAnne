@@ -12,6 +12,10 @@ on:
       - "addons/sourcemod/extensions/anne_spawn_accel.autoload"
       - "addons/sourcemod/gamedata/anne_spawn_accel.games.txt"
       - "addons/sourcemod/scripting/include/anne_spawn_accel.inc"
+      - "extensions/anne_fixes/**"
+      - "addons/sourcemod/extensions/anne_fixes.autoload"
+      - "addons/sourcemod/gamedata/anne_fixes.games.txt"
+      - "addons/sourcemod/scripting/include/anne_fixes.inc"
       - ".github/workflows/build-anne-nextbot-extension.yml"
   pull_request:
     paths:
@@ -23,6 +27,10 @@ on:
       - "addons/sourcemod/extensions/anne_spawn_accel.autoload"
       - "addons/sourcemod/gamedata/anne_spawn_accel.games.txt"
       - "addons/sourcemod/scripting/include/anne_spawn_accel.inc"
+      - "extensions/anne_fixes/**"
+      - "addons/sourcemod/extensions/anne_fixes.autoload"
+      - "addons/sourcemod/gamedata/anne_fixes.games.txt"
+      - "addons/sourcemod/scripting/include/anne_fixes.inc"
       - ".github/workflows/build-anne-nextbot-extension.yml"
 
 jobs:
@@ -70,7 +78,8 @@ jobs:
         run: |
           cp -R extensions/anne_nextbot "$RUNNER_TEMP/sourcemod/extensions/anne_nextbot"
           cp -R extensions/anne_spawn_accel "$RUNNER_TEMP/sourcemod/extensions/anne_spawn_accel"
-          python3 -c "from pathlib import Path; p=Path(r'$RUNNER_TEMP/sourcemod/AMBuildScript'); s=p.read_text(); b=s.index('builder.Build(BuildScripts'); p.write_text(s[:b] + \"BuildScripts = [\\n  'extensions/anne_nextbot/AMBuilder',\\n  'extensions/anne_spawn_accel/AMBuilder',\\n]\\n\\n\" + s[b:])"
+          cp -R extensions/anne_fixes "$RUNNER_TEMP/sourcemod/extensions/anne_fixes"
+          python3 -c "from pathlib import Path; p=Path(r'$RUNNER_TEMP/sourcemod/AMBuildScript'); s=p.read_text(); b=s.index('builder.Build(BuildScripts'); p.write_text(s[:b] + \"BuildScripts = [\\n  'extensions/anne_nextbot/AMBuilder',\\n  'extensions/anne_spawn_accel/AMBuilder',\\n  'extensions/anne_fixes/AMBuilder',\\n]\\n\\n\" + s[b:])"
 
       - name: Configure and build x86
         shell: bash
@@ -93,15 +102,20 @@ jobs:
           mkdir -p "$package/extensions" "$package/gamedata" "$package/scripting/include"
           nextbot_binary=$(find "$RUNNER_TEMP/sourcemod/build" -type f -name "anne_nextbot.ext.2.l4d2.${{ matrix.suffix }}" -print -quit)
           spawn_binary=$(find "$RUNNER_TEMP/sourcemod/build" -type f -name "anne_spawn_accel.ext.2.l4d2.${{ matrix.suffix }}" -print -quit)
+          fixes_binary=$(find "$RUNNER_TEMP/sourcemod/build" -type f -name "anne_fixes.ext.2.l4d2.${{ matrix.suffix }}" -print -quit)
           test -n "$nextbot_binary"
           test -n "$spawn_binary"
-          cp "$nextbot_binary" "$spawn_binary" "$package/extensions/"
+          test -n "$fixes_binary"
+          cp "$nextbot_binary" "$spawn_binary" "$fixes_binary" "$package/extensions/"
           cp addons/sourcemod/extensions/anne_nextbot.autoload "$package/extensions/"
           cp addons/sourcemod/extensions/anne_spawn_accel.autoload "$package/extensions/"
+          cp addons/sourcemod/extensions/anne_fixes.autoload "$package/extensions/"
           cp addons/sourcemod/gamedata/anne_nextbot.games.txt "$package/gamedata/"
           cp addons/sourcemod/gamedata/anne_spawn_accel.games.txt "$package/gamedata/"
+          cp addons/sourcemod/gamedata/anne_fixes.games.txt "$package/gamedata/"
           cp addons/sourcemod/scripting/include/anne_nextbot.inc "$package/scripting/include/"
           cp addons/sourcemod/scripting/include/anne_spawn_accel.inc "$package/scripting/include/"
+          cp addons/sourcemod/scripting/include/anne_fixes.inc "$package/scripting/include/"
 
       - uses: actions/upload-artifact@v4
         with:

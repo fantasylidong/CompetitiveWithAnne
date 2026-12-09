@@ -4,6 +4,10 @@
 #include <sourcemod>
 #include <collisionhook>
 
+#undef REQUIRE_EXTENSIONS
+#include <anne_fixes>
+#define REQUIRE_EXTENSIONS
+
 #define TEAM_SURVIVOR 2
 #define MAX_EDICTS 2048
 
@@ -18,7 +22,8 @@ bool
 	isPulled[MAXPLAYERS + 1] = {false, ...},
 	bRockFix,
 	bPullThrough,
-	bRockThroughIncap;
+	bRockThroughIncap,
+	g_bAnnePassFilterActive;
 
 ConVar
 	hRockFix,
@@ -65,6 +70,53 @@ public void OnPluginStart()
 			OnEntityCreated(i, sClassname);
 		}
 	}
+
+	SyncAnneFixes();
+}
+
+public void OnAllPluginsLoaded()
+{
+	SyncAnneFixes();
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0) {
+		SyncAnneFixes();
+	}
+}
+
+public void OnLibraryRemoved(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0) {
+		g_bAnnePassFilterActive = false;
+	}
+}
+
+public void AnneFixes_OnModuleStateChanged(AnneFixesModule module, bool enabled)
+{
+	if (module == AnneFixesModule_PassFilter) {
+		g_bAnnePassFilterActive = enabled;
+	}
+}
+
+bool IsAnneFixesAvailable()
+{
+	return LibraryExists(ANNE_FIXES_LIBRARY)
+		&& GetFeatureStatus(FeatureType_Native, "AnneFixes_SetPassFilterRule") == FeatureStatus_Available;
+}
+
+void SyncAnneFixes()
+{
+	if (IsAnneFixesAvailable()) {
+		AnneFixes_SetCollisionAdjustConfig(bRockFix, bPullThrough, bRockThroughIncap);
+		for (int i = 1; i <= MaxClients; i++) {
+			AnneFixes_SetClientPulled(i, isPulled[i]);
+		}
+		g_bAnnePassFilterActive = AnneFixes_SetPassFilterRule(AnneFixesPassFilter_CollisionAdjust, true);
+	} else {
+		g_bAnnePassFilterActive = false;
+	}
 }
 
 public void OnEntityCreated(int entity, const char[] classname)
@@ -85,6 +137,9 @@ public void OnEntityCreated(int entity, const char[] classname)
 public void OnClientDisconnect(int client)
 {
 	isPulled[client] = false;
+	if (IsAnneFixesAvailable()) {
+		AnneFixes_SetClientPulled(client, false);
+	}
 }
 
 void cvarChanged(ConVar cvar, const char[] oldValue, const char[] newValue)
@@ -97,10 +152,17 @@ void CvarsInType()
 	bRockFix = hRockFix.BoolValue;
 	bPullThrough = hPullThrough.BoolValue;
 	bRockThroughIncap = hRockThroughIncap.BoolValue;
+	if (IsAnneFixesAvailable()) {
+		AnneFixes_SetCollisionAdjustConfig(bRockFix, bPullThrough, bRockThroughIncap);
+	}
 }
 
 public Action CH_PassFilter(int ent1, int ent2, bool &result)
 {
+	if (g_bAnnePassFilterActive) {
+		return Plugin_Continue;
+	}
+
 	int iType1 = (ent1 > MaxClients && ent1 <= MAX_EDICTS) ? iEntityType[ent1] : ENTITY_OTHER;
 	int iType2 = (ent2 > MaxClients && ent2 <= MAX_EDICTS) ? iEntityType[ent2] : ENTITY_OTHER;
 
@@ -147,16 +209,27 @@ void Event_Reset(Event hEvent, const char[] name, bool dontBroadcast)
 	for (int i = 0; i <= MAXPLAYERS; i++) {
 		isPulled[i] = false;
 	}
+	if (IsAnneFixesAvailable()) {
+		AnneFixes_ResetPulled();
+	}
 }
 
 void Event_SurvivorPulled(Event hEvent, const char[] name, bool dontBroadcast)
 {
-	isPulled[GetClientOfUserId(hEvent.GetInt("victim"))] = true;
+	int victim = GetClientOfUserId(hEvent.GetInt("victim"));
+	isPulled[victim] = true;
+	if (victim > 0 && IsAnneFixesAvailable()) {
+		AnneFixes_SetClientPulled(victim, true);
+	}
 }
 
 void Event_PullEnd(Event hEvent, const char[] name, bool dontBroadcast)
 {
-	isPulled[GetClientOfUserId(hEvent.GetInt("victim"))] = false;
+	int victim = GetClientOfUserId(hEvent.GetInt("victim"));
+	isPulled[victim] = false;
+	if (victim > 0 && IsAnneFixesAvailable()) {
+		AnneFixes_SetClientPulled(victim, false);
+	}
 }
 
 // ----------------------------

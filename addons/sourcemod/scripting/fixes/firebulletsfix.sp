@@ -1,12 +1,19 @@
 #include <sourcemod>
 #include <dhooks>
+
+#undef REQUIRE_EXTENSIONS
+#include <anne_fixes>
+#define REQUIRE_EXTENSIONS
+
 #pragma semicolon 1
 #pragma newdecls required
 
 DynamicHook g_hWeapon_ShootPosition;
 Handle g_hWeapon_ShootPosition_SDKCall;
 float g_vecOldWeaponShootPos[MAXPLAYERS + 1][3];
+int g_iShootPosHookId[MAXPLAYERS + 1] = {INVALID_HOOK_ID, ...};
 bool g_bCallingWeapon_ShootPosition;
+bool g_bAnneFireBulletsActive;
 EngineVersion g_EngineVersion;
 
 public Plugin myinfo =
@@ -52,23 +59,97 @@ public void OnPluginStart()
 
     delete gameData;
 
+    SyncAnneFixes();
+}
+
+public void OnAllPluginsLoaded()
+{
+    SyncAnneFixes();
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+    if (strcmp(name, ANNE_FIXES_LIBRARY) == 0)
+        SyncAnneFixes();
+}
+
+public void OnLibraryRemoved(const char[] name)
+{
+    if (strcmp(name, ANNE_FIXES_LIBRARY) == 0)
+    {
+        g_bAnneFireBulletsActive = false;
+        SyncFireBulletsHooks();
+    }
+}
+
+public void AnneFixes_OnModuleStateChanged(AnneFixesModule module, bool enabled)
+{
+    if (module == AnneFixesModule_FireBullets)
+    {
+        g_bAnneFireBulletsActive = enabled;
+        SyncFireBulletsHooks();
+    }
+}
+
+void SyncAnneFixes()
+{
+    if (LibraryExists(ANNE_FIXES_LIBRARY)
+        && GetFeatureStatus(FeatureType_Native, "AnneFixes_SetModulePlugin") == FeatureStatus_Available)
+    {
+        g_bAnneFireBulletsActive = AnneFixes_SetModulePlugin(AnneFixesModule_FireBullets, true);
+    }
+    else
+    {
+        g_bAnneFireBulletsActive = false;
+    }
+    SyncFireBulletsHooks();
+}
+
+void SyncFireBulletsHooks()
+{
     for (int i = 1; i <= MaxClients; i++)
     {
-        if (IsClientInGame(i))
-            OnClientPutInServer(i);
+        if (g_bAnneFireBulletsActive)
+        {
+            if (g_iShootPosHookId[i] != INVALID_HOOK_ID)
+            {
+                DynamicHook.RemoveHook(g_iShootPosHookId[i]);
+                g_iShootPosHookId[i] = INVALID_HOOK_ID;
+            }
+        }
+        else if (IsClientInGame(i) && !IsFakeClient(i) && g_iShootPosHookId[i] == INVALID_HOOK_ID)
+        {
+            g_iShootPosHookId[i] = g_hWeapon_ShootPosition.HookEntity(Hook_Post, i, Weapon_ShootPosition_Post);
+        }
     }
 }
 
 public void OnClientPutInServer(int client)
 {
-    if (!IsFakeClient(client))
-        g_hWeapon_ShootPosition.HookEntity(Hook_Post, client, Weapon_ShootPosition_Post);
+    g_iShootPosHookId[client] = INVALID_HOOK_ID;
+    if (!g_bAnneFireBulletsActive && !IsFakeClient(client))
+        g_iShootPosHookId[client] = g_hWeapon_ShootPosition.HookEntity(Hook_Post, client, Weapon_ShootPosition_Post);
+}
+
+public void OnClientDisconnect(int client)
+{
+    if (g_iShootPosHookId[client] != INVALID_HOOK_ID)
+    {
+        DynamicHook.RemoveHook(g_iShootPosHookId[client]);
+        g_iShootPosHookId[client] = INVALID_HOOK_ID;
+    }
 }
 
 public Action OnPlayerRunCmd(int client)
 {
+    if (g_bAnneFireBulletsActive)
+        return Plugin_Continue;
+
     if (IsPlayerAlive(client) && !IsFakeClient(client))
     {
+        if ((g_EngineVersion == Engine_Left4Dead || g_EngineVersion == Engine_Left4Dead2) && GetClientTeam(client) != 2)
+            return Plugin_Continue;
+
         g_bCallingWeapon_ShootPosition = true;
         SDKCall(g_hWeapon_ShootPosition_SDKCall, client, g_vecOldWeaponShootPos[client]);
         g_bCallingWeapon_ShootPosition = false;

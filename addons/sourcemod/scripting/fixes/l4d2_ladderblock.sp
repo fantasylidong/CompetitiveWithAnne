@@ -33,6 +33,10 @@
 #include <sdktools>
 #include <sdkhooks>
 
+#undef REQUIRE_EXTENSIONS
+#include <anne_fixes>
+#define REQUIRE_EXTENSIONS
+
 #define PLUGIN_VERSION		"1.2"
 
 int
@@ -45,6 +49,8 @@ ConVar
 
 bool
 	g_bLoadLate = false,
+	g_bAnneLadderBlockActive = false,
+	g_bTouchHooked[MAXPLAYERS + 1] = {false, ...},
 	g_iInCharge[MAXPLAYERS + 1] = {false, ...};
 
 public Plugin myinfo =
@@ -82,17 +88,86 @@ public void OnPluginStart()
 	HookConVarChange(g_hImmune, OnCvarChange_Immune);
 	ST_GetCvars();
 
-	if (g_iCvarFlags && g_bLoadLate) {
-		ST_ToogleHook(true);
+	SyncAnneFixes();
+	if (g_bLoadLate) {
+		ST_UpdateHooks();
 	}
+}
+
+public void OnAllPluginsLoaded()
+{
+	SyncAnneFixes();
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0) {
+		SyncAnneFixes();
+	}
+}
+
+public void OnLibraryRemoved(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0) {
+		g_bAnneLadderBlockActive = false;
+		ST_UpdateHooks();
+	}
+}
+
+public void AnneFixes_OnModuleStateChanged(AnneFixesModule module, bool enabled)
+{
+	if (module == AnneFixesModule_LadderBlock) {
+		g_bAnneLadderBlockActive = enabled;
+		ST_UpdateHooks();
+	}
+}
+
+bool IsAnneFixesAvailable()
+{
+	return LibraryExists(ANNE_FIXES_LIBRARY)
+		&& GetFeatureStatus(FeatureType_Native, "AnneFixes_SetModulePlugin") == FeatureStatus_Available;
+}
+
+void SyncAnneFixes()
+{
+	if (IsAnneFixesAvailable()) {
+		AnneFixes_SetLadderBlockConfig(g_iCvarFlags, g_iCvarImmune);
+		for (int i = 1; i <= MaxClients; i++) {
+			AnneFixes_SetClientCharging(i, g_iInCharge[i]);
+		}
+		g_bAnneLadderBlockActive = AnneFixes_SetModulePlugin(AnneFixesModule_LadderBlock, true);
+	} else {
+		g_bAnneLadderBlockActive = false;
+	}
+	ST_UpdateHooks();
+}
+
+void ST_UpdateHooks()
+{
+	ST_ToogleHook(!g_bAnneLadderBlockActive && g_iCvarFlags != 0);
 }
 
 public void OnClientPutInServer(int iClient)
 {
 	g_iInCharge[iClient] = false;
+	g_bTouchHooked[iClient] = false;
 
-	if (g_iCvarFlags) {
+	if (IsAnneFixesAvailable()) {
+		AnneFixes_SetClientCharging(iClient, false);
+	}
+
+	if (!g_bAnneLadderBlockActive && g_iCvarFlags) {
 		SDKHook(iClient, SDKHook_Touch, SDKHook_cb_Touch);
+		g_bTouchHooked[iClient] = true;
+	}
+}
+
+public void OnClientDisconnect(int iClient)
+{
+	g_iInCharge[iClient] = false;
+	g_bTouchHooked[iClient] = false;
+	if (IsAnneFixesAvailable()) {
+		AnneFixes_SetClientCharging(iClient, false);
 	}
 }
 
@@ -100,12 +175,18 @@ void Charging(Event hEvent, const char[] sEventName, bool bDontBroadcast)
 {
 	int iCharger = GetClientOfUserId(hEvent.GetInt("userid"));
 	g_iInCharge[iCharger] = true;
+	if (iCharger > 0 && IsAnneFixesAvailable()) {
+		AnneFixes_SetClientCharging(iCharger, true);
+	}
 }
 
 void NotCharging(Event hEvent, const char[] sEventName, bool bDontBroadcast)
 {
 	int iCharger = GetClientOfUserId(hEvent.GetInt("userid"));
 	g_iInCharge[iCharger] = false;
+	if (iCharger > 0 && IsAnneFixesAvailable()) {
+		AnneFixes_SetClientCharging(iCharger, false);
+	}
 }
 
 Action SDKHook_cb_Touch(int iEntity, int iOther)
@@ -156,10 +237,12 @@ void ST_ToogleHook(bool bHook)
 {
 	for (int i = 1; i <= MaxClients; i++){
 		if (IsClientInGame(i)) {
-			if (bHook) {
+			if (bHook && !g_bTouchHooked[i]) {
 				SDKHook(i, SDKHook_Touch, SDKHook_cb_Touch);
-			} else {
+				g_bTouchHooked[i] = true;
+			} else if (!bHook && g_bTouchHooked[i]) {
 				SDKUnhook(i, SDKHook_Touch, SDKHook_cb_Touch);
+				g_bTouchHooked[i] = false;
 			}
 		}
 	}
@@ -173,17 +256,20 @@ void OnCvarChange_Flags(ConVar hConvar, const char[] sOldValue, const char[] sNe
 
 	g_iCvarFlags = g_hFlags.IntValue;
 
-	if (!StringToInt(sOldValue)) {
-		ST_ToogleHook(true);
-	} else if (!g_iCvarFlags) {
-		ST_ToogleHook(false);
+	if (IsAnneFixesAvailable()) {
+		AnneFixes_SetLadderBlockConfig(g_iCvarFlags, g_iCvarImmune);
 	}
+
+	ST_UpdateHooks();
 }
 
 void OnCvarChange_Immune(ConVar hConvar, const char[] sOldValue, const char[] sNewValue)
 {
 	if (strcmp(sOldValue, sNewValue) != 0) {
 		g_iCvarImmune = g_hImmune.IntValue;
+		if (IsAnneFixesAvailable()) {
+			AnneFixes_SetLadderBlockConfig(g_iCvarFlags, g_iCvarImmune);
+		}
 	}
 }
 
@@ -191,4 +277,7 @@ void ST_GetCvars()
 {
 	g_iCvarFlags = g_hFlags.IntValue;
 	g_iCvarImmune = g_hImmune.IntValue;
+	if (IsAnneFixesAvailable()) {
+		AnneFixes_SetLadderBlockConfig(g_iCvarFlags, g_iCvarImmune);
+	}
 }

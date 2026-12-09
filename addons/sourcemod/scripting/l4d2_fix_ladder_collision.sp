@@ -6,11 +6,16 @@
 #include <sdkhooks>
 #include <collisionhook>
 
+#undef REQUIRE_EXTENSIONS
+#include <anne_fixes>
+#define REQUIRE_EXTENSIONS
+
 #define TEAM_SURVIVOR 2
 #define TEAM_INFECTED 3
 #define MAX_EDICTS 2048
 
 bool g_bInfectedLadder[MAX_EDICTS + 1];
+bool g_bAnnePassFilterActive;
 
 int g_iTeamNumOffset;
 
@@ -30,6 +35,44 @@ public void OnPluginStart()
 	int entity = -1;
 	while ((entity = FindEntityByClassname(entity, "func_simpleladder")) != -1) {
 		Hook_LadderSpawnPost(entity);
+	}
+
+	SyncAnneFixes();
+}
+
+public void OnAllPluginsLoaded()
+{
+	SyncAnneFixes();
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0) {
+		SyncAnneFixes();
+	}
+}
+
+public void OnLibraryRemoved(const char[] name)
+{
+	if (strcmp(name, ANNE_FIXES_LIBRARY) == 0) {
+		g_bAnnePassFilterActive = false;
+	}
+}
+
+public void AnneFixes_OnModuleStateChanged(AnneFixesModule module, bool enabled)
+{
+	if (module == AnneFixesModule_PassFilter) {
+		g_bAnnePassFilterActive = enabled;
+	}
+}
+
+void SyncAnneFixes()
+{
+	if (LibraryExists(ANNE_FIXES_LIBRARY)
+		&& GetFeatureStatus(FeatureType_Native, "AnneFixes_SetPassFilterRule") == FeatureStatus_Available) {
+		g_bAnnePassFilterActive = AnneFixes_SetPassFilterRule(AnneFixesPassFilter_LadderCollision, true);
+	} else {
+		g_bAnnePassFilterActive = false;
 	}
 }
 
@@ -69,6 +112,10 @@ Action Hook_SetTransmit(int entity, int client)
 // We don't let survivors collide with infected ladders, this bit handles the server side collision (actual collision)
 public Action CH_PassFilter(int ent1, int ent2, bool &result)
 {
+	if (g_bAnnePassFilterActive) {
+		return Plugin_Continue;
+	}
+
 	int client, ladder;
 
 	if (ent1 > 0 && ent1 <= MaxClients) {

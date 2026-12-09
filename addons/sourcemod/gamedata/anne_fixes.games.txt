@@ -1,0 +1,90 @@
+"Games"
+{
+    "left4dead2"
+    {
+        "Signatures"
+        {
+            "PassServerEntityFilter"
+            {
+                "library"   "server"
+                "linux"     "@_Z22PassServerEntityFilterPK13IHandleEntityS1_"
+                "windows"   "\x55\x8b\xec\x57\x8b\x7d\x0c\x85\xff\x75\x2a\xb0\x01\x5f\x5d\xc3\x56\x8b\x75"
+            }
+            "CTongue::UpdateTongueTarget"
+            {
+                "library"   "server"
+                "linux"     "@_ZN7CTongue18UpdateTongueTargetEv"
+                "windows"   "\x55\x8B\x2A\x83\x2A\x2A\x53\x8B\x2A\x8B\x2A\x2A\x2A\x2A\x2A\x89\x2A\x2A\x83\x2A\x2A\x0F\x84\x2A\x2A\x2A\x2A\x8B\x2A\x2A\x2A\x2A\x2A\x8B"
+            }
+            "CGameMovement::SetGroundEntity"
+            {
+                "library"   "server"
+                "linux"     "@_ZN13CGameMovement15SetGroundEntityEP10CGameTrace"
+                "windows"   "\x55\x8B\xEC\x8B\x45\x08\x83\xEC\x0C\x53\x56\x57\x8B\xF9"
+            }
+            "CTerrorPlayer::PlayerRunCommand"
+            {
+                "library"   "server"
+                "linux"     "@_ZN13CTerrorPlayer16PlayerRunCommandEP8CUserCmdP11IMoveHelper"
+            }
+            "CTerrorPlayer::Weapon_ShootPosition"
+            {
+                "library"   "server"
+                "linux"     "@_ZN13CTerrorPlayer20Weapon_ShootPositionEv"
+            }
+            "CTerrorPlayer::Touch"
+            {
+                "library"   "server"
+                "linux"     "@_ZN13CTerrorPlayer5TouchEP11CBaseEntity"
+            }
+            "CTerrorPlayer::TestHitboxes"
+            {
+                "library"   "server"
+                "linux"     "@_ZN13CTerrorPlayer12TestHitboxesERK5Ray_tjR10CGameTrace"
+            }
+            "CVomit::PhysicsSolidMaskForEntity"
+            {
+                "library"   "server"
+                "linux"     "@_ZNK6CVomit25PhysicsSolidMaskForEntityEv"
+            }
+            "CVomitParticle::PhysicsSolidMaskForEntity"
+            {
+                "library"   "server"
+                "linux"     "@_ZNK14CVomitParticle25PhysicsSolidMaskForEntityEv"
+            }
+        }
+        "Offsets"
+        {
+            "CBaseEntity::Teleport"
+            {
+                "linux"     "119"
+                "windows"   "118"
+            }
+            "CTerrorPlayer::PlayerRunCommand"
+            {
+                "linux"     "455"
+                "windows"   "454"
+            }
+            "CTerrorPlayer::Weapon_ShootPosition"
+            {
+                "linux"     "286"
+                "windows"   "285"
+            }
+            "CTerrorPlayer::Touch"
+            {
+                "linux"     "109"
+                "windows"   "108"
+            }
+            "CTerrorPlayer::TestHitboxes"
+            {
+                "linux"     "17"
+                "windows"   "16"
+            }
+            "CBaseEntity::PhysicsSolidMaskForEntity"
+            {
+                "linux"     "178"
+                "windows"   "177"
+            }
+        }
+    }
+}
