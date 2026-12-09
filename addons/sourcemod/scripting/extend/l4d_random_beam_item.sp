@@ -217,6 +217,7 @@ ConVar g_hCvar_EdictLimit;
 bool g_bL4D2;
 bool g_bEventsHooked;
 bool g_bRoundEnding;
+bool g_bHasExtraClassnames;
 int g_iRoundGeneration;
 Handle g_hBudgetRetry;
 bool g_bCvar_Enabled;
@@ -361,6 +362,8 @@ public void OnPluginStart()
     HookEvent("mission_lost", Event_RoundEnd);
     HookEvent("map_transition", Event_RoundEnd);
     HookEvent("round_start", Event_RoundStart);
+    if (g_bL4D2)
+        HookEvent("player_team", Event_PlayerTeam);
 
     // Hook plugin ConVars change
     g_hCvar_Enabled.AddChangeHook(Event_ConVarChanged);
@@ -516,6 +519,7 @@ public void OnMapEnd()
     g_iRoundGeneration++;
     delete g_hBudgetRetry;
     g_bRoundEnding = true;
+    UnhookAllClientWeapons();
     RemoveAll();
 }
 
@@ -561,6 +565,9 @@ void Event_ConVarChanged(ConVar convar, const char[] oldValue, const char[] newV
 
     HookEvents();
 
+    if (!g_bCvar_Enabled)
+        UnhookAllClientWeapons();
+
     RemoveAll();
 
     LateLoad();
@@ -598,6 +605,7 @@ void LoadConfigs()
     g_smClassnameConfig.Clear();
     g_smMeleeConfig.Clear();
     g_smModelConfig.Clear();
+    g_bHasExtraClassnames = false;
 
     LoadGroups(kv);
 
@@ -663,6 +671,8 @@ void LoadItemSection(KeyValues kv, const char[] name, StringMap map, const char[
         StringToLowerCase(section);
 
         map.SetArray(section, config, sizeof(config));
+        if (map == g_smClassnameConfig && !IsTrackedBeamClassname(section))
+            g_bHasExtraClassnames = true;
     } while (kv.GotoNextKey());
 }
 
@@ -819,9 +829,12 @@ void LateLoad()
         for (int client = 1; client <= MaxClients; client++)
         {
             if (!IsClientInGame(client))
+            {
+                gc_bWeaponEquipPostHooked[client] = false;
                 continue;
+            }
 
-            OnClientPutInServer(client);
+            SetClientWeaponEquipHook(client, GetClientTeam(client) == 2);
         }
     }
 
@@ -843,7 +856,7 @@ void LateLoad()
 
 public void OnClientDisconnect(int client)
 {
-    gc_bWeaponEquipPostHooked[client] = false;
+    SetClientWeaponEquipHook(client, false);
 
     if (IsFakeClient(client))
         return;
@@ -862,14 +875,84 @@ public void OnClientPutInServer(int client)
     if (!g_bL4D2)
         return;
 
-    if (gc_bWeaponEquipPostHooked[client])
+    SetClientWeaponEquipHook(client, g_bCvar_Enabled && GetClientTeam(client) == 2);
+}
+
+/****************************************************************************************************/
+
+void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
+{
+    if (!g_bL4D2)
         return;
 
-    int weapon = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
-    OnWeaponEquipPost(client, weapon);
+    int client = GetClientOfUserId(event.GetInt("userid"));
+    if (client < 1 || client > MaxClients)
+        return;
 
-    gc_bWeaponEquipPostHooked[client] = true;
-    SDKHook(client, SDKHook_WeaponEquipPost, OnWeaponEquipPost);
+    bool disconnect = event.GetBool("disconnect");
+    int team = event.GetInt("team");
+    SetClientWeaponEquipHook(client, !disconnect && g_bCvar_Enabled && team == 2);
+}
+
+/****************************************************************************************************/
+
+void SetClientWeaponEquipHook(int client, bool shouldHook)
+{
+    if (!g_bL4D2 || client < 1 || client > MaxClients)
+        return;
+
+    if (shouldHook)
+    {
+        if (gc_bWeaponEquipPostHooked[client] || !IsClientInGame(client))
+            return;
+
+        int weapon = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+        OnWeaponEquipPost(client, weapon);
+
+        gc_bWeaponEquipPostHooked[client] = true;
+        SDKHook(client, SDKHook_WeaponEquipPost, OnWeaponEquipPost);
+    }
+    else
+    {
+        if (!gc_bWeaponEquipPostHooked[client])
+            return;
+
+        gc_bWeaponEquipPostHooked[client] = false;
+        if (IsClientInGame(client))
+            SDKUnhook(client, SDKHook_WeaponEquipPost, OnWeaponEquipPost);
+    }
+}
+
+/****************************************************************************************************/
+
+void UnhookAllClientWeapons()
+{
+    for (int client = 1; client <= MaxClients; client++)
+        SetClientWeaponEquipHook(client, false);
+}
+
+/****************************************************************************************************/
+
+bool IsTrackedBeamClassname(const char[] classname)
+{
+    switch (classname[0])
+    {
+        case 'w':
+            return (strncmp(classname, "weapon_", 7) == 0);
+        case 'u':
+            return (strncmp(classname, "upgrade_", 8) == 0);
+        case 'p':
+            return (strncmp(classname, "prop_physics", 12) == 0
+                || StrEqual(classname, "prop_health_cabinet")
+                || StrEqual(classname, "prop_fuel_barrel")
+                || StrEqual(classname, "prop_car_alarm")
+                || strncmp(classname, "prop_minigun", 12) == 0
+                || StrEqual(classname, "prop_mounted_machine_gun"));
+        case 's':
+            return StrEqual(classname, "survivor_death_model");
+    }
+
+    return false;
 }
 
 /****************************************************************************************************/
@@ -908,6 +991,9 @@ void OnWeaponEquipPost(int client, int weapon)
 void Event_WeaponDrop(Event event, const char[] name, bool dontBroadcast)
 {
     int entity = event.GetInt("propid");
+    if (entity <= MaxClients || entity > MAXENTITIES || !IsValidEntity(entity))
+        return;
+
     char classname[36];
     GetEntityClassname(entity, classname, sizeof(classname));
     OnEntityCreated(entity, classname);
@@ -925,6 +1011,12 @@ public void OnEntityCreated(int entity, const char[] classname)
 
     if (StrEqual(classname, "beam_spotlight")) // prevent loops
         return;
+
+    if (!IsTrackedBeamClassname(classname))
+    {
+        if (g_smModelConfig.Size == 0 && (!g_bHasExtraClassnames || !g_smClassnameConfig.ContainsKey(classname)))
+            return;
+    }
 
     if (g_bCvar_UseGlowColor && HasEntProp(entity, Prop_Send, "m_glowColorOverride"))
         RequestFrame(OnNextFrameGlow, EntIndexToEntRef(entity));
@@ -1340,6 +1432,7 @@ public void OnPluginEnd()
             SaveClientPrefs(client);
     }
 
+    UnhookAllClientWeapons();
     RemoveAll();
 }
 

@@ -85,8 +85,8 @@ public void OnPluginStart()
 
     // 人数变化时刷新服务器名
     HookEvent("player_team", Event_PlayerTeam, EventHookMode_Post);
-    HookEvent("player_bot_replace", Event_PlayerTeam, EventHookMode_Post);
-    HookEvent("bot_player_replace", Event_PlayerTeam, EventHookMode_Post);
+    HookEvent("player_bot_replace", Event_PlayerReplace, EventHookMode_Post);
+    HookEvent("bot_player_replace", Event_PlayerReplace, EventHookMode_Post);
 }
 
 public void OnAllPluginsLoaded()
@@ -171,6 +171,23 @@ public void OnLibraryRemoved(const char[] name)
 
 public void Event_PlayerTeam(Event hEvent, const char[] sName, bool bDontBroadcast)
 {
+    if (hEvent.GetBool("isbot"))
+        return;
+
+    int client = GetClientOfUserId(hEvent.GetInt("userid"));
+    if (client > 0 && IsClientConnected(client) && IsFakeClient(client))
+        return;
+
+    // 人员变化：只更新服务器名
+    Update();
+}
+
+public void Event_PlayerReplace(Event hEvent, const char[] sName, bool bDontBroadcast)
+{
+    int client = GetClientOfUserId(hEvent.GetInt("player"));
+    if (client > 0 && IsClientConnected(client) && IsFakeClient(client))
+        return;
+
     // 人员变化：只更新服务器名
     Update();
 }

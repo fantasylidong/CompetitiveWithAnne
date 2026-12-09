@@ -73,6 +73,7 @@ bool
 	g_bWeaponHandling,
 	g_bRPG,
 	g_bGodMode[MAXPLAYERS + 1],
+	g_bGodModeHooked[MAXPLAYERS + 1],
 	g_bIgnoreAbility[MAXPLAYERS + 1];
 
 char
@@ -278,10 +279,18 @@ public void OnPluginStart() {
 }
 
 public void OnPluginEnd() {
+	for (int i = 1; i <= MaxClients; i++)
+		SetClientGodModeHook(i, false);
 	StatsConditionPatch(false);
 }
 
+public void OnMapEnd() {
+	for (int i = 1; i <= MaxClients; i++)
+		SetClientGodModeHook(i, false);
+}
+
 public void OnClientDisconnect(int client) {
+	SetClientGodModeHook(client, false);
 	g_fSpeedUp[client] = 1.0;
 	g_bGodMode[client] = false;
 	g_bIgnoreAbility[client] = false;
@@ -294,7 +303,28 @@ void Event_RoundStart(Event event, const char[] name, bool dontBroadcast) {
 }
 
 public void OnClientPutInServer(int client) {
-	SDKHook(client, SDKHook_OnTakeDamage, OnTakeDamage);
+	SetClientGodModeHook(client, g_bGodMode[client]);
+}
+
+void SetClientGodModeHook(int client, bool shouldHook) {
+	if (client < 1 || client > MaxClients)
+		return;
+
+	if (shouldHook) {
+		if (g_bGodModeHooked[client] || !IsClientInGame(client))
+			return;
+
+		g_bGodModeHooked[client] = true;
+		SDKHook(client, SDKHook_OnTakeDamage, OnTakeDamage);
+	}
+	else {
+		if (!g_bGodModeHooked[client])
+			return;
+
+		g_bGodModeHooked[client] = false;
+		if (IsClientInGame(client))
+			SDKUnhook(client, SDKHook_OnTakeDamage, OnTakeDamage);
+	}
 }
 
 Action OnTakeDamage(int victim) {
@@ -1619,6 +1649,7 @@ int GodMode_MenuHandler(Menu menu, MenuAction action, int client, int param2) {
 			int target = GetClientOfUserId(StringToInt(item));
 			if (target && IsClientInGame(target)) {
 				g_bGodMode[target] = !g_bGodMode[target];
+				SetClientGodModeHook(target, g_bGodMode[target]);
 				CPrintToChat(client, "%t", "RYGive_ImmuneDamage", g_bGodMode[target] ? "启用" : "禁用", target);
 			}
 			else

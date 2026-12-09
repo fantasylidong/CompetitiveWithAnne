@@ -893,7 +893,21 @@ void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)
 void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
-	if(!client) return;
+	if(!client || !IsClientConnected(client)) return;
+
+	if(event.GetBool("disconnect"))
+		return;
+
+	// 离开安全区且未冻结该客户端时无需再建定时器
+	if((!g_bSurvivorBotFreezeActive || g_bLeftSafeAreas) && !g_bSurvivorBotFrozen[client])
+		return;
+
+	int team = event.GetInt("team");
+	int oldTeam = event.GetInt("oldteam");
+
+	// 非生还队伍的假人（如特感 Bot）与生还者安全区冻结无关
+	if(IsFakeClient(client) && team != 2 && oldTeam != 2 && !g_bSurvivorBotFrozen[client])
+		return;
 
 	CreateTimer(0.1, Timer_UpdateClientSurvivorBotFreeze, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 }
@@ -922,7 +936,7 @@ public void OnClientPutInServer(int client)
 
 	g_bClientIsReady[client] = false;
 
-	if(g_bLockThisMap && Cvar_DoorLock_EnableRdy.BoolValue)
+	if(g_bLockThisMap && Cvar_DoorLock_EnableRdy.BoolValue && !IsFakeClient(client))
 		CreateTimer(5.0, Timer_DisplayPanelOnConnect, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 
 	if(g_bSurvivorBotFreezeActive && !g_bLeftSafeAreas)

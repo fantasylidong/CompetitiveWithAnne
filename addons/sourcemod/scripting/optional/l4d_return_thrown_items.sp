@@ -7,6 +7,10 @@
 #include <left4dhooks>
 
 #define PLUGIN_VERSION "1.0"
+#define TEAM_SURVIVOR 2
+
+bool g_bLateLoad;
+bool g_bWeaponDropHooked[MAXPLAYERS + 1];
 
 public Plugin myinfo = 
 {
@@ -15,6 +19,32 @@ public Plugin myinfo =
 	description = "Return pills/adrenalines thrown through shoving key if not successfully given.",
 	version = PLUGIN_VERSION,
 	url = "https://github.com/Target5150/MoYu_Server_Stupid_Plugins",
+}
+
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+	g_bLateLoad = late;
+	return APLRes_Success;
+}
+
+public void OnPluginStart()
+{
+	HookEvent("player_team", Event_PlayerTeam);
+
+	if (g_bLateLoad)
+	{
+		for (int i = 1; i <= MaxClients; ++i)
+		{
+			if (IsClientInGame(i))
+				SetClientWeaponDropHook(i, GetClientTeam(i) == TEAM_SURVIVOR);
+		}
+	}
+}
+
+public void OnPluginEnd()
+{
+	for (int i = 1; i <= MaxClients; ++i)
+		SetClientWeaponDropHook(i, false);
 }
 
 methodmap CountdownTimer {
@@ -36,18 +66,67 @@ public void OnMapStart()
 {
 	for (int i = 1; i <= MaxClients; ++i)
 	{
-		if (IsClientInGame(i)) OnClientPutInServer(i);
+		if (IsClientInGame(i))
+			SetClientWeaponDropHook(i, GetClientTeam(i) == TEAM_SURVIVOR);
+		else
+			g_bWeaponDropHooked[i] = false;
 	}
+}
+
+public void OnMapEnd()
+{
+	for (int i = 1; i <= MaxClients; ++i)
+		SetClientWeaponDropHook(i, false);
 }
 
 public void OnClientPutInServer(int client)
 {
-	SDKHook(client, SDKHook_WeaponDropPost, SDK_OnWeaponDrop_Post);
+	SetClientWeaponDropHook(client, GetClientTeam(client) == TEAM_SURVIVOR);
+}
+
+public void OnClientDisconnect(int client)
+{
+	SetClientWeaponDropHook(client, false);
+}
+
+void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client < 1 || client > MaxClients)
+		return;
+
+	bool disconnect = event.GetBool("disconnect");
+	int team = event.GetInt("team");
+	SetClientWeaponDropHook(client, !disconnect && team == TEAM_SURVIVOR);
+}
+
+void SetClientWeaponDropHook(int client, bool shouldHook)
+{
+	if (client < 1 || client > MaxClients)
+		return;
+
+	if (shouldHook)
+	{
+		if (g_bWeaponDropHooked[client] || !IsClientInGame(client))
+			return;
+
+		g_bWeaponDropHooked[client] = true;
+		SDKHook(client, SDKHook_WeaponDropPost, SDK_OnWeaponDrop_Post);
+	}
+	else
+	{
+		if (!g_bWeaponDropHooked[client])
+			return;
+
+		g_bWeaponDropHooked[client] = false;
+		if (IsClientInGame(client))
+			SDKUnhook(client, SDKHook_WeaponDropPost, SDK_OnWeaponDrop_Post);
+	}
 }
 
 void SDK_OnWeaponDrop_Post(int client, int weapon)
 {
-	if (GetClientTeam(client) == 3)
+	if (GetClientTeam(client) != TEAM_SURVIVOR)
 		return;
 	
 	if (weapon <= 0 || !IsWeaponGiveable(weapon))

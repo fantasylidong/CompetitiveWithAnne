@@ -156,6 +156,9 @@ public void OnConfigsExecuted()
 
 public void OnClientPutInServer(int client)
 {
+	if (IsFakeClient(client))
+		return;
+
 	g_Players[client].LastAdjusted = 0.0;
 	g_Players[client].Status       = RatesLimit;
 
@@ -175,18 +178,31 @@ public void OnClientPutInServer(int client)
 
 void OnTeamChange(Event event, const char[] name, bool dontBroadcast)
 {
+	if (event.GetBool("isbot") || event.GetBool("disconnect"))
+		return;
+
 	int client = GetClientOfUserId(event.GetInt("userid"));
-	CreateTimer(10.0, TimerAdjustRates, client, TIMER_FLAG_NO_MAPCHANGE);
+	if (!client || !IsClientConnected(client) || IsFakeClient(client))
+		return;
+
+	CreateTimer(10.0, TimerAdjustRates, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 }
 
-Action TimerAdjustRates(Handle timer, any client)
+Action TimerAdjustRates(Handle timer, int userid)
 {
+	int client = GetClientOfUserId(userid);
+	if (!client)
+		return Plugin_Stop;
+
 	AdjustRates(client);
-	return Plugin_Handled;
+	return Plugin_Stop;
 }
 
 public void OnClientSettingsChanged(int client)
 {
+	if (IsClientConnected(client) && IsFakeClient(client))
+		return;
+
 	AdjustRates(client);
 }
 

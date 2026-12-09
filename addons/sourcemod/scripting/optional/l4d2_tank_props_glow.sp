@@ -39,6 +39,7 @@ bool
 	g_bSpectators = false,
 	g_bTankAlive = false,
 	g_bRecreatePending = false,
+	g_bStaleCheckPending = false,
 	g_bGlowSent[MAXPLAYERS + 1];
 
 public Plugin myinfo =
@@ -73,7 +74,7 @@ public void OnPluginStart()
 	HookEvent("round_end", Event_RoundReset, EventHookMode_PostNoCopy);
 	HookEvent("tank_spawn", Event_TankSpawn, EventHookMode_PostNoCopy);
 	HookEvent("player_death", Event_PlayerDeath);
-	HookEvent("player_team", Event_PlayerTeam, EventHookMode_PostNoCopy);
+	HookEvent("player_team", Event_PlayerTeam, EventHookMode_Post);
 }
 
 void GetCvars()
@@ -131,6 +132,11 @@ public void OnMapEnd()
 {
 	g_hRemoveTimer = null;
 	g_bTankAlive = false;
+	g_bRecreatePending = false;
+	g_bStaleCheckPending = false;
+	for (int i = 1; i <= MaxClients; i++) {
+		g_bGlowSent[i] = false;
+	}
 }
 
 public void OnClientDisconnect(int iClient)
@@ -307,6 +313,10 @@ void ClearGlows(bool bRemoveProps)
 
 Action OnGlowTransmit(int iGlow, int iClient)
 {
+	if (IsFakeClient(iClient) && !IsClientSourceTV(iClient)) {
+		return Plugin_Handled;
+	}
+
 	if (CanSeeGlow(iClient)) {
 		g_bGlowSent[iClient] = true;
 		return Plugin_Continue;
@@ -335,12 +345,27 @@ bool CanSeeGlow(int iClient)
 
 void Event_PlayerTeam(Event hEvent, const char[] sEventName, bool bDontBroadcast)
 {
+	if (hEvent.GetBool("isbot")) {
+		return;
+	}
+
+	int iClient = GetClientOfUserId(hEvent.GetInt("userid"));
+	if (iClient < 1 || iClient > MaxClients || !IsClientConnected(iClient) || IsFakeClient(iClient)) {
+		return;
+	}
+
+	if (!g_bGlowSent[iClient] || g_bStaleCheckPending) {
+		return;
+	}
+
 	// player_team fires before the team actually changes, delay a frame
+	g_bStaleCheckPending = true;
 	RequestFrame(Frame_CheckStaleGlowClients);
 }
 
 void Frame_CheckStaleGlowClients(any data)
 {
+	g_bStaleCheckPending = false;
 	CheckStaleGlowClients();
 }
 
