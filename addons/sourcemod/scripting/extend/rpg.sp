@@ -946,6 +946,16 @@ public void OnLibraryAdded(const char[] name)
 	else if (StrEqual(name, "damage_show")) { g_bDamageShowHudAvailable = true; }
 	else if (StrEqual(name, "l4d2_hitsound")) { g_bHitSoundAvailable = true; }
 	else if (StrEqual(name, "l4d_random_beam_item")) { g_bBeamItemAvailable = true; }
+	else if (StrEqual(name, "l4d2_sb_fix") && GaoJiRenJi == null)
+	{
+		GaoJiRenJi = FindConVar("sb_fix_enabled");
+		if (GaoJiRenJi != null)
+		{
+			GaoJiRenJi.AddChangeHook(ConVarChanged_Cvars);
+			if (IsStart && GaoJiRenJi.BoolValue)
+				ConVarChanged_Cvars(GaoJiRenJi, "", "");
+		}
+	}
 }
 
 public void OnLibraryRemoved(const char[] name)
@@ -1103,8 +1113,7 @@ public void  OnPluginStart()
 	// --- Admin Anti-Kick: 监听命令 ---
 	AddCommandListener(OnCallVote, "callvote");   // 阻止对管理员的投票踢
 	AddCommandListener(OnSmKick,  "sm_kick");     // 限制同级/低级管理员踢更高级（或同级）
-	if(FindConVar("sb_fix_enabled"))
-		GaoJiRenJi=FindConVar("sb_fix_enabled");
+	GaoJiRenJi = FindConVar("sb_fix_enabled");
 	if (LibraryExists("infected_control"))
 	{
 		g_bInfectedControlAvailable = true;
@@ -1203,13 +1212,19 @@ void ConVarChanged_Cvars(ConVar convar, const char[] oldValue, const char[] newV
 
 public void Event_PlayerDisconnectOrAFK( Event hEvent, const char[] sName, bool bDontBroadcast )
 {
+	if (hEvent.GetBool("isbot"))
+		return;
+
 	int client = GetClientOfUserId( hEvent.GetInt( "userid" ));
+	if (client <= 0 || !IsClientConnected(client) || IsFakeClient(client))
+		return;
+
 	int team = hEvent.GetInt( "team" );
 	bool disconnect = hEvent.GetBool( "disconnect" );
 	if(IsValidClient(client) && (team == 3 || disconnect)){
 		DisableGlow(client);
 	}
-	if (client > 0 && disconnect)
+	if (disconnect)
 		ResetRpgClient(client);
 
 }
@@ -1222,7 +1237,7 @@ public void Event_PlayerAFK( Event hEvent, const char[] sName, bool bDontBroadca
 public void Event_Player_Spawn(Event hEvent, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId( hEvent.GetInt( "userid" ));
-	if( client && IsClientInGame( client ) && !player[client].Check){
+	if( client && IsClientInGame( client ) && !IsFakeClient( client ) && !player[client].Check){
 		player[client].Check = true;
 		CreateTimer( 0.3, PlayerSpawnTimer, GetClientUserId( client ), TIMER_FLAG_NO_MAPCHANGE );
 	}

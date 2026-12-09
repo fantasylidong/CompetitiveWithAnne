@@ -130,11 +130,11 @@
 		{
 			"message" "限制旁观tick"
 		}
-		"sm_cvar sb_fix_enabled 1"
+		"exec vote/sb_fix_on.cfg"
 		{
 			"message" "开启高级人机"
 		}
-		"sm_cvar sb_fix_enabled 0"
+		"exec vote/sb_fix_off.cfg"
 		{
 			"message" "关闭高级人机"
 		}
