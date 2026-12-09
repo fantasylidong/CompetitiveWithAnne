@@ -22,7 +22,8 @@
  *
  * 四个音效字段：正数=兼容来源套装ID，负数=公共音效ID，0=关闭；爆头击杀0=跟随普通爆头音。
  * 致死那发默认只由死亡事件播一声；套装 lethal_hit=1 或玩家选「强制补播」时 hurt 会补播命中/爆头音。
- * 播放一律 SNDCHAN_AUTO；能发就发，被引擎掐断也无所谓。
+ * 播放一律使用 SNDCHAN_STATIC + SNDLEVEL_NORMAL（绕过客户端动态池抢杀），优先经 anne_fixes 可靠通道单播，
+ * 并结合同帧/短窗口并发限流防止霰弹/近战刷爆客户端 64 静态声道池。
  *
  * 重要编号约定：
  *   - 套装ID：1..N，0 表示禁用
@@ -47,13 +48,19 @@
 #include <sdktools>
 #include <sdkhooks>
 #include <adminmenu>
+#undef REQUIRE_EXTENSIONS
+#include <anne_fixes>
+#define REQUIRE_EXTENSIONS
 
-#define PLUGIN_VERSION "2.9.0"
+#define PLUGIN_VERSION "2.10.0"
 #define CVAR_FLAGS     FCVAR_NONE
 #define IsValidClient(%1) (1 <= %1 && %1 <= MaxClients && IsClientInGame(%1))
 #define OVERLAY_CLEAN_INTERVAL 0.1
 #define SOUND_CATALOG_MAX_ID 127
 #define PREF_VALUE_MISSING 1000
+#define HITSOUND_MAX_PENDING 2
+#define HITSOUND_MAX_WINDOW_SLOTS 2
+#define HITSOUND_DEFAULT_THROTTLE_WINDOW 0.025
 
 // --------------------- Library expose ---------------------
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
@@ -76,6 +83,8 @@ ConVar cv_overlay_default_enable;
 ConVar cv_db_enable;
 ConVar cv_db_conf;
 ConVar cv_db_table;       // 可配置表名（默认 RPG）
+ConVar cv_throttle_window; // 短窗口并发限流时长(秒)，保护客户端 64 静态声道池
+ConVar cv_reliable_enable; // 优先使用 anne_fixes 可靠通道单播命中音效
 
 enum SoundFeedbackPriority
 {
@@ -134,10 +143,19 @@ int    g_OverlaySetId[MAXPLAYERS + 1] = { 0, ... };
 int    g_OverlayType[MAXPLAYERS + 1] = { -1, ... };
 int    g_ActiveOverlayCount = 0;
 float  g_OverlayShowTime = 0.3;
+float  g_ThrottleWindow = HITSOUND_DEFAULT_THROTTLE_WINDOW;
+bool   g_ReliableSoundEnabled = true;
+bool   g_HasAnneFixesReliable = false;
 bool   g_IsVictimDeadPlayer[MAXPLAYERS + 1] = { false, ... };
 bool   g_SoundFramePending[MAXPLAYERS + 1] = { false, ... };
-SoundFeedbackPriority g_PendingSoundPriority[MAXPLAYERS + 1] = { SOUND_FEEDBACK_NONE, ... };
-char   g_PendingSoundSample[MAXPLAYERS + 1][PLATFORM_MAX_PATH];
+int    g_PendingSoundCount[MAXPLAYERS + 1] = { 0, ... };
+bool   g_PendingAllowStack[MAXPLAYERS + 1] = { false, ... };
+SoundFeedbackPriority g_PendingSoundPriority[MAXPLAYERS + 1][HITSOUND_MAX_PENDING];
+char   g_PendingSoundSample[MAXPLAYERS + 1][HITSOUND_MAX_PENDING][PLATFORM_MAX_PATH];
+float  g_SoundWindowStart[MAXPLAYERS + 1] = { 0.0, ... };
+int    g_SoundWindowEmitCount[MAXPLAYERS + 1] = { 0, ... };
+SoundFeedbackPriority g_SoundWindowMaxPriority[MAXPLAYERS + 1];
+char   g_SoundWindowSamples[MAXPLAYERS + 1][HITSOUND_MAX_WINDOW_SLOTS][PLATFORM_MAX_PATH];
 
 // Fallback KV
 Handle g_SoundStore = INVALID_HANDLE;
@@ -567,28 +585,164 @@ static bool GetKillSoundSample(int attacker, bool headshot, char[] out, int maxl
     return GetSoundPathByChoice(choice, headshot ? SOUND_CHOICE_HEADSHOT : SOUND_CHOICE_KILL, out, maxlen);
 }
 
+static void RefreshAnneFixesSoundSupport()
+{
+    g_HasAnneFixesReliable = LibraryExists(ANNE_FIXES_LIBRARY)
+        && GetFeatureStatus(FeatureType_Native, "AnneFixes_EmitSoundToClientReliable") == FeatureStatus_Available;
+}
+
+static void EmitHitsoundToClient(int client, const char[] sample)
+{
+    if (!IsValidClient(client) || IsFakeClient(client) || sample[0] == '\0')
+        return;
+
+    if (g_ReliableSoundEnabled && g_HasAnneFixesReliable)
+    {
+        if (AnneFixes_EmitSoundToClientReliable(
+            client,
+            sample,
+            SOUND_FROM_PLAYER,
+            SNDCHAN_STATIC,
+            SNDLEVEL_NORMAL))
+        {
+            return;
+        }
+    }
+
+    EmitSoundToClient(client, sample, SOUND_FROM_PLAYER, SNDCHAN_STATIC, SNDLEVEL_NORMAL);
+}
+
 static void ResetPendingSoundFeedback(int client)
 {
     g_SoundFramePending[client] = false;
-    g_PendingSoundPriority[client] = SOUND_FEEDBACK_NONE;
-    g_PendingSoundSample[client][0] = '\0';
+    g_PendingSoundCount[client] = 0;
+    g_PendingAllowStack[client] = false;
+    for (int i = 0; i < HITSOUND_MAX_PENDING; i++)
+    {
+        g_PendingSoundPriority[client][i] = SOUND_FEEDBACK_NONE;
+        g_PendingSoundSample[client][i][0] = '\0';
+    }
+}
+
+static void ResetSoundWindowState(int client)
+{
+    g_SoundWindowStart[client] = 0.0;
+    g_SoundWindowEmitCount[client] = 0;
+    g_SoundWindowMaxPriority[client] = SOUND_FEEDBACK_NONE;
+    for (int i = 0; i < HITSOUND_MAX_WINDOW_SLOTS; i++)
+        g_SoundWindowSamples[client][i][0] = '\0';
+}
+
+static void ResetClientSoundFeedbackState(int client)
+{
+    ResetPendingSoundFeedback(client);
+    ResetSoundWindowState(client);
+}
+
+static bool IsSampleEmittedInWindow(int client, const char[] sample)
+{
+    int count = g_SoundWindowEmitCount[client];
+    if (count > HITSOUND_MAX_WINDOW_SLOTS)
+        count = HITSOUND_MAX_WINDOW_SLOTS;
+
+    for (int i = 0; i < count; i++)
+    {
+        if (g_SoundWindowSamples[client][i][0] != '\0' && StrEqual(g_SoundWindowSamples[client][i], sample, false))
+            return true;
+    }
+    return false;
 }
 
 static void QueueSoundFeedback(int client, int choice, const char[] sample, SoundFeedbackPriority priority)
 {
-    if (!GetConVarBool(cv_enable) || !GetConVarBool(cv_sound_enable) || !IsValidClient(client) || sample[0] == '\0') return;
-
-    // 叠加播放：逐事件立即播放，可同帧叠加（复刻老 killsound 行为）
-    if (ShouldStackFeedback(client, choice))
+    if (!GetConVarBool(cv_enable) || !GetConVarBool(cv_sound_enable)
+        || !IsValidClient(client) || IsFakeClient(client) || sample[0] == '\0')
     {
-        EmitSoundToClient(client, sample, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL);
         return;
     }
 
-    if (priority > g_PendingSoundPriority[client])
+    bool allowStack = ShouldStackFeedback(client, choice);
+    if (allowStack)
+        g_PendingAllowStack[client] = true;
+
+    int count = g_PendingSoundCount[client];
+    int existingIdx = -1;
+    for (int i = 0; i < count; i++)
     {
-        g_PendingSoundPriority[client] = priority;
-        strcopy(g_PendingSoundSample[client], PLATFORM_MAX_PATH, sample);
+        if (StrEqual(g_PendingSoundSample[client][i], sample, false))
+        {
+            existingIdx = i;
+            break;
+        }
+    }
+
+    if (existingIdx >= 0)
+    {
+        if (priority > g_PendingSoundPriority[client][existingIdx])
+        {
+            g_PendingSoundPriority[client][existingIdx] = priority;
+            if (existingIdx == 1 && g_PendingSoundPriority[client][1] > g_PendingSoundPriority[client][0])
+            {
+                SoundFeedbackPriority tmpPrio = g_PendingSoundPriority[client][0];
+                char tmpSample[PLATFORM_MAX_PATH];
+                strcopy(tmpSample, sizeof(tmpSample), g_PendingSoundSample[client][0]);
+
+                g_PendingSoundPriority[client][0] = g_PendingSoundPriority[client][1];
+                strcopy(g_PendingSoundSample[client][0], PLATFORM_MAX_PATH, g_PendingSoundSample[client][1]);
+
+                g_PendingSoundPriority[client][1] = tmpPrio;
+                strcopy(g_PendingSoundSample[client][1], PLATFORM_MAX_PATH, tmpSample);
+            }
+        }
+    }
+    else
+    {
+        int maxSlots = g_PendingAllowStack[client] ? HITSOUND_MAX_PENDING : 1;
+        if (count == 0)
+        {
+            g_PendingSoundPriority[client][0] = priority;
+            strcopy(g_PendingSoundSample[client][0], PLATFORM_MAX_PATH, sample);
+            g_PendingSoundCount[client] = 1;
+        }
+        else if (maxSlots == 1)
+        {
+            if (priority > g_PendingSoundPriority[client][0])
+            {
+                g_PendingSoundPriority[client][0] = priority;
+                strcopy(g_PendingSoundSample[client][0], PLATFORM_MAX_PATH, sample);
+            }
+        }
+        else if (count == 1)
+        {
+            if (priority > g_PendingSoundPriority[client][0])
+            {
+                g_PendingSoundPriority[client][1] = g_PendingSoundPriority[client][0];
+                strcopy(g_PendingSoundSample[client][1], PLATFORM_MAX_PATH, g_PendingSoundSample[client][0]);
+                g_PendingSoundPriority[client][0] = priority;
+                strcopy(g_PendingSoundSample[client][0], PLATFORM_MAX_PATH, sample);
+            }
+            else
+            {
+                g_PendingSoundPriority[client][1] = priority;
+                strcopy(g_PendingSoundSample[client][1], PLATFORM_MAX_PATH, sample);
+            }
+            g_PendingSoundCount[client] = 2;
+        }
+        else
+        {
+            if (priority > g_PendingSoundPriority[client][0])
+            {
+                g_PendingSoundPriority[client][1] = g_PendingSoundPriority[client][0];
+                strcopy(g_PendingSoundSample[client][1], PLATFORM_MAX_PATH, g_PendingSoundSample[client][0]);
+                g_PendingSoundPriority[client][0] = priority;
+                strcopy(g_PendingSoundSample[client][0], PLATFORM_MAX_PATH, sample);
+            }
+            else if (priority > g_PendingSoundPriority[client][1])
+            {
+                g_PendingSoundPriority[client][1] = priority;
+                strcopy(g_PendingSoundSample[client][1], PLATFORM_MAX_PATH, sample);
+            }
+        }
     }
 
     if (!g_SoundFramePending[client])
@@ -601,15 +755,67 @@ static void QueueSoundFeedback(int client, int choice, const char[] sample, Soun
 public void Frame_PlayPendingSoundFeedback(any userid)
 {
     int client = GetClientOfUserId(userid);
-    if (!IsValidClient(client) || !g_SoundFramePending[client]) return;
+    if (!IsValidClient(client) || IsFakeClient(client) || !g_SoundFramePending[client]) return;
 
-    char sample[PLATFORM_MAX_PATH];
-    strcopy(sample, sizeof(sample), g_PendingSoundSample[client]);
+    int count = g_PendingSoundCount[client];
+    bool allowStack = g_PendingAllowStack[client];
+    SoundFeedbackPriority priorities[HITSOUND_MAX_PENDING];
+    char samples[HITSOUND_MAX_PENDING][PLATFORM_MAX_PATH];
+
+    if (count > HITSOUND_MAX_PENDING)
+        count = HITSOUND_MAX_PENDING;
+
+    for (int i = 0; i < count; i++)
+    {
+        priorities[i] = g_PendingSoundPriority[client][i];
+        strcopy(samples[i], PLATFORM_MAX_PATH, g_PendingSoundSample[client][i]);
+    }
+
     ResetPendingSoundFeedback(client);
 
-    if (!GetConVarBool(cv_enable) || !GetConVarBool(cv_sound_enable) || sample[0] == '\0') return;
+    if (!GetConVarBool(cv_enable) || !GetConVarBool(cv_sound_enable) || count <= 0) return;
 
-    EmitSoundToClient(client, sample, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL);
+    float now = GetEngineTime();
+    float window = g_ThrottleWindow;
+
+    if (window <= 0.0 || now < g_SoundWindowStart[client] || (now - g_SoundWindowStart[client]) >= window)
+    {
+        ResetSoundWindowState(client);
+    }
+
+    for (int i = 0; i < count; i++)
+    {
+        if (samples[i][0] == '\0')
+            continue;
+
+        if (window > 0.0)
+        {
+            if (IsSampleEmittedInWindow(client, samples[i]))
+                continue;
+
+            int emitted = g_SoundWindowEmitCount[client];
+            if (emitted >= HITSOUND_MAX_WINDOW_SLOTS)
+                break;
+
+            if (!allowStack && emitted >= 1 && priorities[i] <= g_SoundWindowMaxPriority[client])
+                continue;
+        }
+
+        EmitHitsoundToClient(client, samples[i]);
+
+        if (window > 0.0)
+        {
+            if (g_SoundWindowEmitCount[client] == 0)
+                g_SoundWindowStart[client] = now;
+
+            if (g_SoundWindowEmitCount[client] < HITSOUND_MAX_WINDOW_SLOTS)
+                strcopy(g_SoundWindowSamples[client][g_SoundWindowEmitCount[client]], PLATFORM_MAX_PATH, samples[i]);
+
+            g_SoundWindowEmitCount[client]++;
+            if (priorities[i] > g_SoundWindowMaxPriority[client])
+                g_SoundWindowMaxPriority[client] = priorities[i];
+        }
+    }
 }
 
 // 根据“图标套装ID(1..N)”与类型取 base：which 0=head 1=hit 2=kill
@@ -723,13 +929,23 @@ public void OnPluginStart()
     cv_db_enable              = CreateConVar("sm_hitsound_db_enable", "1", "是否启用 RPG 表存储(1启用,0禁用；运行时修改需重载插件)", CVAR_FLAGS);
     cv_db_conf                = CreateConVar("sm_hitsound_db_conf", "rpg", "databases.cfg 中的连接名（运行时修改需重载插件）", CVAR_FLAGS);
     cv_db_table               = CreateConVar("sm_hitsound_db_table", "RPG", "存储表名（运行时修改需重载插件）", CVAR_FLAGS);
+    cv_throttle_window        = CreateConVar("sm_hitsound_throttle_window", "0.025", "Short-window hitsound throttle duration in seconds (0=same-tick coalesce only)", CVAR_FLAGS, true, 0.0, true, 0.2);
+    cv_reliable_enable        = CreateConVar("sm_hitsound_reliable", "1", "Prefer anne_fixes reliable unicast channel for hitsounds (0=off,1=on)", CVAR_FLAGS, true, 0.0, true, 1.0);
     cv_debug                  = CreateConVar("sm_hitsound_debug", "0", "调试输出(0关,1开)", CVAR_FLAGS);
 
     g_OverlayShowTime = GetConVarFloat(cv_showtime);
     if (g_OverlayShowTime < 0.0)
         g_OverlayShowTime = 0.0;
+    g_ThrottleWindow = GetConVarFloat(cv_throttle_window);
+    if (g_ThrottleWindow < 0.0)
+        g_ThrottleWindow = 0.0;
+    g_ReliableSoundEnabled = GetConVarBool(cv_reliable_enable);
+
     HookConVarChange(cv_showtime, ConVarChanged_OverlayShowTime);
+    HookConVarChange(cv_throttle_window, ConVarChanged_ThrottleWindow);
+    HookConVarChange(cv_reliable_enable, ConVarChanged_ReliableEnable);
     HookConVarChange(cv_enable, ConVarChanged_FeedbackEnable);
+    HookConVarChange(cv_sound_enable, ConVarChanged_FeedbackEnable);
     HookConVarChange(cv_pic_enable, ConVarChanged_FeedbackEnable);
 
     int overlayFlags = GetCommandFlags("r_screenoverlay");
@@ -784,6 +1000,8 @@ public void OnPluginStart()
     HookEvent("player_spawn",        Event_PlayerSpawn);
     HookEvent("round_start",         Event_RoundStart,    EventHookMode_Post);
     HookEvent("player_incapacitated",Event_PlayerIncap);
+
+    RefreshAnneFixesSoundSupport();
 }
 
 public void ConVarChanged_OverlayShowTime(ConVar convar, const char[] oldValue, const char[] newValue)
@@ -793,23 +1011,52 @@ public void ConVarChanged_OverlayShowTime(ConVar convar, const char[] oldValue, 
         g_OverlayShowTime = 0.0;
 }
 
+public void ConVarChanged_ThrottleWindow(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+    g_ThrottleWindow = GetConVarFloat(convar);
+    if (g_ThrottleWindow < 0.0)
+        g_ThrottleWindow = 0.0;
+}
+
+public void ConVarChanged_ReliableEnable(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+    g_ReliableSoundEnabled = GetConVarBool(convar);
+}
+
 public void ConVarChanged_FeedbackEnable(ConVar convar, const char[] oldValue, const char[] newValue)
 {
-    if (GetConVarBool(cv_enable) && GetConVarBool(cv_pic_enable)) return;
+    if (!GetConVarBool(cv_enable) || !GetConVarBool(cv_pic_enable))
+        ResetAllOverlayState(true);
 
-    ResetAllOverlayState(true);
-    if (!GetConVarBool(cv_enable))
+    if (!GetConVarBool(cv_enable) || !GetConVarBool(cv_sound_enable))
     {
         for (int client = 1; client <= MaxClients; client++)
-            ResetPendingSoundFeedback(client);
+            ResetClientSoundFeedbackState(client);
     }
+}
+
+public void OnAllPluginsLoaded()
+{
+    RefreshAnneFixesSoundSupport();
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+    if (StrEqual(name, ANNE_FIXES_LIBRARY))
+        RefreshAnneFixesSoundSupport();
+}
+
+public void OnLibraryRemoved(const char[] name)
+{
+    if (StrEqual(name, ANNE_FIXES_LIBRARY))
+        g_HasAnneFixesReliable = false;
 }
 
 public void OnMapEnd()
 {
     ResetAllOverlayState(false);
     for (int client = 1; client <= MaxClients; client++)
-        ResetPendingSoundFeedback(client);
+        ResetClientSoundFeedbackState(client);
     // 数据库连接保持跨地图运行。
     g_DBConnecting = false;
 }
@@ -1140,7 +1387,7 @@ public void OnClientPutInServer(int client)
 {
     if (IsFakeClient(client)) return;
 
-    ResetPendingSoundFeedback(client);
+    ResetClientSoundFeedbackState(client);
     ResetClientOverlayState(client, false);
     g_IsVictimDeadPlayer[client] = false;
     g_PrefsRevision[client]++;
@@ -1213,7 +1460,7 @@ public void OnClientDisconnect(int client)
         }
     }
 
-    ResetPendingSoundFeedback(client);
+    ResetClientSoundFeedbackState(client);
     ResetClientOverlayState(client, false);
     if (g_ActiveOverlayCount == 0)
         StopOverlayCleanTimer();
@@ -1870,10 +2117,12 @@ public Action Event_InfectedDeath(Handle event, const char[] name, bool dontBroa
     int attacker   = GetClientOfUserId(GetEventInt(event, "attacker"));
     bool headshot  = GetEventBool(event, "headshot");
     bool blast     = GetEventBool(event, "blast");
+    bool minigun   = GetEventBool(event, "minigun");
     int  weaponID  = GetEventInt(event, "weapon_id");
 
-    if (weaponID == 0) return Plugin_Changed;
-    if (GetConVarInt(cv_blast) == 0 && blast) return Plugin_Changed;
+    if (GetConVarInt(cv_blast) == 0 && blast) return Plugin_Continue;
+    // 固定机枪(prop_minigun*)与爆炸致死时引擎 weapon_id=0；仅过滤既非机枪也非爆炸的 weapon_id=0（如燃烧持续死亡）。
+    if (weaponID == 0 && !minigun && !blast) return Plugin_Continue;
 
     if (IsValidClient(attacker) && GetClientTeam(attacker) == 2 && !IsFakeClient(attacker))
     {
@@ -1947,7 +2196,7 @@ public void Event_RoundStart(Handle event, const char[] name, bool dontBroadcast
     ResetAllOverlayState(true);
     for (int client = 1; client <= MaxClients; client++)
     {
-        ResetPendingSoundFeedback(client);
+        ResetClientSoundFeedbackState(client);
         g_IsVictimDeadPlayer[client] = false;
     }
 }
@@ -2427,7 +2676,7 @@ static void PreviewSoundChoice(int client, SoundChoiceType which, int choice)
 
     char sample[PLATFORM_MAX_PATH];
     if (GetSoundPathByChoice(choice, which, sample, sizeof(sample)))
-        EmitSoundToClient(client, sample, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL);
+        EmitHitsoundToClient(client, sample);
 }
 
 public int MenuHandler_SoundChoice(Handle menu, MenuAction action, int client, int item)
