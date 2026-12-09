@@ -11,24 +11,78 @@
 #include <actions>
 #undef REQUIRE_PLUGIN
 #include <l4d_target_override>
+#include <anne_ai_blackboard>
 #define REQUIRE_PLUGIN
 
 #define CVAR_FLAGS FCVAR_NONE
+#define SMOKER_WATCH_DEBOUNCE						0.08
+#define SMOKER_WATCH_STRAFE_ANGLE					65.0
+#define SMOKER_COOP_WINDOW							2.5
+#define SMOKER_COOP_RADIUS							450.0
 // 将插件日志前缀改成自己插件的日志前缀
 #define PLUGIN_PREFIX "Ai-Smoker3"
 
 #define GAMEDATA "l4d2_ai_smoker3"
-#define SIG_SMOKER_MOVE_2_ATTACK_POSITION			"SmokerMoveToAttackPosition::SmokerMoveToAttackPosition"
+#define LOCO_GAMEDATA "l4d2_ai_charger3"
 #define SIG_GET_RUN_TOP_SPEED						"CTerrorPlayer::GetRunTopSpeed"
 
 #define ACT_NAME_TONGUE_VICTIM						"SmokerTongueVictim"
 #define ACT_NAME_RETREAT							"SmokerRetreatToCover"
-#define ACT_NAME_MOVETO								"BehaviorMoveTo"
+#define ACT_NAME_ATTACK								"SmokerAttack"
+#define ACT_NAME_ANNE_COVER							"AnneSmokerCover"
+#define COVER_ACTION_WANTED_TIMEOUT					0.50
+#define COVER_ACTION_INJURED_RETRY_COOLDOWN			0.60
 
 #define DEFAULT_TONGUE_RANGE						750.0
-#define TONGUE_CUT_RETREAT_DISTANCE				450.0
-#define TONGUE_CUT_RETREAT_MIN_TIME				0.25
-#define TONGUE_CUT_RETREAT_TIMEOUT				10.0
+// IsVisibleToPlayer 引擎修饰位: VMT_DISREGARD_FOV(0x1) | VMT_DISREGARD_LIGHT(0x2) | VMT_DISREGARD_OBSCURED(0x4)
+#define VIS_IGNORE_ALL								7
+#define RETREAT_SEARCH_DIST_FAR						500.0
+#define RETREAT_SEARCH_DIST_NEAR					300.0
+#define RETREAT_MIN_STEP_DIST						120.0
+#define RETREAT_PATH_MAX_LEN						1200.0
+#define RETREAT_ARRIVE_DIST							72.0
+#define RETREAT_MAX_DURATION						3.5
+#define RETREAT_WANTED_TTL							4.0
+#define RETREAT_STALL_TIME							0.8
+#define RETREAT_STALL_DIST							48.0
+#define RETREAT_RETRY_COOLDOWN						2.0
+#define RETREAT_MAX_CANDS							18
+#define RETREAT_MAX_PATH_CHECKS						8
+#define RETREAT_SAMPLES_PER_TICK					6
+#define RETREAT_EVALS_PER_TICK						1
+#define RETREAT_SEARCH_TIMEOUT						0.5
+#define RETREAT_SEARCH_MAX_DRIFT					150.0
+#define BHOP_CHECK_FAIL_COOLDOWN					0.18
+#define BHOP_CHECK_TIME_HORIZON						0.6
+#define BHOP_CHECK_MIN_DIST							96.0
+#define BHOP_CHECK_MAX_DIST							360.0
+#define TARGET_VIS_CACHE_TTL						0.08
+#define TARGET_VIS_CLOSE_CACHE_TTL					0.05
+#define TARGET_VIS_CLOSE_DIST						200.0
+#define MOVE_CMD_RESET_SETTLE_TIME					0.12
+#define NATIVE_EXPOSED_STALL_TIME					0.9
+#define NATIVE_INCAP_EXPOSE_DIST					350.0
+#define CHASE_REFRESH_MIN_INTERVAL					0.5
+#define CHASE_REFRESH_MOVE_DIST						40.0
+#define CHASE_GOAL_ARRIVE_DIST						48.0
+#define CHASE_SWITCH_TARGET_MARGIN					50.0
+#define CHASE_STALL_TIME							1.0
+#define CHASE_FALLBACK_MAX_DURATION					2.5
+#define CHASE_ANTI_RETREAT_MAX_DURATION				6.0
+#define CHASE_RETRY_COOLDOWN						0.8
+#define CHASE_CLAW_RANGE							85.0
+
+enum SmokerMoveCmdMode {
+	SMOKER_CMD_NONE = 0,
+	SMOKER_CMD_RETREAT,
+	SMOKER_CMD_CHASE
+};
+
+enum RetreatSearchPhase {
+	RETREAT_SEARCH_IDLE = 0,
+	RETREAT_SEARCH_SAMPLING,
+	RETREAT_SEARCH_EVALUATING
+};
 
 ConVar
 	g_cvPluginName,
@@ -50,6 +104,7 @@ ConVar
 	g_cvAntiRetreat,
 	g_cvMove2NewTarInterval,
 	g_cvStopSmokerWarnSnd,
+	g_cvActionCover,
 	g_cvLogLevel;
 
 ConVar
@@ -59,52 +114,125 @@ float
 	g_fTongueRange;
 
 bool
-	g_bLateLoad;
+	g_bLateLoad,
+	g_bWarnSoundHooked,
+	g_bSmokerLocoReady,
+	g_bSmokerActionsCreateReady;
 
 Logger log;
 
-ActionConstructor
-	g_hSmokerMove2AtkPosConstructor;
-
 Handle
-	g_hSdkGetRunTopSpeed;
+	g_hSdkGetRunTopSpeed,
+	g_hSdkMyNextBotPointer,
+	g_hSdkGetLocomotion,
+	g_hSdkLocoApproach,
+	g_hSdkLocoFaceTowards;
+
+ArrayList
+	g_hSmokerNavScratch;
+
+BehaviorAction
+	g_hSmokerCoverAction[MAXPLAYERS + 1] = { INVALID_ACTION, ... };
 
 enum struct AiSmoker {
+	int		m_iUserId;					// 当前槽位绑定的 userid，用于跨生命周期兜底重置
 	int		m_iTarget;					// 当前目标的 userId
-	bool	m_bIsMove2ChangeTar;		// 是否是无技能追击时转换目标 (BehaviroMoveTo -> ChangeNewTarget)
-	float	m_vecMoveToPos[3];			// 当前无技能追击的目标位置
-	float	m_flLastMoveToTime;			// 上次移动到目标位置的时间, 用于更新追击位置
+	bool	m_bIsMove2ChangeTar;		// 是否是无技能追击时转换目标
 	float	m_flLastAirModifyTime;		// 上次防止连跳过头空中速度修正时间
 	bool	m_bIsVisible2Target;		// 当前目标是否可见
 	bool 	m_bToggleSide;				// 连跳时方向是否向左偏移, 若向左偏移, 则下次连跳向右偏移
-	float	m_flLastAtkBtnPressTime;	// 上次按下攻击键的时间, 用于判断是否可以进行攻击
-	int		m_iTongueCutVictim;		// 舌头速清目标的 userId
+	int		m_iTongueCutVictim;			// 断舌目标的 userId
 	bool	m_bTongueCutCheckPending;	// 等待下一帧确认舌头是否真的被清除
-	bool	m_bTongueCutRetreat;		// 速清后强制执行逃跑行为
-	bool	m_bTongueCutMovePending;	// 等待在 Actions 回调栈外下发 BOT_CMD_MOVE
-	bool	m_bTongueCutMoveActive;	// 已下发速清逃跑 BOT_CMD_MOVE
-	float	m_flTongueCutRetreatStart;
-	float	m_vecTongueCutRetreatPos[3];
+	bool	m_bTongueCutRetreatWanted;	// 断舌确认后等待定身/硬直结束再下发撤离移动
+	float	m_flRetreatWantedStart;		// 请求断舌撤离的时间
+	SmokerMoveCmdMode m_eMoveCmdMode;	// 当前激活的 BOT_CMD_MOVE 模式
+	bool	m_bFallbackChase;			// 无路可退时临时逼近挥爪（非 anti_retreat 常驻追击）
+	float	m_vecMoveCmdGoal[3];		// 当前 BOT_CMD_MOVE 目标坐标
+	float	m_flMoveCmdStart;			// 当前 BOT_CMD_MOVE 开始时间 (GameTime)
+	float	m_flLastChaseCheckTime;		// 上次无技能追击刷新检查时间 (EngineTime)
+	float	m_flMoveProgressTime;		// 上次确认发生有效位移的时间 (EngineTime)
+	float	m_vecMoveProgressPos[3];	// 上次确认位移的位置
+	float	m_flCooldownIdleSince;		// 原生无技能状态下的停滞计时起点 (EngineTime)
+	float	m_vecCooldownIdlePos[3];	// 原生无技能状态下的停滞采样点
+	float	m_flMoveCmdSettleUntil;		// BOT_CMD_RESET 后等待 NextBot Behavior::Update 消化完成的截止时间 (EngineTime)
+	float	m_flNextRetreatRetryTime;	// 撤离失败/停滞后的重试退避截止时间 (EngineTime)
+	float	m_flNextChaseRetryTime;		// 追击失败/停滞后的重试退避截止时间 (EngineTime)
+	int		m_iVisCacheTarget;			// 目标直视缓存对应的 userId
+	float	m_flVisCacheTime;			// 上次目标直视查询时间 (EngineTime)
+	int		m_iClawVisCacheTarget;		// 近身挥爪直视缓存对应的 userId
+	float	m_flClawVisCacheTime;		// 上次近身挥爪直视查询时间 (EngineTime)
+	bool	m_bClawVisCacheResult;		// 近身挥爪直视缓存结果
+	float	m_flNextBhopCheckTime;		// nextTickPosCheck 失败后的冷却截止时间 (EngineTime)
+	bool	m_bCoverActionWanted;		// 等待挂起原生子状态机 AnneSmokerCover
+	bool	m_bCoverActionActive;		// 原生子状态机 AnneSmokerCover 是否正在执行
+	float	m_flCoverWantedAt;			// 请求挂起 AnneSmokerCover 的时间 (EngineTime)
+	float	m_flCoverStartTime;			// AnneSmokerCover 启动时间 (GameTime)
+	float	m_vecCoverGoal[3];			// AnneSmokerCover 掩体目标点
+	Address	m_pCoverLastArea;			// AnneSmokerCover 绕障上一次经过的 NavArea
+	Address	m_pCoverCurArea;			// AnneSmokerCover 当前所在 NavArea
 
 	void initData() {
+		this.m_iUserId = 0;
 		this.m_iTarget = -1;
 		this.m_bIsMove2ChangeTar = false;
-		this.m_vecMoveToPos = NULL_VECTOR;
-		this.m_flLastMoveToTime = 0.0;
 		this.m_flLastAirModifyTime = 0.0;
 		this.m_bIsVisible2Target = false;
 		this.m_bToggleSide = false;
-		this.m_flLastAtkBtnPressTime = 0.0;
 		this.m_iTongueCutVictim = 0;
 		this.m_bTongueCutCheckPending = false;
-		this.m_bTongueCutRetreat = false;
-		this.m_bTongueCutMovePending = false;
-		this.m_bTongueCutMoveActive = false;
-		this.m_flTongueCutRetreatStart = 0.0;
-		this.m_vecTongueCutRetreatPos = NULL_VECTOR;
+		this.m_bTongueCutRetreatWanted = false;
+		this.m_flRetreatWantedStart = 0.0;
+		this.m_eMoveCmdMode = SMOKER_CMD_NONE;
+		this.m_bFallbackChase = false;
+		this.m_vecMoveCmdGoal = NULL_VECTOR;
+		this.m_flMoveCmdStart = 0.0;
+		this.m_flLastChaseCheckTime = 0.0;
+		this.m_flMoveProgressTime = 0.0;
+		this.m_vecMoveProgressPos = NULL_VECTOR;
+		this.m_flCooldownIdleSince = 0.0;
+		this.m_vecCooldownIdlePos = NULL_VECTOR;
+		this.m_flMoveCmdSettleUntil = 0.0;
+		this.m_flNextRetreatRetryTime = 0.0;
+		this.m_flNextChaseRetryTime = 0.0;
+		this.m_iVisCacheTarget = 0;
+		this.m_flVisCacheTime = 0.0;
+		this.m_iClawVisCacheTarget = 0;
+		this.m_flClawVisCacheTime = 0.0;
+		this.m_bClawVisCacheResult = false;
+		this.m_flNextBhopCheckTime = 0.0;
+		this.m_bCoverActionWanted = false;
+		this.m_bCoverActionActive = false;
+		this.m_flCoverWantedAt = 0.0;
+		this.m_flCoverStartTime = 0.0;
+		this.m_vecCoverGoal = NULL_VECTOR;
+		this.m_pCoverLastArea = Address_Null;
+		this.m_pCoverCurArea = Address_Null;
 	}
 }
 AiSmoker g_AiSmokers[MAXPLAYERS + 1];
+
+// 跨帧切片撤离搜索状态（分散 18 方向选点 + A* + 可见性，消除单帧毛刺）
+RetreatSearchPhase g_eRetreatSearchPhase[MAXPLAYERS + 1];
+int g_iRetreatSearchThreat[MAXPLAYERS + 1];
+bool g_bRetreatSearchFallbackChase[MAXPLAYERS + 1];
+float g_flRetreatSearchStartTime[MAXPLAYERS + 1];
+Address g_pRetreatStartArea[MAXPLAYERS + 1];
+float g_vecRetreatOrigin[MAXPLAYERS + 1][3];
+float g_vecRetreatAwayAngles[MAXPLAYERS + 1][3];
+float g_flRetreatCurMinSurvDist[MAXPLAYERS + 1];
+float g_flRetreatCurThreatDist[MAXPLAYERS + 1];
+bool g_bRetreatHasThreat[MAXPLAYERS + 1];
+float g_vecRetreatThreatPos[MAXPLAYERS + 1][3];
+int g_iRetreatSampleCursor[MAXPLAYERS + 1];
+int g_iRetreatCandCount[MAXPLAYERS + 1];
+int g_iRetreatEvalCursor[MAXPLAYERS + 1];
+bool g_bRetreatFoundVisibleFallback[MAXPLAYERS + 1];
+float g_vecRetreatBestVisiblePos[MAXPLAYERS + 1][3];
+Address g_pRetreatCandAreas[MAXPLAYERS + 1][RETREAT_MAX_CANDS];
+float g_vecRetreatCandPos[MAXPLAYERS + 1][RETREAT_MAX_CANDS][3];
+float g_flRetreatCandMinSurvDist[MAXPLAYERS + 1][RETREAT_MAX_CANDS];
+float g_flRetreatCandThreatDist[MAXPLAYERS + 1][RETREAT_MAX_CANDS];
+float g_flRetreatCandScore[MAXPLAYERS + 1][RETREAT_MAX_CANDS];
 
 #include "../../archive/AnneHappy/stocks.sp"
 
@@ -116,6 +244,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 		return APLRes_SilentFailure;
 	}
 	g_bLateLoad = late;
+	MarkNativeAsOptional("L4D_NavArea_GetAdjacentAreas");
 	return APLRes_Success;
 }
 
@@ -124,7 +253,7 @@ public Plugin myinfo =
 	name 			= "Ai-Smoker 3.0",
 	author 			= "夜羽真白",
 	description 	= "Ai-Smoker 增强 3.0 版本",
-	version 		= "1.0.1.5",
+	version 		= "1.0.1.6",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -162,6 +291,7 @@ public void OnPluginStart() {
 
 	// stop the warning sound effect when Smoker is about to fire his tongue?
 	g_cvStopSmokerWarnSnd = CreateConVar("ai_smoker3_stop_warn_snd", "0", "是否停止Smoker准备吐舌时发出的警告音效", CVAR_FLAGS, true, 0.0, true, 1.0);
+	g_cvActionCover = CreateConVar("ai_smoker3_action_cover", "1", "是否使用原生 Actions 子状态机 AnneSmokerCover (ILocomotion::Approach) 替代掩体撤离 BOT_CMD_MOVE", CVAR_FLAGS, true, 0.0, true, 1.0);
 
 	// 将插件名称改成自己插件名称
 	g_cvPluginName = CreateConVar("ai_smoker3_plugin_name", "ai_smoker3");
@@ -171,19 +301,26 @@ public void OnPluginStart() {
 	FormatEx(cvName, sizeof(cvName), "%s_log_level", cvName);
 	g_cvLogLevel = CreateConVar(cvName, "32", "日志记录级别, 1=关闭, 2=控制台输出, 4=log文件输出, 8=聊天框输出, 16=服务器控制台输出, 32=error文件输出, 数字相加", CVAR_FLAGS);
 
+	HookEvent("round_start", evtRoundStart, EventHookMode_PostNoCopy);
 	HookEvent("player_spawn", evtPlayerSpawn);
+	HookEvent("player_death", evtPlayerDeath);
 	HookEvent("tongue_pull_stopped", evtTonguePullStopped);
+	HookEvent("tongue_release", evtTongueRelease);
 
 	log = new Logger(PLUGIN_PREFIX, g_cvLogLevel.IntValue);
+	g_hSmokerNavScratch = new ArrayList();
 
-	// 添加声音 Hook
-	AddNormalSoundHook(sndHookSmokerWarn);
+	// 按需挂载声音 Hook，避免未启用时每次全服音效触发回调
+	g_cvStopSmokerWarnSnd.AddChangeHook(cvStopSmokerWarnSndChangeHook);
+	syncWarnSoundHook();
 
 	if (g_bLateLoad) {
 		for (int i = 1; i <= MaxClients; i++) {
-			if (!isAiSmoker(i))
-				continue;
 			g_AiSmokers[i].initData();
+			g_hSmokerCoverAction[i] = INVALID_ACTION;
+			resetRetreatSearch(i);
+			if (isAiSmoker(i))
+				g_AiSmokers[i].m_iUserId = GetClientUserId(i);
 		}
 	}
 
@@ -200,13 +337,6 @@ public void OnAllPluginsLoaded() {
 		SetFailState("Failed to load %s gamedata.", GAMEDATA);
 
 	// ============================================================
-	// Read action constructor of action'SmokerMoveToAttackPosition'
-	// ============================================================
-	g_hSmokerMove2AtkPosConstructor = ActionConstructor.SetupFromConf(hGamedata, SIG_SMOKER_MOVE_2_ATTACK_POSITION);
-	if (!g_hSmokerMove2AtkPosConstructor)
-		SetFailState("Failed to find signature: %s in gamedata file: %s.", SIG_SMOKER_MOVE_2_ATTACK_POSITION, GAMEDATA);
-	
-	// ============================================================
 	// Read SDK function 'CTerrorPlayer::GetRunTopSpeed'
 	// ============================================================
 	StartPrepSDKCall(SDKCall_Entity);
@@ -217,6 +347,7 @@ public void OnAllPluginsLoaded() {
 		SetFailState("Failed to find signature: %s in gamedata file: %s.", SIG_GET_RUN_TOP_SPEED, GAMEDATA);
 
 	delete hGamedata;
+	initSmokerLocomotionAndActions();
 }
 
 public void OnConfigsExecuted() {
@@ -225,37 +356,99 @@ public void OnConfigsExecuted() {
 	g_fTongueRange = !cvTongueRange ? DEFAULT_TONGUE_RANGE : cvTongueRange.FloatValue;
 	if (cvTongueRange)
 		cvTongueRange.AddChangeHook(cvTongueRangeChangeHook);
+	syncWarnSoundHook();
 }
 
 public void OnPluginEnd() {
-	for (int client = 1; client <= MaxClients; client++) {
-		if (IsClientInGame(client) && (g_AiSmokers[client].m_bTongueCutMoveActive || g_AiSmokers[client].m_bTongueCutMovePending))
-			L4D2_CommandABot(client, 0, BOT_CMD_RESET);
+	if (g_bWarnSoundHooked) {
+		RemoveNormalSoundHook(sndHookSmokerWarn);
+		g_bWarnSoundHooked = false;
 	}
+	for (int client = 1; client <= MaxClients; client++) {
+		if ((g_AiSmokers[client].m_eMoveCmdMode != SMOKER_CMD_NONE || g_hSmokerCoverAction[client] != INVALID_ACTION)
+			&& IsClientInGame(client) && IsFakeClient(client) && IsPlayerAlive(client)) {
+			L4D2_CommandABot(client, 0, BOT_CMD_RESET);
+		}
+		g_AiSmokers[client].initData();
+		g_hSmokerCoverAction[client] = INVALID_ACTION;
+		resetRetreatSearch(client);
+	}
+	delete g_hSmokerNavScratch;
+	g_hSmokerNavScratch = null;
+	shutdownSmokerLocomotion();
 	delete log;
 	delete g_hSdkGetRunTopSpeed;
 }
 
+public void OnMapEnd() {
+	for (int i = 1; i <= MaxClients; i++) {
+		g_AiSmokers[i].initData();
+		g_hSmokerCoverAction[i] = INVALID_ACTION;
+		resetRetreatSearch(i);
+	}
+}
+
+public void OnClientDisconnect(int client) {
+	if (client > 0 && client <= MaxClients) {
+		g_AiSmokers[client].initData();
+		g_hSmokerCoverAction[client] = INVALID_ACTION;
+		resetRetreatSearch(client);
+	}
+}
+
+void evtRoundStart(Event event, const char[] name, bool dontBroadcast) {
+	for (int i = 1; i <= MaxClients; i++) {
+		g_AiSmokers[i].initData();
+		g_hSmokerCoverAction[i] = INVALID_ACTION;
+		resetRetreatSearch(i);
+	}
+}
+
 void evtPlayerSpawn(Event event, const char[] name, bool dontBroadcast) {
-	static int client;
-	client = GetClientOfUserId(event.GetInt("userid"));
-	if (!isAiSmoker(client))
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client <= 0 || client > MaxClients)
 		return;
 
-	if (g_AiSmokers[client].m_bTongueCutMoveActive || g_AiSmokers[client].m_bTongueCutMovePending)
-		L4D2_CommandABot(client, 0, BOT_CMD_RESET);
+	// 不依赖 isAiSmoker 过滤幽灵态，确保跨生命周期彻底清零命令与状态
+	resetSmokerState(client, true);
+	if (IsClientInGame(client))
+		g_AiSmokers[client].m_iUserId = GetClientUserId(client);
+}
+
+void evtPlayerDeath(Event event, const char[] name, bool dontBroadcast) {
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client <= 0 || client > MaxClients)
+		return;
+
 	g_AiSmokers[client].initData();
+	g_hSmokerCoverAction[client] = INVALID_ACTION;
+	resetRetreatSearch(client);
+}
+
+void queuePostPullRetreatCheck(int smoker, int victim) {
+	if (!isAiSmoker(smoker))
+		return;
+
+	resetRetreatSearch(smoker);
+	if (IsValidSurvivor(victim))
+		g_AiSmokers[smoker].m_iTongueCutVictim = GetClientUserId(victim);
+
+	if (!g_AiSmokers[smoker].m_bTongueCutCheckPending) {
+		g_AiSmokers[smoker].m_bTongueCutCheckPending = true;
+		RequestFrame(confirmTongueCutNextFrame, GetClientUserId(smoker));
+	}
 }
 
 void evtTonguePullStopped(Event event, const char[] name, bool dontBroadcast) {
 	int smoker = GetClientOfUserId(event.GetInt("smoker"));
 	int victim = GetClientOfUserId(event.GetInt("victim"));
-	if (!isAiSmoker(smoker) || !IsValidSurvivor(victim))
-		return;
+	queuePostPullRetreatCheck(smoker, victim);
+}
 
-	g_AiSmokers[smoker].m_iTongueCutVictim = GetClientUserId(victim);
-	g_AiSmokers[smoker].m_bTongueCutCheckPending = true;
-	RequestFrame(confirmTongueCutNextFrame, GetClientUserId(smoker));
+void evtTongueRelease(Event event, const char[] name, bool dontBroadcast) {
+	int smoker = GetClientOfUserId(event.GetInt("userid"));
+	int victim = GetClientOfUserId(event.GetInt("victim"));
+	queuePostPullRetreatCheck(smoker, victim);
 }
 
 void confirmTongueCutNextFrame(any userId) {
@@ -264,48 +457,351 @@ void confirmTongueCutNextFrame(any userId) {
 		return;
 
 	g_AiSmokers[smoker].m_bTongueCutCheckPending = false;
-	if (GetEntPropEnt(smoker, Prop_Send, "m_tongueVictim") > 0) {
+	if (isTongueActivelyEngaged(smoker)) {
 		g_AiSmokers[smoker].m_iTongueCutVictim = 0;
 		return;
 	}
 
-	int victim = GetClientOfUserId(g_AiSmokers[smoker].m_iTongueCutVictim);
-	if (!IsValidSurvivor(victim) || !IsPlayerAlive(victim))
-		victim = getClosestSurvivorAndValid(smoker);
-	if (!IsValidSurvivor(victim) || !IsPlayerAlive(victim)) {
-		g_AiSmokers[smoker].m_iTongueCutVictim = 0;
-		return;
-	}
-
-	if (!getTongueCutRetreatDestination(smoker, victim, g_AiSmokers[smoker].m_vecTongueCutRetreatPos)) {
-		g_AiSmokers[smoker].m_iTongueCutVictim = 0;
-		return;
-	}
-
-	g_AiSmokers[smoker].m_bTongueCutRetreat = true;
-	g_AiSmokers[smoker].m_bTongueCutMovePending = true;
-	g_AiSmokers[smoker].m_flTongueCutRetreatStart = GetGameTime();
-	RequestFrame(issueTongueCutRetreatMoveNextFrame, userId);
+	// 不在下一帧提前用 isSmokerReadyToAttack 丢弃撤离请求，避免与 l4d2_tongue_timer 的同帧 RequestFrame 产生加载顺序竞态；
+	// 等收舌定身 (m_tongueState == 4) 与硬直结束进入 maintainSmokerCooldownBehavior 时再统一判定是否冷却完毕。
+	g_AiSmokers[smoker].m_bTongueCutRetreatWanted = true;
+	g_AiSmokers[smoker].m_flRetreatWantedStart = GetGameTime();
 }
 
-void issueTongueCutRetreatMoveNextFrame(any userId) {
-	int smoker = GetClientOfUserId(userId);
-	if (!isAiSmoker(smoker) || !g_AiSmokers[smoker].m_bTongueCutRetreat || !g_AiSmokers[smoker].m_bTongueCutMovePending)
+stock void resetRetreatSearch(int client) {
+	if (client <= 0 || client > MaxClients)
 		return;
 
-	g_AiSmokers[smoker].m_bTongueCutMovePending = false;
-	g_AiSmokers[smoker].m_bTongueCutMoveActive = true;
-	bool accepted = L4D2_CommandABot(smoker, 0, BOT_CMD_MOVE, g_AiSmokers[smoker].m_vecTongueCutRetreatPos);
-	log.debugAll("Tongue cut retreat, Smoker(%N) move command accepted: %d", smoker, accepted);
+	g_eRetreatSearchPhase[client] = RETREAT_SEARCH_IDLE;
+	g_iRetreatSearchThreat[client] = 0;
+	g_bRetreatSearchFallbackChase[client] = false;
+	g_flRetreatSearchStartTime[client] = 0.0;
+	g_pRetreatStartArea[client] = Address_Null;
+	g_vecRetreatOrigin[client] = NULL_VECTOR;
+	g_vecRetreatAwayAngles[client] = NULL_VECTOR;
+	g_flRetreatCurMinSurvDist[client] = 0.0;
+	g_flRetreatCurThreatDist[client] = 0.0;
+	g_bRetreatHasThreat[client] = false;
+	g_vecRetreatThreatPos[client] = NULL_VECTOR;
+	g_iRetreatSampleCursor[client] = 0;
+	g_iRetreatCandCount[client] = 0;
+	g_iRetreatEvalCursor[client] = 0;
+	g_bRetreatFoundVisibleFallback[client] = false;
+	g_vecRetreatBestVisiblePos[client] = NULL_VECTOR;
 }
 
-stock bool getTongueCutRetreatDestination(int smoker, int victim, float movePos[3]) {
-	static const float yawOffsets[] = {0.0, 45.0, -45.0, 90.0, -90.0};
-	float smokerPos[3], victimPos[3], away[3], awayAngles[3];
+stock void resetSmokerState(int client, bool issueResetIfActive) {
+	if (issueResetIfActive && g_AiSmokers[client].m_eMoveCmdMode != SMOKER_CMD_NONE
+		&& IsClientInGame(client) && IsFakeClient(client) && IsPlayerAlive(client)) {
+		L4D2_CommandABot(client, 0, BOT_CMD_RESET);
+	}
+	g_AiSmokers[client].initData();
+	g_hSmokerCoverAction[client] = INVALID_ACTION;
+	resetRetreatSearch(client);
+}
+
+stock void clearMoveCommandTracking(int smoker) {
+	if (g_AiSmokers[smoker].m_bFallbackChase)
+		g_AiSmokers[smoker].m_bIsMove2ChangeTar = false;
+	g_AiSmokers[smoker].m_eMoveCmdMode = SMOKER_CMD_NONE;
+	g_AiSmokers[smoker].m_bFallbackChase = false;
+	g_AiSmokers[smoker].m_vecMoveCmdGoal = NULL_VECTOR;
+	g_AiSmokers[smoker].m_flMoveCmdStart = 0.0;
+	g_AiSmokers[smoker].m_flLastChaseCheckTime = 0.0;
+	g_AiSmokers[smoker].m_flMoveProgressTime = 0.0;
+	g_AiSmokers[smoker].m_vecMoveProgressPos = NULL_VECTOR;
+	g_AiSmokers[smoker].m_flCooldownIdleSince = 0.0;
+	g_AiSmokers[smoker].m_vecCooldownIdlePos = NULL_VECTOR;
+	resetRetreatSearch(smoker);
+}
+
+stock void resetMoveCommand(int smoker, const char[] reason) {
+	if (g_AiSmokers[smoker].m_eMoveCmdMode != SMOKER_CMD_NONE) {
+		if (IsClientInGame(smoker) && IsFakeClient(smoker) && IsPlayerAlive(smoker))
+			L4D2_CommandABot(smoker, 0, BOT_CMD_RESET);
+		// NextBot 事件在下次 Behavior::Update 才应用，RESET 后短暂等待消化再允许下发新 MOVE，防止同帧覆写 m_eventResult 或双层堆叠 BehaviorMoveTo
+		g_AiSmokers[smoker].m_flMoveCmdSettleUntil = GetEngineTime() + MOVE_CMD_RESET_SETTLE_TIME;
+		log.debugAll("Move command reset, Smoker(%N), mode=%d, reason=%s", smoker, view_as<int>(g_AiSmokers[smoker].m_eMoveCmdMode), reason);
+	}
+
+	clearMoveCommandTracking(smoker);
+}
+
+stock Address getClientNavArea(int client, int team = TEAM_INFECTED) {
+	float pos[3];
+	GetClientAbsOrigin(client, pos);
+
+	Address area = L4D2Direct_GetTerrorNavArea(pos);
+	if (area)
+		return area;
+
+	float queryPos[3];
+	queryPos = pos;
+	queryPos[2] += 20.0;
+	area = L4D_GetNearestNavArea(queryPos, 200.0, false, false, true, team);
+	if (area)
+		return area;
+
+	return L4D_GetLastKnownArea(client);
+}
+
+stock bool getClientNavPos(int target, float movePos[3]) {
+	if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
+		return false;
+
+	float targetPos[3];
+	GetClientAbsOrigin(target, targetPos);
+
+	// 目标直接站在 NavMesh 上时使用其精确位置，避免大块 NavArea 中心离目标过远够不到爪击
+	if (L4D2Direct_GetTerrorNavArea(targetPos)) {
+		movePos = targetPos;
+		return true;
+	}
+
+	float queryPos[3];
+	queryPos = targetPos;
+	queryPos[2] += 20.0;
+	Address area = L4D_GetNearestNavArea(queryPos, 250.0, false, true, true, TEAM_SURVIVOR);
+	if (!area)
+		area = L4D_GetLastKnownArea(target);
+	if (!area)
+		return false;
+
+	L4D_GetNavAreaCenter(area, movePos);
+	return true;
+}
+
+stock bool isValidStandingSurvivor(int client) {
+	return IsValidSurvivor(client) && IsPlayerAlive(client)
+		&& !IsClientPinned(client) && !IsClientIncapped(client) && !IsClientHanging(client);
+}
+
+stock float getMinStandingSurvivorDist(const float pos[3], int fallbackThreat = 0) {
+	float bestDist = 1.0e9;
+	float survPos[3];
+	for (int i = 1; i <= MaxClients; i++) {
+		if (!isValidStandingSurvivor(i))
+			continue;
+		GetClientAbsOrigin(i, survPos);
+		float d = GetVectorDistance(pos, survPos);
+		if (d < bestDist)
+			bestDist = d;
+	}
+	if (bestDist < 1.0e8)
+		return bestDist;
+
+	if (IsValidSurvivor(fallbackThreat) && IsPlayerAlive(fallbackThreat)) {
+		GetClientAbsOrigin(fallbackThreat, survPos);
+		return GetVectorDistance(pos, survPos);
+	}
+	return 0.0;
+}
+
+stock bool isPointVisibleToStandingSurvivors(const float point[3], int extraThreat = 0, Address navArea = Address_Null) {
+	float testPos[3];
+	testPos = point;
+	int areaFlags = view_as<int>(navArea);
+	bool anyStanding = false;
+	for (int i = 1; i <= MaxClients; i++) {
+		if (!isValidStandingSurvivor(i))
+			continue;
+		anyStanding = true;
+		if (L4D2_IsVisibleToPlayer(i, TEAM_SURVIVOR, VIS_IGNORE_ALL, areaFlags, testPos))
+			return true;
+	}
+	if (!anyStanding && IsValidSurvivor(extraThreat) && IsPlayerAlive(extraThreat)) {
+		return L4D2_IsVisibleToPlayer(extraThreat, TEAM_SURVIVOR, VIS_IGNORE_ALL, areaFlags, testPos);
+	}
+	return false;
+}
+
+stock void getSmokerTargetVelocity(int target, float vel[3]) {
+	if (LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+		&& GetFeatureStatus(FeatureType_Native, "AnneAI_GetTargetVelocity") == FeatureStatus_Available
+		&& AnneAI_GetTargetVelocity(target, vel))
+	{
+		return;
+	}
+	GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", vel);
+}
+
+stock bool isSmokerWatchedBy(int smoker, int survivor, float maxAngleDeg, bool fallback = true) {
+	if (!IsValidSurvivor(survivor) || !IsPlayerAlive(survivor))
+		return false;
+	if (LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+		&& GetFeatureStatus(FeatureType_Native, "AnneAI_IsSurvivorWatchingClient") == FeatureStatus_Available)
+	{
+		return AnneAI_IsSurvivorWatchingClient(survivor, smoker, maxAngleDeg, SMOKER_WATCH_DEBOUNCE);
+	}
+	return fallback;
+}
+
+stock bool isSmokerCoopWindowActive(int target, const float targetPos[3]) {
+	if (!LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+		|| GetFeatureStatus(FeatureType_Native, "AnneAI_GetRecentTeamAttack") != FeatureStatus_Available)
+	{
+		return false;
+	}
+	float ageSec, attackPos[3];
+	int victim;
+	if (!AnneAI_GetRecentTeamAttack(ageSec, attackPos, victim))
+		return false;
+	if (ageSec < 0.0 || ageSec > SMOKER_COOP_WINDOW)
+		return false;
+	if (victim == target)
+		return true;
+	return GetVectorDistance(targetPos, attackPos) <= SMOKER_COOP_RADIUS;
+}
+
+stock bool isSmokerTargetInvulnerable(int target) {
+	if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
+		return false;
+	if (!LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+		|| GetFeatureStatus(FeatureType_Native, "AnneAI_IsSurvivorInvulnerable") != FeatureStatus_Available)
+	{
+		return false;
+	}
+	return AnneAI_IsSurvivorInvulnerable(target);
+}
+
+stock int findExposingSurvivor(int smoker) {
+	float smokerPos[3], smokerEye[3], survPos[3];
 	GetClientAbsOrigin(smoker, smokerPos);
-	GetClientAbsOrigin(victim, victimPos);
-	MakeVectorFromPoints(victimPos, smokerPos, away);
-	away[2] = 0.0;
+	GetClientEyePosition(smoker, smokerEye);
+
+	int bestWatching = 0;
+	float bestWatchingDistSq = 1.0e18;
+	int bestStanding = 0;
+	float bestStandingDistSq = 1.0e18;
+	int bestIncap = 0;
+	float bestIncapDistSq = NATIVE_INCAP_EXPOSE_DIST * NATIVE_INCAP_EXPOSE_DIST;
+
+	for (int i = 1; i <= MaxClients; i++) {
+		if (!IsValidSurvivor(i) || !IsPlayerAlive(i))
+			continue;
+
+		GetClientAbsOrigin(i, survPos);
+		float distSq = GetVectorDistance(smokerPos, survPos, true);
+		bool standing = !IsClientIncapped(i) && !IsClientHanging(i);
+		if (standing) {
+			bool watching = isSmokerWatchedBy(smoker, i, 75.0, false);
+			if (watching) {
+				if (distSq < bestWatchingDistSq && L4D2_IsVisibleToPlayer(i, TEAM_SURVIVOR, VIS_IGNORE_ALL, 0, smokerEye)) {
+					bestWatchingDistSq = distSq;
+					bestWatching = i;
+				}
+			}
+			if (distSq >= bestStandingDistSq)
+				continue;
+			if (L4D2_IsVisibleToPlayer(i, TEAM_SURVIVOR, VIS_IGNORE_ALL, 0, smokerEye)) {
+				bestStandingDistSq = distSq;
+				bestStanding = i;
+			}
+		} else if (distSq < bestIncapDistSq) {
+			if (L4D2_IsVisibleToPlayer(i, TEAM_SURVIVOR, VIS_IGNORE_ALL, 0, smokerEye)) {
+				bestIncapDistSq = distSq;
+				bestIncap = i;
+			}
+		}
+	}
+
+	if (bestWatching > 0)
+		return bestWatching;
+	return bestStanding > 0 ? bestStanding : bestIncap;
+}
+
+stock void issueRetreatMove(int smoker, const float movePos[3]) {
+	float smokerPos[3], goalPos[3];
+	GetClientAbsOrigin(smoker, smokerPos);
+	goalPos = movePos;
+	float nowEngine = GetEngineTime();
+
+	if (isSmokerActionCoverEnabled()) {
+		g_AiSmokers[smoker].m_bCoverActionWanted = true;
+		g_AiSmokers[smoker].m_flCoverWantedAt = nowEngine;
+		g_AiSmokers[smoker].m_vecCoverGoal = goalPos;
+		g_AiSmokers[smoker].m_flCoverStartTime = GetGameTime();
+		g_AiSmokers[smoker].m_flMoveProgressTime = nowEngine;
+		g_AiSmokers[smoker].m_vecMoveProgressPos = smokerPos;
+		g_AiSmokers[smoker].m_flCooldownIdleSince = 0.0;
+		g_AiSmokers[smoker].m_pCoverLastArea = Address_Null;
+		g_AiSmokers[smoker].m_pCoverCurArea = Address_Null;
+		log.debugAll("AnneSmokerCover queued, Smoker(%N) -> (%.0f, %.0f, %.0f)", smoker, goalPos[0], goalPos[1], goalPos[2]);
+		return;
+	}
+
+	g_AiSmokers[smoker].m_eMoveCmdMode = SMOKER_CMD_RETREAT;
+	g_AiSmokers[smoker].m_bFallbackChase = false;
+	g_AiSmokers[smoker].m_vecMoveCmdGoal = goalPos;
+	g_AiSmokers[smoker].m_flMoveCmdStart = GetGameTime();
+	g_AiSmokers[smoker].m_flMoveProgressTime = nowEngine;
+	g_AiSmokers[smoker].m_vecMoveProgressPos = smokerPos;
+	g_AiSmokers[smoker].m_flCooldownIdleSince = 0.0;
+
+	L4D2_CommandABot(smoker, 0, BOT_CMD_MOVE, goalPos);
+	log.debugAll("Retreat move issued, Smoker(%N) -> (%.0f, %.0f, %.0f)", smoker, goalPos[0], goalPos[1], goalPos[2]);
+}
+
+stock void tryStartFallbackChase(int smoker, int threat, float nowEngine) {
+	if (nowEngine < g_AiSmokers[smoker].m_flNextChaseRetryTime)
+		return;
+
+	int chaseTarget = isValidStandingSurvivor(threat) ? threat : getClosestSurvivorAndValid(smoker);
+	if (isValidStandingSurvivor(chaseTarget)) {
+		if (startChaseMove(smoker, chaseTarget, true)) {
+			g_AiSmokers[smoker].m_iTarget = GetClientUserId(chaseTarget);
+			g_AiSmokers[smoker].m_bIsMove2ChangeTar = true;
+		} else {
+			g_AiSmokers[smoker].m_flNextChaseRetryTime = nowEngine + CHASE_RETRY_COOLDOWN;
+		}
+	}
+}
+
+stock void finishRetreatSearchFailed(int smoker, float nowEngine) {
+	bool fallbackChase = g_bRetreatSearchFallbackChase[smoker];
+	int threat = GetClientOfUserId(g_iRetreatSearchThreat[smoker]);
+	resetRetreatSearch(smoker);
+	if (!fallbackChase)
+		return;
+
+	g_AiSmokers[smoker].m_flNextRetreatRetryTime = nowEngine + RETREAT_RETRY_COOLDOWN;
+	tryStartFallbackChase(smoker, threat, nowEngine);
+}
+
+stock bool beginRetreatSearch(int smoker, int threat, bool fallbackChaseOnFail) {
+	resetRetreatSearch(smoker);
+
+	Address startArea = getClientNavArea(smoker, TEAM_INFECTED);
+	if (!startArea)
+		return false;
+
+	float smokerPos[3];
+	GetClientAbsOrigin(smoker, smokerPos);
+
+	// 计算远离附近可动生还者的合力方向，避免背对被拉者却直撞另一名队友
+	float away[3] = {0.0, 0.0, 0.0};
+	float survPos[3], delta[3];
+	for (int i = 1; i <= MaxClients; i++) {
+		if (!isValidStandingSurvivor(i))
+			continue;
+		GetClientAbsOrigin(i, survPos);
+		MakeVectorFromPoints(survPos, smokerPos, delta);
+		delta[2] = 0.0;
+		float d = GetVectorLength(delta);
+		if (d <= 0.01 || d > 900.0)
+			continue;
+		float weight = 1.0 / (d > 64.0 ? d : 64.0);
+		away[0] += (delta[0] / d) * weight;
+		away[1] += (delta[1] / d) * weight;
+	}
+
+	if (NormalizeVector(away, away) <= 0.01 && IsValidSurvivor(threat) && IsPlayerAlive(threat)) {
+		GetClientAbsOrigin(threat, survPos);
+		MakeVectorFromPoints(survPos, smokerPos, away);
+		away[2] = 0.0;
+	}
+
+	float awayAngles[3];
 	if (NormalizeVector(away, away) <= 0.01) {
 		GetClientEyeAngles(smoker, awayAngles);
 		awayAngles[0] = 0.0;
@@ -314,78 +810,467 @@ stock bool getTongueCutRetreatDestination(int smoker, int victim, float movePos[
 	}
 	GetVectorAngles(away, awayAngles);
 
-	bool found;
-	float bestVictimDist = -1.0;
-	for (int i = 0; i < sizeof(yawOffsets); i++) {
-		float sampleAngles[3], direction[3], queryPos[3], navCenter[3];
-		sampleAngles = awayAngles;
-		sampleAngles[1] += yawOffsets[i];
-		GetAngleVectors(sampleAngles, direction, NULL_VECTOR, NULL_VECTOR);
-		queryPos = smokerPos;
-		queryPos[0] += direction[0] * TONGUE_CUT_RETREAT_DISTANCE;
-		queryPos[1] += direction[1] * TONGUE_CUT_RETREAT_DISTANCE;
-		queryPos[2] += 20.0;
+	float curMinSurvDist = getMinStandingSurvivorDist(smokerPos, threat);
+	float curThreatDist = 0.0;
+	float threatPos[3] = {0.0, 0.0, 0.0};
+	bool hasThreat = IsValidSurvivor(threat) && IsPlayerAlive(threat);
+	if (hasThreat) {
+		GetClientAbsOrigin(threat, threatPos);
+		curThreatDist = GetVectorDistance(smokerPos, threatPos);
+	}
 
-		Address navArea = L4D_GetNearestNavArea(queryPos, 250.0, false, false, true, TEAM_INFECTED);
-		if (!navArea)
-			continue;
-		L4D_GetNavAreaCenter(navArea, navCenter);
-		if (GetVectorDistance(smokerPos, navCenter) < 64.0)
+	g_eRetreatSearchPhase[smoker] = RETREAT_SEARCH_SAMPLING;
+	g_iRetreatSearchThreat[smoker] = hasThreat ? GetClientUserId(threat) : 0;
+	g_bRetreatSearchFallbackChase[smoker] = fallbackChaseOnFail;
+	g_flRetreatSearchStartTime[smoker] = GetEngineTime();
+	g_pRetreatStartArea[smoker] = startArea;
+	g_vecRetreatOrigin[smoker] = smokerPos;
+	g_vecRetreatAwayAngles[smoker] = awayAngles;
+	g_flRetreatCurMinSurvDist[smoker] = curMinSurvDist;
+	g_flRetreatCurThreatDist[smoker] = curThreatDist;
+	g_bRetreatHasThreat[smoker] = hasThreat;
+	g_vecRetreatThreatPos[smoker] = threatPos;
+	g_iRetreatSampleCursor[smoker] = 0;
+	g_iRetreatCandCount[smoker] = 0;
+	g_iRetreatEvalCursor[smoker] = 0;
+	g_bRetreatFoundVisibleFallback[smoker] = false;
+	return true;
+}
+
+// 跨帧推进撤离找点状态机：
+// - SAMPLING 阶段每帧最多采样 RETREAT_SAMPLES_PER_TICK(6) 个方向（3 帧完成 18 方向选点）
+// - EVALUATING 阶段每帧最多评估 RETREAT_EVALS_PER_TICK(1) 次同步 A* + 可见性，命中安全掩体即早停下发移动
+stock void stepRetreatSearch(int smoker) {
+	if (g_eRetreatSearchPhase[smoker] == RETREAT_SEARCH_IDLE)
+		return;
+
+	float nowEngine = GetEngineTime();
+	if (!g_pRetreatStartArea[smoker] || nowEngine - g_flRetreatSearchStartTime[smoker] > RETREAT_SEARCH_TIMEOUT) {
+		finishRetreatSearchFailed(smoker, nowEngine);
+		return;
+	}
+
+	float curPos[3];
+	GetClientAbsOrigin(smoker, curPos);
+	if (GetVectorDistance(curPos, g_vecRetreatOrigin[smoker]) > RETREAT_SEARCH_MAX_DRIFT) {
+		resetRetreatSearch(smoker);
+		return;
+	}
+
+	if (g_eRetreatSearchPhase[smoker] == RETREAT_SEARCH_SAMPLING) {
+		static const float yawOffsets[] = {0.0, 35.0, -35.0, 70.0, -70.0, 110.0, -110.0, 145.0, -145.0};
+		static const float searchDists[] = {RETREAT_SEARCH_DIST_FAR, RETREAT_SEARCH_DIST_NEAR};
+		int totalSamples = sizeof(searchDists) * sizeof(yawOffsets);
+		int threat = GetClientOfUserId(g_iRetreatSearchThreat[smoker]);
+		bool hasThreat = g_bRetreatHasThreat[smoker];
+		int candCount = g_iRetreatCandCount[smoker];
+		int processed = 0;
+
+		while (g_iRetreatSampleCursor[smoker] < totalSamples && processed < RETREAT_SAMPLES_PER_TICK) {
+			int idx = g_iRetreatSampleCursor[smoker]++;
+			processed++;
+			int dIdx = idx / sizeof(yawOffsets);
+			int yIdx = idx % sizeof(yawOffsets);
+
+			float sampleAngles[3], direction[3], queryPos[3], navCenter[3];
+			sampleAngles = g_vecRetreatAwayAngles[smoker];
+			sampleAngles[1] += yawOffsets[yIdx];
+			GetAngleVectors(sampleAngles, direction, NULL_VECTOR, NULL_VECTOR);
+			queryPos = g_vecRetreatOrigin[smoker];
+			queryPos[0] += direction[0] * searchDists[dIdx];
+			queryPos[1] += direction[1] * searchDists[dIdx];
+			queryPos[2] += 20.0;
+
+			Address navArea = L4D_GetNearestNavArea(queryPos, 200.0, false, false, true, TEAM_INFECTED);
+			if (!navArea || navArea == g_pRetreatStartArea[smoker])
+				continue;
+
+			bool dup = false;
+			for (int k = 0; k < candCount; k++) {
+				if (g_pRetreatCandAreas[smoker][k] == navArea) {
+					dup = true;
+					break;
+				}
+			}
+			if (dup)
+				continue;
+
+			L4D_GetNavAreaCenter(navArea, navCenter);
+			float moveDist = GetVectorDistance(g_vecRetreatOrigin[smoker], navCenter);
+			if (moveDist < RETREAT_MIN_STEP_DIST)
+				continue;
+
+			float minSurvDist = getMinStandingSurvivorDist(navCenter, threat);
+			float threatDist = hasThreat ? GetVectorDistance(g_vecRetreatThreatPos[smoker], navCenter) : minSurvDist;
+			float score = minSurvDist - moveDist * 0.15;
+
+			if (candCount >= RETREAT_MAX_CANDS)
+				continue;
+
+			int insertAt = candCount;
+			while (insertAt > 0 && g_flRetreatCandScore[smoker][insertAt - 1] < score) {
+				g_pRetreatCandAreas[smoker][insertAt] = g_pRetreatCandAreas[smoker][insertAt - 1];
+				g_vecRetreatCandPos[smoker][insertAt] = g_vecRetreatCandPos[smoker][insertAt - 1];
+				g_flRetreatCandMinSurvDist[smoker][insertAt] = g_flRetreatCandMinSurvDist[smoker][insertAt - 1];
+				g_flRetreatCandThreatDist[smoker][insertAt] = g_flRetreatCandThreatDist[smoker][insertAt - 1];
+				g_flRetreatCandScore[smoker][insertAt] = g_flRetreatCandScore[smoker][insertAt - 1];
+				insertAt--;
+			}
+			g_pRetreatCandAreas[smoker][insertAt] = navArea;
+			g_vecRetreatCandPos[smoker][insertAt] = navCenter;
+			g_flRetreatCandMinSurvDist[smoker][insertAt] = minSurvDist;
+			g_flRetreatCandThreatDist[smoker][insertAt] = threatDist;
+			g_flRetreatCandScore[smoker][insertAt] = score;
+			candCount++;
+		}
+		g_iRetreatCandCount[smoker] = candCount;
+
+		if (g_iRetreatSampleCursor[smoker] >= totalSamples) {
+			if (candCount <= 0) {
+				finishRetreatSearchFailed(smoker, nowEngine);
+				return;
+			}
+			g_eRetreatSearchPhase[smoker] = RETREAT_SEARCH_EVALUATING;
+			g_iRetreatEvalCursor[smoker] = 0;
+		}
+		return;
+	}
+
+	// RETREAT_SEARCH_EVALUATING
+	int maxPathChecks = g_iRetreatCandCount[smoker] < RETREAT_MAX_PATH_CHECKS ? g_iRetreatCandCount[smoker] : RETREAT_MAX_PATH_CHECKS;
+	int threat = GetClientOfUserId(g_iRetreatSearchThreat[smoker]);
+	int evaluated = 0;
+
+	while (g_iRetreatEvalCursor[smoker] < maxPathChecks && evaluated < RETREAT_EVALS_PER_TICK) {
+		int i = g_iRetreatEvalCursor[smoker]++;
+		evaluated++;
+
+		if (!L4D2_NavAreaBuildPath(g_pRetreatStartArea[smoker], g_pRetreatCandAreas[smoker][i], RETREAT_PATH_MAX_LEN, TEAM_INFECTED, false))
 			continue;
 
-		float victimDist = GetVectorDistance(victimPos, navCenter);
-		if (!found || victimDist > bestVictimDist) {
-			movePos = navCenter;
-			bestVictimDist = victimDist;
-			found = true;
+		float eyeTest[3];
+		eyeTest = g_vecRetreatCandPos[smoker][i];
+		eyeTest[2] += 48.0;
+		if (!isPointVisibleToStandingSurvivors(eyeTest, threat, g_pRetreatCandAreas[smoker][i])) {
+			float destPos[3];
+			destPos = g_vecRetreatCandPos[smoker][i];
+			resetRetreatSearch(smoker);
+			issueRetreatMove(smoker, destPos);
+			return;
+		}
+
+		if (!g_bRetreatFoundVisibleFallback[smoker]
+			&& (g_flRetreatCandMinSurvDist[smoker][i] > g_flRetreatCurMinSurvDist[smoker] + 80.0
+				|| (g_bRetreatHasThreat[smoker] && g_flRetreatCandThreatDist[smoker][i] > g_flRetreatCurThreatDist[smoker] + 120.0))) {
+			g_vecRetreatBestVisiblePos[smoker] = g_vecRetreatCandPos[smoker][i];
+			g_bRetreatFoundVisibleFallback[smoker] = true;
 		}
 	}
 
-	return found;
+	if (g_iRetreatEvalCursor[smoker] >= maxPathChecks) {
+		if (g_bRetreatFoundVisibleFallback[smoker]) {
+			float destPos[3];
+			destPos = g_vecRetreatBestVisiblePos[smoker];
+			resetRetreatSearch(smoker);
+			issueRetreatMove(smoker, destPos);
+			return;
+		}
+		finishRetreatSearchFailed(smoker, nowEngine);
+	}
 }
 
-stock void stopTongueCutRetreat(int smoker, const char[] reason) {
-	if (g_AiSmokers[smoker].m_bTongueCutMoveActive || g_AiSmokers[smoker].m_bTongueCutMovePending)
-		L4D2_CommandABot(smoker, 0, BOT_CMD_RESET);
-
-	log.debugAll("Tongue cut retreat ended, Smoker(%N), reason: %s", smoker, reason);
-	g_AiSmokers[smoker].m_iTongueCutVictim = 0;
-	g_AiSmokers[smoker].m_bTongueCutCheckPending = false;
-	g_AiSmokers[smoker].m_bTongueCutRetreat = false;
-	g_AiSmokers[smoker].m_bTongueCutMovePending = false;
-	g_AiSmokers[smoker].m_bTongueCutMoveActive = false;
-	g_AiSmokers[smoker].m_flTongueCutRetreatStart = 0.0;
-	g_AiSmokers[smoker].m_vecTongueCutRetreatPos = NULL_VECTOR;
-}
-
-stock bool maintainTongueCutRetreat(int smoker) {
-	if (!g_AiSmokers[smoker].m_bTongueCutRetreat)
+stock bool startChaseMove(int smoker, int target, bool isFallback) {
+	if (!isValidStandingSurvivor(target))
 		return false;
 
-	if (GetEntPropEnt(smoker, Prop_Send, "m_tongueVictim") > 0) {
-		stopTongueCutRetreat(smoker, "pulling another victim");
+	float movePos[3];
+	if (!getClientNavPos(target, movePos))
 		return false;
-	}
 
-	float elapsed = GetGameTime() - g_AiSmokers[smoker].m_flTongueCutRetreatStart;
-	if (elapsed >= TONGUE_CUT_RETREAT_TIMEOUT) {
-		stopTongueCutRetreat(smoker, "timeout");
-		return false;
-	}
-	if (elapsed >= TONGUE_CUT_RETREAT_MIN_TIME && isSmokerReadyToAttack(smoker)) {
-		stopTongueCutRetreat(smoker, "tongue ready");
-		return false;
-	}
+	resetRetreatSearch(smoker);
 
+	float smokerPos[3];
+	GetClientAbsOrigin(smoker, smokerPos);
+	float nowEngine = GetEngineTime();
+
+	g_AiSmokers[smoker].m_eMoveCmdMode = SMOKER_CMD_CHASE;
+	g_AiSmokers[smoker].m_bFallbackChase = isFallback;
+	g_AiSmokers[smoker].m_vecMoveCmdGoal = movePos;
+	g_AiSmokers[smoker].m_flMoveCmdStart = GetGameTime();
+	g_AiSmokers[smoker].m_flLastChaseCheckTime = nowEngine;
+	g_AiSmokers[smoker].m_flMoveProgressTime = nowEngine;
+	g_AiSmokers[smoker].m_vecMoveProgressPos = smokerPos;
+	g_AiSmokers[smoker].m_flCooldownIdleSince = 0.0;
+
+	L4D2_CommandABot(smoker, 0, BOT_CMD_MOVE, movePos);
+	log.debugAll("Chase move issued, Smoker(%N) -> %N (fallback=%d)", smoker, target, isFallback);
 	return true;
+}
+
+stock bool maintainSmokerMoveCommand(int smoker, int& buttons, float angles[3]) {
+	if (g_AiSmokers[smoker].m_eMoveCmdMode == SMOKER_CMD_NONE)
+		return false;
+
+	if (isTongueActivelyEngaged(smoker)) {
+		// BehaviorMoveTo 已自行退出并回到原生拉人行为，只清本地跟踪态，不再下发 BOT_CMD_RESET 干扰当前行为栈
+		clearMoveCommandTracking(smoker);
+		return false;
+	}
+	if (GetEntityMoveType(smoker) == MOVETYPE_LADDER) {
+		resetMoveCommand(smoker, "on ladder");
+		return false;
+	}
+
+	float nowGame = GetGameTime();
+	float nowEngine = GetEngineTime();
+	float elapsed = nowGame - g_AiSmokers[smoker].m_flMoveCmdStart;
+
+	if (isSmokerReadyToAttack(smoker)) {
+		g_AiSmokers[smoker].m_bIsMove2ChangeTar = false;
+		resetMoveCommand(smoker, "tongue ready");
+		return false;
+	}
+
+	// 收舌定身或被推硬直期间暂停停滞计时，避免误判卡死
+	float smokerPos[3];
+	GetClientAbsOrigin(smoker, smokerPos);
+	if (isTongueOut(smoker) || L4D_IsPlayerStaggering(smoker)) {
+		g_AiSmokers[smoker].m_flMoveProgressTime = nowEngine;
+		g_AiSmokers[smoker].m_vecMoveProgressPos = smokerPos;
+		return false;
+	}
+
+	if (GetVectorDistance(smokerPos, g_AiSmokers[smoker].m_vecMoveProgressPos) >= RETREAT_STALL_DIST) {
+		g_AiSmokers[smoker].m_flMoveProgressTime = nowEngine;
+		g_AiSmokers[smoker].m_vecMoveProgressPos = smokerPos;
+	}
+
+	if (g_AiSmokers[smoker].m_eMoveCmdMode == SMOKER_CMD_RETREAT) {
+		if (GetVectorDistance(smokerPos, g_AiSmokers[smoker].m_vecMoveCmdGoal) <= RETREAT_ARRIVE_DIST) {
+			resetMoveCommand(smoker, "retreat arrived");
+			return false;
+		}
+		if (nowEngine - g_AiSmokers[smoker].m_flMoveProgressTime >= RETREAT_STALL_TIME) {
+			g_AiSmokers[smoker].m_flNextRetreatRetryTime = nowEngine + RETREAT_RETRY_COOLDOWN;
+			resetMoveCommand(smoker, "retreat stalled");
+			return false;
+		}
+		if (elapsed >= RETREAT_MAX_DURATION) {
+			resetMoveCommand(smoker, "retreat timeout");
+			return false;
+		}
+		return false;
+	}
+
+	// SMOKER_CMD_CHASE
+	if (!g_AiSmokers[smoker].m_bFallbackChase && !g_cvAntiRetreat.BoolValue) {
+		g_AiSmokers[smoker].m_bIsMove2ChangeTar = false;
+		resetMoveCommand(smoker, "anti-retreat disabled");
+		return false;
+	}
+
+	float maxDuration = g_AiSmokers[smoker].m_bFallbackChase ? CHASE_FALLBACK_MAX_DURATION : CHASE_ANTI_RETREAT_MAX_DURATION;
+	if (elapsed >= maxDuration) {
+		resetMoveCommand(smoker, "chase timeout");
+		return false;
+	}
+
+	int target = getSmokerTarget(smoker);
+	if (!isValidStandingSurvivor(target)) {
+		g_AiSmokers[smoker].m_bIsMove2ChangeTar = false;
+		resetMoveCommand(smoker, "chase target invalid");
+		return false;
+	}
+
+	float targetPos[3], targetEye[3];
+	GetClientAbsOrigin(target, targetPos);
+	GetClientEyePosition(target, targetEye);
+	float distToTarget = GetVectorDistance(smokerPos, targetPos);
+
+	bool buttonsChanged = false;
+	if (distToTarget <= CHASE_CLAW_RANGE && getCachedClawVisibility(smoker, target, targetEye)) {
+		// BOT_CMD_MOVE 会抑制原生挥爪，进入近战距离时主动对准目标并补发右键挥爪（用 VIS_IGNORE_ALL 忽略当前朝向 FOV 限制）
+		float smokerEye[3], aimVec[3];
+		GetClientEyePosition(smoker, smokerEye);
+		MakeVectorFromPoints(smokerEye, targetEye, aimVec);
+		GetVectorAngles(aimVec, angles);
+		angles[2] = 0.0;
+		TeleportEntity(smoker, NULL_VECTOR, angles, NULL_VECTOR);
+		buttons &= ~(IN_JUMP | IN_DUCK);
+		buttons |= IN_ATTACK2;
+		buttonsChanged = true;
+		g_AiSmokers[smoker].m_flMoveProgressTime = nowEngine;
+		g_AiSmokers[smoker].m_vecMoveProgressPos = smokerPos;
+	} else if (nowEngine - g_AiSmokers[smoker].m_flMoveProgressTime >= CHASE_STALL_TIME) {
+		g_AiSmokers[smoker].m_flNextChaseRetryTime = nowEngine + CHASE_RETRY_COOLDOWN;
+		g_AiSmokers[smoker].m_bIsMove2ChangeTar = false;
+		resetMoveCommand(smoker, "chase stalled");
+		return false;
+	}
+
+	float refreshInterval = g_cvMove2NewTarInterval.FloatValue;
+	if (refreshInterval < CHASE_REFRESH_MIN_INTERVAL)
+		refreshInterval = CHASE_REFRESH_MIN_INTERVAL;
+
+	if (nowEngine - g_AiSmokers[smoker].m_flLastChaseCheckTime >= refreshInterval) {
+		g_AiSmokers[smoker].m_flLastChaseCheckTime = nowEngine;
+		int nearestTar = getClosestSurvivorAndValid(smoker);
+		if (isValidStandingSurvivor(nearestTar) && nearestTar != target) {
+			float nearestPos[3];
+			GetClientAbsOrigin(nearestTar, nearestPos);
+			if (GetVectorDistance(smokerPos, nearestPos) + CHASE_SWITCH_TARGET_MARGIN < distToTarget) {
+				g_AiSmokers[smoker].m_iTarget = GetClientUserId(nearestTar);
+				g_AiSmokers[smoker].m_bIsMove2ChangeTar = true;
+				target = nearestTar;
+			}
+		}
+
+		float newMovePos[3];
+		bool reachedOldGoal = GetVectorDistance(smokerPos, g_AiSmokers[smoker].m_vecMoveCmdGoal) <= CHASE_GOAL_ARRIVE_DIST && distToTarget > CHASE_CLAW_RANGE;
+		if (getClientNavPos(target, newMovePos)
+			&& (reachedOldGoal || GetVectorDistance(g_AiSmokers[smoker].m_vecMoveCmdGoal, newMovePos) >= CHASE_REFRESH_MOVE_DIST)) {
+			resetMoveCommand(smoker, reachedOldGoal ? "chase goal reached" : "chase target moved");
+		}
+	}
+
+	return buttonsChanged;
+}
+
+stock void maintainSmokerCooldownBehavior(int smoker) {
+	if (g_AiSmokers[smoker].m_eMoveCmdMode != SMOKER_CMD_NONE) {
+		resetRetreatSearch(smoker);
+		return;
+	}
+
+	float nowEngineCheck = GetEngineTime();
+	if (g_AiSmokers[smoker].m_bCoverActionActive) {
+		resetRetreatSearch(smoker);
+		return;
+	}
+	if (g_AiSmokers[smoker].m_bCoverActionWanted) {
+		if (!isSmokerActionCoverEnabled() || nowEngineCheck - g_AiSmokers[smoker].m_flCoverWantedAt > COVER_ACTION_WANTED_TIMEOUT) {
+			g_AiSmokers[smoker].m_bCoverActionWanted = false;
+		} else {
+			resetRetreatSearch(smoker);
+			return;
+		}
+	}
+
+	if (isSmokerReadyToAttack(smoker) || L4D_IsPlayerStaggering(smoker) || GetEntityMoveType(smoker) == MOVETYPE_LADDER) {
+		resetRetreatSearch(smoker);
+		g_AiSmokers[smoker].m_flCooldownIdleSince = 0.0;
+		if (isSmokerReadyToAttack(smoker)) {
+			g_AiSmokers[smoker].m_bTongueCutRetreatWanted = false;
+			g_AiSmokers[smoker].m_iTongueCutVictim = 0;
+			g_AiSmokers[smoker].m_bIsMove2ChangeTar = false;
+		}
+		return;
+	}
+
+	float nowGame = GetGameTime();
+	float nowEngine = GetEngineTime();
+
+	// 等待上一次 BOT_CMD_RESET 经过至少一个 NextBot Behavior::Update 周期再发新 MOVE
+	if (nowEngine < g_AiSmokers[smoker].m_flMoveCmdSettleUntil)
+		return;
+
+	// 1. 开启无技能防逃跑时，由 OnPlayerRunCmd 直接驱动追击（不先执行断舌撤离）
+	if (g_cvAntiRetreat.BoolValue) {
+		resetRetreatSearch(smoker);
+		g_AiSmokers[smoker].m_bTongueCutRetreatWanted = false;
+		g_AiSmokers[smoker].m_iTongueCutVictim = 0;
+		if (!g_AiSmokers[smoker].m_bTongueCutCheckPending && nowEngine >= g_AiSmokers[smoker].m_flNextChaseRetryTime) {
+			int target = getSmokerTarget(smoker);
+			if (!isValidStandingSurvivor(target))
+				target = getClosestSurvivorAndValid(smoker);
+			if (isValidStandingSurvivor(target)) {
+				g_AiSmokers[smoker].m_iTarget = GetClientUserId(target);
+				if (!startChaseMove(smoker, target, false))
+					g_AiSmokers[smoker].m_flNextChaseRetryTime = nowEngine + CHASE_RETRY_COOLDOWN;
+			}
+		}
+		return;
+	}
+
+	// 2. 断舌/松舌后（含速清、拖拽打断、绞杀倒地或地形断舌）在定身与硬直结束后启动跨帧撤离寻点
+	if (g_AiSmokers[smoker].m_bTongueCutRetreatWanted) {
+		resetRetreatSearch(smoker);
+		g_AiSmokers[smoker].m_bTongueCutRetreatWanted = false;
+		if (nowGame - g_AiSmokers[smoker].m_flRetreatWantedStart <= RETREAT_WANTED_TTL) {
+			int victim = GetClientOfUserId(g_AiSmokers[smoker].m_iTongueCutVictim);
+			if (!IsValidSurvivor(victim) || !IsPlayerAlive(victim))
+				victim = getClosestSurvivorAndValid(smoker);
+			g_AiSmokers[smoker].m_iTongueCutVictim = 0;
+
+			if (IsValidSurvivor(victim) && IsPlayerAlive(victim) && beginRetreatSearch(smoker, victim, false)) {
+				stepRetreatSearch(smoker);
+				return;
+			}
+		} else {
+			g_AiSmokers[smoker].m_iTongueCutVictim = 0;
+		}
+	}
+
+	// 若跨帧撤离找点正在进行中，推进本帧切片（找到安全点后会立即下发移动）
+	if (g_eRetreatSearchPhase[smoker] != RETREAT_SEARCH_IDLE) {
+		stepRetreatSearch(smoker);
+		return;
+	}
+
+	// 3. 默认逃跑模式：原生 SmokerRetreatToCover 正常移动时不干预；
+	//    若暴露在生还者视野内却持续原地不动，优先跨帧找可达掩体撤离，无路可退时短时逼近挥爪避免罚站。
+	float smokerPos[3];
+	GetClientAbsOrigin(smoker, smokerPos);
+	if (g_AiSmokers[smoker].m_flCooldownIdleSince <= 0.0
+		|| GetVectorDistance(smokerPos, g_AiSmokers[smoker].m_vecCooldownIdlePos) >= RETREAT_STALL_DIST) {
+		g_AiSmokers[smoker].m_flCooldownIdleSince = nowEngine;
+		g_AiSmokers[smoker].m_vecCooldownIdlePos = smokerPos;
+		return;
+	}
+
+	if (nowEngine - g_AiSmokers[smoker].m_flCooldownIdleSince < NATIVE_EXPOSED_STALL_TIME)
+		return;
+
+	g_AiSmokers[smoker].m_flCooldownIdleSince = nowEngine;
+	g_AiSmokers[smoker].m_vecCooldownIdlePos = smokerPos;
+
+	int threat = findExposingSurvivor(smoker);
+	if (threat <= 0)
+		return;
+
+	if (nowEngine >= g_AiSmokers[smoker].m_flNextRetreatRetryTime) {
+		if (beginRetreatSearch(smoker, threat, true)) {
+			stepRetreatSearch(smoker);
+			return;
+		}
+		g_AiSmokers[smoker].m_flNextRetreatRetryTime = nowEngine + RETREAT_RETRY_COOLDOWN;
+	}
+
+	tryStartFallbackChase(smoker, threat, nowEngine);
+}
+
+void syncWarnSoundHook() {
+	bool shouldHook = (g_cvStopSmokerWarnSnd != null && g_cvStopSmokerWarnSnd.BoolValue);
+	if (shouldHook && !g_bWarnSoundHooked) {
+		AddNormalSoundHook(sndHookSmokerWarn);
+		g_bWarnSoundHooked = true;
+	} else if (!shouldHook && g_bWarnSoundHooked) {
+		RemoveNormalSoundHook(sndHookSmokerWarn);
+		g_bWarnSoundHooked = false;
+	}
+}
+
+void cvStopSmokerWarnSndChangeHook(ConVar convar, const char[] oldValue, const char[] newValue) {
+	syncWarnSoundHook();
 }
 
 Action sndHookSmokerWarn(int clients[MAXPLAYERS], int& numClients, char sample[PLATFORM_MAX_PATH], int& entity,
 						int& channel, float& volume, int& level, int& pitch, int& flags, char soundEntry[PLATFORM_MAX_PATH], int& seed) {
+	if (!g_cvStopSmokerWarnSnd.BoolValue)
+		return Plugin_Continue;
 	if (entity <= 0 || entity > MaxClients || !isAiSmoker(entity))
 		return Plugin_Continue;
-	if (g_cvStopSmokerWarnSnd.BoolValue &&
-		((StrContains(sample, "Smoker_Warn", false) >= 0) || (StrContains(sample, "Smoker_LaunchTongue", false) >= 0))) {
+	if ((StrContains(sample, "Smoker_Warn", false) >= 0) || (StrContains(sample, "Smoker_LaunchTongue", false) >= 0)) {
 		return Plugin_Stop;
 	}
 	return Plugin_Continue;
@@ -395,44 +1280,104 @@ void cvTongueRangeChangeHook(ConVar convar, const char[] oldValue, const char[] 
 	g_fTongueRange = convar.FloatValue;
 }
 
+stock bool getCachedTargetVisibility(int client, int target, const float targetEyePos[3], float dist) {
+	float nowEngine = GetEngineTime();
+	int targetUserId = GetClientUserId(target);
+	float ttl = (dist <= TARGET_VIS_CLOSE_DIST) ? TARGET_VIS_CLOSE_CACHE_TTL : TARGET_VIS_CACHE_TTL;
+	if (targetUserId > 0
+		&& g_AiSmokers[client].m_iVisCacheTarget == targetUserId
+		&& g_AiSmokers[client].m_flVisCacheTime > 0.0
+		&& nowEngine >= g_AiSmokers[client].m_flVisCacheTime
+		&& (nowEngine - g_AiSmokers[client].m_flVisCacheTime) < ttl) {
+		return g_AiSmokers[client].m_bIsVisible2Target;
+	}
+
+	float eyePos[3];
+	eyePos = targetEyePos;
+	bool visible = L4D2_IsVisibleToPlayer(client, TEAM_INFECTED, 0, 0, eyePos);
+	g_AiSmokers[client].m_iVisCacheTarget = targetUserId;
+	g_AiSmokers[client].m_flVisCacheTime = nowEngine;
+	g_AiSmokers[client].m_bIsVisible2Target = visible;
+	return visible;
+}
+
+stock bool getCachedClawVisibility(int smoker, int target, const float targetEyePos[3]) {
+	float nowEngine = GetEngineTime();
+	int targetUserId = GetClientUserId(target);
+	if (targetUserId > 0
+		&& g_AiSmokers[smoker].m_iClawVisCacheTarget == targetUserId
+		&& g_AiSmokers[smoker].m_flClawVisCacheTime > 0.0
+		&& nowEngine >= g_AiSmokers[smoker].m_flClawVisCacheTime
+		&& (nowEngine - g_AiSmokers[smoker].m_flClawVisCacheTime) < TARGET_VIS_CACHE_TTL) {
+		return g_AiSmokers[smoker].m_bClawVisCacheResult;
+	}
+
+	float eyePos[3];
+	eyePos = targetEyePos;
+	bool visible = L4D2_IsVisibleToPlayer(smoker, TEAM_INFECTED, VIS_IGNORE_ALL, 0, eyePos);
+	g_AiSmokers[smoker].m_iClawVisCacheTarget = targetUserId;
+	g_AiSmokers[smoker].m_flClawVisCacheTime = nowEngine;
+	g_AiSmokers[smoker].m_bClawVisCacheResult = visible;
+	return visible;
+}
+
 // ============================================================
 // Main
 // ============================================================
 public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3], float angles[3], int& weapon) {
 	if (!isAiSmoker(client))
 		return Plugin_Continue;
-	if (maintainTongueCutRetreat(client))
-		return Plugin_Continue;
+
+	int userId = GetClientUserId(client);
+	if (g_AiSmokers[client].m_iUserId != userId) {
+		resetSmokerState(client, true);
+		g_AiSmokers[client].m_iUserId = userId;
+	}
+
+	bool hadActiveMoveCmd = (g_AiSmokers[client].m_eMoveCmdMode != SMOKER_CMD_NONE);
+	bool cmdChangedButtons = maintainSmokerMoveCommand(client, buttons, angles);
+
 	// 舌头伸出期间不连跳、不做空中速度修正；这些用 TeleportEntity 直接改速度，会绕开 l4d_air_abilities_patch 的定身
 	if (isTongueOut(client)) {
+		resetRetreatSearch(client);
 		checkShouldBackVision(client);
-		return Plugin_Continue;
+		return cmdChangedButtons ? Plugin_Changed : Plugin_Continue;
 	}
+
+	if (!hadActiveMoveCmd)
+		maintainSmokerCooldownBehavior(client);
 
 	static int target;
 	target = getSmokerTarget(client);
 	if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
-		return Plugin_Continue;
+		return cmdChangedButtons ? Plugin_Changed : Plugin_Continue;
 
 	static float pos[3], targetPos[3], dist;
 	GetClientAbsOrigin(client, pos);
 	GetClientEyePosition(target, targetPos);
 	dist = GetVectorDistance(pos, targetPos);
 	
-	static bool visible;
-	visible = L4D2_IsVisibleToPlayer(client, TEAM_INFECTED, 0, 0, targetPos);
-	g_AiSmokers[client].m_bIsVisible2Target = visible;
+	bool visible = getCachedTargetVisibility(client, target, targetPos, dist);
 
-	// 无法立刻攻击时, 判断是否允许进行连跳操作
-	Action bhopResult = checkeEnableBhop(client, target, buttons, pos, targetPos, dist, visible);
-	// 梯子上同样没有 m_hGroundEntity，但爬梯不算空中，不能在梯子上强制吐舌
-	bool forceAirPull = g_cvJumpPull.BoolValue && !IsClientOnGround(client) && GetEntityMoveType(client) != MOVETYPE_LADDER
+	// 目标处于无敌帧时暂不吐舌，避免白白浪费舌头冷却
+	bool suppressedInvulnAttack = false;
+	if ((buttons & IN_ATTACK) && isSmokerReadyToAttack(client) && isSmokerTargetInvulnerable(target)) {
+		buttons &= ~IN_ATTACK;
+		suppressedInvulnAttack = true;
+	}
+
+	// 无法立刻攻击时, 判断是否允许进行连跳操作（近身挥爪帧不叠加起跳）
+	Action bhopResult = cmdChangedButtons ? Plugin_Continue : checkeEnableBhop(client, target, buttons, pos, targetPos, dist, visible);
+	// 梯子上同样没有 m_hGroundEntity，但爬梯不算空中，不能在梯子上强制吐舌；有活跃 MOVE 命令或 AnneSmokerCover 撤离时也不抢发吐舌
+	bool forceAirPull = g_cvJumpPull.BoolValue && g_AiSmokers[client].m_eMoveCmdMode == SMOKER_CMD_NONE
+		&& !g_AiSmokers[client].m_bCoverActionActive
+		&& !IsClientOnGround(client) && GetEntityMoveType(client) != MOVETYPE_LADDER
 		&& isSmokerReadyToAttack(client) && isTargetEnterAttackRange(client, target, dist);
 	if (forceAirPull)
 		buttons |= IN_ATTACK;
 	// 是否允许拉人时视角转向背后
 	checkShouldBackVision(client);
-	return forceAirPull ? Plugin_Changed : bhopResult;
+	return (cmdChangedButtons || forceAirPull || suppressedInvulnAttack) ? Plugin_Changed : bhopResult;
 }
 
 /**
@@ -444,6 +1389,8 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 **/
 stock bool isTargetEnterAttackRange(int client, int target, const float dist) {
 	if (!isAiSmoker(client) || !IsValidSurvivor(target) || !IsPlayerAlive(target))
+		return false;
+	if (isSmokerTargetInvulnerable(target))
 		return false;
 	// 检查是否可以直视目标
 	if (!g_AiSmokers[client].m_bIsVisible2Target)
@@ -483,26 +1430,33 @@ Action checkShouldBackVision(int client) {
 }
 
 /**
-* 检查 Smoker 是否处于拉人状态
+* 获取 Smoker 舌头状态 (0=空闲, 1=无目标出手, 2=飞行中, 3=命中拉人/绞杀, 4=断舌掉落回收)
 * @param client 客户端索引
-* @return bool 是否处于拉人状态
+* @return int 舌头状态
 **/
-stock bool isPullingSomeone(int client) {
+stock int getTongueState(int client) {
+	int ability = GetEntPropEnt(client, Prop_Send, "m_customAbility");
+	if (ability > MaxClients && HasEntProp(ability, Prop_Send, "m_tongueState"))
+		return GetEntProp(ability, Prop_Send, "m_tongueState");
+	return 0;
+}
+
+/**
+* 检查 Smoker 舌头是否正在出手、飞行或拉住目标（不含断舌后的掉落回收态 4）
+* 不再硬编码动画序列 30/31，避免出舌飞行期或 smoker_anim_fix 覆盖序列时误判为未拉人
+* @param client 客户端索引
+* @return bool 舌头是否正在使用
+**/
+stock bool isTongueActivelyEngaged(int client) {
 	if (!isAiSmoker(client))
 		return false;
 
-	static int animSeq;
-	animSeq = GetEntProp(client, Prop_Send, "m_nSequence");
-	// Smoker 拉人时, 30 ACT_HOP, 把人拉到面前后 31 ACT_LEAP
-	if (animSeq < 0 || (animSeq != L4D2_ACT_HOP && animSeq != L4D2_ACT_LEAP))
-		return false;
+	int victim = GetEntPropEnt(client, Prop_Send, "m_tongueVictim");
+	if (IsValidSurvivor(victim) && IsPlayerAlive(victim))
+		return true;
 
-	static int victim;
-	victim = GetEntPropEnt(client, Prop_Send, "m_tongueVictim");
-	if (!IsValidSurvivor(victim) || !IsPlayerAlive(victim))
-		return false;
-	
-	return true;
+	int state = getTongueState(client);
+	return (state == 1 || state == 2 || state == 3);
 }
 
 /**
@@ -511,10 +1465,8 @@ stock bool isPullingSomeone(int client) {
 * @return bool 舌头是否伸出
 **/
 stock bool isTongueOut(int client) {
-	static int ability;
-	ability = GetEntPropEnt(client, Prop_Send, "m_customAbility");
-	if (ability > MaxClients && HasEntProp(ability, Prop_Send, "m_tongueState"))
-		return GetEntProp(ability, Prop_Send, "m_tongueState") != 0;
+	if (getTongueState(client) != 0)
+		return true;
 	return GetEntPropEnt(client, Prop_Send, "m_tongueVictim") > 0;
 }
 
@@ -560,24 +1512,59 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 
 	static float vAbsVelVec[3], vTargetAbsVelVec[3];
 	GetEntPropVector(client, Prop_Data, "m_vecAbsVelocity", vAbsVelVec);
-	GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", vTargetAbsVelVec);
+	getSmokerTargetVelocity(target, vTargetAbsVelVec);
 
-	if (IsClientOnGround(client) && nextTickPosCheck(client, visible)) {
+	// 撤离/无技能逃跑或当前速度明显背离目标时，沿自身速度方向连跳，绝不把逃跑速度反向瞬移回生还者脸上
+	bool isRetreating = (g_AiSmokers[client].m_eMoveCmdMode == SMOKER_CMD_RETREAT)
+		|| g_AiSmokers[client].m_bCoverActionActive
+		|| (!isSmokerReadyToAttack(client) && !g_cvAntiRetreat.BoolValue && g_AiSmokers[client].m_eMoveCmdMode != SMOKER_CMD_CHASE);
+	float toTargetHoriz[3], velHoriz[3];
+	toTargetHoriz[0] = targetPos[0] - pos[0];
+	toTargetHoriz[1] = targetPos[1] - pos[1];
+	toTargetHoriz[2] = 0.0;
+	velHoriz[0] = vecVel[0];
+	velHoriz[1] = vecVel[1];
+	velHoriz[2] = 0.0;
+	bool movingTowardTarget = false;
+	if (!isRetreating && visible && NormalizeVector(toTargetHoriz, toTargetHoriz) > 0.01 && NormalizeVector(velHoriz, velHoriz) > 0.01) {
+		movingTowardTarget = (GetVectorDotProduct(velHoriz, toTargetHoriz) > 0.35);
+	}
+
+	if (IsClientOnGround(client)) {
+		float nowEngine = GetEngineTime();
+		if (nowEngine < g_AiSmokers[client].m_flNextBhopCheckTime)
+			return Plugin_Continue;
+		if (!nextTickPosCheck(client, movingTowardTarget, vecVel, speed)) {
+			g_AiSmokers[client].m_flNextBhopCheckTime = nowEngine + BHOP_CHECK_FAIL_COOLDOWN;
+			return Plugin_Continue;
+		}
 		static float vPredict[3], vDir[3], vFwd[3], vRight[3];
-		// 不可见目标的情况下, 使用当前速度向量角度进行连跳加速
-		if (!visible) {
+		// 不可见目标或正在远离/撤离时, 沿当前速度方向连跳加速
+		if (!movingTowardTarget) {
 			GetVectorAngles(vecVel, vDir);
 			GetAngleVectors(vDir, vFwd, vRight, NULL_VECTOR);
 		} else {
-			// 计算目标下一帧的位置, 然后根据这个位置进行连跳加速
-			AddVectors(targetPos, vTargetAbsVelVec, vPredict);
+			// 计算目标预测位置（优先共享黑板平滑预测，无黑板时回退原速度叠加）
+			float leadSec = dist / (speed + g_cvBhopImpulse.FloatValue + 1.0);
+			if (leadSec < 0.15)
+				leadSec = 0.15;
+			else if (leadSec > 0.55)
+				leadSec = 0.55;
+			if (!LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+				|| GetFeatureStatus(FeatureType_Native, "AnneAI_PredictTargetPos") != FeatureStatus_Available
+				|| !AnneAI_PredictTargetPos(target, leadSec, vPredict))
+			{
+				AddVectors(targetPos, vTargetAbsVelVec, vPredict);
+			}
 			MakeVectorFromPoints(pos, vPredict, vDir);
 			vDir[2] = 0.0;
 			NormalizeVector(vDir, vDir);
 			// vFwd 为加速度方向向量, vDir 为到目标方向向量
 			vFwd = vDir;
-			// 增加水平偏移让跳跃轨迹稍微左右摆动
-			if (g_cvBhopSideMaxAng.FloatValue > 0.0) {
+			// 目标正注视 Smoker 且无跨特感协同窗口时做左右侧偏规避，背对或队友协同集火时直扑到位
+			if (g_cvBhopSideMaxAng.FloatValue > 0.0
+				&& !isSmokerCoopWindowActive(target, targetPos)
+				&& isSmokerWatchedBy(client, target, SMOKER_WATCH_STRAFE_ANGLE, true)) {
 				static float vFwdAng[3], yawOff;
 				GetVectorAngles(vFwd, vFwdAng);
 				yawOff = GetRandomFloatInRange(g_cvBhopSideMinAng.FloatValue, g_cvBhopSideMaxAng.FloatValue);
@@ -597,27 +1584,28 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 		static bool fwdOnly, backOnly, leftOnly, rightOnly;
 		fwdOnly = ((buttons & IN_FORWARD) && !(buttons & IN_BACK));
 		backOnly = ((buttons & IN_BACK) && !(buttons & IN_FORWARD));
-		leftOnly = ((buttons & IN_LEFT) && !(buttons & IN_RIGHT));
-		rightOnly = ((buttons & IN_RIGHT) && !(buttons & IN_LEFT));
+		leftOnly = ((buttons & IN_MOVELEFT) && !(buttons & IN_MOVERIGHT));
+		rightOnly = ((buttons & IN_MOVERIGHT) && !(buttons & IN_MOVELEFT));
 
-		// Smoker 在有生还者视野时可能也会向后走, 因此要 IN_FORWARD 和 IN_BACK 要分开处理
+		// Smoker 在有生还者视野时可能也会向后走或转身逃跑, 因此只在实际逼近目标时替换前向速度向量
 		if (fwdOnly) {
-			if (!visible) {
-				// 无生还者视野, vFwd 为当前速度方向, 使用当前速度方向作为加速度方向
+			if (!movingTowardTarget) {
+				// 不可见或正在逃跑/绕路, vFwd 为当前速度方向, 沿当前速度方向叠加加速度
+				vFwd[2] = 0.0;
 				NormalizeVector(vFwd, vFwd);
 				ScaleVector(vFwd, g_cvBhopImpulse.FloatValue);
 				AddVectors(vAbsVelVec, vFwd, vAbsVelVec);
 				clampBhopHorizontalSpeed(vAbsVelVec);
 				TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vAbsVelVec);
 			} else {
-				// 有生还者视野, 向前时, 直接使用原来已经计算好的前向向量替换当前速度向量, 达到轨迹左右摆动效果
+				// 有生还者视野且正在逼近, 使用带左右侧偏的前向向量替换当前速度向量, 达到轨迹左右摆动效果
 				NormalizeVector(vFwd, vFwd);
 				ScaleVector(vFwd, (speed + g_cvBhopImpulse.FloatValue));
 				AddVectors(vAbsVelVec, vFwd, vAbsVelVec);
 				clampBhopHorizontalSpeed(vFwd);
 				TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vFwd);
 			}
-		} else if (backOnly && (vecVel[0] > 0.0 && vecVel[1] > 0.0)) {
+		} else if (backOnly && speed > 0.0) {
 			vFwd[0] = vecVel[0];
 			vFwd[1] = vecVel[1];
 			vFwd[2] = 0.0;
@@ -633,7 +1621,7 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 				baseFwd[0] = vFwd[0];
 				baseFwd[1] = vFwd[1];
 				baseFwd[2] = 0.0;
-			} else if (backOnly && (vecVel[0] > 0.0 && vecVel[1] > 0.0)) {
+			} else if (backOnly && speed > 0.0) {
 				baseFwd[0] = vecVel[0];
 				baseFwd[1] = vecVel[1];
 				baseFwd[2] = 0.0;
@@ -656,11 +1644,15 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 	}
 
 	// 检查空速是否大于限制速度
-	if (speed > g_cvBhopMaxSpeed.FloatValue) {
+	if (g_cvBhopMaxSpeed.FloatValue > 0.0 && speed > g_cvBhopMaxSpeed.FloatValue) {
 		NormalizeVector(vecVel, vecVel);
 		ScaleVector(vecVel, g_cvBhopMaxSpeed.FloatValue);
 		SetEntPropVector(client, Prop_Data, "m_vecVelocity", vecVel);
 	}
+	// 逃跑/撤离期间不做朝向目标的空中速度修正
+	if (isRetreating)
+		return Plugin_Continue;
+
 	// 在空中的时候, 检查是否连跳过头
 	static float angle, vDir[3], vAbsVelVecCpy[3];
 	vAbsVelVecCpy = vAbsVelVec;
@@ -671,11 +1663,13 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 
 	static float dx, dz, pitch;
 	dx = SquareRoot(Pow(targetPos[0] - pos[0], 2.0) + Pow(targetPos[1] - pos[1], 2.0));
+	if (dx <= 1.0)
+		return Plugin_Continue;
 	dz = targetPos[2] - pos[2];
 	pitch = RadToDeg(ArcTangent(dz / dx));
 	// 如果玩家处在Smoker上方或者下方, 俯仰角大于 45 度, 放弃速度修正
 	// if target is above or below Smoker, pitch > 45°, give up air velocity vector direction modify
-	if (pitch > 45.0)
+	if (FloatAbs(pitch) > 45.0)
 		return Plugin_Continue;
 
 	// 计算夹角, 夹角不超过范围, 且可视, 没有按后退键才允许修正
@@ -716,72 +1710,89 @@ stock void clampBhopHorizontalSpeed(float vel[3]) {
 	vel[1] *= maxSpeed / hSpeed;
 }
 
-stock bool nextTickPosCheck(int client, bool visible) {
+stock bool nextTickPosCheck(int client, bool visible, const float curVel[3], float horizSpeed) {
 	if (!isAiSmoker(client))
 		return false;
 
-	static float vMins[3], vMaxs[3];
-	GetClientMins(client, vMins);
-	GetClientMaxs(client, vMaxs);
+	float dirVel[3];
+	dirVel[0] = curVel[0];
+	dirVel[1] = curVel[1];
+	dirVel[2] = 0.0;
+	if (NormalizeVector(dirVel, dirVel) <= 0.01)
+		return false;
 
-	static float pos[3], endPos[3], vecVel[3], speed;
+	// 无视野角度拒绝无需任何 trace，前置可避免无效射线空烧
+	if (!visible) {
+		float eyeAng[3], eyeDir[3];
+		GetClientEyeAngles(client, eyeAng);
+		GetAngleVectors(eyeAng, eyeDir, NULL_VECTOR, NULL_VECTOR);
+		eyeDir[2] = 0.0;
+		if (NormalizeVector(eyeDir, eyeDir) <= 0.01)
+			return false;
+		float dot = GetVectorDotProduct(eyeDir, dirVel);
+		if (dot > 1.0)
+			dot = 1.0;
+		else if (dot < -1.0)
+			dot = -1.0;
+		float angle = RadToDeg(ArcCosine(dot));
+		if (floatIsNan(angle) || angle > g_cvBhopNoVisionMaxAng.FloatValue)
+			return false;
+	}
+
+	float pos[3], endPos[3];
 	GetClientAbsOrigin(client, pos);
-	GetEntPropVector(client, Prop_Data, "m_vecVelocity", vecVel);
-	speed = GetVectorLength(vecVel);
-	NormalizeVector(vecVel, vecVel);
-	// 为下一帧检测的位置留出一些余量 (bbox 宽度 + 3), endPos 为下一帧位置
-	ScaleVector(vecVel, speed + FloatAbs(vMaxs[0] - vMins[0]) + 3.0);
-	AddVectors(pos, vecVel, endPos);
-	pos[2] += 10.0;
-	endPos[2] += 10.0;
+	// 按合理跳跃水平前探距离计算终点（不再使用 1 秒超长前探），并用标准玩家 Hull（32x32）避免门口/走廊必撞
+	float checkDist = horizSpeed * BHOP_CHECK_TIME_HORIZON;
+	if (checkDist < BHOP_CHECK_MIN_DIST)
+		checkDist = BHOP_CHECK_MIN_DIST;
+	else if (checkDist > BHOP_CHECK_MAX_DIST)
+		checkDist = BHOP_CHECK_MAX_DIST;
+	endPos[0] = pos[0] + dirVel[0] * checkDist;
+	endPos[1] = pos[1] + dirVel[1] * checkDist;
+	endPos[2] = pos[2];
 
-	// 射线检测
-	static Handle hTrace;
-	hTrace = TR_TraceHullFilterEx(pos, endPos, {-36.0, -36.0, 10.0}, {36.0, 36.0, 72.0}, MASK_PLAYERSOLID, _TraceWallFilter, client);
+	static const float hullMins[3] = {-16.0, -16.0, 10.0};
+	static const float hullMaxs[3] = {16.0, 16.0, 72.0};
+	Handle hTrace = TR_TraceHullFilterEx(pos, endPos, hullMins, hullMaxs, MASK_PLAYERSOLID, _TraceWallFilter, client);
+	float downStart[3];
+	downStart = endPos;
+	if (TR_StartSolid(hTrace)) {
+		delete hTrace;
+		return false;
+	}
 	if (TR_DidHit(hTrace)) {
 		// 防止下次连跳速度方向撞墙 (速度方向与墙的法向量垂直为 180 度)
-		static float rayEndPos[3], hitNormal[3];
+		float rayEndPos[3], hitNormal[3];
 		TR_GetEndPosition(rayEndPos, hTrace);
 		TR_GetPlaneNormal(hTrace, hitNormal);
 		NormalizeVector(hitNormal, hitNormal);
-		NormalizeVector(vecVel, vecVel);
-		if (RadToDeg(ArcCosine(GetVectorDotProduct(hitNormal, vecVel))) > 165.0) {
+		float wallDot = GetVectorDotProduct(hitNormal, dirVel);
+		if (wallDot > 1.0)
+			wallDot = 1.0;
+		else if (wallDot < -1.0)
+			wallDot = -1.0;
+		if (RadToDeg(ArcCosine(wallDot)) > 165.0) {
 			delete hTrace;
 			return false;
 		}
+		downStart = rayEndPos;
 	}
-
-	if (!visible) {
-		// 无视野情况, 计算视角与速度向量夹角, 若太大则禁止连跳
-		static float eyeAng[3], dir[3], angle;
-		GetClientEyeAngles(client, eyeAng);
-		GetAngleVectors(eyeAng, dir, NULL_VECTOR, NULL_VECTOR);
-		NormalizeVector(dir, dir);
-		NormalizeVector(vecVel, vecVel);
-		dir[2] = vecVel[2] = 0.0;
-		angle = RadToDeg(ArcCosine(GetVectorDotProduct(dir, vecVel)));
-		if (floatIsNan(angle) || angle > g_cvBhopNoVisionMaxAng.FloatValue) {
-			delete hTrace;
-			return false;
-		}
-	}
-
 	delete hTrace;
-	// 检测下一帧向下的位置是否会死亡
-	static float downPos[3];
-	downPos = endPos;
-	downPos[2] -= 99999.0;
-	hTrace = TR_TraceHullFilterEx(endPos, downPos, {-16.0, -16.0, 0.0}, {16.0, 16.0, 0.0}, MASK_PLAYERSOLID, _TraceWallFilter, client);
-	// 太高了, 返回 false
+
+	// 检测落点下方是否有地面且不会落入 trigger_hurt / 虚空
+	downStart[2] += 10.0;
+	float downPos[3];
+	downPos = downStart;
+	downPos[2] -= 1000.0;
+	hTrace = TR_TraceHullFilterEx(downStart, downPos, {-16.0, -16.0, 0.0}, {16.0, 16.0, 0.0}, MASK_PLAYERSOLID, _TraceWallFilter, client);
 	if (!TR_DidHit(hTrace)) {
 		delete hTrace;
 		return false;
 	}
 
-	static int hitEnt;
-	hitEnt = TR_GetEntityIndex(hTrace);
+	int hitEnt = TR_GetEntityIndex(hTrace);
 	if (IsValidEntity(hitEnt)) {
-		static char className[32];
+		char className[32];
 		GetEntityClassname(hitEnt, className, sizeof(className));
 		if (strcmp(className, "trigger_hurt", false) == 0) {
 			delete hTrace;
@@ -808,44 +1819,257 @@ public Action L4D2_OnChooseVictim(int smoker, int &curTarget) {
 		return Plugin_Continue;
 
 	int prevTarget = GetClientOfUserId(g_AiSmokers[smoker].m_iTarget);
-	if (!IsValidSurvivor(prevTarget) || prevTarget != curTarget)
+	if (!IsValidSurvivor(prevTarget) || prevTarget != curTarget) {
 		g_AiSmokers[smoker].m_iTarget = GetClientUserId(curTarget);
+		g_AiSmokers[smoker].m_flVisCacheTime = 0.0;
+	}
 
 	return Plugin_Continue;
 }
 
 // ============================================================
-// Actions Hook 是否启用无技能追击
+// Actions Hook 防止卡死、技能就绪快速恢复与 AnneSmokerCover 原生子状态机
 // ============================================================
-public void OnActionCreated(BehaviorAction action, int actor, const char[] name) {
-	if (!isAiSmoker(actor))
+void initSmokerLocomotionAndActions() {
+	shutdownSmokerLocomotion();
+	g_bSmokerActionsCreateReady =
+		GetFeatureStatus(FeatureType_Native, "ActionsManager.Create") == FeatureStatus_Available
+		&& GetFeatureStatus(FeatureType_Native, "BehaviorAction.SuspendFor") == FeatureStatus_Available;
+
+	char path[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, path, sizeof(path), "gamedata/%s.txt", LOCO_GAMEDATA);
+	if (!FileExists(path))
 		return;
 
-	// 防止 Smoker 舌头被切断后卡在 TongueVictim 行为
+	GameData gd = new GameData(LOCO_GAMEDATA);
+	if (gd == null)
+		return;
+
+	StartPrepSDKCall(SDKCall_Raw);
+	if (PrepSDKCall_SetFromConf(gd, SDKConf_Virtual, "CBaseEntity::MyNextBotPointer")) {
+		PrepSDKCall_SetReturnInfo(SDKType_PlainOldData, SDKPass_Plain);
+		g_hSdkMyNextBotPointer = EndPrepSDKCall();
+	}
+
+	StartPrepSDKCall(SDKCall_Raw);
+	if (PrepSDKCall_SetFromConf(gd, SDKConf_Virtual, "INextBot::GetLocomotionInterface")) {
+		PrepSDKCall_SetReturnInfo(SDKType_PlainOldData, SDKPass_Plain);
+		g_hSdkGetLocomotion = EndPrepSDKCall();
+	}
+
+	StartPrepSDKCall(SDKCall_Raw);
+	if (PrepSDKCall_SetFromConf(gd, SDKConf_Virtual, "ILocomotion::Approach")) {
+		PrepSDKCall_AddParameter(SDKType_Vector, SDKPass_ByRef);
+		PrepSDKCall_AddParameter(SDKType_Float, SDKPass_Plain);
+		g_hSdkLocoApproach = EndPrepSDKCall();
+	}
+
+	StartPrepSDKCall(SDKCall_Raw);
+	if (PrepSDKCall_SetFromConf(gd, SDKConf_Virtual, "ILocomotion::FaceTowards")) {
+		PrepSDKCall_AddParameter(SDKType_Vector, SDKPass_ByRef);
+		g_hSdkLocoFaceTowards = EndPrepSDKCall();
+	}
+
+	delete gd;
+	g_bSmokerLocoReady = (g_hSdkMyNextBotPointer != null && g_hSdkGetLocomotion != null
+		&& g_hSdkLocoApproach != null && g_hSdkLocoFaceTowards != null);
+	if (!g_bSmokerLocoReady)
+		shutdownSmokerLocomotion();
+}
+
+void shutdownSmokerLocomotion() {
+	g_bSmokerLocoReady = false;
+	delete g_hSdkMyNextBotPointer;
+	g_hSdkMyNextBotPointer = null;
+	delete g_hSdkGetLocomotion;
+	g_hSdkGetLocomotion = null;
+	delete g_hSdkLocoApproach;
+	g_hSdkLocoApproach = null;
+	delete g_hSdkLocoFaceTowards;
+	g_hSdkLocoFaceTowards = null;
+}
+
+bool isSmokerActionCoverEnabled() {
+	return g_cvActionCover != null && g_cvActionCover.BoolValue
+		&& g_bSmokerLocoReady && g_bSmokerActionsCreateReady;
+}
+
+Address getSmokerLocomotionInterface(int client) {
+	if (!g_bSmokerLocoReady || client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Address_Null;
+	Address ent = GetEntityAddress(client);
+	if (ent == Address_Null)
+		return Address_Null;
+	Address nb = view_as<Address>(SDKCall(g_hSdkMyNextBotPointer, ent));
+	if (nb == Address_Null)
+		return Address_Null;
+	return view_as<Address>(SDKCall(g_hSdkGetLocomotion, nb));
+}
+
+void smokerLocoApproach(Address loco, const float goal[3], float weight = 1.0) {
+	if (loco == Address_Null || g_hSdkLocoApproach == null)
+		return;
+	float pos[3];
+	pos = goal;
+	SDKCall(g_hSdkLocoApproach, loco, pos, weight);
+}
+
+void smokerLocoFaceTowards(Address loco, const float target[3]) {
+	if (loco == Address_Null || g_hSdkLocoFaceTowards == null)
+		return;
+	float pos[3];
+	pos = target;
+	SDKCall(g_hSdkLocoFaceTowards, loco, pos);
+}
+
+bool isSmokerCoverHullClear(int smoker, const float from[3], const float to[3]) {
+	float s[3], e[3];
+	s = from;
+	e = to;
+	s[2] += 28.0;
+	e[2] += 28.0;
+	Handle tr = TR_TraceHullFilterEx(
+		s,
+		e,
+		{-16.0, -16.0, -10.0},
+		{16.0, 16.0, 24.0},
+		MASK_PLAYERSOLID,
+		_TraceWallFilter,
+		smoker
+	);
+	bool blocked = TR_StartSolid(tr) || TR_DidHit(tr);
+	delete tr;
+	return !blocked;
+}
+
+void resolveSmokerCoverApproachGoal(int smoker, const float finalGoal[3], float outGoal[3]) {
+	float selfPos[3];
+	GetClientAbsOrigin(smoker, selfPos);
+	if (isSmokerCoverHullClear(smoker, selfPos, finalGoal)) {
+		outGoal = finalGoal;
+		return;
+	}
+
+	Address curArea = getClientNavArea(smoker, TEAM_INFECTED);
+	if (curArea != Address_Null && curArea != g_AiSmokers[smoker].m_pCoverCurArea) {
+		g_AiSmokers[smoker].m_pCoverLastArea = g_AiSmokers[smoker].m_pCoverCurArea;
+		g_AiSmokers[smoker].m_pCoverCurArea = curArea;
+	}
+
+	if (curArea != Address_Null && g_hSmokerNavScratch != null
+		&& GetFeatureStatus(FeatureType_Native, "L4D_NavArea_GetAdjacentAreas") == FeatureStatus_Available) {
+		float bestScore = 1.0e18;
+		bool foundAdj = false;
+		float bestCenter[3];
+
+		for (int dir = 0; dir < 4; dir++) {
+			g_hSmokerNavScratch.Clear();
+			int n = L4D_NavArea_GetAdjacentAreas(curArea, dir, g_hSmokerNavScratch);
+			for (int i = 0; i < n; i++) {
+				Address adj = view_as<Address>(g_hSmokerNavScratch.Get(i));
+				if (adj == Address_Null || adj == curArea)
+					continue;
+				float center[3];
+				L4D_GetNavAreaCenter(adj, center);
+				float score = GetVectorDistance(center, finalGoal);
+				if (adj == g_AiSmokers[smoker].m_pCoverLastArea)
+					score += 240.0;
+				if (score < bestScore && isSmokerCoverHullClear(smoker, selfPos, center)) {
+					bestScore = score;
+					bestCenter = center;
+					foundAdj = true;
+				}
+			}
+		}
+		if (foundAdj) {
+			outGoal = bestCenter;
+			return;
+		}
+	}
+
+	outGoal = finalGoal;
+}
+
+BehaviorAction createAnneSmokerCoverAction() {
+	BehaviorAction sub = ActionsManager.Create(ACT_NAME_ANNE_COVER);
+	if (sub == INVALID_ACTION)
+		return INVALID_ACTION;
+
+	sub.OnStart = anneSmokerCover_OnStart;
+	sub.Update = anneSmokerCover_OnUpdate;
+	sub.OnEnd = anneSmokerCover_OnEnd;
+	sub.OnShoved = anneSmokerCover_OnShoved;
+	sub.OnInjured = anneSmokerCover_OnInjured;
+	sub.OnStuck = anneSmokerCover_OnStuck;
+	return sub;
+}
+
+Action trySuspendForSmokerCover(BehaviorAction action, int actor) {
+	if (!isSmokerActionCoverEnabled()
+		|| !g_AiSmokers[actor].m_bCoverActionWanted
+		|| g_hSmokerCoverAction[actor] != INVALID_ACTION
+		|| isTongueActivelyEngaged(actor)
+		|| g_cvAntiRetreat.BoolValue
+		|| GetEntityMoveType(actor) == MOVETYPE_LADDER
+		|| L4D_IsPlayerStaggering(actor)) {
+		return Plugin_Continue;
+	}
+
+	g_AiSmokers[actor].m_bCoverActionWanted = false;
+	BehaviorAction sub = createAnneSmokerCoverAction();
+	if (sub == INVALID_ACTION)
+		return Plugin_Continue;
+
+	return action.SuspendFor(sub, "AnneSmokerCover");
+}
+
+public void OnActionCreated(BehaviorAction action, int actor, const char[] name) {
+	if (action == INVALID_ACTION || !isAiSmoker(actor))
+		return;
+
+	// 防止 Smoker 舌头被切断或松舌后卡在 TongueVictim 行为
 	if (strcmp(name, ACT_NAME_TONGUE_VICTIM, false) == 0) {
 		action.OnUpdate = onSmokerTongueVictimOnUpdate;
 	}
 
-	if (strcmp(name, ACT_NAME_RETREAT, false) == 0 && !isSmokerReadyToAttack(actor)) {
-		if (g_AiSmokers[actor].m_bTongueCutCheckPending || g_AiSmokers[actor].m_bTongueCutRetreat) {
-			action.OnUpdate = onSmokerTongueCutRetreatOnUpdate;
-		} else if (g_cvAntiRetreat.BoolValue) {
-			// 普通无技能状态才改为追击；舌头被速清后必须保留原生逃跑行为。
-			action.OnUpdate = onSmokerRetreatOnUpdate;
-		}
+	// 无条件挂钩 SmokerRetreatToCover（避免 l4d2_tongue_timer 下一帧才改冷却时漏挂）
+	if (strcmp(name, ACT_NAME_RETREAT, false) == 0) {
+		action.OnUpdate = onSmokerRetreatOnUpdate;
 	}
 
-	if (g_cvAntiRetreat.BoolValue) {
-		// 移动到目标位置过程中检测每帧调用的 OnUpdate 函数
-		// 如果不 hook BehaviorMovrTo 状态, 因为目标位置在生还者的脚底下, Smoker 无法到达, 就会一直抠人, 舌头 CD 好了也不会放技能, 要手动取消 MoveTo 状态
-		if (!g_AiSmokers[actor].m_bTongueCutCheckPending && !g_AiSmokers[actor].m_bTongueCutRetreat && strcmp(name, ACT_NAME_MOVETO, false) == 0) {
-			action.OnUpdate = onMove2Change2Attack;
+	if (strcmp(name, ACT_NAME_ATTACK, false) == 0) {
+		action.OnUpdate = onSmokerAttackOnUpdate;
+	}
+}
+
+public void OnActionDestroyed(BehaviorAction action, int actor, const char[] name) {
+	if (action == INVALID_ACTION)
+		return;
+	if (actor >= 1 && actor <= MaxClients) {
+		if (g_hSmokerCoverAction[actor] == action) {
+			g_hSmokerCoverAction[actor] = INVALID_ACTION;
+			g_AiSmokers[actor].m_bCoverActionActive = false;
+			g_AiSmokers[actor].m_bCoverActionWanted = false;
+		}
+		return;
+	}
+	for (int i = 1; i <= MaxClients; i++) {
+		if (g_hSmokerCoverAction[i] == action) {
+			g_hSmokerCoverAction[i] = INVALID_ACTION;
+			g_AiSmokers[i].m_bCoverActionActive = false;
+			g_AiSmokers[i].m_bCoverActionWanted = false;
 		}
 	}
 }
 
+Action onSmokerAttackOnUpdate(BehaviorAction action, int actor, float interval, ActionResult result) {
+	if (!isAiSmoker(actor))
+		return Plugin_Continue;
+	return trySuspendForSmokerCover(action, actor);
+}
+
 /**
-* 检测 Smoker 技能未冷却完毕且没有拉人时是否卡在 TongueVictim 行为中，若卡住则结束该行为
+* 检测 Smoker 技能未冷却完毕且没有在使用舌头时是否卡在 TongueVictim 行为中，若卡住则结束该行为
 * SmokerTongueVictim 行为每帧的更新函数
 * @param action 当前动作
 * @param actor 动作父实体
@@ -857,149 +2081,155 @@ Action onSmokerTongueVictimOnUpdate(BehaviorAction action, int actor, float inte
 	if (!isAiSmoker(actor))
 		return Plugin_Continue;
 
-	// 如果舌头技能未冷却完毕, 且没有在拉人, 这时候如果处于 TongueVictim 行为则会令舌头卡住, 结束这个行为
-	if (!isSmokerReadyToAttack(actor) && !isPullingSomeone(actor)) {
-		action.Done((g_AiSmokers[actor].m_bTongueCutCheckPending || g_AiSmokers[actor].m_bTongueCutRetreat) ? "Tongue cut, retreat" : "Tongue unavailable");
+	// 仅在舌头未冷却完毕且不再处于出手/飞行/拉人状态时结束残留 TongueVictim
+	if (!isSmokerReadyToAttack(actor) && !isTongueActivelyEngaged(actor)) {
+		action.Done((g_AiSmokers[actor].m_bTongueCutCheckPending || g_AiSmokers[actor].m_bTongueCutRetreatWanted) ? "Tongue cut, retreat" : "Tongue unavailable");
 		return Plugin_Changed;
 	}
 	return Plugin_Continue;
 }
 
-Action onSmokerTongueCutRetreatOnUpdate(BehaviorAction action, int actor, float interval, ActionResult result) {
-	if (!isAiSmoker(actor) || !g_AiSmokers[actor].m_bTongueCutRetreat)
-		return Plugin_Continue;
-
-	if (!g_AiSmokers[actor].m_bTongueCutMoveActive && !g_AiSmokers[actor].m_bTongueCutMovePending) {
-		g_AiSmokers[actor].m_bTongueCutMovePending = true;
-		RequestFrame(issueTongueCutRetreatMoveNextFrame, GetClientUserId(actor));
-	}
-	return Plugin_Continue;
-}
-
 /**
-* 当 Smoker 处于无技能逃跑状态时, 每帧触发这个 Update 回调, 我们将 SmokerRetreat 动作更改为 MoveTo, 令其接近目标
-* 原始行为: 朝掩体方向移动 -> 等待技能 CD 结束 -> MoveToAttackPosition -> TongueVictim
-* 修改行为: 使用 CommandABot 命令, 生成一个 BehaviorMoveTo 行为, 延迟 Retreat 行为, 令 Smoker 移动到目标位置
-* @param action 当前动作
-* @param actor 动作父实体
-* @param interval 上一次调用到这次调用的间隔时间
-* @param result 上一次执行子行为的返回结果
-* @return Action
+* SmokerRetreatToCover 每帧回调：
+* - 绝不在 Actions 回调栈内直接调用 L4D2_CommandABot，移动命令全部交由 OnPlayerRunCmd 安全下发与复位
+* - 开启 ai_smoker3_action_cover 时可直接 SuspendFor(AnneSmokerCover) 取代 BOT_CMD_MOVE，彻底消除互斥发呆
+* - 技能冷却结束后若未拉人，立刻结束 Retreat 交回 SmokerAttack 寻找拉人位置
 **/
 Action onSmokerRetreatOnUpdate(BehaviorAction action, int actor, float interval, ActionResult result) {
 	if (!isAiSmoker(actor))
 		return Plugin_Continue;
-	if (g_AiSmokers[actor].m_bTongueCutCheckPending || g_AiSmokers[actor].m_bTongueCutRetreat)
+
+	// 拉人期间不干预
+	if (isTongueActivelyEngaged(actor))
 		return Plugin_Continue;
 
-	static int target;
-	target = getSmokerTarget(actor);
-	if (!IsValidSurvivor(target)) {
+	// 技能已冷却就绪，立刻退出 Retreat 回到攻击决策
+	if (isSmokerReadyToAttack(actor)) {
 		g_AiSmokers[actor].m_bIsMove2ChangeTar = false;
-		return Plugin_Continue;
+		g_AiSmokers[actor].m_bCoverActionWanted = false;
+		action.Done("Tongue ready");
+		return Plugin_Changed;
 	}
 
-	// Smoker 拉到人时, 也会触发 SmokerRetreatToCover
-	if (isPullingSomeone(actor))
-		return Plugin_Continue;
-
-	log.debugAll("Retreat on update, Smoker(%N) target %N, change to move to %N", actor, target, target);
-	GetClientAbsOrigin(target, g_AiSmokers[actor].m_vecMoveToPos);
-	L4D2_CommandABot(actor, target, BOT_CMD_MOVE, g_AiSmokers[actor].m_vecMoveToPos);
-	// 记录最后一次移动命令时间，以便移动中切换目标时使用
-	g_AiSmokers[actor].m_flLastMoveToTime = GetEngineTime();
-
-	// 这里不使用 action.Done() 保持当前行为树 BehaviorMoveTo<<SmokerRetreatToCover<<SmokerAttack
-	// 如果使用 action.Done() 就会变成 BehaviorMoveTo<<SmokerAttack
-	// action.Done();
-
-	return Plugin_Changed;
+	return trySuspendForSmokerCover(action, actor);
 }
 
-/**
-* 受到 CommandABot 命令时转换为 BehaviorMoveTo 状态, 该状态的 Update 函数
-* 检查条件: 
-* 1. Smoker 技能冷却时间已结束, 则立即切换到攻击目标的 MoveToAttackPosition 行为寻找攻击位置攻击
-* 2. 或者发现比当前目标更近的生还者，则切换追击目标
-* @param action 当前动作
-* @param actor 动作父实体
-* @return Action
-**/
-Action onMove2Change2Attack(BehaviorAction action, int actor, float interval, ActionResult result) {
+Action anneSmokerCover_OnStart(BehaviorAction action, int actor, BehaviorAction priorAction, ActionResult result) {
+	if (!isAiSmoker(actor) || !isSmokerActionCoverEnabled())
+		return action.Done("invalid start");
+
+	g_hSmokerCoverAction[actor] = action;
+	g_AiSmokers[actor].m_bCoverActionActive = true;
+	g_AiSmokers[actor].m_bCoverActionWanted = false;
+	g_AiSmokers[actor].m_flCoverStartTime = GetGameTime();
+	g_AiSmokers[actor].m_flMoveProgressTime = GetEngineTime();
+	GetClientAbsOrigin(actor, g_AiSmokers[actor].m_vecMoveProgressPos);
+	return action.Continue();
+}
+
+Action anneSmokerCover_OnUpdate(BehaviorAction action, int actor, float interval, ActionResult result) {
 	if (!isAiSmoker(actor))
-		return Plugin_Continue;
-	if (g_AiSmokers[actor].m_bTongueCutCheckPending || g_AiSmokers[actor].m_bTongueCutRetreat)
-		return Plugin_Continue;
+		return action.Done("invalid actor");
+	if (!isSmokerActionCoverEnabled())
+		return action.Done("disabled");
+	if (g_cvAntiRetreat.BoolValue)
+		return action.Done("anti-retreat enabled");
+	if (isTongueActivelyEngaged(actor))
+		return action.Done("tongue engaged");
+	if (GetEntityMoveType(actor) == MOVETYPE_LADDER || L4D_IsPlayerStaggering(actor))
+		return action.Done("ladder or staggering");
 
-	static int target, nearestTar;
-	target = getSmokerTarget(actor);
-	// 当前目标 (无论是缓存的原目标, 还是更换的更近的目标) 一旦无效, 立即释放 m_bIsMove2ChangeTar, 让 L4D2_OnChooseVictim 选择目标
-	if (!IsValidSurvivor(target)) {
-		g_AiSmokers[actor].m_bIsMove2ChangeTar = false;
-		// 立即完成当前动作, 回到 RetreatToCover 状态决策下一步动作
-		action.Done();
-		return Plugin_Changed;
-	}
-	
-	// 检查 Smoker 技能冷却时间, 如果冷却完了, 立即构造 SmokerMoveToAttackPosition 令 Smoker 攻击目标
+	float nowGame = GetGameTime();
+	float nowEngine = GetEngineTime();
+	float smokerPos[3];
+	GetClientAbsOrigin(actor, smokerPos);
+
+	// 技能冷却就绪且目标进入绝佳拉舌窗口（非无敌帧、在射程内且可视），立刻切回拉人
 	if (isSmokerReadyToAttack(actor)) {
-		log.debugAll("Smoker(%N) cooldown end, force him to attack %N", actor, target);
-		// 更改当前动作
-		static BehaviorAction newAction;
-		newAction = createSmokerMoveToPosition(target);
-		if (!newAction)
-			return Plugin_Continue;
-		
-		// 直到技能冷却结束, 允许之后使用 L4D2_OnChooseVictim 中的目标覆盖缓存中的目标, 然后将当前 BehaviorMoveTo 行为更改为 MoveToAttackPosition 行为
-		g_AiSmokers[actor].m_bIsMove2ChangeTar = false;
-		action.ChangeTo(newAction, "Cooldown End, Force Attack");
-		return Plugin_Changed;
+		int target = getSmokerTarget(actor);
+		if (IsValidSurvivor(target) && IsPlayerAlive(target) && !isSmokerTargetInvulnerable(target)) {
+			float targetEye[3];
+			GetClientEyePosition(target, targetEye);
+			float dist = GetVectorDistance(smokerPos, targetEye);
+			if (dist <= (g_fTongueRange * 0.95) && getCachedTargetVisibility(actor, target, targetEye, dist)) {
+				g_AiSmokers[actor].m_bIsMove2ChangeTar = false;
+				return action.Done("prime tongue window");
+			}
+		}
+		if (nowGame - g_AiSmokers[actor].m_flCoverStartTime >= 0.8) {
+			g_AiSmokers[actor].m_bIsMove2ChangeTar = false;
+			return action.Done("tongue ready");
+		}
 	}
 
-	// 每隔一定时间间隔, 检测是否还有比当前目标更近的生还者, 如果有, 则改为追更近的生还者
-	if (GetEngineTime() - g_AiSmokers[actor].m_flLastMoveToTime <= g_cvMove2NewTarInterval.FloatValue)
-		return Plugin_Continue;
+	float distToCover = GetVectorDistance(smokerPos, g_AiSmokers[actor].m_vecCoverGoal);
+	if (distToCover <= RETREAT_ARRIVE_DIST)
+		return action.Done("cover arrived");
 
-	nearestTar = getClosestSurvivorAndValid(actor, -1);
-	static float targetPos[3];
-	static bool shouldInvalidate;
-	shouldInvalidate = false;
+	if (nowGame - g_AiSmokers[actor].m_flCoverStartTime >= RETREAT_MAX_DURATION)
+		return action.Done("cover timeout");
 
-	if (IsValidSurvivor(nearestTar)) {
-		// 获取最近目标位置, 定时与 Smoker 结构体中的 m_vecMoveToPos 比对
-		GetClientAbsOrigin(nearestTar, targetPos);
-		shouldInvalidate = !vectorsEqual(g_AiSmokers[actor].m_vecMoveToPos, targetPos);
-		// 最近目标不是当前目标或者位置变了
-		if (target != nearestTar) {
-			// 更换当前目标到最近的生还者
-			g_AiSmokers[actor].m_iTarget = GetClientUserId(nearestTar);
-			g_AiSmokers[actor].m_bIsMove2ChangeTar = true;
-			log.debugAll("Smoker(%N) target %N, find a nearer target %N, change to move to %N", actor, target, nearestTar, nearestTar);
+	if (isTongueOut(actor)) {
+		g_AiSmokers[actor].m_flMoveProgressTime = nowEngine;
+		g_AiSmokers[actor].m_vecMoveProgressPos = smokerPos;
+	} else if (GetVectorDistance(smokerPos, g_AiSmokers[actor].m_vecMoveProgressPos) >= RETREAT_STALL_DIST) {
+		g_AiSmokers[actor].m_flMoveProgressTime = nowEngine;
+		g_AiSmokers[actor].m_vecMoveProgressPos = smokerPos;
+	} else if (nowEngine - g_AiSmokers[actor].m_flMoveProgressTime >= RETREAT_STALL_TIME) {
+		g_AiSmokers[actor].m_flNextRetreatRetryTime = nowEngine + RETREAT_RETRY_COOLDOWN;
+		return action.Done("cover stalled");
+	}
+
+	Address loco = getSmokerLocomotionInterface(actor);
+	if (loco == Address_Null)
+		return action.Done("no locomotion");
+
+	float approachGoal[3];
+	resolveSmokerCoverApproachGoal(actor, g_AiSmokers[actor].m_vecCoverGoal, approachGoal);
+	smokerLocoApproach(loco, approachGoal, 1.0);
+
+	// 接近掩体边角时提前回眸盯住生还者卡角，其余时段面向行进路点保持高速顺滑绕障
+	if (distToCover <= RETREAT_ARRIVE_DIST * 1.8) {
+		int target = getSmokerTarget(actor);
+		if (IsValidSurvivor(target) && IsPlayerAlive(target)) {
+			float targetPos[3];
+			GetClientAbsOrigin(target, targetPos);
+			smokerLocoFaceTowards(loco, targetPos);
+		} else {
+			smokerLocoFaceTowards(loco, approachGoal);
 		}
 	} else {
-		GetClientAbsOrigin(target, targetPos);
-		shouldInvalidate = !vectorsEqual(g_AiSmokers[actor].m_vecMoveToPos, targetPos);
-	}
-	if (shouldInvalidate) {
-		// 结束当前 BehaviorMoveTo 移动行为, 若舌头 CD 还没好, 则回到 RetreatToCover 重新触发移动到新的目标位置
-		action.Done();
-		return Plugin_Changed;
+		smokerLocoFaceTowards(loco, approachGoal);
 	}
 
-	return Plugin_Continue;
+	return action.Continue();
 }
 
-/**
-* 创建 SmokerMoveToPosition 行为
-* @param target 目标生还者索引
-* @return BehaviorAction
-**/
-stock BehaviorAction createSmokerMoveToPosition(int target) {
-	if (!IsValidSurvivor(target))
-		return INVALID_ACTION;
+void anneSmokerCover_OnEnd(BehaviorAction action, int actor, BehaviorAction nextAction, ActionResult result) {
+	if (actor >= 1 && actor <= MaxClients && g_hSmokerCoverAction[actor] == action) {
+		g_hSmokerCoverAction[actor] = INVALID_ACTION;
+		g_AiSmokers[actor].m_bCoverActionActive = false;
+		g_AiSmokers[actor].m_bCoverActionWanted = false;
+		g_AiSmokers[actor].m_flCoverStartTime = 0.0;
+	}
+}
 
-	// 调用构造函数初始化申请的内存块
-	return g_hSmokerMove2AtkPosConstructor.Execute(target);
+Action anneSmokerCover_OnShoved(BehaviorAction action, int actor, int entity, ActionDesiredResult result) {
+	if (actor >= 1 && actor <= MaxClients)
+		g_AiSmokers[actor].m_flNextRetreatRetryTime = GetEngineTime() + COVER_ACTION_INJURED_RETRY_COOLDOWN;
+	return action.TryDone(RESULT_CRITICAL, "shoved");
+}
+
+Action anneSmokerCover_OnInjured(BehaviorAction action, int actor, Address takedamageinfo, ActionDesiredResult result) {
+	if (actor >= 1 && actor <= MaxClients)
+		g_AiSmokers[actor].m_flNextRetreatRetryTime = GetEngineTime() + COVER_ACTION_INJURED_RETRY_COOLDOWN;
+	return action.TryDone(RESULT_CRITICAL, "injured");
+}
+
+Action anneSmokerCover_OnStuck(BehaviorAction action, int actor, ActionDesiredResult result) {
+	if (actor >= 1 && actor <= MaxClients)
+		g_AiSmokers[actor].m_flNextRetreatRetryTime = GetEngineTime() + RETREAT_RETRY_COOLDOWN;
+	return action.TryDone(RESULT_CRITICAL, "stuck");
 }
 
 stock int getClosestSurvivorAndValid(int smoker, int excludeTar = -1) {
