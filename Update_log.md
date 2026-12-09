@@ -1871,3 +1871,9 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `optional/witch_and_tankifier.smx`：新增本回合 Tank 触发/生成/死亡状态追踪（结合 `L4D_OnSpawnTank_Post`、`tank_spawn`、`tank_killed`、`player_death`、存活 Tank 检测及引擎 `m_bTankThisRound` 消耗状态）与 3 秒改克防覆盖冷却，导出 `IsTankSpawnedThisRound` 与 `GetTankChangeCooldown` 接口，并在 `SetTankPercent` 入口兜底拦截，防止本回合克已触发、存活或死亡后再次将 `m_bTankThisRound` 置回 `true` 导致刷出 2 只 Tank。
 - `optional/AnneHappy/l4d_boss_vote.smx` 与 `optional/l4d_boss_vote.smx`：`sm_ftank` 及 `sm_voteboss`/`sm_bossvote`（含发起投票与投票通过生效前二次校验）统一接入本回合 Tank 锁定与 3 秒禁止覆盖限制，并同步补齐 8 种语言翻译词条（`TankAlreadySpawned`、`TankChangeCooldown`）。
+
+
+### 2026年12月9日 三方图终点安全门误判推倒修复
+
+- `left4dhooks.smx`（`scripting/l4dd/l4dd_natives.sp`）：重做 `L4D_GetCheckpointFirst()`、`L4D_GetCheckpointLast()` 及 `IsPositionInSaferoom()` 的起终点判定逻辑，改为围绕门体两侧与门心采样 nav 区域并结合 `info_changelevel` / `trigger_changelevel` 触发盒、`TerrorNavMesh::GetInitialCheckpoint`（含无 Landmark 回退）与 `NAV_SPAWN_PLAYER_START` 属性判定，同时过滤无效负流距离（`-9999.0`）并按地图最大流距离中点区分前半程/后半程，修复非首关开局无安全门、流距离受阻断或短图/回路三方图（如活死人黎明 DC M3）误将终点安全门识别为起点安全门的问题（Issue #200）。
+- `extend/l4d_safe_door_spam.smx`（1.21.1）、`extend/l4d2_door_lock.smx`（2.14）与 `scripting/include/anne_checkpoint_door.inc`：新增共用的起点安全门防御校验（检查 `info_changelevel` 触发盒及门周 nav `PLAYER_START`/有效前半程流距离）；`l4d_safe_door_spam` 拒绝将终点或无法确认为起点的安全门挂载“一推就倒”钩子并在确认属于换图区时转交终点防刷门逻辑，`l4d2_door_lock` 仅锁定/解锁并监听已验证的起点安全门实体引用，防止非首关误锁终点安全门触发按 E 损坏无法通关。

@@ -1287,3 +1287,9 @@
 
 - `optional/witch_and_tankifier.smx`：ラウンドごとの Tank トリガー／出現／撃破状態の追跡（`L4D_OnSpawnTank_Post`、`tank_spawn`、`tank_killed`、`player_death`、生存 Tank 確認、およびエンジン側 `m_bTankThisRound` の消費状態）と 3 秒間の上書き防止クールダウンを追加しました。`IsTankSpawnedThisRound` と `GetTankChangeCooldown` ネイティブを公開し、`SetTankPercent` 入口でも遮断することで、Tank 出現・撃破後に `m_bTankThisRound` が再び `true` になって 2 体目が出現する問題を防ぎます。
 - `optional/AnneHappy/l4d_boss_vote.smx` および `optional/l4d_boss_vote.smx`：`sm_ftank` と `sm_voteboss`/`sm_bossvote`（投票開始時および可決適用前の再確認を含む）の双方にラウンド内 Tank ロックと 3 秒クールダウンを適用し、全 8 言語の翻訳ファイルに `TankAlreadySpawned` と `TankChangeCooldown` を追加しました。
+
+
+### 2026年12月9日 カスタムマップ終点セーフルーム扉の誤判定・破損修正
+
+- `left4dhooks.smx`（`scripting/l4dd/l4dd_natives.sp`）：`L4D_GetCheckpointFirst()`、`L4D_GetCheckpointLast()`、および `IsPositionInSaferoom()` の始点・終点判定を刷新し、扉の両側および中心付近の Nav エリアをサンプリングした上で、`info_changelevel` / `trigger_changelevel` の判定範囲、`TerrorNavMesh::GetInitialCheckpoint`（Landmark なしフォールバック含む）、`NAV_SPAWN_PLAYER_START` 属性を組み合わせて判定するよう変更しました。あわせて無効な負のフロー値（`-9999.0`）を除外しマップ最大フローの前後半で区別することで、第 1 チャプター以外で開始扉がないマップやフロー遮断・短距離／ループ構造のカスタムマップ（Dead Before Dawn DC M3 など）において終点セーフルーム扉が始点扉として誤認識される不具合を修正しました（Issue #200）。
+- `extend/l4d_safe_door_spam.smx`（1.21.1）、`extend/l4d2_door_lock.smx`（2.14）、および `scripting/include/anne_checkpoint_door.inc`：`info_changelevel` 近接判定と扉周囲 Nav の `PLAYER_START`／有効な前半フロー検査を行う共通の始点扉検証を追加しました。`l4d_safe_door_spam` は終点扉や始点確認ができない扉へ倒壊フックを付与せず（チェンジレベル扉は終点扉扱いへ補正）、`l4d2_door_lock` は検証済みの始点扉のみをエンティティ参照で施錠・解錠・フックすることで、第 2 チャプター以降に終点扉が誤施錠され E キーで壊れて進行不能になる問題を防ぎます。

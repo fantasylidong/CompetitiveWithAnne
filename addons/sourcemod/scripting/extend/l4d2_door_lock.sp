@@ -2,6 +2,7 @@
 
 	General Updates:
 
+ *	09-12-2026 > Version 2.14: Verify the first checkpoint door via nav/changelevel so ending doors are never locked on maps without a starting saferoom door.
  *	05-11-2026 > Version 2.13: Defer bot returns until safe-area hooks finish and revalidate clients after warping.
  *	19-06-2026 > Version 2.12: Remove lock-phase ammo/damage cheats and print door block reasons.
  *	31-05-2026 > Version 2.11: Lock once after each non-first-map transition, not only chapter two.
@@ -35,11 +36,12 @@
 #include <sdkhooks>
 #include <sdktools>
 #include <left4dhooks>
+#include <anne_checkpoint_door>
 #include <colors>
 
 #pragma semicolon 1
 #pragma newdecls required
-#define PLUGIN_VERSION "2.13"
+#define PLUGIN_VERSION "2.14"
 #define DOOR_LOCK_REASON_COOLDOWN 5
 
 /* =============================================================================================================== *
@@ -75,6 +77,8 @@ int g_iLoadersTime;
 int g_iGiveUpsTime;
 int g_iCurrentMaps;
 int g_iNextBlockReasonTime;
+int g_iLockedCheckpointDoorRef = INVALID_ENT_REFERENCE;
+int g_iHookedCheckpointDoorRef = INVALID_ENT_REFERENCE;
 int g_iUnrdyCounts [MAXPLAYERS+1];
 int g_iClientDelay [MAXPLAYERS+1];
 
@@ -274,6 +278,8 @@ public void OnMapStart()
 	g_bLockThisMap = false;
 	g_bLockUsedThisMap = false;
 	g_bDoorUseHooked = false;
+	g_iLockedCheckpointDoorRef = INVALID_ENT_REFERENCE;
+	g_iHookedCheckpointDoorRef = INVALID_ENT_REFERENCE;
 	g_iCurrentMaps = 0;
 	g_iNextBlockReasonTime = 0;
 
@@ -361,6 +367,9 @@ void Event_RoundFreezeEnd(Event event, const char[] name, bool dontBroadcast)
 	g_bLeftSafeAreas = false;
 	g_bNoBotMoveChanged = false;
 	g_bSurvivorBotFreezeActive = false;
+	g_bDoorUseHooked = false;
+	g_iLockedCheckpointDoorRef = INVALID_ENT_REFERENCE;
+	g_iHookedCheckpointDoorRef = INVALID_ENT_REFERENCE;
 	g_iNextBlockReasonTime = 0;
 
 	g_iLoadersTime = Cvar_DoorLock_LoaderMax.IntValue;
@@ -397,6 +406,8 @@ void Event_OnRoundEnd(Event event, const char[] name, bool dontBroadcast)
 		g_bNoBotMoveChanged = false;
 	}
 	g_bSurvivorBotFreezeActive = false;
+	UnhookCheckpointDoorUse();
+	g_iLockedCheckpointDoorRef = INVALID_ENT_REFERENCE;
 	StopAllDoorLockTimers();
 }
 
@@ -829,20 +840,31 @@ void PrintDoorLockBlockReason(int client, DoorLockBlockReason reason, bool throt
 
 void HookCheckpointDoorUse()
 {
-	int door = L4D_GetCheckpointFirst();
+	int door = Anne_GetVerifiedFirstCheckpointDoor();
 	if(!IsValidEnt(door) || g_bDoorUseHooked)
 		return;
 
 	SDKHook(door, SDKHook_Use, OnCheckpointDoorUse);
+	g_iHookedCheckpointDoorRef = EntIndexToEntRef(door);
 	g_bDoorUseHooked = true;
 }
 
 void UnhookCheckpointDoorUse()
 {
-	int door = L4D_GetCheckpointFirst();
-	if(IsValidEnt(door) && g_bDoorUseHooked)
+	if(!g_bDoorUseHooked)
+	{
+		g_iHookedCheckpointDoorRef = INVALID_ENT_REFERENCE;
+		return;
+	}
+
+	int door = EntRefToEntIndex(g_iHookedCheckpointDoorRef);
+	if(!IsValidEnt(door))
+		door = Anne_GetVerifiedFirstCheckpointDoor();
+
+	if(IsValidEnt(door))
 		SDKUnhook(door, SDKHook_Use, OnCheckpointDoorUse);
 
+	g_iHookedCheckpointDoorRef = INVALID_ENT_REFERENCE;
 	g_bDoorUseHooked = false;
 }
 
@@ -1321,9 +1343,10 @@ void UnFreezeHumanSurvivor(int client)
 
 void LockAllRotatingSaferoomDoors()
 {
-	int iCheckPointDoor = L4D_GetCheckpointFirst();
+	int iCheckPointDoor = Anne_GetVerifiedFirstCheckpointDoor();
 	if(!IsValidEnt(iCheckPointDoor)) return;
 
+	g_iLockedCheckpointDoorRef = EntIndexToEntRef(iCheckPointDoor);
 	AcceptEntityInput(iCheckPointDoor, "Close");
 	AcceptEntityInput(iCheckPointDoor, "Lock");
 	SetVariantString("spawnflags 40960");
@@ -1344,7 +1367,10 @@ void LockAllRotatingSaferoomDoors()
 
 void UnLockAllRotatingSaferoomDoors()
 {
-	int iCheckPointDoor = L4D_GetCheckpointFirst();
+	int iCheckPointDoor = EntRefToEntIndex(g_iLockedCheckpointDoorRef);
+	g_iLockedCheckpointDoorRef = INVALID_ENT_REFERENCE;
+	if(!IsValidEnt(iCheckPointDoor))
+		iCheckPointDoor = Anne_GetVerifiedFirstCheckpointDoor();
 	if(!IsValidEnt(iCheckPointDoor)) return;
 
 	SetVariantString("spawnflags 8192");

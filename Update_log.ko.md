@@ -1287,3 +1287,9 @@
 
 - `optional/witch_and_tankifier.smx`: 라운드별 Tank 트리거/등장/사망 상태 추적(`L4D_OnSpawnTank_Post`, `tank_spawn`, `tank_killed`, `player_death`, 생존 Tank 확인, 엔진 `m_bTankThisRound` 소모 상태)과 3초 덮어쓰기 방지 쿨다운을 추가했습니다. `IsTankSpawnedThisRound` 및 `GetTankChangeCooldown` 네이티브를 노출하고 `SetTankPercent` 진입부에서도 차단해, 이미 Tank가 트리거되거나 등장·처치된 뒤 `m_bTankThisRound`가 다시 `true`로 바뀌어 두 번째 Tank가 등장하는 문제를 막았습니다.
 - `optional/AnneHappy/l4d_boss_vote.smx` 및 `optional/l4d_boss_vote.smx`: `sm_ftank`와 `sm_voteboss`/`sm_bossvote`(투표 시작 시와 통과 적용 전 재검사 포함) 모두에 라운드 Tank 잠금과 3초 덮어쓰기 금지 쿨다운을 적용하고, 8개 언어 번역 파일에 `TankAlreadySpawned`와 `TankChangeCooldown` 문구를 추가했습니다.
+
+
+### 2026년 12월 9일 커스텀 맵 종점 세이프룸 문 오판·파손 수정
+
+- `left4dhooks.smx`(`scripting/l4dd/l4dd_natives.sp`): `L4D_GetCheckpointFirst()`, `L4D_GetCheckpointLast()`, `IsPositionInSaferoom()`의 시작/종점 판정 로직을 개편해 문 양쪽과 중심의 Nav 영역을 샘플링하고 `info_changelevel` / `trigger_changelevel` 트리거 범위, `TerrorNavMesh::GetInitialCheckpoint`(랜드마크 없는 폴백 포함), `NAV_SPAWN_PLAYER_START` 속성을 함께 확인하도록 개선했습니다. 동시에 무효한 음수 플로우 값(`-9999.0`)을 제외하고 맵 최대 플로우의 전반부/후반부를 구분해, 첫 챕터가 아니면서 시작 안전문이 없거나 플로우가 차단된 짧은/순환 구조 커스텀 맵(Dead Before Dawn DC M3 등)에서 종점 안전문이 시작 안전문으로 오인되던 문제를 수정했습니다(Issue #200).
+- `extend/l4d_safe_door_spam.smx`(1.21.1), `extend/l4d2_door_lock.smx`(2.14) 및 `scripting/include/anne_checkpoint_door.inc`: `info_changelevel` 인접 여부와 문 주변 Nav `PLAYER_START`/유효 전반부 플로우를 검사하는 공용 시작 안전문 방어 검증을 추가했습니다. `l4d_safe_door_spam`은 종점 문이나 시작 확인이 안 된 문에 쓰러짐 훅을 연결하지 않고(체인지레벨 문은 종점 문 처리로 전환), `l4d2_door_lock`은 검증된 시작 안전문만 엔티티 참조로 잠금·해제·훅하도록 해 첫 챕터 이후 종점 안전문이 잘못 잠겨 E 키를 눌렀을 때 부서져 진행 불가가 되던 문제를 방지합니다.

@@ -18,7 +18,7 @@
 
 
 
-#define PLUGIN_VERSION		"1.21"
+#define PLUGIN_VERSION		"1.21.1"
 
 /*=======================================================================================
 	Plugin Info:
@@ -149,6 +149,7 @@
 #include <sdkhooks>
 #include <sdktools>
 #include <left4dhooks>
+#include <anne_checkpoint_door>
 
 #define CVAR_FLAGS				FCVAR_NONE
 
@@ -883,6 +884,18 @@ void InitPlugin()
 
 	if( g_iLockedDoor == -1 ) g_iLockedDoor = 0;
 	if( g_iLastDoor == -1 ) g_iLastDoor = 0;
+
+	// Guard against custom maps without a starting checkpoint door where the
+	// ending checkpoint door could otherwise be misclassified as the first door.
+	if( g_iLockedDoor && !Anne_IsStartCheckpointDoor(g_iLockedDoor, g_iLastDoor) )
+	{
+		if( !g_iLastDoor && Anne_IsCheckpointDoorAtChangelevel(g_iLockedDoor) )
+			g_iLastDoor = g_iLockedDoor;
+		g_iLockedDoor = 0;
+	}
+
+	if( g_iLastDoor && g_iLastDoor == g_iLockedDoor )
+		g_iLastDoor = 0;
 
 // PrintToServer("SAFE_SPAM A %d",g_iLockedDoor);
 // PrintToServer("SAFE_SPAM B %d",g_iLastDoor);

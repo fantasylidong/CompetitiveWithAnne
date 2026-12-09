@@ -2035,6 +2035,274 @@ int Native_IsPositionInLastCheckpoint(Handle plugin, int numParams) // Native "L
 	return IsPositionInSaferoom(vPos, false);
 }
 
+static bool IsPointNearChangelevel(const float vPos[3], float margin)
+{
+	static const char sClasses[2][] = { "info_changelevel", "trigger_changelevel" };
+	float marginSqr = margin * margin;
+	float vOrigin[3], vMins[3], vMaxs[3], vMin[3], vMax[3];
+
+	for( int c = 0; c < sizeof(sClasses); c++ )
+	{
+		int cl = -1;
+		while( (cl = FindEntityByClassname(cl, sClasses[c])) != -1 )
+		{
+			if( !HasEntProp(cl, Prop_Data, "m_vecMins") || !HasEntProp(cl, Prop_Data, "m_vecMaxs") )
+				continue;
+
+			if( HasEntProp(cl, Prop_Data, "m_vecAbsOrigin") )
+				GetEntPropVector(cl, Prop_Data, "m_vecAbsOrigin", vOrigin);
+			else if( HasEntProp(cl, Prop_Data, "m_vecOrigin") )
+				GetEntPropVector(cl, Prop_Data, "m_vecOrigin", vOrigin);
+			else
+				vOrigin[0] = vOrigin[1] = vOrigin[2] = 0.0;
+
+			GetEntPropVector(cl, Prop_Data, "m_vecMins", vMins);
+			GetEntPropVector(cl, Prop_Data, "m_vecMaxs", vMaxs);
+
+			vMin[0] = vOrigin[0] + vMins[0];
+			vMin[1] = vOrigin[1] + vMins[1];
+			vMin[2] = vOrigin[2] + vMins[2];
+			vMax[0] = vOrigin[0] + vMaxs[0];
+			vMax[1] = vOrigin[1] + vMaxs[1];
+			vMax[2] = vOrigin[2] + vMaxs[2];
+
+			if( vMax[0] <= vMin[0] && vMax[1] <= vMin[1] && vMax[2] <= vMin[2] )
+				continue;
+
+			float distSqr = 0.0;
+			for( int i = 0; i < 3; i++ )
+			{
+				if( vPos[i] < vMin[i] )
+				{
+					float d = vMin[i] - vPos[i];
+					distSqr += d * d;
+				}
+				else if( vPos[i] > vMax[i] )
+				{
+					float d = vPos[i] - vMax[i];
+					distSqr += d * d;
+				}
+			}
+
+			if( distSqr <= marginSqr )
+				return true;
+		}
+	}
+
+	return false;
+}
+
+static bool IsDoorAtChangelevel(int entity, const float points[6][3])
+{
+	static const char sClasses[2][] = { "info_changelevel", "trigger_changelevel" };
+	float marginSqr = 32.0 * 32.0;
+	float vOrigin[3], vMins[3], vMaxs[3], vMin[3], vMax[3];
+
+	for( int c = 0; c < sizeof(sClasses); c++ )
+	{
+		int cl = -1;
+		while( (cl = FindEntityByClassname(cl, sClasses[c])) != -1 )
+		{
+			if( g_hSDK_CBaseTrigger_IsTouching != null && SDKCall(g_hSDK_CBaseTrigger_IsTouching, cl, entity) )
+				return true;
+
+			if( !HasEntProp(cl, Prop_Data, "m_vecMins") || !HasEntProp(cl, Prop_Data, "m_vecMaxs") )
+				continue;
+
+			if( HasEntProp(cl, Prop_Data, "m_vecAbsOrigin") )
+				GetEntPropVector(cl, Prop_Data, "m_vecAbsOrigin", vOrigin);
+			else if( HasEntProp(cl, Prop_Data, "m_vecOrigin") )
+				GetEntPropVector(cl, Prop_Data, "m_vecOrigin", vOrigin);
+			else
+				vOrigin[0] = vOrigin[1] = vOrigin[2] = 0.0;
+
+			GetEntPropVector(cl, Prop_Data, "m_vecMins", vMins);
+			GetEntPropVector(cl, Prop_Data, "m_vecMaxs", vMaxs);
+
+			vMin[0] = vOrigin[0] + vMins[0];
+			vMin[1] = vOrigin[1] + vMins[1];
+			vMin[2] = vOrigin[2] + vMins[2];
+			vMax[0] = vOrigin[0] + vMaxs[0];
+			vMax[1] = vOrigin[1] + vMaxs[1];
+			vMax[2] = vOrigin[2] + vMaxs[2];
+
+			if( vMax[0] <= vMin[0] && vMax[1] <= vMin[1] && vMax[2] <= vMin[2] )
+				continue;
+
+			for( int p = 0; p < 6; p++ )
+			{
+				float distSqr = 0.0;
+				for( int i = 0; i < 3; i++ )
+				{
+					if( points[p][i] < vMin[i] )
+					{
+						float d = vMin[i] - points[p][i];
+						distSqr += d * d;
+					}
+					else if( points[p][i] > vMax[i] )
+					{
+						float d = points[p][i] - vMax[i];
+						distSqr += d * d;
+					}
+				}
+
+				if( distSqr <= marginSqr )
+					return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+static bool IsNavAreaInInitialCheckpoint(Address area)
+{
+	if( area == Address_Null )
+		return false;
+
+	int spawnAttributes = GetTerrorNavArea_Attributes(area);
+	if( spawnAttributes & NAV_SPAWN_FINALE )
+		return false;
+
+	if( g_hSDK_TerrorNavMesh_GetInitialCheckpoint != null && g_hSDK_Checkpoint_ContainsArea != null )
+	{
+		Address checkpoint = view_as<Address>(SDKCall(g_hSDK_TerrorNavMesh_GetInitialCheckpoint, g_pNavMesh));
+		if( checkpoint != Address_Null )
+			return view_as<bool>(SDKCall(g_hSDK_Checkpoint_ContainsArea, checkpoint, area));
+	}
+
+	if( g_bLeft4Dead2 && g_hSDK_TerrorNavMesh_IsInInitialCheckpoint_NoLandmark != null )
+		return view_as<bool>(SDKCall(g_hSDK_TerrorNavMesh_IsInInitialCheckpoint_NoLandmark, g_pNavMesh, area));
+
+	return false;
+}
+
+static float GetMapMaxFlowDistanceSafe()
+{
+	if( g_pNavMesh == Address_Null || g_iOff_m_fMapMaxFlowDistance == 0 )
+		return 0.0;
+
+	float maxFlow = view_as<float>(LoadFromAddress(g_pNavMesh + view_as<Address>(g_iOff_m_fMapMaxFlowDistance), NumberType_Int32));
+	if( maxFlow > 0.0 && maxFlow < 999999.0 )
+		return maxFlow;
+
+	return 0.0;
+}
+
+static void GetCheckpointDoorProbePoints(int entity, float points[6][3])
+{
+	float vOrigin[3], vAng[3], vMins[3], vMaxs[3], vForward[3], vRight[3], vUp[3], vCenter[3];
+
+	if( HasEntProp(entity, Prop_Data, "m_vecAbsOrigin") )
+		GetEntPropVector(entity, Prop_Data, "m_vecAbsOrigin", vOrigin);
+	else
+		GetEntPropVector(entity, Prop_Send, "m_vecOrigin", vOrigin);
+
+	if( HasEntProp(entity, Prop_Send, "m_angRotation") )
+		GetEntPropVector(entity, Prop_Send, "m_angRotation", vAng);
+	else if( HasEntProp(entity, Prop_Data, "m_angRotation") )
+		GetEntPropVector(entity, Prop_Data, "m_angRotation", vAng);
+
+	GetAngleVectors(vAng, vForward, vRight, vUp);
+
+	if( HasEntProp(entity, Prop_Send, "m_vecMins") && HasEntProp(entity, Prop_Send, "m_vecMaxs") )
+	{
+		GetEntPropVector(entity, Prop_Send, "m_vecMins", vMins);
+		GetEntPropVector(entity, Prop_Send, "m_vecMaxs", vMaxs);
+	}
+	else if( HasEntProp(entity, Prop_Data, "m_vecMins") && HasEntProp(entity, Prop_Data, "m_vecMaxs") )
+	{
+		GetEntPropVector(entity, Prop_Data, "m_vecMins", vMins);
+		GetEntPropVector(entity, Prop_Data, "m_vecMaxs", vMaxs);
+	}
+
+	float vLocalCenter[3];
+	vLocalCenter[0] = (vMins[0] + vMaxs[0]) * 0.5;
+	vLocalCenter[1] = (vMins[1] + vMaxs[1]) * 0.5;
+	vLocalCenter[2] = (vMins[2] + vMaxs[2]) * 0.5;
+
+	for( int i = 0; i < 3; i++ )
+	{
+		// Source Engine AngleVectors: +X = Forward, +Y = -Right, +Z = Up
+		vCenter[i] = vOrigin[i] + vForward[i] * vLocalCenter[0] - vRight[i] * vLocalCenter[1] + vUp[i] * vLocalCenter[2];
+		points[0][i] = vCenter[i] + vForward[i] * 48.0;
+		points[1][i] = vCenter[i] - vForward[i] * 48.0;
+		points[2][i] = vCenter[i] + vRight[i] * 32.0;
+		points[3][i] = vCenter[i] - vRight[i] * 32.0;
+		points[4][i] = vCenter[i];
+		points[5][i] = vOrigin[i];
+	}
+}
+
+static void InspectCheckpointDoorNav(const float points[6][3], bool &inInitialCheckpoint, bool &hasPlayerStart, bool &hasValidFlow, float &minFlow, float &maxFlow)
+{
+	inInitialCheckpoint = false;
+	hasPlayerStart = false;
+	hasValidFlow = false;
+	minFlow = 999999.9;
+	maxFlow = -1.0;
+
+	bool foundAnyArea = false;
+
+	for( int p = 0; p < 6; p++ )
+	{
+		Address area = Address_Null;
+		if( g_hSDK_CNavMesh_GetNavArea != null )
+			area = view_as<Address>(SDKCall(g_hSDK_CNavMesh_GetNavArea, g_pNavMesh, points[p], 120.0));
+
+		if( area == Address_Null )
+			area = view_as<Address>(SDKCall(g_hSDK_CNavMesh_GetNearestNavArea, g_pNavMesh, points[p], 1, 160.0, 1, 0, 2));
+
+		if( area == Address_Null )
+			continue;
+
+		foundAnyArea = true;
+
+		int spawnAttributes = GetTerrorNavArea_Attributes(area);
+		if( !(spawnAttributes & NAV_SPAWN_FINALE) )
+		{
+			if( (spawnAttributes & NAV_SPAWN_PLAYER_START) != 0 )
+				hasPlayerStart = true;
+
+			if( IsNavAreaInInitialCheckpoint(area) )
+				inInitialCheckpoint = true;
+		}
+
+		float val = view_as<float>(LoadFromAddress(area + view_as<Address>(g_iOff_m_flow), NumberType_Int32));
+		if( val >= 0.0 && val < 999999.0 )
+		{
+			hasValidFlow = true;
+			if( val < minFlow ) minFlow = val;
+			if( val > maxFlow ) maxFlow = val;
+		}
+	}
+
+	if( !foundAnyArea )
+	{
+		Address area = view_as<Address>(SDKCall(g_hSDK_CNavMesh_GetNearestNavArea, g_pNavMesh, points[4], 0, 500.0, 0, 0, 0));
+		if( area != Address_Null )
+		{
+			int spawnAttributes = GetTerrorNavArea_Attributes(area);
+			if( !(spawnAttributes & NAV_SPAWN_FINALE) )
+			{
+				if( (spawnAttributes & NAV_SPAWN_PLAYER_START) != 0 )
+					hasPlayerStart = true;
+
+				if( IsNavAreaInInitialCheckpoint(area) )
+					inInitialCheckpoint = true;
+			}
+
+			float val = view_as<float>(LoadFromAddress(area + view_as<Address>(g_iOff_m_flow), NumberType_Int32));
+			if( val >= 0.0 && val < 999999.0 )
+			{
+				hasValidFlow = true;
+				minFlow = val;
+				maxFlow = val;
+			}
+		}
+	}
+}
+
 bool IsPositionInSaferoom(float vecPos[3], bool bStartSaferoom)
 {
 	Address nav = L4D_GetNearestNavArea(vecPos, 1000.0, true, true, false);
@@ -2043,10 +2311,20 @@ bool IsPositionInSaferoom(float vecPos[3], bool bStartSaferoom)
 		int spawnAttributes = GetTerrorNavArea_Attributes(nav);
 		if( spawnAttributes & NAV_SPAWN_CHECKPOINT && !(spawnAttributes & NAV_SPAWN_FINALE) )
 		{
+			if( IsPointNearChangelevel(vecPos, 0.0) )
+				return !bStartSaferoom;
+
+			if( IsNavAreaInInitialCheckpoint(nav) || (spawnAttributes & NAV_SPAWN_PLAYER_START) != 0 )
+				return bStartSaferoom;
+
 			float range = GetTerrorNavAreaFlow(nav);
-			if( (bStartSaferoom && range < FIRST_RANGE_TOLLERANCE) || (!bStartSaferoom && range > FIRST_RANGE_TOLLERANCE) )
+			if( range >= 0.0 && range < 999999.0 )
 			{
-				return bStartSaferoom != GetTerrorNavAreaFlow(nav) > FIRST_RANGE_TOLLERANCE;
+				float maxFlow = GetMapMaxFlowDistanceSafe();
+				bool isStart = (maxFlow > 0.0)
+					? (range < FIRST_RANGE_TOLLERANCE && range < maxFlow * 0.5)
+					: (range < FIRST_RANGE_TOLLERANCE);
+				return bStartSaferoom ? isStart : !isStart;
 			}
 		}
 	}
@@ -2075,24 +2353,49 @@ int GetCheckpointFirst()
 	ValidateAddress(g_pNavMesh, "g_pNavMesh");
 	ValidateAddress(g_iOff_m_flow, "m_flow");
 
-	float vPos[3], val, pos = 999999.9;
+	float mapMaxFlow = GetMapMaxFlowDistanceSafe();
+	float bestFlow = 999999.9;
+	int bestTier = 0; // 2 = confirmed initial checkpoint / player start, 1 = valid start-half flow fallback
 	int flags, target, entity = -1;
+	float points[6][3];
 
 	while( (entity = FindEntityByClassname(entity, "prop_door_rotating_checkpoint")) != -1 )
 	{
 		flags = GetEntProp(entity, Prop_Send, "m_spawnflags");
 		if( !(flags & DOOR_FLAG_IGNORE_USE) )
 		{
-			GetEntPropVector(entity, Prop_Send, "m_vecOrigin", vPos);
+			GetCheckpointDoorProbePoints(entity, points);
 
-			//PrintToServer("#### CALL g_hSDK_CNavMesh_GetNearestNavArea");
-			Address area = view_as<Address>(SDKCall(g_hSDK_CNavMesh_GetNearestNavArea, g_pNavMesh, vPos, 0, 1000.0, 0, 0, 0));
-			if( area )
+			bool atChangelevel = IsDoorAtChangelevel(entity, points);
+			bool inInitialCheckpoint, hasPlayerStart, hasValidFlow;
+			float minFlow, maxFlow;
+			InspectCheckpointDoorNav(points, inInitialCheckpoint, hasPlayerStart, hasValidFlow, minFlow, maxFlow);
+
+			// Never treat an ending saferoom door adjacent to info_changelevel as the first checkpoint door.
+			if( atChangelevel )
+				continue;
+
+			// Reject doors in the second half of the map whenever valid flow is available.
+			if( hasValidFlow && mapMaxFlow > 0.0 && minFlow >= mapMaxFlow * 0.5 )
+				continue;
+
+			int tier = 0;
+			if( inInitialCheckpoint || hasPlayerStart )
 			{
-				val = view_as<float>(LoadFromAddress(area + view_as<Address>(g_iOff_m_flow), NumberType_Int32));
-				if( val < DOOR_RANGE_TOLLERANCE && val < pos )
+				tier = 2;
+			}
+			else if( hasValidFlow && mapMaxFlow > 0.0 && minFlow < DOOR_RANGE_TOLLERANCE && minFlow < mapMaxFlow * 0.5 )
+			{
+				tier = 1;
+			}
+
+			if( tier > 0 )
+			{
+				float scoreFlow = hasValidFlow ? minFlow : 999999.0;
+				if( tier > bestTier || (tier == bestTier && scoreFlow < bestFlow) )
 				{
-					pos = val;
+					bestTier = tier;
+					bestFlow = scoreFlow;
 					target = entity;
 				}
 			}
@@ -2128,26 +2431,45 @@ int GetCheckpointLast()
 	ValidateAddress(g_iOff_m_flow, "m_flow");
 	ValidateAddress(g_iOff_m_fMapMaxFlowDistance, "m_fMapMaxFlowDistance");
 
-	float vPos[3], val, pos, max;
+	float mapMaxFlow = GetMapMaxFlowDistanceSafe();
+	float bestFlow = -1.0;
+	int bestTier = 0; // 2 = adjacent to info_changelevel, 1 = valid end-half flow fallback
 	int flags, target, entity = -1;
-
-	max = view_as<float>(LoadFromAddress(g_pNavMesh + view_as<Address>(g_iOff_m_fMapMaxFlowDistance), NumberType_Int32));
+	float points[6][3];
 
 	while( (entity = FindEntityByClassname(entity, "prop_door_rotating_checkpoint")) != -1 )
 	{
 		flags = GetEntProp(entity, Prop_Send, "m_spawnflags");
 		if( !(flags & DOOR_FLAG_IGNORE_USE) )
 		{
-			GetEntPropVector(entity, Prop_Send, "m_vecOrigin", vPos);
+			GetCheckpointDoorProbePoints(entity, points);
 
-			//PrintToServer("#### CALL g_hSDK_CNavMesh_GetNearestNavArea");
-			Address area = view_as<Address>(SDKCall(g_hSDK_CNavMesh_GetNearestNavArea, g_pNavMesh, vPos, 0, 1000.0, 0, 0, 0));
-			if( area )
+			bool atChangelevel = IsDoorAtChangelevel(entity, points);
+			bool inInitialCheckpoint, hasPlayerStart, hasValidFlow;
+			float minFlow, maxFlow;
+			InspectCheckpointDoorNav(points, inInitialCheckpoint, hasPlayerStart, hasValidFlow, minFlow, maxFlow);
+
+			// Never treat a starting checkpoint door as the last checkpoint door.
+			if( !atChangelevel && (inInitialCheckpoint || hasPlayerStart) )
+				continue;
+
+			int tier = 0;
+			if( atChangelevel )
 			{
-				val = view_as<float>(LoadFromAddress(area + view_as<Address>(g_iOff_m_flow), NumberType_Int32));
-				if( val > max - DOOR_RANGE_TOLLERANCE && val > pos ) // DOOR_RANGE_TOLLERANCE, guess distance from maps max distance to last saferoom door
+				tier = 2;
+			}
+			else if( hasValidFlow && mapMaxFlow > 0.0 && maxFlow > mapMaxFlow - DOOR_RANGE_TOLLERANCE && maxFlow >= mapMaxFlow * 0.5 )
+			{
+				tier = 1;
+			}
+
+			if( tier > 0 )
+			{
+				float scoreFlow = hasValidFlow ? maxFlow : 0.0;
+				if( tier > bestTier || (tier == bestTier && scoreFlow > bestFlow) )
 				{
-					pos = val;
+					bestTier = tier;
+					bestFlow = scoreFlow;
 					target = entity;
 				}
 			}
