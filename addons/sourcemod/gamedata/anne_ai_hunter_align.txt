@@ -1,0 +1,44 @@
+"Games"
+{
+	"left4dead2"
+	{
+		"MemPatches"
+		{
+			// Verified against live Linux server_srv.so:
+			// _ZN13CTerrorPlayer12UpdatePounceEv @ 0x009e88d0
+			// +0x1C5 (0x009e8a95):
+			//   c7 44 24 04 48 3d 04 01   movl   $vec3_origin, 0x4(%esp)
+			//   89 1c 24                  mov    %ebx, (%esp)
+			//   e8 9b 30 c1 ff            call   _ZN11CBaseEntity14SetAbsVelocityERK6Vector
+			"CTerrorPlayer::UpdatePounce::SkipZeroVelocity"
+			{
+				"signature"		"CTerrorPlayer::UpdatePounce"
+				"linux"
+				{
+					"offset"	"1C5h"
+					"verify"	"\xC7\x44\x24\x04\x2A\x2A\x2A\x2A\x89\x1C\x24\xE8\x2A\x2A\x2A\x2A"
+					"patch"		"\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90"
+				}
+			}
+		}
+
+		"Signatures"
+		{
+			"CTerrorPlayer::UpdatePounce"
+			{
+				"library"		"server"
+				"linux"			"@_ZN13CTerrorPlayer12UpdatePounceEv"
+			}
+			"CBaseEntity::SetAbsOrigin"
+			{
+				"library"		"server"
+				"linux"			"@_ZN11CBaseEntity12SetAbsOriginERK6Vector"
+			}
+			"CBaseEntity::SetAbsVelocity"
+			{
+				"library"		"server"
+				"linux"			"@_ZN11CBaseEntity14SetAbsVelocityERK6Vector"
+			}
+		}
+	}
+}

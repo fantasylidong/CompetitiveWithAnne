@@ -4,11 +4,17 @@
 // ===== 头文件 =====
 #include <sourcemod>
 #include <sdktools>
+#include <sdkhooks>
 #include <left4dhooks>
 #include <treeutil>
 #undef REQUIRE_PLUGIN
 #include <si_target_limit>
+#include <anne_ai_blackboard>
 #define REQUIRE_PLUGIN
+#undef REQUIRE_EXTENSIONS
+#include <sourcescramble>
+#include <actions>
+#define REQUIRE_EXTENSIONS
 #include "ai_target_velocity.inc"
 #include "ai_hunter_intercept.inc"
 
@@ -52,6 +58,23 @@ public Plugin myinfo =
 #define INTERCEPT_UPHILL_RISE   48.0
 // 目标不在上方时，反解写入方向允许的最大仰角（度）
 #define INTERCEPT_FLAT_MAX_PITCH 0.0
+// 中高台（50~399u）下扑允许的最大俯角（度），防止与向上仰角同口径被截断到 -7° 导致越顶空扑
+#define POUNCE_MAX_DOWNWARD_ANGLE 45.0
+// 共享黑板防抖视线驻留时长与跨特感协同响应窗口
+#define POUNCE_WATCH_DEBOUNCE   0.08
+#define POUNCE_COOP_WINDOW      2.5
+#define POUNCE_COOP_RADIUS      450.0
+// 飞扑弧线防撞顶梁校验采样步数与最大前探时间
+#define CEILING_CHECK_STEPS     3
+#define CEILING_CHECK_MAX_TIME  0.45
+// AI Hunter 扑中对齐修复 Gamedata（经现役 Linux server_srv.so 实证并带 verify 字节）
+#define HUNTER_ALIGN_GAMEDATA   "anne_ai_hunter_align"
+#define HUNTER_ALIGN_PATCH      "CTerrorPlayer::UpdatePounce::SkipZeroVelocity"
+// 原生 Actions OnShoved/OnStuck 反射窗口
+#define HUNTER_SHOVE_ARM_TTL    2.2
+#define HUNTER_SHOVE_EVADE_TIME 0.45
+#define HUNTER_SHOVE_DELAY_TIME 0.22
+#define HUNTER_STUCK_EVADE_TIME 0.45
 
 // ===== 基本 cvar =====
 ConVar
@@ -69,7 +92,27 @@ ConVar
     g_hWallDetectDistance,
     g_hAnglePounceCount,
     g_hInterceptEnable,
-    g_hInterceptSideOffset;
+    g_hInterceptSideOffset,
+    g_hPounceAlign,
+    g_hActionReflex;
+
+// ===== Actions.ext 原生反射状态（可选，缺失时自动降级）=====
+bool
+    g_bActionsExtReady,
+    g_bHunterShoveArmed[MAXPLAYERS + 1];
+int
+    g_iHunterLastShovedTick[MAXPLAYERS + 1] = { -1, ... },
+    g_iHunterLastStuckTick[MAXPLAYERS + 1] = { -1, ... },
+    g_iHunterShoveSide[MAXPLAYERS + 1] = { 1, ... },
+    g_iHunterStuckSide[MAXPLAYERS + 1] = { 1, ... };
+float
+    g_fHunterShovedTime[MAXPLAYERS + 1],
+    g_fHunterShoveArmExpire[MAXPLAYERS + 1],
+    g_fHunterShoveEvadeUntil[MAXPLAYERS + 1],
+    g_fHunterShoveLungeDelayUntil[MAXPLAYERS + 1],
+    g_fHunterStuckEvadeUntil[MAXPLAYERS + 1],
+    g_fHunterStuckLastJump[MAXPLAYERS + 1],
+    g_vecHunterShoveAway[MAXPLAYERS + 1][3];
 
 // ===== 其他 cvar（只读/外部）=====
 ConVar
@@ -84,6 +127,17 @@ ConVar
     g_hGravity,
     g_hHunterPatchConvertLeap,
     g_hHunterPatchCrouchPounce;
+
+// ===== 扑中对齐修复资源（可选，缺失 Gamedata/SourceScramble 时安全停用不崩服）=====
+Handle
+    g_hSdkSetAbsOrigin,
+    g_hSdkSetAbsVelocity;
+MemoryPatch
+    g_hPatchPounceVel;
+bool
+    g_bPounceAlignReady,
+    g_bPounceAlignPatched,
+    g_bPounceAlignHooked[MAXPLAYERS + 1];
 
 // ===== 运行时状态 =====
 bool
@@ -142,7 +196,7 @@ public void OnPluginStart()
         "与基本角度允许的偏差范围", CVAR_FLAG, true, 0.0);
     g_hStraightPounceDistance = CreateConVar("ai_hunter_straight_pounce_distance", "200.0",
         "hunter 允许直扑的范围", CVAR_FLAG, true, 0.0);
-    g_hAimOffset            = CreateConVar("ai_hunter_aim_offset", "360.0",
+    g_hAimOffset            = CreateConVar("ai_hunter_aim_offset", "75.0",
         "与目标水平角度在这一范围内且在直扑范围外，ht 不会直扑", CVAR_FLAG, true, 0.0, true, 360.0);
 
     // 正名：no_sight；同时创建空默认值的旧名兼容旧 cfg
@@ -171,12 +225,17 @@ public void OnPluginStart()
         "1=按弹道反解起扑方向（算提前量、重力和高度差），0=沿用旧的直线+随机转角", CVAR_FLAG, true, 0.0, true, 1.0);
     g_hInterceptSideOffset  = CreateConVar("ai_hunter_intercept_side", "20.0",
         "开启反解时侧飞改为瞄目标身侧的最大横向偏移（单位），0=不侧飞", CVAR_FLAG, true, 0.0, true, 64.0);
+    g_hPounceAlign          = CreateConVar("ai_hunter_pounce_align", "1",
+        "1=启用扑中对齐修复（跳过 UpdatePounce 速度归零并仅在扑中期间同步位置/速度，不闪烁发光），0=关闭", CVAR_FLAG, true, 0.0, true, 1.0);
+    g_hActionReflex         = CreateConVar("ai_hunter_action_reflex", "1",
+        "启用原生 Actions OnShoved/OnStuck 事件反射（被推拉距变向与受卡脱困，无 actions.ext 自动降级）", CVAR_FLAG, true, 0.0, true, 1.0);
 
     // ---- 监听变动 ----
     g_hMeleeFirst.AddChangeHook(meleeFirstRangeChangedHandler);
     g_hNoSightPounceRange.AddChangeHook(noSightPounceRangeChangedHandler);
     if (g_hNoSightPounceRangeLegacy != null)
         g_hNoSightPounceRangeLegacy.AddChangeHook(noSightPounceRangeChangedHandler);
+    g_hPounceAlign.AddChangeHook(pounceAlignChangedHandler);
 
     // ---- 读取外部 CVar ----
     g_hLungeInterval       = FindConVar("z_lunge_interval");
@@ -191,33 +250,57 @@ public void OnPluginStart()
 
     // ---- 事件 ----
     HookEvent("player_spawn", playerSpawnHandler);
+    HookEvent("player_death", playerDeathOrTeamHandler);
+    HookEvent("player_team", playerDeathOrTeamHandler);
     HookEvent("ability_use", abilityUseHandler);
+    HookEvent("lunge_pounce", lungePounceHandler);
+    HookEvent("pounce_end", pounceEndHandler);
+    HookEvent("round_start", roundResetHandler, EventHookMode_PostNoCopy);
     HookEvent("round_end", roundEndHandler);
+    HookEvent("player_shoved", playerShovedHandler);
 
     // ---- 初始化运行参数 ----
     getHunterMeleeFirstRange();
     getNoSightPounceRange();
     setCvarValue(true);
+    initHunterPounceAlignment();
+    refreshHunterActionsAvailability();
 }
 
 public void OnPluginEnd()
 {
+    shutdownHunterPounceAlignment();
     setCvarValue(false);
 }
 
 public void OnMapEnd()
 {
+    unhookAllHunterPounceAlign();
     resetCanLungeTime();
     AITargetVel_ResetAll();
 }
 
+public void OnClientDisconnect(int client)
+{
+    if (client < 1 || client > MaxClients)
+        return;
+
+    unhookHunterPounceAlign(client);
+    resetHunterClientState(client);
+    AITargetVel_Reset(client);
+}
+
 public void OnGameFrame()
 {
-    AITargetVel_Tick();
+    // 共享黑板在线时复用 O(S) 集中采样，仅在黑板离线时启用本地回退采样
+    if (!LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+        || GetFeatureStatus(FeatureType_Native, "AnneAI_GetTargetVelocity") != FeatureStatus_Available)
+        AITargetVel_Tick();
 }
 
 public void OnAllPluginsLoaded()
 {
+    refreshHunterActionsAvailability();
     // 兼容 hunter_patch，并监听动态难度运行时切换。
     g_hHunterPatchConvertLeap = FindConVar("l4d2_hunter_patch_convert_leap");
     g_hHunterPatchCrouchPounce = FindConVar("l4d2_hunter_patch_crouch_pounce");
@@ -282,6 +365,25 @@ void setCvarValue(bool set)
 public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3], float angles[3], int& weapon, int& subtype, int& cmdnum, int& tickcount, int& seed, int mouse[2])
 {
     if (!isValidHunter(hunter)) return Plugin_Continue;
+    if (GetEntProp(hunter, Prop_Send, "m_isGhost") != 0 || IsPinningSurvivor(hunter) || L4D_IsPlayerStaggering(hunter))
+    {
+        hasQueuedLunge[hunter] = false;
+        return Plugin_Continue;
+    }
+
+    // 梯子上禁止跳/蹲/扑，并清空排队（避免爬梯或下梯瞬间起扑）
+    if (GetEntityMoveType(hunter) == MOVETYPE_LADDER)
+    {
+        hasQueuedLunge[hunter] = false;
+        canBackVision[hunter][0] = false;
+        int blocked = IN_ATTACK | IN_JUMP | IN_DUCK;
+        if (buttons & blocked)
+        {
+            buttons &= ~blocked;
+            return Plugin_Changed;
+        }
+        return Plugin_Continue;
+    }
 
     // FIX: 无条件记录离地时间, 不能受下面的目标/ability 校验影响,
     //      否则 hunter 还没选到目标时这个时间戳会一直是旧值。
@@ -295,9 +397,6 @@ public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3
     // 时间与向量
     float timestamp = GetEntPropFloat(ability, Prop_Send, "m_timestamp");
     float gametime  = GetGameTime();
-
-    float lungeVector[3];
-    GetEntPropVector(ability, Prop_Send, "m_queuedLunge", lungeVector);
 
     bool hasSight   = view_as<bool>(GetEntProp(hunter, Prop_Send, "m_hasVisibleThreats"));
     bool isDucking  = view_as<bool>(GetEntProp(hunter, Prop_Send, "m_bDucked"));
@@ -338,6 +437,31 @@ public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3
 
     if (!isOnGround(hunter)) return Plugin_Continue;
     canBackVision[hunter][0] = false;
+
+    // 原生 Actions OnShoved / OnStuck 反射：被推硬直刚结束立即拉距变向，受卡时短时脱困绕障
+    if (g_bHunterShoveArmed[hunter])
+    {
+        g_bHunterShoveArmed[hunter] = false;
+        if (gametime <= g_fHunterShoveArmExpire[hunter] && isHunterActionReflexEnabled())
+        {
+            g_fHunterShoveEvadeUntil[hunter] = gametime + HUNTER_SHOVE_EVADE_TIME;
+            g_fHunterShoveLungeDelayUntil[hunter] = gametime + HUNTER_SHOVE_DELAY_TIME;
+        }
+    }
+    if (applyHunterShoveEvadeCmd(hunter, gametime, buttons, vel, angles))
+    {
+        if (gametime < g_fHunterShoveLungeDelayUntil[hunter])
+        {
+            buttons &= ~IN_ATTACK;
+            hasQueuedLunge[hunter] = false;
+        }
+        return Plugin_Changed;
+    }
+    if (applyHunterStuckEvadeCmd(hunter, gametime, buttons, vel, angles))
+    {
+        hasQueuedLunge[hunter] = false;
+        return Plugin_Changed;
+    }
 
     // ===== 无视野：允许“排队起扑”与“近身右键” =====
     if (!hasSight && IsValidSurvivor(target))
@@ -387,21 +511,16 @@ public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3
 
     if (!hasQueuedLunge[hunter])
     {
+        float lungeDelay = CvarFloat(g_hLungeInterval, 0.1);
+        if (isHunterCoopWindowActive(target, targetPos))
+            lungeDelay *= 0.5;
         hasQueuedLunge[hunter] = true;
-        canLungeTime[hunter]   = gametime + CvarFloat(g_hLungeInterval, 0.1); // SAFE
+        canLungeTime[hunter]   = gametime + lungeDelay; // SAFE
     }
     else if (canLungeTime[hunter] < gametime)
     {
         buttons |= IN_ATTACK;
         hasQueuedLunge[hunter] = false;
-    }
-
-    // 梯子上禁止跳/蹲，并清空排队（避免下梯瞬间起扑）
-    if (GetEntityMoveType(hunter) == MOVETYPE_LADDER)
-    {
-        buttons &= ~IN_JUMP;
-        buttons &= ~IN_DUCK;
-        hasQueuedLunge[hunter] = false; // SAFE
     }
 
     return Plugin_Changed;
@@ -411,16 +530,44 @@ public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3
 public void playerSpawnHandler(Event event, const char[] name, bool dontBroadcast)
 {
     int client = GetClientOfUserId(event.GetInt("userid"));
+    if (client < 1 || client > MaxClients) return;
+    unhookHunterPounceAlign(client);
     if (!isValidHunter(client)) return;
 
-    hasQueuedLunge[client]      = false;
-    canBackVision[client][0]    = false;
-    canBackVision[client][1]    = false;
-    canLungeTime[client]        = 0.0;
-    lastGroundTime[client]      = 0.0;
-    anglePounceCount[client][POUNCE_LEFT_IDX]  = 0;
-    anglePounceCount[client][POUNCE_RIGHT_IDX] = 0;
-    hunterCurrentTarget[client] = 0;
+    resetHunterClientState(client);
+}
+
+public void playerDeathOrTeamHandler(Event event, const char[] name, bool dontBroadcast)
+{
+    int client = GetClientOfUserId(event.GetInt("userid"));
+    if (client < 1 || client > MaxClients) return;
+
+    unhookHunterPounceAlign(client);
+    resetHunterClientState(client);
+}
+
+public void lungePounceHandler(Event event, const char[] name, bool dontBroadcast)
+{
+    int hunter = GetClientOfUserId(event.GetInt("userid"));
+    if (hunter < 1 || hunter > MaxClients || !IsClientInGame(hunter) || !IsPlayerAlive(hunter))
+        return;
+
+    if (g_bPounceAlignReady && g_hPounceAlign != null && g_hPounceAlign.BoolValue && g_bPounceAlignPatched)
+        hookHunterPounceAlign(hunter);
+}
+
+public void pounceEndHandler(Event event, const char[] name, bool dontBroadcast)
+{
+    int hunter = GetClientOfUserId(event.GetInt("userid"));
+    if (hunter >= 1 && hunter <= MaxClients)
+        unhookHunterPounceAlign(hunter);
+}
+
+public void roundResetHandler(Event event, const char[] name, bool dontBroadcast)
+{
+    unhookAllHunterPounceAlign();
+    resetCanLungeTime();
+    AITargetVel_ResetAll();
 }
 
 public void abilityUseHandler(Event event, const char[] name, bool dontBroadcast)
@@ -438,6 +585,7 @@ public void abilityUseHandler(Event event, const char[] name, bool dontBroadcast
 
 public void roundEndHandler(Event event, const char[] name, bool dontBroadcast)
 {
+    unhookAllHunterPounceAlign();
     resetCanLungeTime();
 }
 
@@ -501,13 +649,15 @@ public void hunterOnPounce(int hunter)
     float targetPos[3];
     GetClientAbsOrigin(target, targetPos);
 
+    bool coopActive = isHunterCoopWindowActive(target, targetPos);
     bool canSide =
-        isWatchingBy(hunter, target, CvarFloat(g_hAimOffset, 360.0)) &&
+        !coopActive &&
+        isWatchingBy(hunter, target, CvarFloat(g_hAimOffset, 75.0)) &&
         GetClientDistance(hunter, target) > g_hStraightPounceDistance.IntValue &&
         FloatAbs(targetPos[2] - selfPos[2]) < CvarFloat(g_hHighPounceHeight, 400.0);
 
     // 弹道反解：算提前量、重力、高度差与耐力折减，侧飞改为瞄目标身侧一小段横向偏移。
-    // 反解失败（够不着 / 时间超限）时退回下面的旧逻辑。
+    // 反解失败（够不着 / 时间超限 / 低顶遮挡）时退回下面的旧逻辑。
     if (g_hInterceptEnable.BoolValue && interceptLunge(hunter, target, lungeEntity, canSide))
         return;
 
@@ -534,10 +684,16 @@ public void hunterOnPounce(int hunter)
 
         angleLunge(hunter, target, lungeEntity, float(angle));
         limitLungeVerticality(lungeEntity);
+        enforceLungeCeilingClearance(hunter, selfPos, lungeEntity);
 
         #if DEBUG
             PrintToConsoleAll("[Ai-Hunter] 最终侧飞角度: %d°", angle);
         #endif
+    }
+    else
+    {
+        // 直扑/回退路径也做一次顶梁防撞校验，避免低天花板起扑撞顶打断
+        enforceLungeCeilingClearance(hunter, selfPos, lungeEntity);
     }
 }
 
@@ -636,11 +792,22 @@ static int getClosestSurvivor(int client)
     return best;
 }
 
-// 目标是否“看着” hunter（仅角度，不做遮挡）
+// 目标是否“看着” hunter（优先走共享黑板防抖视线判定，黑板未加载时回退原有本地角度判定）
 bool isWatchingBy(int hunter, int target, float offset)
 {
     if (!isValidHunter(hunter) || !IsValidSurvivor(target) || !IsPlayerAlive(target))
         return false;
+    if (offset <= 0.0)
+        return false;
+    if (offset >= 180.0)
+        return true;
+
+    if (LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+        && GetFeatureStatus(FeatureType_Native, "AnneAI_IsSurvivorWatchingClient") == FeatureStatus_Available)
+    {
+        return AnneAI_IsSurvivorWatchingClient(target, hunter, offset, POUNCE_WATCH_DEBOUNCE);
+    }
+
     return (getPlayerAimingOffset(hunter, target) <= offset);
 }
 
@@ -665,7 +832,7 @@ float getPlayerAimingOffset(int hunter, int target)
     return RadToDeg(ArcCosine(GetVectorDotProduct(look, toSelf)));
 }
 
-// 限制飞扑的“仰角”，不改变水平向量，只夹 Z 分量（稳定、简单）
+// 仅限制飞扑的向上“仰角”，放开合理向下俯角（-45°），修复中高台（50~399u）下扑被截断到 -7° 越顶空扑
 void limitLungeVerticality(int ability)
 {
     if (!IsValidEntity(ability) || !IsValidEdict(ability)) return;
@@ -673,18 +840,22 @@ void limitLungeVerticality(int ability)
     float v[3];
     GetEntPropVector(ability, Prop_Send, "m_queuedLunge", v);
 
-    float rad  = DegToRad(CvarFloat(g_hPounceVerticalAngle, 7.0));
-    float cx   = Cosine(rad), sx = Sine(rad);
-    float tanv = (cx != 0.0) ? (sx / cx) : 9999.0;
+    float upRad   = DegToRad(CvarFloat(g_hPounceVerticalAngle, 7.0));
+    float cxUp    = Cosine(upRad), sxUp = Sine(upRad);
+    float tanUp   = (cxUp != 0.0) ? (sxUp / cxUp) : 9999.0;
 
-    float h    = SquareRoot(v[0]*v[0] + v[1]*v[1]);
-    float maxZ = h * tanv;
+    float downRad = DegToRad(POUNCE_MAX_DOWNWARD_ANGLE);
+    float cxDn    = Cosine(downRad), sxDn = Sine(downRad);
+    float tanDn   = (cxDn != 0.0) ? (sxDn / cxDn) : 1.0;
 
-    if (maxZ > 0.0)
-    {
-        if (v[2] >  maxZ) v[2] =  maxZ;
-        if (v[2] < -maxZ) v[2] = -maxZ;
-    }
+    float h       = SquareRoot(v[0]*v[0] + v[1]*v[1]);
+    float maxUpZ  = h * tanUp;
+    float maxDnZ  = h * tanDn;
+
+    if (maxUpZ > 0.0 && v[2] > maxUpZ)
+        v[2] = maxUpZ;
+    if (maxDnZ > 0.0 && v[2] < -maxDnZ)
+        v[2] = -maxDnZ;
 
     SetEntPropVector(ability, Prop_Send, "m_queuedLunge", v);
 }
@@ -703,7 +874,7 @@ bool interceptLunge(int hunter, int target, int lungeEntity, bool canSide)
     float from[3], aimFoot[3], aimVel[3];
     GetClientAbsOrigin(hunter, from);
     GetClientAbsOrigin(target, aimFoot);
-    AITargetVel_Get(target, aimVel, true);
+    getHunterTargetVelocity(target, aimVel, true);
 
     float side = 0.0;
     float maxSide = CvarFloat(g_hInterceptSideOffset, 20.0);
@@ -749,15 +920,13 @@ bool interceptLunge(int hunter, int target, int lungeEntity, bool canSide)
         if (!HunterIntercept_Solve(from, aim, aimVel, k, power, up, g, INTERCEPT_MAX_FLIGHT, dir, flight))
             return false;
 
-        // 仰角不得超过 ai_hunter_vertical_angle（与旧逻辑 limitLungeVerticality 同一口径），
-        // 超限说明要抛高弧才够得着，直接判反解失败，交回旧的平扑/侧飞逻辑，避免高飞。
-        // 引擎 DoJump 还会再加一份 z_lunge_up，写入方向本身朝上时实际弧线会比写入角高出十度左右；
-        // 所以目标不在 Hunter 上方时，反解只能水平或朝下，需要朝上才够得着就回退旧逻辑。
+        // 仅限制向上仰角（不超过 ai_hunter_vertical_angle / 平地 0°），放开向下俯角至 -45°，
+        // 避免中高台（50~399u）下扑被错误判超限回退成平扑越顶空扑。
         float pitchDeg = RadToDeg(ArcSine(dir[2]));
         float pitchLimit = CvarFloat(g_hPounceVerticalAngle, 7.0);
         if (targetRise < INTERCEPT_UPHILL_RISE && pitchLimit > INTERCEPT_FLAT_MAX_PITCH)
             pitchLimit = INTERCEPT_FLAT_MAX_PITCH;
-        if (pitchDeg > pitchLimit || pitchDeg < -CvarFloat(g_hPounceVerticalAngle, 7.0))
+        if (pitchDeg > pitchLimit || pitchDeg < -POUNCE_MAX_DOWNWARD_ANGLE)
         {
             #if DEBUG
                 PrintToConsoleAll("[Ai-Hunter] 反解仰角 %.1f° 超限，回退旧逻辑", pitchDeg);
@@ -766,8 +935,25 @@ bool interceptLunge(int hunter, int target, int lungeEntity, bool canSide)
         }
     }
 
-    ScaleVector(dir, power);
-    SetEntPropVector(lungeEntity, Prop_Send, "m_queuedLunge", dir);
+    float queuedVec[3];
+    queuedVec = dir;
+    ScaleVector(queuedVec, power);
+
+    // 飞扑弧线防撞顶梁射线校验：若原弧线在低天花板/门框处撞顶，尝试压低俯角抵消 z_lunge_up 贴低钻过
+    if (!isLungeArcCeilingClear(hunter, from, queuedVec, k, up, g, flight))
+    {
+        float lowVec[3];
+        if (!buildLowCeilingLungeVec(hunter, from, queuedVec, power, k, up, g, flight, lowVec))
+        {
+            #if DEBUG
+                PrintToServer("[Ai-Hunter] Intercept arc ceiling blocked, fallback");
+            #endif
+            return false;
+        }
+        queuedVec = lowVec;
+    }
+
+    SetEntPropVector(lungeEntity, Prop_Send, "m_queuedLunge", queuedVec);
     if (side != 0.0)
         anglePounceCount[hunter][side > 0.0 ? POUNCE_LEFT_IDX : POUNCE_RIGHT_IDX]++;
 
@@ -777,7 +963,7 @@ bool interceptLunge(int hunter, int target, int lungeEntity, bool canSide)
     return true;
 }
 
-// 增加水平角度；若给定 hunter/target，则先将向量对准目标（带水平提前量）再旋转
+// 增加水平角度；若给定 hunter/target，则先将向量对准目标（优先走共享黑板平滑预测坐标）再旋转
 void angleLunge(int hunter, int target, int lungeEntity, float turnAngle)
 {
     if (!IsValidEntity(lungeEntity) || !IsValidEdict(lungeEntity)) return;
@@ -787,17 +973,31 @@ void angleLunge(int hunter, int target, int lungeEntity, float turnAngle)
 
     if (isValidHunter(hunter) && IsValidSurvivor(target) && IsPlayerAlive(target))
     {
-        float selfPos[3], targetPos[3], targetVel[3];
+        float selfPos[3], targetPos[3];
         GetClientAbsOrigin(hunter, selfPos);
         GetEntPropVector(target, Prop_Send, "m_vecOrigin", targetPos);
-        AITargetVel_Get(target, targetVel, true);
 
         float power = getHunterLungeSpeed();
         float leadT = GetVectorDistance(selfPos, targetPos) / power;
         if (leadT > 0.35)
             leadT = 0.35;
-        targetPos[0] += targetVel[0] * leadT;
-        targetPos[1] += targetVel[1] * leadT;
+
+        float predPos[3];
+        if (LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+            && GetFeatureStatus(FeatureType_Native, "AnneAI_PredictTargetPos") == FeatureStatus_Available
+            && AnneAI_PredictTargetPos(target, leadT, predPos))
+        {
+            // 水平取共享黑板平滑预测，高度保留目标当前高度防止跳跃抖动带偏仰角
+            targetPos[0] = predPos[0];
+            targetPos[1] = predPos[1];
+        }
+        else
+        {
+            float targetVel[3];
+            AITargetVel_Get(target, targetVel, true);
+            targetPos[0] += targetVel[0] * leadT;
+            targetPos[1] += targetVel[1] * leadT;
+        }
 
         SubtractVectors(targetPos, selfPos, lungeVec);
         NormalizeVector(lungeVec, lungeVec);
@@ -896,18 +1096,314 @@ stock bool isVisibleTo(int hunter, int target, float offset) // 保留原 API，
     return isWatchingBy(hunter, target, offset);
 }
 
+void resetHunterClientState(int client)
+{
+    if (client < 1 || client > MaxClients)
+        return;
+
+    canLungeTime[client] = 0.0;
+    lastGroundTime[client] = 0.0;
+    anglePounceCount[client][POUNCE_LEFT_IDX]  = 0;
+    anglePounceCount[client][POUNCE_RIGHT_IDX] = 0;
+    hunterCurrentTarget[client] = 0;
+    hasQueuedLunge[client] = false;
+    canBackVision[client][0] = canBackVision[client][1] = false;
+    g_bHunterShoveArmed[client] = false;
+    g_iHunterLastShovedTick[client] = -1;
+    g_iHunterLastStuckTick[client] = -1;
+    g_fHunterShovedTime[client] = 0.0;
+    g_fHunterShoveArmExpire[client] = 0.0;
+    g_fHunterShoveEvadeUntil[client] = 0.0;
+    g_fHunterShoveLungeDelayUntil[client] = 0.0;
+    g_fHunterStuckEvadeUntil[client] = 0.0;
+    g_fHunterStuckLastJump[client] = 0.0;
+    g_vecHunterShoveAway[client][0] = 0.0;
+    g_vecHunterShoveAway[client][1] = 0.0;
+    g_vecHunterShoveAway[client][2] = 0.0;
+}
+
 void resetCanLungeTime()
 {
     for (int i = 1; i <= MaxClients; i++)
+        resetHunterClientState(i);
+}
+
+// ===== 共享黑板辅助（平滑速度 / 跨特感协同信号）=====
+void getHunterTargetVelocity(int target, float vel[3], bool horizontalOnly = true)
+{
+    if (LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+        && GetFeatureStatus(FeatureType_Native, "AnneAI_GetTargetVelocity") == FeatureStatus_Available
+        && AnneAI_GetTargetVelocity(target, vel))
     {
-        canLungeTime[i] = 0.0;
-        lastGroundTime[i] = 0.0;
-        anglePounceCount[i][POUNCE_LEFT_IDX]  = 0;
-        anglePounceCount[i][POUNCE_RIGHT_IDX] = 0;
-        hunterCurrentTarget[i] = 0;
-        hasQueuedLunge[i] = false;
-        canBackVision[i][0] = canBackVision[i][1] = false;
+        if (horizontalOnly)
+            vel[2] = 0.0;
+        return;
     }
+    AITargetVel_Get(target, vel, horizontalOnly);
+}
+
+bool isHunterCoopWindowActive(int target, const float targetPos[3])
+{
+    if (!LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+        || GetFeatureStatus(FeatureType_Native, "AnneAI_GetRecentTeamAttack") != FeatureStatus_Available)
+    {
+        return false;
+    }
+
+    float ageSec, attackPos[3];
+    int victim;
+    if (!AnneAI_GetRecentTeamAttack(ageSec, attackPos, victim))
+        return false;
+    if (ageSec < 0.0 || ageSec > POUNCE_COOP_WINDOW)
+        return false;
+    if (victim == target)
+        return true;
+    return GetVectorDistance(targetPos, attackPos) <= POUNCE_COOP_RADIUS;
+}
+
+// ===== 飞扑弧线防撞顶梁射线校验 =====
+bool isLungeArcCeilingClear(int hunter, const float from[3], const float queuedLunge[3],
+    float k, float up, float gravity, float flightTime)
+{
+    float checkT = flightTime;
+    if (checkT <= 0.05)
+        checkT = 0.30;
+    if (checkT > CEILING_CHECK_MAX_TIME)
+        checkT = CEILING_CHECK_MAX_TIME;
+
+    float vz = (queuedLunge[2] + up) * k;
+    static const float mins[3] = {-14.0, -14.0, 0.0};
+    static const float maxs[3] = { 14.0,  14.0, 44.0};
+
+    float prev[3], curr[3];
+    prev = from;
+    prev[2] += 2.0;
+
+    for (int step = 1; step <= CEILING_CHECK_STEPS; step++)
+    {
+        float t = checkT * (float(step) / float(CEILING_CHECK_STEPS));
+        curr[0] = from[0] + queuedLunge[0] * t;
+        curr[1] = from[1] + queuedLunge[1] * t;
+        curr[2] = from[2] + vz * t - 0.5 * gravity * t * t + 2.0;
+
+        Handle tr = TR_TraceHullFilterEx(prev, curr, mins, maxs, MASK_NPCSOLID_BRUSHONLY, traceRayFilter, hunter);
+        bool blocked = TR_StartSolid(tr) || TR_DidHit(tr);
+        if (blocked && !TR_StartSolid(tr))
+        {
+            // 仅判定撞到顶棚/门梁/斜顶（法线朝下 normal.z < -0.30）；忽略脚底落坡
+            float normal[3];
+            TR_GetPlaneNormal(tr, normal);
+            blocked = (normal[2] < -0.30);
+        }
+        delete tr;
+        if (blocked)
+            return false;
+        prev = curr;
+    }
+    return true;
+}
+
+bool buildLowCeilingLungeVec(int hunter, const float from[3], const float origQueued[3],
+    float power, float k, float up, float gravity, float flightTime, float outQueued[3])
+{
+    float hLen = SquareRoot(origQueued[0] * origQueued[0] + origQueued[1] * origQueued[1]);
+    if (hLen <= 1.0)
+        return false;
+
+    // 抵消 DoJump 附加的 z_lunge_up，令实际竖直初速度趋近 0（平贴低天花板钻过）
+    float targetZ = -up;
+    float maxDown = power * Sine(DegToRad(POUNCE_MAX_DOWNWARD_ANGLE));
+    if (targetZ < -maxDown)
+        targetZ = -maxDown;
+    if (origQueued[2] < targetZ)
+        targetZ = origQueued[2];
+
+    float remSq = power * power - targetZ * targetZ;
+    if (remSq <= 1.0)
+        return false;
+    float newH = SquareRoot(remSq);
+    outQueued[0] = (origQueued[0] / hLen) * newH;
+    outQueued[1] = (origQueued[1] / hLen) * newH;
+    outQueued[2] = targetZ;
+
+    return isLungeArcCeilingClear(hunter, from, outQueued, k, up, gravity, flightTime);
+}
+
+void enforceLungeCeilingClearance(int hunter, const float from[3], int lungeEntity)
+{
+    if (!IsValidEntity(lungeEntity) || !IsValidEdict(lungeEntity))
+        return;
+
+    float queued[3];
+    GetEntPropVector(lungeEntity, Prop_Send, "m_queuedLunge", queued);
+    float power = getHunterLungeSpeed();
+    float up = CvarFloat(g_hLungeUp, 200.0);
+    float g = CvarFloat(g_hGravity, 800.0);
+    float k = HunterIntercept_GetZScale(hunter);
+
+    if (isLungeArcCeilingClear(hunter, from, queued, k, up, g, 0.35))
+        return;
+
+    float lowVec[3];
+    if (buildLowCeilingLungeVec(hunter, from, queued, power, k, up, g, 0.35, lowVec))
+        SetEntPropVector(lungeEntity, Prop_Send, "m_queuedLunge", lowVec);
+}
+
+// ===== 魔改 AI 版 Hunter Pounce Alignment Fix（动态按需挂/卸 SDKHook_PostThink）=====
+public void OnLibraryRemoved(const char[] name)
+{
+    if (strcmp(name, "sourcescramble") == 0 && g_hPatchPounceVel != null)
+    {
+        g_hPatchPounceVel = null;
+        shutdownHunterPounceAlignment();
+    }
+}
+
+void initHunterPounceAlignment()
+{
+    g_bPounceAlignReady = false;
+    g_bPounceAlignPatched = false;
+
+    if (GetFeatureStatus(FeatureType_Native, "MemoryPatch.CreateFromConf") != FeatureStatus_Available)
+        return;
+
+    char path[PLATFORM_MAX_PATH];
+    BuildPath(Path_SM, path, sizeof(path), "gamedata/%s.txt", HUNTER_ALIGN_GAMEDATA);
+    if (!FileExists(path))
+        return;
+
+    GameData gd = new GameData(HUNTER_ALIGN_GAMEDATA);
+    if (gd == null)
+        return;
+
+    if (gd.GetMemSig("CTerrorPlayer::UpdatePounce") == Address_Null)
+    {
+        delete gd;
+        return;
+    }
+
+    StartPrepSDKCall(SDKCall_Entity);
+    if (PrepSDKCall_SetFromConf(gd, SDKConf_Signature, "CBaseEntity::SetAbsOrigin"))
+    {
+        PrepSDKCall_AddParameter(SDKType_Vector, SDKPass_Pointer);
+        g_hSdkSetAbsOrigin = EndPrepSDKCall();
+    }
+
+    StartPrepSDKCall(SDKCall_Entity);
+    if (PrepSDKCall_SetFromConf(gd, SDKConf_Signature, "CBaseEntity::SetAbsVelocity"))
+    {
+        PrepSDKCall_AddParameter(SDKType_Vector, SDKPass_Pointer);
+        g_hSdkSetAbsVelocity = EndPrepSDKCall();
+    }
+
+    g_hPatchPounceVel = MemoryPatch.CreateFromConf(gd, HUNTER_ALIGN_PATCH);
+    delete gd;
+
+    if (g_hSdkSetAbsOrigin == null || g_hSdkSetAbsVelocity == null || g_hPatchPounceVel == null || !g_hPatchPounceVel.Validate())
+    {
+        LogError("[ai_hunter_2] Pounce alignment gamedata/patch verify failed; feature disabled safely.");
+        shutdownHunterPounceAlignment();
+        return;
+    }
+
+    g_bPounceAlignReady = true;
+    syncHunterPounceAlignmentPatch();
+}
+
+void syncHunterPounceAlignmentPatch()
+{
+    if (!g_bPounceAlignReady || g_hPatchPounceVel == null)
+        return;
+
+    bool wantEnable = (g_hPounceAlign != null && g_hPounceAlign.BoolValue);
+    if (wantEnable && !g_bPounceAlignPatched)
+    {
+        if (g_hPatchPounceVel.Enable())
+            g_bPounceAlignPatched = true;
+    }
+    else if (!wantEnable && g_bPounceAlignPatched)
+    {
+        unhookAllHunterPounceAlign();
+        g_hPatchPounceVel.Disable();
+        g_bPounceAlignPatched = false;
+    }
+}
+
+void shutdownHunterPounceAlignment()
+{
+    unhookAllHunterPounceAlign();
+    if (g_hPatchPounceVel != null)
+    {
+        if (g_bPounceAlignPatched)
+            g_hPatchPounceVel.Disable();
+        delete g_hPatchPounceVel;
+        g_hPatchPounceVel = null;
+    }
+    g_bPounceAlignPatched = false;
+    g_bPounceAlignReady = false;
+    delete g_hSdkSetAbsOrigin;
+    g_hSdkSetAbsOrigin = null;
+    delete g_hSdkSetAbsVelocity;
+    g_hSdkSetAbsVelocity = null;
+}
+
+void hookHunterPounceAlign(int hunter)
+{
+    if (hunter < 1 || hunter > MaxClients || g_bPounceAlignHooked[hunter] || !IsClientInGame(hunter))
+        return;
+
+    SDKHook(hunter, SDKHook_PostThink, OnHunterPouncePostThink);
+    g_bPounceAlignHooked[hunter] = true;
+}
+
+void unhookHunterPounceAlign(int client)
+{
+    if (client < 1 || client > MaxClients || !g_bPounceAlignHooked[client])
+        return;
+
+    g_bPounceAlignHooked[client] = false;
+    if (IsClientInGame(client))
+        SDKUnhook(client, SDKHook_PostThink, OnHunterPouncePostThink);
+}
+
+void unhookAllHunterPounceAlign()
+{
+    for (int i = 1; i <= MaxClients; i++)
+        unhookHunterPounceAlign(i);
+}
+
+void Frame_UnhookHunterPounceAlign(any userId)
+{
+    int client = GetClientOfUserId(userId);
+    if (client >= 1 && client <= MaxClients && !g_bPounceAlignHooked[client] && IsClientInGame(client))
+        SDKUnhook(client, SDKHook_PostThink, OnHunterPouncePostThink);
+}
+
+public void OnHunterPouncePostThink(int hunter)
+{
+    if (!g_bPounceAlignReady || !g_bPounceAlignPatched
+        || !IsClientInGame(hunter) || !IsPlayerAlive(hunter) || GetClientTeam(hunter) != TEAM_INFECTED)
+    {
+        g_bPounceAlignHooked[hunter] = false;
+        RequestFrame(Frame_UnhookHunterPounceAlign, GetClientUserId(hunter));
+        return;
+    }
+
+    int victim = GetEntPropEnt(hunter, Prop_Send, "m_pounceVictim");
+    if (victim < 1 || victim > MaxClients || !IsClientInGame(victim) || !IsPlayerAlive(victim)
+        || GetEntPropEnt(victim, Prop_Send, "m_pounceAttacker") != hunter)
+    {
+        g_bPounceAlignHooked[hunter] = false;
+        RequestFrame(Frame_UnhookHunterPounceAlign, GetClientUserId(hunter));
+        return;
+    }
+
+    // 通过引擎 SetAbsOrigin / SetAbsVelocity 同步受害者世界坐标与速度，避免 TeleportEntity 触发轮廓闪烁
+    float vecPos[3], vecVel[3];
+    GetEntPropVector(victim, Prop_Data, "m_vecAbsOrigin", vecPos);
+    GetEntPropVector(victim, Prop_Data, "m_vecAbsVelocity", vecVel);
+    SDKCall(g_hSdkSetAbsOrigin, hunter, vecPos);
+    SDKCall(g_hSdkSetAbsVelocity, hunter, vecVel);
 }
 
 // ===== CVar 变动处理 =====
@@ -918,4 +1414,213 @@ void meleeFirstRangeChangedHandler(ConVar convar, const char[] oldValue, const c
 void noSightPounceRangeChangedHandler(ConVar convar, const char[] oldValue, const char[] newValue)
 {
     getNoSightPounceRange();
+}
+void pounceAlignChangedHandler(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+    syncHunterPounceAlignmentPatch();
+}
+
+// ===== Actions.ext 原生反射 (OnShoved / OnStuck，无 actions.ext 时自动降级) =====
+void refreshHunterActionsAvailability()
+{
+    g_bActionsExtReady =
+        GetFeatureStatus(FeatureType_Native, "__action_setlistener") == FeatureStatus_Available;
+}
+
+bool isHunterActionReflexEnabled()
+{
+    return g_hActionReflex != null && g_hActionReflex.BoolValue;
+}
+
+bool normalizeHunterHoriz(float vec[3])
+{
+    vec[2] = 0.0;
+    float len = SquareRoot(vec[0] * vec[0] + vec[1] * vec[1]);
+    if (len <= 0.001)
+    {
+        vec[0] = vec[1] = 0.0;
+        return false;
+    }
+    vec[0] /= len;
+    vec[1] /= len;
+    return true;
+}
+
+void recordHunterShoved(int hunter, int shover)
+{
+    int tick = GetGameTickCount();
+    if (g_iHunterLastShovedTick[hunter] == tick)
+        return;
+    g_iHunterLastShovedTick[hunter] = tick;
+
+    float now = GetGameTime();
+    g_fHunterShovedTime[hunter] = now;
+    hasQueuedLunge[hunter] = false;
+    if (!isHunterActionReflexEnabled())
+        return;
+
+    float away[3] = { 0.0, 0.0, 0.0 };
+    if (shover >= 1 && shover <= MaxClients && IsClientInGame(shover))
+    {
+        float selfPos[3], shoverPos[3];
+        GetClientAbsOrigin(hunter, selfPos);
+        GetClientAbsOrigin(shover, shoverPos);
+        SubtractVectors(selfPos, shoverPos, away);
+    }
+    else
+    {
+        float eyeAng[3];
+        GetClientEyeAngles(hunter, eyeAng);
+        eyeAng[0] = 0.0;
+        eyeAng[1] += 180.0;
+        eyeAng[2] = 0.0;
+        GetAngleVectors(eyeAng, away, NULL_VECTOR, NULL_VECTOR);
+    }
+
+    if (normalizeHunterHoriz(away))
+    {
+        g_vecHunterShoveAway[hunter] = away;
+        int diff = anglePounceCount[hunter][POUNCE_LEFT_IDX] - anglePounceCount[hunter][POUNCE_RIGHT_IDX];
+        if (diff > 0)
+            g_iHunterShoveSide[hunter] = -1;
+        else if (diff < 0)
+            g_iHunterShoveSide[hunter] = 1;
+        else
+            g_iHunterShoveSide[hunter] = (GetRandomInt(0, 1) == 0) ? -1 : 1;
+        g_bHunterShoveArmed[hunter] = true;
+        g_fHunterShoveArmExpire[hunter] = now + HUNTER_SHOVE_ARM_TTL;
+    }
+}
+
+void recordHunterStuck(int hunter)
+{
+    int tick = GetGameTickCount();
+    if (g_iHunterLastStuckTick[hunter] == tick)
+        return;
+    g_iHunterLastStuckTick[hunter] = tick;
+
+    hasQueuedLunge[hunter] = false;
+    if (!isHunterActionReflexEnabled())
+        return;
+
+    g_iHunterStuckSide[hunter] = (g_iHunterStuckSide[hunter] >= 0) ? -1 : 1;
+    g_fHunterStuckEvadeUntil[hunter] = GetGameTime() + HUNTER_STUCK_EVADE_TIME;
+}
+
+void applyHunterWorldSteerCmd(const float worldDir[3], const float angles[3], int &buttons, float vel[3])
+{
+    float flatAng[3], fwd[3], right[3];
+    flatAng[0] = 0.0;
+    flatAng[1] = angles[1];
+    flatAng[2] = 0.0;
+    GetAngleVectors(flatAng, fwd, right, NULL_VECTOR);
+
+    float fwdProj = worldDir[0] * fwd[0] + worldDir[1] * fwd[1];
+    float rightProj = worldDir[0] * right[0] + worldDir[1] * right[1];
+    vel[0] = fwdProj * 450.0;
+    vel[1] = rightProj * 450.0;
+    buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
+    if (fwdProj > 0.25)
+        buttons |= IN_FORWARD;
+    else if (fwdProj < -0.25)
+        buttons |= IN_BACK;
+    if (rightProj > 0.25)
+        buttons |= IN_MOVERIGHT;
+    else if (rightProj < -0.25)
+        buttons |= IN_MOVELEFT;
+}
+
+bool applyHunterShoveEvadeCmd(int hunter, float now, int &buttons, float vel[3], const float angles[3])
+{
+    if (!isHunterActionReflexEnabled() || now >= g_fHunterShoveEvadeUntil[hunter])
+        return false;
+
+    float away[3];
+    away = g_vecHunterShoveAway[hunter];
+    if (!normalizeHunterHoriz(away))
+        return false;
+
+    float sideSign = float(g_iHunterShoveSide[hunter]);
+    float moveDir[3];
+    moveDir[0] = away[0] * 0.60 + (-away[1] * sideSign) * 0.80;
+    moveDir[1] = away[1] * 0.60 + (away[0] * sideSign) * 0.80;
+    moveDir[2] = 0.0;
+    if (!normalizeHunterHoriz(moveDir))
+        return false;
+
+    applyHunterWorldSteerCmd(moveDir, angles, buttons, vel);
+    buttons &= ~IN_DUCK;
+    return true;
+}
+
+bool applyHunterStuckEvadeCmd(int hunter, float now, int &buttons, float vel[3], const float angles[3])
+{
+    if (!isHunterActionReflexEnabled() || now >= g_fHunterStuckEvadeUntil[hunter])
+        return false;
+
+    float flatAng[3], fwd[3], right[3], moveDir[3];
+    flatAng[0] = 0.0;
+    flatAng[1] = angles[1];
+    flatAng[2] = 0.0;
+    GetAngleVectors(flatAng, fwd, right, NULL_VECTOR);
+
+    float sideSign = float(g_iHunterStuckSide[hunter]);
+    moveDir[0] = right[0] * sideSign * 0.85 - fwd[0] * 0.35;
+    moveDir[1] = right[1] * sideSign * 0.85 - fwd[1] * 0.35;
+    moveDir[2] = 0.0;
+    if (!normalizeHunterHoriz(moveDir))
+        return false;
+
+    applyHunterWorldSteerCmd(moveDir, angles, buttons, vel);
+    buttons &= ~IN_DUCK;
+    float curVel[3];
+    GetEntPropVector(hunter, Prop_Data, "m_vecVelocity", curVel);
+    if (SquareRoot(curVel[0] * curVel[0] + curVel[1] * curVel[1]) < 35.0
+        && now - g_fHunterStuckLastJump[hunter] >= 0.35)
+    {
+        g_fHunterStuckLastJump[hunter] = now;
+        buttons |= IN_JUMP;
+    }
+    return true;
+}
+
+public void playerShovedHandler(Event event, const char[] name, bool dontBroadcast)
+{
+    int client = GetClientOfUserId(event.GetInt("userid"));
+    int attacker = GetClientOfUserId(event.GetInt("attacker"));
+    if (isValidHunter(client))
+        recordHunterShoved(client, attacker);
+}
+
+public void OnActionCreated(BehaviorAction action, int actor, const char[] name)
+{
+    if (!g_bActionsExtReady || action == INVALID_ACTION || !isValidHunter(actor))
+        return;
+
+    if (strcmp(name, "HunterBehavior", false) == 0
+        || strcmp(name, "HunterAttack", false) == 0
+        || strcmp(name, "HunterAssault", false) == 0
+        || strcmp(name, "HunterLeapToCover", false) == 0)
+    {
+        action.OnShoved = onHunterNativeShoved;
+        action.OnStuck = onHunterNativeStuck;
+    }
+    else if (strcmp(name, "HunterLungeAtVictim", false) == 0)
+    {
+        action.OnShoved = onHunterNativeShoved;
+    }
+}
+
+Action onHunterNativeShoved(BehaviorAction action, int actor, int entity, ActionDesiredResult result)
+{
+    if (isValidHunter(actor))
+        recordHunterShoved(actor, entity);
+    return Plugin_Continue;
+}
+
+Action onHunterNativeStuck(BehaviorAction action, int actor, ActionDesiredResult result)
+{
+    if (isValidHunter(actor))
+        recordHunterStuck(actor);
+    return Plugin_Continue;
 }
