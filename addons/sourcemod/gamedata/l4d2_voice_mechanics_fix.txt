@@ -2,6 +2,42 @@
 {
 	"left4dead2"
 	{
+		"MemPatches"
+		{
+			// Verified against live Linux server_srv.so:
+			// _ZN13CTerrorPlayer15OnVoiceTransmitEv @ 0x00989ed0 (1271 bytes)
+			// Exhaustive vtable check confirms all CTerrorPlayer subclasses (SurvivorBot, Tank,
+			// Boomer, Hunter, Jockey, Smoker, Charger, Spitter) inherit this exact implementation
+			// with no overrides; calling convention is cdecl void(this), all exits are plain ret (0xC3).
+			// Entry bytes @ +0x0:
+			//   55             push   %ebp
+			//   89 e5          mov    %esp, %ebp
+			//   57             push   %edi
+			//   56             push   %esi
+			//   53             push   %ebx
+			//   83 ec 4c       sub    $0x4c, %esp
+			// Patching +0 to 0xC3 (ret) suppresses all voice gameplay side effects at 0 CPU.
+			"CTerrorPlayer::OnVoiceTransmit::Skip"
+			{
+				"signature"		"CTerrorPlayer::OnVoiceTransmit"
+				"linux"
+				{
+					"offset"	"0"
+					"verify"	"\x55\x89\xE5\x57\x56\x53\x83\xEC\x4C"
+					"patch"		"\xC3"
+				}
+			}
+		}
+
+		"Signatures"
+		{
+			"CTerrorPlayer::OnVoiceTransmit"
+			{
+				"library"		"server"
+				"linux"			"@_ZN13CTerrorPlayer15OnVoiceTransmitEv"
+			}
+		}
+
 		"Functions"
 		{
 			"CTerrorPlayer::OnVoiceTransmit"

@@ -1,0 +1,47 @@
+"Games"
+{
+	"left4dead2"
+	{
+		"Functions"
+		{
+			// Verified against live Linux server_srv.so:
+			// Exhaustive vtable scan of slot 282 confirms all 15 non-shotgun tracked weapons
+			// (CPistol, CMagnumPistol, CSubMachinegun, CSMG_Silenced, CSMG_MP5, CAssaultRifle,
+			// CRifle_AK47, CRifle_Desert, CRifle_SG552, CRifle_M60, CSniperRifle,
+			// CSniper_Military, CSniper_Scout, CSniper_AWP, CGrenadeLauncher) use CTerrorGun::Reload.
+			"CTerrorGun::Reload"
+			{
+				"signature"		"CTerrorGun::Reload"
+				"callconv"		"thiscall"
+				"return"		"bool"
+				"this"			"entity"
+			}
+
+			// Verified against live Linux server_srv.so:
+			// Exhaustive vtable scan of slot 282 confirms all 4 shotgun tracked weapons
+			// (CPumpShotgun, CShotgun_Chrome, CAutoShotgun, CShotgun_SPAS) use CBaseShotgun::Reload.
+			"CBaseShotgun::Reload"
+			{
+				"signature"		"CBaseShotgun::Reload"
+				"callconv"		"thiscall"
+				"return"		"bool"
+				"this"			"entity"
+			}
+		}
+
+		"Signatures"
+		{
+			"CTerrorGun::Reload"
+			{
+				"library"		"server"
+				"linux"			"@_ZN10CTerrorGun6ReloadEv"
+			}
+
+			"CBaseShotgun::Reload"
+			{
+				"library"		"server"
+				"linux"			"@_ZN12CBaseShotgun6ReloadEv"
+			}
+		}
+	}
+}
