@@ -42,16 +42,16 @@ stock float HighGround_GetStartZ()
 
 float GetMinDistToAnySurvivor(const float p[3])
 {
-    float best = 999999.0;
+    float bestSq = -1.0;
     float s[3];
     for (int i = 1; i <= MaxClients; i++)
     {
         if (!IsValidSurvivor(i) || !IsPlayerAlive(i)) continue;
         GetClientAbsOrigin(i, s);
-        float d = GetVectorDistance(p, s);
-        if (d < best) best = d;
+        float dSq = GetVectorDistance(p, s, true);
+        if (bestSq < 0.0 || dSq < bestSq) bestSq = dSq;
     }
-    return best;
+    return (bestSq >= 0.0) ? SquareRoot(bestSq) : 999999.0;
 }
 
 static bool FindDropLanding(const float from[3], float outLand[3], float maxDrop = 480.0)
@@ -139,18 +139,28 @@ static void GetClassHeightScoreRange(int zc, float &scoreMin, float &scoreMax)
     }
 }
 
-// 0..1 的“能不能真的扑/落下去”。1 = 直下落点就在生还者脚边；
-// 0 = 480u 内没有可站落点（例如太高的屋顶），或落点离所有人都超过 450u。
-// 每个候选只计算一次：内部有一次向下 Trace 和一次 nearest-nav，属于昂贵
-// 操作，高度分和高点奖励共用同一份结果。
-static float SpawnScore_GetDropQuality(int zc, const float p[3])
+// 0..1 的“能不能真的扑/落下去”。1 = 落点就在生还者脚边；
+// 0 = 无法落到有效地面，或落点离所有人都超过 450u。
+// 热路径直接复用 Visibility_TestPointSafetyEx 已解析的 landingPos，消除 Smoker/Hunter
+// 额外的向下射线与 L4D_GetNearestNavArea 查询；仅离线/调试入口未提供 landingPos 时回退。
+static float SpawnScore_GetDropQuality(int zc, const float p[3],
+                                       bool hasLanding = false,
+                                       const float landingPos[3] = NULL_VECTOR)
 {
     if (!SpawnScore_IsHighGroundClass(zc))
         return 0.0;
 
     float land[3];
-    if (!FindDropLanding(p, land))
+    if (hasLanding)
+    {
+        land[0] = landingPos[0];
+        land[1] = landingPos[1];
+        land[2] = landingPos[2];
+    }
+    else if (!FindDropLanding(p, land))
+    {
         return 0.0;
+    }
 
     float distance = GetMinDistToAnySurvivor(land);
     if (distance >= SPAWN_SCORE_DROP_USEFUL_RANGE)
@@ -509,7 +519,9 @@ bool SpawnScore_BuildCandidate(int zc,
                                       int areaIdx,
                                       float tacticalQuality,
                                       float kernelProximity,
-                                      SpawnScoreDbg dbg)
+                                      SpawnScoreDbg dbg,
+                                      bool hasLanding = false,
+                                      const float landingPos[3] = NULL_VECTOR)
 {
     // 评分只排序“已经通过硬过滤”的候选点，不负责可见性、卡壳、路径等安全判定。
     // 想让某类点完全不能刷，应放在 SpawnCore_EvaluateNavCandidate 的过滤阶段；
@@ -520,7 +532,7 @@ bool SpawnScore_BuildCandidate(int zc,
     float scoreDistance = navDistanceEffective >= 0.0
         ? navDistanceEffective : dTargetEye;
     float scoreDist = ScoreDistSmooth(scoreDistance, sweet, width);
-    float dropQuality = SpawnScore_GetDropQuality(zc, pos);
+    float dropQuality = SpawnScore_GetDropQuality(zc, pos, hasLanding, landingPos);
     float scoreHeight = CalculateScore_Height(zc, pos, refEyeZ, dropQuality);
 
     int deltaFlow = candBucket - centerBucket;

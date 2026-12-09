@@ -32,6 +32,7 @@ enum struct Config
     ConVar SpawnMin;
     ConVar SpawnMax;
     ConVar TeleportEnable;
+    ConVar TeleportReuseEntity;
     ConVar TeleportSpawnMin;
     ConVar LegacyTeleportSpawnMin;
     ConVar TeleportCheckTime;
@@ -130,6 +131,7 @@ enum struct Config
     ConVar FrameThinkStep;
     ConVar FrameThinkStepActive;
     ConVar SpawnAttemptsPerFrame;
+    ConVar MaxSpawnsPerFrame;
     ConVar SpawnFrameBudgetMs;
     ConVar SpawnFailedCycleRetry;
     ConVar SpawnNavCandidatesPerSlice;
@@ -254,6 +256,7 @@ enum struct Config
     float fFrameThinkStep;
     float fFrameThinkStepActive;
     int   iSpawnAttemptsPerFrame;
+    int   iMaxSpawnsPerFrame;
     float fSpawnFrameBudgetMs;
     float fSpawnFailedCycleRetry;
     int   iSpawnNavCandidatesPerSlice;
@@ -297,6 +300,7 @@ enum struct Config
     bool  bSpawnAccelAreaCompleteVis;
     bool  bNavTeamNearest;
     bool  bTeleport;
+    bool  bTeleportReuseEntity;
     bool  bAutoSpawn;
     bool  bIgnoreIncapSight;
     bool  bAddDmgSmoker;
@@ -351,6 +355,7 @@ enum struct Config
         this.LegacyTeleportSpawnMin = CreateConVar("inf_TeleportDistance", "400.0", "兼容旧配置：特感传送复活离生还者最近的距离限制", CVAR_FLAG, true, 0.0);
         this.SpawnMax          = CreateConVar("inf_SpawnDistanceMax", "1500.0", "有向Nav职业范围的基准上限，最远可使用其2倍；Director API兜底固定为2000的3D直线上限", CVAR_FLAG, true, this.SpawnMin.FloatValue);
         this.TeleportEnable    = CreateConVar("inf_TeleportSi", "1", "是否开启特感超时传送", CVAR_FLAG, true, 0.0, true, 1.0);
+        this.TeleportReuseEntity = CreateConVar("inf_teleport_reuse_entity", "1", "卡位传送优先原地复用存活特感实体，不 Kick 重刷 (0=关闭回退原Kick路径, 1=开启)", CVAR_FLAG, true, 0.0, true, 1.0);
         this.TeleportCheckTime = CreateConVar("inf_TeleportCheckTime", "5", "特感几秒后没被看到开始传送", CVAR_FLAG, true, 0.0);
         this.EnableMask        = CreateConVar("inf_EnableSIoption", "63", "启用生成的特感类型位掩码 (1~63)", CVAR_FLAG, true, 0.0, true, 63.0);
         this.AllCharger        = CreateConVar("inf_AllChargerMode", "0", "是否是全牛模式", CVAR_FLAG, true, 0.0, true, 1.0);
@@ -572,6 +577,11 @@ enum struct Config
             "inf_spawn_attempts_per_frame", "8",
             "Maximum spawn/teleport attempts in one active think frame",
             CVAR_FLAG, true, 1.0, true, 12.0
+        );
+        this.MaxSpawnsPerFrame = CreateConVar(
+            "inf_max_spawns_per_frame", "1",
+            "Maximum special infected actually spawned in one active think frame",
+            CVAR_FLAG, true, 1.0, true, 8.0
         );
         this.SpawnFrameBudgetMs = CreateConVar(
             "inf_spawn_frame_budget_ms", "4.0",
@@ -943,6 +953,7 @@ enum struct Config
         this.FrameThinkStep.AddChangeHook(OnCfgChanged);
         this.FrameThinkStepActive.AddChangeHook(OnCfgChanged);
         this.SpawnAttemptsPerFrame.AddChangeHook(OnCfgChanged);
+        this.MaxSpawnsPerFrame.AddChangeHook(OnCfgChanged);
         this.SpawnFrameBudgetMs.AddChangeHook(OnCfgChanged);
         this.SpawnFailedCycleRetry.AddChangeHook(OnCfgChanged);
         this.SpawnNavCandidatesPerSlice.AddChangeHook(OnCfgChanged);
@@ -989,6 +1000,7 @@ enum struct Config
         this.TeleportSpawnMin.AddChangeHook(OnCfgChanged);
         this.LegacyTeleportSpawnMin.AddChangeHook(OnCfgChanged);
         this.TeleportEnable.AddChangeHook(OnCfgChanged);
+        this.TeleportReuseEntity.AddChangeHook(OnCfgChanged);
         this.TeleportCheckTime.AddChangeHook(OnCfgChanged);
         this.SiInterval.AddChangeHook(OnCfgChanged);
         this.IgnoreIncapSight.AddChangeHook(OnCfgChanged);
@@ -1030,6 +1042,7 @@ enum struct Config
         this.fSpawnMin          = this.SpawnMin.FloatValue;
         this.fTeleportSpawnMin  = (FloatAbs(teleportSpawnMinLegacy - 400.0) > 0.01) ? teleportSpawnMinLegacy : teleportSpawnMinModern;
         this.bTeleport          = this.TeleportEnable.BoolValue;
+        this.bTeleportReuseEntity = this.TeleportReuseEntity.BoolValue;
         this.fSiInterval        = this.SiInterval.FloatValue;
         this.iSiLimit           = this.SiLimit.IntValue;
         this.iTeleportCheckTime = this.TeleportCheckTime.IntValue;
@@ -1178,6 +1191,9 @@ enum struct Config
         this.iSpawnAttemptsPerFrame = this.SpawnAttemptsPerFrame.IntValue;
         if (this.iSpawnAttemptsPerFrame < 1) this.iSpawnAttemptsPerFrame = 1;
         if (this.iSpawnAttemptsPerFrame > 12) this.iSpawnAttemptsPerFrame = 12;
+        this.iMaxSpawnsPerFrame = this.MaxSpawnsPerFrame.IntValue;
+        if (this.iMaxSpawnsPerFrame < 1) this.iMaxSpawnsPerFrame = 1;
+        if (this.iMaxSpawnsPerFrame > 8) this.iMaxSpawnsPerFrame = 8;
         this.fSpawnFrameBudgetMs = this.SpawnFrameBudgetMs.FloatValue;
         if (this.fSpawnFrameBudgetMs < 0.1) this.fSpawnFrameBudgetMs = 0.1;
         if (this.fSpawnFrameBudgetMs > 6.0) this.fSpawnFrameBudgetMs = 6.0;

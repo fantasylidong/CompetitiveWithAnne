@@ -373,7 +373,9 @@ def run_static_checks() -> dict[str, str]:
         "inf_antibait_isolate_dist": "1200.0",
         "inf_antibait_tank_pressure_dist": "1200.0",
         "inf_antibait_lowhp": "40",
-        "inf_spawn_perf_stats": "1",
+        "inf_max_spawns_per_frame": "1",
+        "inf_spawn_perf_stats": "0",
+        "inf_teleport_reuse_entity": "1",
     }
     for name, expected in expected_defaults.items():
         actual = cvars.get(name)
@@ -438,6 +440,23 @@ def run_static_checks() -> dict[str, str]:
     assert on_game_frame.index("if (gST.totalSI >= gCV.iSiLimit)") < on_game_frame.index(
         "TryTeleportSpawnOnce();"
     )
+
+    # Teleport-reuse burst must not starve normal spawning: pending searches count as
+    # deferred, the burst only uses part of the per-frame attempt budget, and it only
+    # monopolizes the frame when the relocation cap or full time budget is hit.
+    attempts_src = (IC_DIR / "spawn_attempts.inc").read_text(encoding="utf-8")
+    reuse_burst = strip_comments_and_strings(
+        extract_function(attempts_src, "SpawnAttempts_ProcessTeleportReuseBurst")
+    )
+    assert "reuseAttemptBudget" in reuse_burst
+    if "burstAttempts >= gCV.iSpawnAttemptsPerFrame" in reuse_burst:
+        raise AssertionError("Teleport reuse burst still monopolizes frame on attempt count")
+    reuse_once = extract_function(attempts_src, "TryTeleportReuseOnce")
+    pending_block = re.search(
+        r"if \(searchResult == SpawnSearch_Pending\)\s*\{(.*?)\}", reuse_once, re.S
+    )
+    if not pending_block or "deferred = true" not in pending_block.group(1):
+        raise AssertionError("Teleport reuse pending search must mark deferred = true")
 
     # Contract (14): wave_spawn_report.inc logs timing events & durations.
     for token in (
@@ -907,6 +926,7 @@ struct Config {{
 
     // Fields read by WaveSpawnReport_BeginInternal
     int iSpawnAttemptsPerFrame;
+    int iMaxSpawnsPerFrame;
     float fSpawnFrameBudgetMs;
     int iSpawnNavCandidatesPerSlice;
     int iSpawnNavExpensivePerSlice;
@@ -978,6 +998,7 @@ struct Config {{
         iTraitorMaxSlots = {int(cvars["inf_traitor_max_slots"])};
         bTraitorEnable = {"true" if int(cvars["inf_traitor_enable"]) != 0 else "false"};
         iSpawnAttemptsPerFrame = {int(cvars["inf_spawn_attempts_per_frame"])};
+        iMaxSpawnsPerFrame = {int(cvars["inf_max_spawns_per_frame"])};
         fSpawnFrameBudgetMs = {float(cvars["inf_spawn_frame_budget_ms"])}f;
         iSpawnNavCandidatesPerSlice = {int(cvars["inf_spawn_nav_candidates_per_slice"])};
         iSpawnNavExpensivePerSlice = {int(cvars["inf_spawn_nav_expensive_per_slice"])};
@@ -1067,6 +1088,8 @@ std::vector<std::string> g_debugLogs;
 int g_startWaveCalls = 0;
 int g_aiNormalSpawnAttempts = 0;
 int g_aiTeleportSpawnAttempts = 0;
+bool g_aiSpawnAttemptSucceeds = false;
+int g_aiSpawnSuccesses = 0;
 bool g_autoRestartWaveOnStartWave = true;
 
 float GetGameTime() {{ return g_now; }}
@@ -1217,8 +1240,27 @@ void Traitor_ReturnClientToSpectator(int, bool = false) {{}}
 void RecalcSiCapFromAlive(bool) {{}}
 void Traitor_ActivateWaitingClients() {{}}
 bool SpawnAttempts_IsTeleportQueueBlocked(float) {{ return false; }}
-void TryTeleportSpawnOnce() {{ g_aiTeleportSpawnAttempts++; }}
-void TryNormalSpawnOnce() {{ g_aiNormalSpawnAttempts++; }}
+bool TryTeleportSpawnOnce() {{
+    g_aiTeleportSpawnAttempts++;
+    if (g_aiSpawnAttemptSucceeds) {{
+        g_aiSpawnSuccesses++;
+        if (g_teleportQueueLen > 0) g_teleportQueueLen--;
+        gST.totalSI++;
+        return true;
+    }}
+    return false;
+}}
+bool TryNormalSpawnOnce() {{
+    g_aiNormalSpawnAttempts++;
+    if (g_aiSpawnAttemptSucceeds) {{
+        g_aiSpawnSuccesses++;
+        if (g_spawnQueueLen > 0) g_spawnQueueLen--;
+        if (gST.siQueueCount > 0) gST.siQueueCount--;
+        gST.totalSI++;
+        return true;
+    }}
+    return false;
+}}
 void FillSpawnQueueToPendingBudget() {{}}
 void WaveSpawnReport_RecordFrameBurst(int, float, bool) {{}}
 """
@@ -1313,6 +1355,8 @@ void ResetSimulation(float startTime = 100.0f) {
     g_startWaveCalls = 0;
     g_aiNormalSpawnAttempts = 0;
     g_aiTeleportSpawnAttempts = 0;
+    g_aiSpawnAttemptSucceeds = false;
+    g_aiSpawnSuccesses = 0;
     g_autoRestartWaveOnStartWave = true;
     WaveSpawnReport_Reset();
     AntiBait_OnRoundStart();
@@ -1991,7 +2035,22 @@ int main() {
     // AI spawn still paused while totalSI >= iSiLimit
     RunOnGameFrameAISpawnCapGate(g_now + 0.1f);
     assert(g_aiNormalSpawnAttempts == 0 && g_aiTeleportSpawnAttempts == 0);
-    std::cout << "[PASS] (12) Traitor SpawnAllowed exempt from totalSI cap while AI spawn enforces cap\n";
+
+    // Per-frame spawn throttle decoupled from search attempts:
+    // - Failed search slices still run up to iSpawnAttemptsPerFrame (8).
+    // - Actual spawns stop immediately at iMaxSpawnsPerFrame (1).
+    gST.totalSI = 0;
+    gST.siQueueCount = 6;
+    g_spawnQueueLen = 6;
+    g_teleportQueueLen = 0;
+    g_aiSpawnAttemptSucceeds = false;
+    RunOnGameFrameAISpawnCapGate(g_now + 0.2f);
+    assert(g_aiNormalSpawnAttempts == gCV.iSpawnAttemptsPerFrame && g_aiSpawnSuccesses == 0);
+    g_aiNormalSpawnAttempts = 0;
+    g_aiSpawnAttemptSucceeds = true;
+    RunOnGameFrameAISpawnCapGate(g_now + 0.3f);
+    assert(g_aiNormalSpawnAttempts == gCV.iMaxSpawnsPerFrame && g_aiSpawnSuccesses == 1 && gST.totalSI == 1);
+    std::cout << "[PASS] (12) Traitor SpawnAllowed exempt from totalSI cap while AI spawn enforces cap & per-frame spawn throttle\n";
 
     // ------------------------------------------------------------------
     // (13) & (14) Clearing WD_IntensiveCheck releases immediately (no extra 16s timer),

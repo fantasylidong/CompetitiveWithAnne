@@ -233,7 +233,7 @@ stock void WaveSpawnReport_Begin(int wave, int plannedAi,
 
 stock void WaveSpawnReport_RecordCountdownStart(float now, const char[] reason)
 {
-    if (!g_WaveSpawnReport.active)
+    if (!SpawnPerfConfig_ShowStats() || !g_WaveSpawnReport.active)
         return;
 
     g_WaveSpawnReport.countdownStartedAt = now;
@@ -248,7 +248,7 @@ stock void WaveSpawnReport_RecordCountdownStart(float now, const char[] reason)
 
 stock void WaveSpawnReport_RecordAntiBaitHoldStart(float now)
 {
-    if (!g_WaveSpawnReport.active)
+    if (!SpawnPerfConfig_ShowStats() || !g_WaveSpawnReport.active)
         return;
 
     g_WaveSpawnReport.holdStartedAt = now;
@@ -267,7 +267,7 @@ stock void WaveSpawnReport_RecordAntiBaitHoldStart(float now)
 
 stock void WaveSpawnReport_RecordAntiBaitHoldClearCandidate(float now)
 {
-    if (!g_WaveSpawnReport.active)
+    if (!SpawnPerfConfig_ShowStats() || !g_WaveSpawnReport.active)
         return;
 
     int activeCount, vulnerableCount;
@@ -285,7 +285,7 @@ stock void WaveSpawnReport_RecordAntiBaitHoldClearCandidate(float now)
 
 stock void WaveSpawnReport_RecordAntiBaitHoldEnd(float now)
 {
-    if (!g_WaveSpawnReport.active)
+    if (!SpawnPerfConfig_ShowStats() || !g_WaveSpawnReport.active)
         return;
 
     g_WaveSpawnReport.holdEndedAt = now;

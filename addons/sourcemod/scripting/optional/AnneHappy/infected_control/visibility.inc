@@ -502,89 +502,207 @@ bool WillStuck(const float at[3])
     return TR_DidHit();
 }
 
-static ArrayList g_HurtTriggerRefs;
+#define HURT_TRIGGER_CACHE_MAX 256
+
+enum struct HurtTriggerCacheEntry
+{
+    int entRef;
+    bool dynamic;
+    bool hasDisabledProp;
+    float worldMin[3];
+    float worldMax[3];
+}
+
+static HurtTriggerCacheEntry g_HurtTriggers[HURT_TRIGGER_CACHE_MAX];
+static int g_iHurtTriggerCount;
+static ArrayList g_HurtTriggerOverflow;
+static bool g_bHurtTriggersLoaded;
 static float g_fNextHurtTriggerRefresh;
 
 void Visibility_ResetHurtTriggers()
 {
-    delete g_HurtTriggerRefs;
-    g_HurtTriggerRefs = null;
+    g_iHurtTriggerCount = 0;
+    delete g_HurtTriggerOverflow;
+    g_HurtTriggerOverflow = null;
+    g_bHurtTriggersLoaded = false;
     g_fNextHurtTriggerRefresh = 0.0;
+}
+
+static bool Visibility_IsDynamicHurtTrigger(int entity)
+{
+    if (HasEntProp(entity, Prop_Data, "m_hMoveParent")
+        && GetEntPropEnt(entity, Prop_Data, "m_hMoveParent") > 0)
+    {
+        return true;
+    }
+    if (HasEntProp(entity, Prop_Send, "moveparent")
+        && GetEntPropEnt(entity, Prop_Send, "moveparent") > 0)
+    {
+        return true;
+    }
+    if (GetEntityMoveType(entity) != MOVETYPE_NONE)
+        return true;
+    return false;
 }
 
 static void Visibility_AddHurtTriggerClass(const char[] classname)
 {
     int entity = -1;
     while ((entity = FindEntityByClassname(entity, classname)) != -1)
-        g_HurtTriggerRefs.Push(EntIndexToEntRef(entity));
+    {
+        if (entity <= MaxClients || !IsValidEntity(entity))
+            continue;
+
+        HurtTriggerCacheEntry entry;
+        entry.entRef = EntIndexToEntRef(entity);
+        entry.dynamic = Visibility_IsDynamicHurtTrigger(entity);
+        entry.hasDisabledProp = HasEntProp(entity, Prop_Data, "m_bDisabled");
+
+        if (!entry.dynamic)
+        {
+            float origin[3];
+            float mins[3];
+            float maxs[3];
+            GetEntPropVector(entity, Prop_Data, "m_vecAbsOrigin", origin);
+            GetEntPropVector(entity, Prop_Send, "m_vecMins", mins);
+            GetEntPropVector(entity, Prop_Send, "m_vecMaxs", maxs);
+            for (int axis = 0; axis < 3; axis++)
+            {
+                entry.worldMin[axis] = origin[axis] + mins[axis];
+                entry.worldMax[axis] = origin[axis] + maxs[axis];
+            }
+        }
+
+        if (g_iHurtTriggerCount < HURT_TRIGGER_CACHE_MAX)
+        {
+            g_HurtTriggers[g_iHurtTriggerCount] = entry;
+            g_iHurtTriggerCount++;
+        }
+        else
+        {
+            if (g_HurtTriggerOverflow == null)
+                g_HurtTriggerOverflow = new ArrayList(sizeof(HurtTriggerCacheEntry));
+            g_HurtTriggerOverflow.PushArray(entry);
+        }
+    }
 }
 
 static void Visibility_RefreshHurtTriggers()
 {
     float now = GetGameTime();
-    if (g_HurtTriggerRefs != null && now < g_fNextHurtTriggerRefresh)
+    if (g_bHurtTriggersLoaded && now < g_fNextHurtTriggerRefresh)
         return;
 
-    if (g_HurtTriggerRefs == null)
-        g_HurtTriggerRefs = new ArrayList();
-    else
-        g_HurtTriggerRefs.Clear();
+    g_iHurtTriggerCount = 0;
+    if (g_HurtTriggerOverflow != null)
+        g_HurtTriggerOverflow.Clear();
 
     Visibility_AddHurtTriggerClass("trigger_hurt");
     Visibility_AddHurtTriggerClass("trigger_hurt_ghost");
+    g_bHurtTriggersLoaded = true;
     g_fNextHurtTriggerRefresh = now + 1.0;
+}
+
+static bool Visibility_TestHurtTriggerEntry(
+    const HurtTriggerCacheEntry entry,
+    const float at[3],
+    float pMin0, float pMin1, float pMin2,
+    float pMax0, float pMax1, float pMax2)
+{
+    if (!entry.dynamic)
+    {
+        // 静态无 parent 的 trigger_hurt：热路径直接按预缓存世界坐标 AABB 剪枝，
+        // 仅在实际相交时再校验实体存活与 m_bDisabled，避免无谓的 EntProp 读取。
+        if (pMax0 < entry.worldMin[0] || pMin0 > entry.worldMax[0]
+            || pMax1 < entry.worldMin[1] || pMin1 > entry.worldMax[1]
+            || pMax2 < entry.worldMin[2] || pMin2 > entry.worldMax[2])
+        {
+            return false;
+        }
+
+        int entity = EntRefToEntIndex(entry.entRef);
+        if (entity <= MaxClients || !IsValidEntity(entity))
+            return false;
+        if (entry.hasDisabledProp && GetEntProp(entity, Prop_Data, "m_bDisabled") != 0)
+            return false;
+
+        Debug_Print("[SPAWN BLOCK] hurtTrigger=%d pos=(%.1f %.1f %.1f) bounds=(%.1f %.1f %.1f)-(%.1f %.1f %.1f)",
+                    entity, at[0], at[1], at[2],
+                    entry.worldMin[0], entry.worldMin[1], entry.worldMin[2],
+                    entry.worldMax[0], entry.worldMax[1], entry.worldMax[2]);
+        return true;
+    }
+
+    // 动态或挂有 parent 的 trigger_hurt：回退实时读 EntProp，避免误判移动触发器。
+    int entity = EntRefToEntIndex(entry.entRef);
+    if (entity <= MaxClients || !IsValidEntity(entity))
+        return false;
+    if (entry.hasDisabledProp && GetEntProp(entity, Prop_Data, "m_bDisabled") != 0)
+        return false;
+
+    float origin[3];
+    float triggerMin[3];
+    float triggerMax[3];
+    GetEntPropVector(entity, Prop_Data, "m_vecAbsOrigin", origin);
+    GetEntPropVector(entity, Prop_Send, "m_vecMins", triggerMin);
+    GetEntPropVector(entity, Prop_Send, "m_vecMaxs", triggerMax);
+    triggerMin[0] += origin[0];
+    triggerMax[0] += origin[0];
+    if (pMax0 < triggerMin[0] || pMin0 > triggerMax[0])
+        return false;
+    triggerMin[1] += origin[1];
+    triggerMax[1] += origin[1];
+    if (pMax1 < triggerMin[1] || pMin1 > triggerMax[1])
+        return false;
+    triggerMin[2] += origin[2];
+    triggerMax[2] += origin[2];
+    if (pMax2 < triggerMin[2] || pMin2 > triggerMax[2])
+        return false;
+
+    Debug_Print("[SPAWN BLOCK] hurtTrigger=%d pos=(%.1f %.1f %.1f) bounds=(%.1f %.1f %.1f)-(%.1f %.1f %.1f)",
+                entity, at[0], at[1], at[2],
+                triggerMin[0], triggerMin[1], triggerMin[2],
+                triggerMax[0], triggerMax[1], triggerMax[2]);
+    return true;
 }
 
 bool IsSpawnPointInHurtTrigger(const float at[3])
 {
     Visibility_RefreshHurtTriggers();
-    if (g_HurtTriggerRefs == null)
+    int overflowCount = (g_HurtTriggerOverflow != null) ? g_HurtTriggerOverflow.Length : 0;
+    if (g_iHurtTriggerCount <= 0 && overflowCount <= 0)
         return false;
 
-    float playerMin[3] = { -16.0, -16.0, 0.0 };
-    float playerMax[3] = {  16.0,  16.0, 71.0 };
-    for (int axis = 0; axis < 3; axis++)
+    float pMin0 = at[0] - 16.0;
+    float pMin1 = at[1] - 16.0;
+    float pMin2 = at[2];
+    float pMax0 = at[0] + 16.0;
+    float pMax1 = at[1] + 16.0;
+    float pMax2 = at[2] + 71.0;
+
+    for (int i = 0; i < g_iHurtTriggerCount; i++)
     {
-        playerMin[axis] += at[axis];
-        playerMax[axis] += at[axis];
+        if (Visibility_TestHurtTriggerEntry(
+                g_HurtTriggers[i], at,
+                pMin0, pMin1, pMin2, pMax0, pMax1, pMax2))
+        {
+            return true;
+        }
     }
 
-    for (int i = 0; i < g_HurtTriggerRefs.Length; i++)
+    if (overflowCount > 0)
     {
-        int entity = EntRefToEntIndex(g_HurtTriggerRefs.Get(i));
-        if (entity <= MaxClients || !IsValidEntity(entity))
-            continue;
-        if (HasEntProp(entity, Prop_Data, "m_bDisabled")
-            && GetEntProp(entity, Prop_Data, "m_bDisabled") != 0)
+        HurtTriggerCacheEntry entry;
+        for (int i = 0; i < overflowCount; i++)
         {
-            continue;
-        }
-
-        float origin[3];
-        float triggerMin[3];
-        float triggerMax[3];
-        GetEntPropVector(entity, Prop_Data, "m_vecAbsOrigin", origin);
-        GetEntPropVector(entity, Prop_Send, "m_vecMins", triggerMin);
-        GetEntPropVector(entity, Prop_Send, "m_vecMaxs", triggerMax);
-        bool overlaps = true;
-        for (int axis = 0; axis < 3; axis++)
-        {
-            triggerMin[axis] += origin[axis];
-            triggerMax[axis] += origin[axis];
-            if (playerMax[axis] < triggerMin[axis]
-                || playerMin[axis] > triggerMax[axis])
+            g_HurtTriggerOverflow.GetArray(i, entry);
+            if (Visibility_TestHurtTriggerEntry(
+                    entry, at,
+                    pMin0, pMin1, pMin2, pMax0, pMax1, pMax2))
             {
-                overlaps = false;
+                return true;
             }
         }
-        if (!overlaps)
-            continue;
-
-        Debug_Print("[SPAWN BLOCK] hurtTrigger=%d pos=(%.1f %.1f %.1f) bounds=(%.1f %.1f %.1f)-(%.1f %.1f %.1f)",
-                    entity, at[0], at[1], at[2],
-                    triggerMin[0], triggerMin[1], triggerMin[2],
-                    triggerMax[0], triggerMax[1], triggerMax[2]);
-        return true;
     }
     return false;
 }

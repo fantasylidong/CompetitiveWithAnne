@@ -51,7 +51,7 @@ void SpawnPerfConfig_Create()
     );
 
     g_cvSpawnPerfStats = CreateConVar(
-        "inf_spawn_perf_stats", "1",
+        "inf_spawn_perf_stats", "0",
         "记录刷点性能统计和波次生成报告：0=关闭，1=开启",
         CVAR_FLAG, true, 0.0, true, 1.0
     );

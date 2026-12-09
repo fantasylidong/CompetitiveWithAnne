@@ -947,13 +947,21 @@ bool AntiBait_ShouldPrepareBreachWave()
     return gAB.state == AB_Pressure;
 }
 
-bool AntiBait_ShouldFastTeleport(int client)
+bool AntiBait_IsFastTeleportActive()
 {
     if (!gCV.bAntiBaitEnable || gCV.iAntiBaitAction < 2)
         return false;
     if (gAB.state != AB_Pressure)
         return false;
     if (!DifficultyStrategy_CanStartConfiguredWave())
+        return false;
+
+    return true;
+}
+
+stock bool AntiBait_ShouldFastTeleport(int client)
+{
+    if (!AntiBait_IsFastTeleportActive())
         return false;
     if (!CanBeTeleport(client))
         return false;

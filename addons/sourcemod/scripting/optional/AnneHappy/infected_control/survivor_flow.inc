@@ -65,6 +65,31 @@ void RefreshLastGoodSurPctTick()
     // n==0: 所有人都拿不到进度 → 不更新，沿用旧值直到 TTL 过期
 }
 
+int GetHighestSurvivorFlowPercentSafe()
+{
+    int tPct = -1;
+    int target = GetHighestFlowSurvivorSafe();
+    if (IsValidSurvivor(target) && TryGetClientFlowPercentSafe(target, tPct))
+        return tPct;
+
+    if (GetFallbackSurPct(tPct))
+        return tPct;
+
+    return -1;
+}
+
+bool IsPosAheadOfFlowPercent(float ref[3], int targetPct)
+{
+    if (targetPct < 0)
+        return false;
+
+    int posPercent = GetPositionBucketPercent(ref);
+    if (posPercent < 0)
+        return false;
+
+    return posPercent >= targetPct;
+}
+
 bool IsPosAheadOfHighest(float ref[3], int target = -1)
 {
     int posPercent = GetPositionBucketPercent(ref);

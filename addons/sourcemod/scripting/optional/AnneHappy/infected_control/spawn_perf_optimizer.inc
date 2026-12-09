@@ -301,10 +301,13 @@ stock void SpawnPerf_OnRoundStart()
 
 stock void SpawnPerf_OnMapEnd()
 {
-    SpawnPerf_FlushPendingMaxSlice();
-    g_PerfStats.Print();
-    SpawnPerf_PrintGroupedStats();
-    SpawnAccel_PrintCandidatePerf();
+    if (SpawnPerfConfig_ShowStats())
+    {
+        SpawnPerf_FlushPendingMaxSlice();
+        g_PerfStats.Print();
+        SpawnPerf_PrintGroupedStats();
+        SpawnAccel_PrintCandidatePerf();
+    }
     Visibility_ClearEyeSnapshot();
 }
 
@@ -469,6 +472,9 @@ stock void SpawnPerf_RecordFallbackApiMs(float timeMs, bool hit, int zc)
 
 stock void SpawnPerf_PrintStats()
 {
+    if (!SpawnPerfConfig_ShowStats())
+        return;
+
     SpawnPerf_FlushPendingMaxSlice();
     g_PerfStats.Print();
     SpawnPerf_PrintGroupedStats();

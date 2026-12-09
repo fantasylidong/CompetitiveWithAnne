@@ -265,8 +265,10 @@ static int g_iNormalDirectedRetargets[SI_COUNT];
 // 逐帧 peek/rotate 传送队列，避免 hasSpawnWork 常驻 true 把帧循环空转。
 static float g_fTeleportQueueBlockedUntil = 0.0;
 
-#define NORMAL_DIRECTED_RETARGET_LIMIT 3
-#define TELEPORT_QUEUE_BLOCKED_RETRY   1.0
+#define NORMAL_DIRECTED_RETARGET_LIMIT     3
+#define TELEPORT_QUEUE_BLOCKED_RETRY       1.0
+#define TELEPORT_REUSE_WAIT_TIMEOUT        6.0
+#define TELEPORT_REUSE_PATH_INVALIDATE_TTL 2.0
 
 static bool SpawnAttempts_HasReachedAliveLimit(int zc)
 {
@@ -365,6 +367,7 @@ static void SpawnAttempts_CommitSpawn(
     TeleportState_StampSpawn(client, "spawn_commit");
     g_LastSpawnOkTime = now;
     InvalidateBucketShareCache();
+    SpawnSearch_InvalidateFrameCache();
     // 刷出会改变 owner 的剩余名额：先给导向目标记一笔待锁定预留，再让容量缓存
     // 失效，同一帧内后续刷出才能看到新的剩余名额。团队参与集合只看存活/可动，
     // 与容量无关，这里不需要让它失效（否则每次 commit 都重收集、抖动快照指纹）。
@@ -376,7 +379,7 @@ static void SpawnAttempts_CommitSpawn(
     if (teleportMode)
     {
         gST.teleportFallbackCycles[zc - 1] = 0;
-        SpawnAttempts_ResetTeleportProgress(zc);
+        SpawnAttempts_ResetTeleportProgressFromKickQueue(zc);
     }
     else
     {
@@ -640,6 +643,22 @@ static void SpawnAttempts_ResetTeleportProgress(int zc)
     SpawnSearch_ResetClass(zc, true);
 }
 
+// 原地复用队列与 Kick 重刷队列共用同一职业的 teleport 搜索进度（游标/距离档/重试时钟）。
+// 任一侧只在另一侧没有同职业待处理条目时才清零进度，避免互相把对方的跨帧找点打回起点。
+static void SpawnAttempts_ResetTeleportProgressFromReuse(int zc)
+{
+    if (TeleportQueue_HasClass(zc))
+        return;
+    SpawnAttempts_ResetTeleportProgress(zc);
+}
+
+static void SpawnAttempts_ResetTeleportProgressFromKickQueue(int zc)
+{
+    if (TeleportReuseQueue_HasClass(zc))
+        return;
+    SpawnAttempts_ResetTeleportProgress(zc);
+}
+
 // 兜底时钟：本搜索周期从第一次尝试起计时；超时且仍停留在 Nav 分层档时，
 // 直接推进到 Director 兜底档。周期在成功刷出/完整重试调度时重置。
 static void SpawnAttempts_ApplyBandWalkTimeout(int zc, bool teleportMode, int &band)
@@ -798,14 +817,14 @@ static void SpawnAttempts_RotatePendingTeleportClass(int zc)
     }
 }
 
-void TryNormalSpawnOnce()
+bool TryNormalSpawnOnce()
 {
     if (SpawnQueue_Length() <= 0)
-        return;
+        return false;
 
     int want = 0;
     if (!SelectTacticalNormalQueueHead(want))
-        return;
+        return false;
     int searchIdx = want - 1;
 
     if (SpawnAttempts_HasReachedAliveLimit(want))
@@ -814,7 +833,7 @@ void TryNormalSpawnOnce()
         SpawnQueue_DropHead(want);
         gST.normalFallbackCycles[want - 1] = 0;
         SpawnAttempts_ResetNormalProgress(want);
-        return;
+        return false;
     }
     if (SpawnAttempts_HasReachedWaveLimit(want))
     {
@@ -822,7 +841,7 @@ void TryNormalSpawnOnce()
         SpawnQueue_DropHead(want);
         gST.normalFallbackCycles[want - 1] = 0;
         SpawnAttempts_ResetNormalProgress(want);
-        return;
+        return false;
     }
 
     if (!PassDeathCooldown(want) && !ShouldRelaxDeathCD())
@@ -830,18 +849,18 @@ void TryNormalSpawnOnce()
         SpawnQueue_RotateHead(want);
         SpawnAttempts_ResetNormalProgress(want);
         Debug_Print("[QUEUE ROTATE] %s under death-cooldown, rotate to tail", g_sInfectedClassNames[want]);
-        return;
+        return false;
     }
     if (SpawnAttempts_RetryDeferred(want, false))
     {
         SpawnAttempts_RotatePendingNormalClass(want);
-        return;
+        return false;
     }
     int searchTarget = SpawnAttempts_GetSearchTarget(want, false);
     if (searchTarget <= 0)
     {
         SpawnAttempts_RotatePendingNormalClass(want);
-        return;
+        return false;
     }
 
     float minRange;
@@ -864,7 +883,7 @@ void TryNormalSpawnOnce()
         if (searchResult == SpawnSearch_Pending)
         {
             SpawnAttempts_RotatePendingNormalClass(want);
-            return;
+            return false;
         }
 
         bool ok = (searchResult == SpawnSearch_Found);
@@ -872,7 +891,7 @@ void TryNormalSpawnOnce()
         {
             g_iNormalSearchBand[searchIdx]++;
             SpawnAttempts_RotatePendingNormalClass(want);
-            return;
+            return false;
         }
 
         // FindSpawnPos 只返回当前 tick 完成 safety/path/评分的候选，无需再次
@@ -895,14 +914,14 @@ void TryNormalSpawnOnce()
             }
             g_iNormalSearchBand[searchIdx]++;
             SpawnAttempts_RotatePendingNormalClass(want);
-            return;
+            return false;
         }
         SpawnAttempts_CommitSpawn(
             spawnedClient, want, false, false,
             WaveSpawn_NormalNav, spawnCallMs, pos,
             SpawnAttempts_ResolveCommitTarget(searchTarget, bestDbg),
             minRange, maxRange, areaIdx, bestDbg);
-        return;
+        return true;
     }
 
     minRange = FloatMax(NAV_CANDIDATE_TEAM_EXCLUSION, gCV.fSpawnMin)
@@ -914,7 +933,7 @@ void TryNormalSpawnOnce()
             || targetPending))
     {
         SpawnAttempts_RotatePendingNormalClass(want);
-        return;
+        return false;
     }
     float pt[3];
     bool usedExtendedSamples =
@@ -958,7 +977,7 @@ void TryNormalSpawnOnce()
         RecordDirectorSpawnResult(pt);
 
     if (fallbackSpawned)
-        return;
+        return true;
 
     if (!fallbackSpawned && !usedExtendedSamples)
     {
@@ -969,7 +988,7 @@ void TryNormalSpawnOnce()
             gST.normalFallbackCycles[cycleIdx] = 0;
             g_iNormalSearchBand[searchIdx] = TACTICAL_BAND_STAGES + 1;
             SpawnAttempts_RotatePendingNormalClass(want);
-            return;
+            return false;
         }
     }
 
@@ -982,7 +1001,7 @@ void TryNormalSpawnOnce()
                 || retryTargetPending))
         {
             SpawnAttempts_RotatePendingNormalClass(want);
-            return;
+            return false;
         }
         SpawnAttempts_ScheduleFullRetry(want, false);
     }
@@ -991,21 +1010,22 @@ void TryNormalSpawnOnce()
                 gST.normalFallbackCycles[want - 1], g_sInfectedClassNames[want]);
     // Base fallback retries keep their stage so the extended Director pass can
     // be reached. Only a fully exhausted extended cycle restarts directed bands.
+    return false;
 }
 
-void TryTeleportSpawnOnce()
+bool TryTeleportSpawnOnce()
 {
     int want = 0;
     if (!TeleportQueue_Peek(want))
-        return;
+        return false;
     int searchIdx = want - 1;
     if (gST.totalSI >= gCV.iSiLimit)
-        return;
+        return false;
     if (SpawnAttempts_HasReachedAliveLimit(want))
     {
         RecalcSiCapFromAlive(false);
         if (gST.totalSI >= gCV.iSiLimit)
-            return;
+            return false;
 
         if (SpawnAttempts_HasReachedAliveLimit(want))
         {
@@ -1020,7 +1040,7 @@ void TryTeleportSpawnOnce()
                 TeleportQueue_Push(replacement);
                 Debug_Print("[TP QUEUE SUBSTITUTE] %s reached alive-cap -> %s",
                     g_sInfectedClassNames[want], g_sInfectedClassNames[replacement]);
-                return;
+                return false;
             }
 
             TeleportQueue_DropHead(want);
@@ -1028,19 +1048,19 @@ void TryTeleportSpawnOnce()
             g_fTeleportQueueBlockedUntil = GetGameTime() + TELEPORT_QUEUE_BLOCKED_RETRY;
             Debug_Print("[TP QUEUE BLOCKED] %s reached alive-cap and no class has room; back off %.1fs",
                 g_sInfectedClassNames[want], TELEPORT_QUEUE_BLOCKED_RETRY);
-            return;
+            return false;
         }
     }
     if (SpawnAttempts_RetryDeferred(want, true))
     {
         SpawnAttempts_RotatePendingTeleportClass(want);
-        return;
+        return false;
     }
     int teleportTarget = SpawnAttempts_GetSearchTarget(want, true);
     if (teleportTarget <= 0)
     {
         SpawnAttempts_RotatePendingTeleportClass(want);
-        return;
+        return false;
     }
 
     float minRange;
@@ -1063,7 +1083,7 @@ void TryTeleportSpawnOnce()
         if (searchResult == SpawnSearch_Pending)
         {
             SpawnAttempts_RotatePendingTeleportClass(want);
-            return;
+            return false;
         }
 
         bool ok = (searchResult == SpawnSearch_Found);
@@ -1071,7 +1091,7 @@ void TryTeleportSpawnOnce()
         {
             g_iTeleportSearchBand[searchIdx]++;
             SpawnAttempts_RotatePendingTeleportClass(want);
-            return;
+            return false;
         }
 
         // teleportMode 的倒地视线口径已在当前 tick 的安全判定中处理。
@@ -1092,14 +1112,14 @@ void TryTeleportSpawnOnce()
             }
             g_iTeleportSearchBand[searchIdx]++;
             SpawnAttempts_RotatePendingTeleportClass(want);
-            return;
+            return false;
         }
         SpawnAttempts_CommitSpawn(
             spawnedClient, want, true, false,
             WaveSpawn_TeleportNav, spawnCallMs, pos,
             SpawnAttempts_ResolveCommitTarget(teleportTarget, bestDbg),
             minRange, maxRange, areaIdx, bestDbg);
-        return;
+        return true;
     }
 
     minRange = FloatMax(
@@ -1113,7 +1133,7 @@ void TryTeleportSpawnOnce()
             || targetPending))
     {
         SpawnAttempts_RotatePendingTeleportClass(want);
-        return;
+        return false;
     }
     float pt[3];
     bool usedExtendedSamples =
@@ -1153,7 +1173,7 @@ void TryTeleportSpawnOnce()
         RecordDirectorSpawnResult(pt);
 
     if (fallbackSpawned)
-        return;
+        return true;
 
     if (!fallbackSpawned && !usedExtendedSamples)
     {
@@ -1164,7 +1184,7 @@ void TryTeleportSpawnOnce()
             gST.teleportFallbackCycles[cycleIdx] = 0;
             g_iTeleportSearchBand[searchIdx] = TACTICAL_BAND_STAGES + 1;
             SpawnAttempts_RotatePendingTeleportClass(want);
-            return;
+            return false;
         }
     }
 
@@ -1175,4 +1195,680 @@ void TryTeleportSpawnOnce()
                 gST.teleportFallbackCycles[want - 1], g_sInfectedClassNames[want]);
     // Preserve the progressed teleport distance band for the same reason as
     // the normal queue: a failed fallback must not restart the near search.
+    return false;
+}
+
+static bool TeleportReuse_MatchesAbilityClassname(int ability, int zc)
+{
+    char clsName[32];
+    GetEntityClassname(ability, clsName, sizeof(clsName));
+    switch (zc)
+    {
+        case view_as<int>(SI_Smoker):  return strcmp(clsName, "ability_tongue", false) == 0;
+        case view_as<int>(SI_Boomer):  return strcmp(clsName, "ability_vomit", false) == 0;
+        case view_as<int>(SI_Hunter):  return strcmp(clsName, "ability_lunge", false) == 0;
+        case view_as<int>(SI_Spitter): return strcmp(clsName, "ability_spit", false) == 0;
+        case view_as<int>(SI_Jockey):  return strcmp(clsName, "ability_leap", false) == 0;
+        case view_as<int>(SI_Charger): return strcmp(clsName, "ability_charge", false) == 0;
+    }
+    return false;
+}
+
+// 严格 6 项原地复用准入（任一不满足立刻返回 false 回退原 KickClient 路径）：
+// 1) 存活、Team 3、非 Ghost、非 Tank(zc 1..6)、未控人、非梯子、未硬直、当前不可见；
+// 2) 满血且未着火；
+// 3) 引擎全 6 职业技能冷却完全就绪（m_customAbility 的 m_timestamp / m_nextActivationTimer <= now）；
+// 4) 各职业活跃态防漏网校验；
+// 5) 非真人玩家（IsFakeClient，绝不原地传送真人内鬼）；
+// 6) 未处于系统踢出/回收状态。
+bool CanReuseEntityForTeleport(int client, int zc, float now)
+{
+    // 5) 非真人玩家 & 基础客户端有效
+    if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsFakeClient(client))
+        return false;
+
+    // 6) 未处于即将被系统回收状态
+    if (IsClientInKickQueue(client) || SpawnAttempts_IsTransientSpawnClient(client))
+        return false;
+
+    // 1) 存活、Team 3、非 Ghost、非 Tank(1..6)、未控人、非梯子、未硬直
+    if (zc < 1 || zc > SI_COUNT)
+        return false;
+    if (GetClientTeam(client) != TEAM_INFECTED || !IsPlayerAlive(client) || IsGhost(client))
+        return false;
+    if (GetInfectedClass(client) != zc)
+        return false;
+    if (IsPinningSomeone(client))
+        return false;
+    if (GetEntityMoveType(client) == MOVETYPE_LADDER)
+        return false;
+    if (L4D_IsPlayerStaggering(client))
+        return false;
+
+    // 2) 满血且未着火
+    int maxHealth = GetEntProp(client, Prop_Data, "m_iMaxHealth");
+    if (maxHealth <= 0 || GetClientHealth(client) < maxHealth)
+        return false;
+    if ((GetEntityFlags(client) & FL_ONFIRE) != 0)
+        return false;
+
+    // 3) 引擎全 6 职业技能冷却已完全就绪
+    int ability = GetEntPropEnt(client, Prop_Send, "m_customAbility");
+    if (ability <= MaxClients || !IsValidEntity(ability))
+        return false;
+    if (!TeleportReuse_MatchesAbilityClassname(ability, zc))
+        return false;
+    if (!HasEntProp(ability, Prop_Send, "m_timestamp")
+        || GetEntPropFloat(ability, Prop_Send, "m_timestamp") > now)
+    {
+        return false;
+    }
+    if (HasEntProp(ability, Prop_Send, "m_nextActivationTimer")
+        && GetEntPropFloat(ability, Prop_Send, "m_nextActivationTimer", 1) > now)
+    {
+        return false;
+    }
+
+    // 4) 职业活跃态防漏网校验
+    switch (zc)
+    {
+        case view_as<int>(SI_Smoker):
+        {
+            if (!HasEntProp(ability, Prop_Send, "m_tongueState")
+                || GetEntProp(ability, Prop_Send, "m_tongueState") != 0)
+            {
+                return false;
+            }
+        }
+        case view_as<int>(SI_Boomer):
+        {
+            if (!HasEntProp(ability, Prop_Send, "m_isSpraying")
+                || GetEntProp(ability, Prop_Send, "m_isSpraying") != 0)
+            {
+                return false;
+            }
+        }
+        case view_as<int>(SI_Hunter):
+        {
+            if (!HasEntProp(ability, Prop_Send, "m_isLunging")
+                || GetEntProp(ability, Prop_Send, "m_isLunging") != 0)
+            {
+                return false;
+            }
+            if (HasEntProp(client, Prop_Send, "m_isAttemptingToPounce")
+                && GetEntProp(client, Prop_Send, "m_isAttemptingToPounce") != 0)
+            {
+                return false;
+            }
+        }
+        case view_as<int>(SI_Spitter):
+        {
+            if (gST.spitterSpitTime[client] > 0.0
+                && (now - gST.spitterSpitTime[client]) < SPIT_INTERVAL)
+            {
+                return false;
+            }
+            if (HasEntProp(ability, Prop_Send, "m_bHasBeenActivated")
+                && GetEntProp(ability, Prop_Send, "m_bHasBeenActivated") != 0)
+            {
+                return false;
+            }
+            if (GetFeatureStatus(FeatureType_Native, "PlayerAnimState.FromPlayer") == FeatureStatus_Available
+                && GetFeatureStatus(FeatureType_Native, "PlayerAnimState.m_bIsSpitting.get") == FeatureStatus_Available)
+            {
+                PlayerAnimState anim = PlayerAnimState.FromPlayer(client);
+                if (view_as<Address>(anim) != Address_Null && anim.m_bIsSpitting)
+                    return false;
+            }
+        }
+        case view_as<int>(SI_Jockey):
+        {
+            if (GetEntPropEnt(client, Prop_Send, "m_jockeyVictim") > 0)
+                return false;
+            if (!HasEntProp(ability, Prop_Send, "m_isLeaping")
+                || GetEntProp(ability, Prop_Send, "m_isLeaping") != 0)
+            {
+                return false;
+            }
+        }
+        case view_as<int>(SI_Charger):
+        {
+            if (!HasEntProp(ability, Prop_Send, "m_isCharging")
+                || GetEntProp(ability, Prop_Send, "m_isCharging") != 0)
+            {
+                return false;
+            }
+            if (L4D2_GetQueuedPummelVictim(client) > 0)
+                return false;
+        }
+    }
+
+    // 1 尾项) 当前不可见（放在所有 O(1) 状态校验之后，减少无谓视线射线）
+    float origin[3];
+    GetClientAbsOrigin(client, origin);
+    Visibility_EnsureCurrentEyeSnapshot();
+    if (IsPosVisibleSDK(origin, true))
+        return false;
+
+    return true;
+}
+
+void Teleport_ExecuteKickFallback(
+    int client, int zc, float invisibleSecs, float now,
+    bool runnerFastPath, const char[] reason)
+{
+    if (zc < 1 || zc > SI_COUNT)
+        return;
+
+    if (!IsInfectedBot(client) || !IsPlayerAlive(client)
+        || IsGhost(client) || IsClientInKickQueue(client))
+    {
+        TeleportState_ClearClient(client);
+        return;
+    }
+
+    TeleportQueue_Push(zc);
+
+    if (gST.siAlive[zc - 1] > 0) gST.siAlive[zc - 1]--; else gST.siAlive[zc - 1] = 0;
+    if (gST.totalSI > 0) gST.totalSI--; else gST.totalSI = 0;
+    InvalidateBucketShareCache();
+
+    float born = g_LastSpawnTime[client];
+    float age = born > 0.0 ? now - born : -1.0;
+    LogMsg("[TP] %N class=%s invisible for %.2f sec age=%.2f grace=%.2f%s (%s) -> teleport respawn",
+           client, g_sInfectedClassNames[zc], invisibleSecs,
+           age, gCV.fTeleportSpawnGrace,
+           runnerFastPath ? " (runner-fast)" : "",
+           reason);
+
+    KickClient(client, "Teleport SI");
+    TeleportState_ClearClient(client);
+    RecalcSiCapFromAlive(false);
+}
+
+void TeleportReuse_CancelClient(int client, const char[] reason)
+{
+    if (client > 0 && client <= MaxClients)
+    {
+        gST.teleReuseQueued[client] = false;
+        gST.teleReuseQueuedAt[client] = 0.0;
+        TeleportReuseQueue_RemoveClient(client);
+        Debug_Print("[TP REUSE] cancel client=%d reason=%s", client, reason);
+    }
+}
+
+void TeleportReuse_FlushToKickFallback(const char[] reason)
+{
+    float now = GetGameTime();
+    Visibility_EnsureCurrentEyeSnapshot();
+
+    TeleportReuseEntry entry;
+    while (TeleportReuseQueue_DropHead(entry))
+    {
+        int client = GetClientOfUserId(entry.userid);
+        if (client <= 0 || client > MaxClients)
+            continue;
+
+        gST.teleReuseQueued[client] = false;
+        gST.teleReuseQueuedAt[client] = 0.0;
+
+        if (!IsInfectedBot(client) || !IsPlayerAlive(client)
+            || IsGhost(client) || IsClientInKickQueue(client)
+            || GetInfectedClass(client) != entry.zc)
+        {
+            SpawnTarget_ReleaseReservation(client);
+            continue;
+        }
+
+        float origin[3];
+        GetClientAbsOrigin(client, origin);
+        bool vis = IsPosVisibleSDK(origin, true);
+        TeleportEligibility eligibility = vis
+            ? TeleportEligible_Reset
+            : EvaluateTeleportEligibility(client, origin, now, -2, false);
+        if (!vis && eligibility == TeleportEligible_Allow)
+        {
+            Teleport_ExecuteKickFallback(
+                client, entry.zc, gST.teleInvisibleSeconds[client],
+                now, false, reason);
+        }
+        else
+        {
+            gST.teleInvisibleSeconds[client] = 0.0;
+            gST.teleLastSampleTime[client] = 0.0;
+            Debug_Print("[TP REUSE] flush skip kick (engaged/visible) client=%d reason=%s",
+                client, reason);
+        }
+    }
+
+    for (int c = 1; c <= MaxClients; c++)
+    {
+        gST.teleReuseQueued[c] = false;
+        gST.teleReuseQueuedAt[c] = 0.0;
+    }
+}
+
+static void TeleportReuse_RequestPathInvalidate(int client)
+{
+    if (client <= 0 || client > MaxClients)
+        return;
+    if (GetFeatureStatus(FeatureType_Native, "AnneNextBot_InvalidatePath") != FeatureStatus_Available)
+        return;
+
+    if (AnneNextBot_InvalidatePath(client))
+    {
+        gST.teleReusePathInvalidateUntil[client] = 0.0;
+        return;
+    }
+
+    // anne_nextbot 仅在 PathFollower::Update 回调栈内允许直接 Invalidate，
+    // 这里置一次性待失效窗口，供下一次路径快照回调立刻清掉旧路径。
+    gST.teleReusePathInvalidateUntil[client] = GetGameTime() + TELEPORT_REUSE_PATH_INVALIDATE_TTL;
+}
+
+void TeleportReuse_TryDeferredPathInvalidate(int client)
+{
+    if (client <= 0 || client > MaxClients)
+        return;
+
+    float deadline = gST.teleReusePathInvalidateUntil[client];
+    if (deadline <= 0.0)
+        return;
+
+    gST.teleReusePathInvalidateUntil[client] = 0.0;
+    if (GetGameTime() > deadline)
+        return;
+    if (!IsClientInGame(client) || !IsPlayerAlive(client))
+        return;
+    if (GetFeatureStatus(FeatureType_Native, "AnneNextBot_InvalidatePath") == FeatureStatus_Available)
+        AnneNextBot_InvalidatePath(client);
+}
+
+static void SpawnAttempts_RotatePendingTeleportReuseClass(int zc)
+{
+    int remaining = TeleportReuseQueue_Length();
+    TeleportReuseEntry head;
+    while (remaining-- > 0 && TeleportReuseQueue_Peek(head) && head.zc == zc)
+        TeleportReuseQueue_RotateHead(head);
+}
+
+static void TeleportReuse_DropHeadInvalid(int client, int userid, int zc, const char[] reason)
+{
+    TeleportReuseEntry dropped;
+    TeleportReuseQueue_DropHead(dropped);
+    if (client > 0 && client <= MaxClients)
+    {
+        gST.teleReuseQueued[client] = false;
+        gST.teleReuseQueuedAt[client] = 0.0;
+        SpawnTarget_ReleaseReservation(client);
+    }
+    if (zc >= 1 && zc <= SI_COUNT)
+        SpawnAttempts_ResetTeleportProgressFromReuse(zc);
+    Debug_Print("[TP REUSE] drop invalid/dead userid=%d client=%d class=%d reason=%s",
+        userid, client, zc, reason);
+}
+
+static void TeleportReuse_AbandonHeadForCombat(int client, int zc, const char[] reason)
+{
+    TeleportReuseEntry dropped;
+    TeleportReuseQueue_DropHead(dropped);
+    if (client > 0 && client <= MaxClients)
+    {
+        gST.teleReuseQueued[client] = false;
+        gST.teleReuseQueuedAt[client] = 0.0;
+        // 仅在确实进入视野/贴近生还者时清零隐身计时；因掉血、着火、技能冷却等
+        // 与交战无关的原因失去复用资格时保留已累计时间，交回巡检走 Kick 重刷。
+        bool engaged = true;
+        if (IsClientInGame(client) && IsPlayerAlive(client))
+        {
+            float origin[3];
+            GetClientAbsOrigin(client, origin);
+            Visibility_EnsureCurrentEyeSnapshot();
+            engaged = IsPosVisibleSDK(origin, true)
+                || GetClosestSurvivorDistanceFromPos(origin) < gCV.fSpawnMin;
+        }
+        if (engaged)
+            gST.teleInvisibleSeconds[client] = 0.0;
+        gST.teleLastSampleTime[client] = 0.0;
+    }
+    if (zc >= 1 && zc <= SI_COUNT)
+        SpawnAttempts_ResetTeleportProgressFromReuse(zc);
+    Debug_Print("[TP REUSE] abandon for combat client=%d class=%d reason=%s",
+        client, zc, reason);
+}
+
+static void SpawnAttempts_CommitTeleportReuse(
+    int client, int zc, bool fallback,
+    const float requestedPos[3], int targetSurvivor,
+    int areaIdx, SpawnScoreDbg score)
+{
+    TeleportReuseEntry dropped;
+    TeleportReuseQueue_DropHead(dropped);
+    if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+        return;
+
+    gST.teleReuseQueued[client] = false;
+    gST.teleReuseQueuedAt[client] = 0.0;
+
+    static const float zeroVel[3] = { 0.0, 0.0, 0.0 };
+    TeleportEntity(client, requestedPos, NULL_VECTOR, zeroVel);
+    SetEntityMoveType(client, MOVETYPE_WALK);
+
+    float now = GetGameTime();
+    // 原地复用不是新刷出：不计入波次报告的刷出次数，也不触发 InfectedControl_OnSpawnCommitted。
+    if (fallback)
+    {
+        RecordDirectorSpawnResult(requestedPos);
+    }
+    else
+    {
+        LogChosenSpawnScore(zc, score);
+        if (areaIdx >= 0)
+            TouchNavCooldown(areaIdx, now, NAV_CD_SECS);
+    }
+
+    float actualPos[3];
+    actualPos[0] = requestedPos[0];
+    actualPos[1] = requestedPos[1];
+    actualPos[2] = requestedPos[2];
+    GetClientAbsOrigin(client, actualPos);
+
+    SpawnAttempts_RememberActualSpawn(client, requestedPos);
+    TeleportState_StampSpawn(client, "teleport_reuse");
+    g_LastSpawnOkTime = now;
+    InvalidateBucketShareCache();
+    SpawnSearch_InvalidateFrameCache();
+
+    // 旧→新预留切换：清掉旧预留与旧账本受害者，再登记新目标预留，防止 SI_Target_limit 漂移。
+    SpawnTarget_ReleaseReservation(client);
+    if (GetFeatureStatus(FeatureType_Native, "AnneTarget_SetVictim") == FeatureStatus_Available)
+        AnneTarget_SetVictim(client, 0);
+    SpawnTarget_ReserveFor(client, zc, targetSurvivor);
+    SpawnTarget_InvalidateCapacityCache();
+
+    // 原地复用不改变 gST.siAlive[] 和 gST.totalSI（实体始终存活，未增未减）。
+    gST.teleportFallbackCycles[zc - 1] = 0;
+    SpawnAttempts_ResetTeleportProgressFromReuse(zc);
+
+    TeleportReuse_RequestPathInvalidate(client);
+    L4D2_StartAssault();
+    TriggerAssaultBurst();
+
+    if (g_bSiPushLib
+        && GetFeatureStatus(FeatureType_Native, "SIPush_ApplyOnTeleport") == FeatureStatus_Available)
+    {
+        SIPush_ApplyOnTeleport(client, actualPos);
+    }
+
+    LogMsg(
+        "[TP REUSE OK] %N class=%s idx=%d request=(%.1f %.1f %.1f) actual=(%.1f %.1f %.1f) delta=%.1f target=%d totalSI=%d",
+        client, g_sInfectedClassNames[zc], client,
+        requestedPos[0], requestedPos[1], requestedPos[2],
+        actualPos[0], actualPos[1], actualPos[2],
+        GetVectorDistance(requestedPos, actualPos),
+        targetSurvivor, gST.totalSI);
+    if (gCV.iDebugMode > 0)
+    {
+        CreateTimer(0.15, Timer_LogSpawnedSIState,
+            GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
+    }
+}
+
+static bool SpawnAttempts_RecheckAndCommitTeleportReuse(
+    int client, int userid, int zc, bool fallback,
+    const float pos[3], int targetSurvivor, int areaIdx, SpawnScoreDbg score)
+{
+    if (client <= 0 || client > MaxClients || !IsClientInGame(client)
+        || GetClientUserId(client) != userid || !IsPlayerAlive(client))
+    {
+        TeleportReuse_DropHeadInvalid(client, userid, zc, "recheck_dead");
+        return false;
+    }
+
+    float now = GetGameTime();
+    float curOrigin[3];
+    GetClientAbsOrigin(client, curOrigin);
+    if (!CanReuseEntityForTeleport(client, zc, now)
+        || GetClosestSurvivorDistanceFromPos(curOrigin) < gCV.fSpawnMin)
+    {
+        TeleportReuse_AbandonHeadForCombat(client, zc, "recheck_ineligible");
+        return false;
+    }
+
+    SpawnAttempts_CommitTeleportReuse(
+        client, zc, fallback, pos, targetSurvivor, areaIdx, score);
+    return true;
+}
+
+bool TryTeleportReuseOnce(bool &deferred)
+{
+    deferred = false;
+    if (!gCV.bTeleport)
+        return false;
+
+    TeleportReuseEntry entry;
+    if (!TeleportReuseQueue_Peek(entry))
+        return false;
+
+    if (!gCV.bTeleportReuseEntity)
+    {
+        TeleportReuse_FlushToKickFallback("cvar_disabled");
+        return false;
+    }
+
+    int want = entry.zc;
+    int client = GetClientOfUserId(entry.userid);
+    if (want < 1 || want > SI_COUNT
+        || client <= 0 || client > MaxClients
+        || !IsInfectedBot(client) || !IsPlayerAlive(client)
+        || IsGhost(client) || IsClientInKickQueue(client)
+        || GetInfectedClass(client) != want)
+    {
+        TeleportReuse_DropHeadInvalid(client, entry.userid, want, "invalid_or_dead");
+        return false;
+    }
+
+    float now = GetGameTime();
+    float curOrigin[3];
+    GetClientAbsOrigin(client, curOrigin);
+
+    if (entry.queuedAt > 0.0 && (now - entry.queuedAt) >= TELEPORT_REUSE_WAIT_TIMEOUT)
+    {
+        TeleportReuseEntry dropped;
+        TeleportReuseQueue_DropHead(dropped);
+        gST.teleReuseQueued[client] = false;
+        gST.teleReuseQueuedAt[client] = 0.0;
+        SpawnAttempts_ResetTeleportProgressFromReuse(want);
+
+        Visibility_EnsureCurrentEyeSnapshot();
+        bool vis = IsPosVisibleSDK(curOrigin, true);
+        TeleportEligibility eligibility = vis
+            ? TeleportEligible_Reset
+            : EvaluateTeleportEligibility(client, curOrigin, now, -2, false);
+        if (!vis && eligibility == TeleportEligible_Allow)
+        {
+            Teleport_ExecuteKickFallback(
+                client, want, gST.teleInvisibleSeconds[client],
+                now, false, "reuse-timeout");
+        }
+        else
+        {
+            gST.teleInvisibleSeconds[client] = 0.0;
+            gST.teleLastSampleTime[client] = 0.0;
+            Debug_Print("[TP REUSE] timeout but engaged/visible client=%d -> let fight", client);
+        }
+        return false;
+    }
+
+    // 找点前先做轻量准入复检：等待期间若已进入视野/交战掉血/用技能，直接放弃并避免白跑找点。
+    if (!CanReuseEntityForTeleport(client, want, now)
+        || GetClosestSurvivorDistanceFromPos(curOrigin) < gCV.fSpawnMin)
+    {
+        TeleportReuse_AbandonHeadForCombat(client, want, "precheck_ineligible");
+        return false;
+    }
+
+    int searchIdx = want - 1;
+    if (SpawnAttempts_RetryDeferred(want, true))
+    {
+        TeleportReuseQueue_RotateHead(entry);
+        deferred = true;
+        return false;
+    }
+    int teleportTarget = SpawnAttempts_GetSearchTarget(want, true);
+    if (teleportTarget <= 0)
+    {
+        TeleportReuseQueue_RotateHead(entry);
+        deferred = true;
+        return false;
+    }
+
+    float minRange;
+    float maxRange;
+    SpawnAttempts_AdvanceToUsableBand(want, true, g_iTeleportSearchBand[searchIdx]);
+    SpawnAttempts_ApplyBandWalkTimeout(want, true, g_iTeleportSearchBand[searchIdx]);
+    if (g_iTeleportSearchBand[searchIdx] < TACTICAL_BAND_STAGES)
+    {
+        int band = g_iTeleportSearchBand[searchIdx];
+        Tactical_GetDistanceBand(want, band, true, minRange, maxRange);
+        float graphScanMinRange = Tactical_GetDistanceBandScanMin(
+            want, band, true);
+
+        float pos[3];
+        int areaIdx = -1;
+        SpawnScoreDbg bestDbg;
+        SpawnSearchResult searchResult = FindSpawnPosViaNavAreaStep(
+            want, teleportTarget, minRange, maxRange,
+            graphScanMinRange, true, pos, areaIdx, bestDbg);
+        if (searchResult == SpawnSearch_Pending)
+        {
+            // 跨帧找点未完成：计为推迟，使 burst 在整队都处于 Pending 时提前让出本帧。
+            SpawnAttempts_RotatePendingTeleportReuseClass(want);
+            deferred = true;
+            return false;
+        }
+
+        if (searchResult != SpawnSearch_Found)
+        {
+            g_iTeleportSearchBand[searchIdx]++;
+            SpawnAttempts_RotatePendingTeleportReuseClass(want);
+            return false;
+        }
+
+        return SpawnAttempts_RecheckAndCommitTeleportReuse(
+            client, entry.userid, want, false,
+            pos, SpawnAttempts_ResolveCommitTarget(teleportTarget, bestDbg),
+            areaIdx, bestDbg);
+    }
+
+    minRange = FloatMax(
+        NAV_CANDIDATE_TEAM_EXCLUSION,
+        FloatMax(gCV.fSpawnMin, gCV.fTeleportSpawnMin))
+        + NAV_CANDIDATE_LANDING_MARGIN;
+    maxRange = DIRECTOR_FALLBACK_MAX_TEAM_DISTANCE;
+    bool targetPending;
+    if (!SpawnAccel_CanUseTeamCandidates()
+        && (SpawnAttempts_TryAlternateDirectedTarget(want, true, false, targetPending)
+            || targetPending))
+    {
+        SpawnAttempts_RotatePendingTeleportReuseClass(want);
+        return false;
+    }
+
+    float pt[3];
+    bool usedExtendedSamples =
+        (g_iTeleportSearchBand[searchIdx] > TACTICAL_BAND_STAGES);
+    bool fallbackFound = usedExtendedSamples
+        ? FallbackDirectorPos(want, teleportTarget, EXTENDED_DIRECTOR_TRIES, true, pt)
+        : FallbackDirectorPos(want, teleportTarget, DIRECTOR_BASE_API_TRIES, true, pt);
+    if (fallbackFound)
+    {
+        SpawnScoreDbg fallbackScore;
+        return SpawnAttempts_RecheckAndCommitTeleportReuse(
+            client, entry.userid, want, true,
+            pt, teleportTarget, -1, fallbackScore);
+    }
+
+    if (!usedExtendedSamples)
+    {
+        gST.teleportFallbackCycles[searchIdx]++;
+        if (gST.teleportFallbackCycles[searchIdx] >= EXTENDED_FALLBACK_CYCLES)
+        {
+            gST.teleportFallbackCycles[searchIdx] = 0;
+            g_iTeleportSearchBand[searchIdx] = TACTICAL_BAND_STAGES + 1;
+            SpawnAttempts_RotatePendingTeleportReuseClass(want);
+            return false;
+        }
+    }
+
+    SpawnAttempts_RotatePendingTeleportReuseClass(want);
+    if (usedExtendedSamples)
+        SpawnAttempts_ScheduleFullRetry(want, true);
+    Debug_Print("[TP REUSE FAIL] full range cycle=%d class=%s, rotate",
+                gST.teleportFallbackCycles[searchIdx], g_sInfectedClassNames[want]);
+    return false;
+}
+
+bool SpawnAttempts_ProcessTeleportReuseBurst()
+{
+    if (TeleportReuseQueue_Length() <= 0)
+        return false;
+    // 与传送巡检一致：生还者全员被控/倒地时暂停原地复用（不传送、不超时踢出）。
+    if (Survivors_AllPinnedOrDown())
+        return false;
+
+    float burstStart = GetEngineTime();
+    int burstAttempts = 0;
+    int frameRelocations = 0;
+    int deferredStreak = 0;
+    bool budgetStop = false;
+    // 复用找点最多占用每帧找位切片的一半，剩余切片与时间预算留给普通刷特/Kick 重刷队列，
+    // 避免卡位特感跨帧找点期间饿死本波后续刷特。
+    int reuseAttemptBudget = (gCV.iSpawnAttemptsPerFrame + 1) / 2;
+    if (reuseAttemptBudget < 1)
+        reuseAttemptBudget = 1;
+    float reuseTimeBudgetMs = gCV.fSpawnFrameBudgetMs * 0.5;
+
+    while (burstAttempts < reuseAttemptBudget
+        && frameRelocations < gCV.iMaxSpawnsPerFrame
+        && TeleportReuseQueue_Length() > 0)
+    {
+        bool deferred = false;
+        bool relocated = TryTeleportReuseOnce(deferred);
+        burstAttempts++;
+
+        if (relocated)
+        {
+            deferredStreak = 0;
+            frameRelocations++;
+            if (frameRelocations >= gCV.iMaxSpawnsPerFrame)
+                break;
+        }
+        else if (deferred)
+        {
+            deferredStreak++;
+            if (deferredStreak >= TeleportReuseQueue_Length())
+                break;
+        }
+        else
+        {
+            deferredStreak = 0;
+        }
+
+        float elapsedMs = (GetEngineTime() - burstStart) * 1000.0;
+        if (elapsedMs >= reuseTimeBudgetMs)
+        {
+            budgetStop = (TeleportReuseQueue_Length() > 0);
+            break;
+        }
+    }
+
+    float totalElapsedMs = (GetEngineTime() - burstStart) * 1000.0;
+    if (burstAttempts > 0)
+        WaveSpawnReport_RecordFrameBurst(burstAttempts, totalElapsedMs, budgetStop);
+
+    // 仅在本帧确实已用满“单帧实体变更”上限或整帧时间预算时独占本帧；
+    // 单纯找点未完成不再阻断后续普通刷特。
+    return frameRelocations >= gCV.iMaxSpawnsPerFrame
+        || totalElapsedMs >= gCV.fSpawnFrameBudgetMs;
 }

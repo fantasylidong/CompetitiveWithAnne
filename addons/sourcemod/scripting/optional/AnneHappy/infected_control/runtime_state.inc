@@ -3,21 +3,32 @@
 #endif
 #define _infected_control_runtime_state_included
 
+enum struct TeleportReuseEntry
+{
+    int userid;
+    int zc;
+    float queuedAt;
+}
+
 enum struct Queues
 {
-    ArrayList spawn;      // of int SIClass
-    ArrayList teleport;   // of int SIClass
+    ArrayList spawn;          // of int SIClass
+    ArrayList teleport;       // of int SIClass
+    ArrayList teleportReuse;  // of TeleportReuseEntry
 
     void Create()
     {
-        this.spawn    = new ArrayList();
-        this.teleport = new ArrayList();
+        this.spawn         = new ArrayList();
+        this.teleport      = new ArrayList();
+        this.teleportReuse = new ArrayList(sizeof(TeleportReuseEntry));
     }
 
     void Clear()
     {
         this.spawn.Clear();
         this.teleport.Clear();
+        if (this.teleportReuse != null)
+            this.teleportReuse.Clear();
     }
 }
 
@@ -41,6 +52,7 @@ enum struct State
     int    siCap[SI_COUNT];
     int    siSpawnedThisWave[SI_COUNT];
     int    teleportQueueSize;
+    int    teleportReuseQueueSize;
     int    spawnQueueSize;
     int    waveIndex;
     int    lastSpawnSecs;
@@ -59,6 +71,9 @@ enum struct State
     float  spitterSpitTime[MAXPLAYERS+1];
     float  teleInvisibleSeconds[MAXPLAYERS+1];
     float  teleLastSampleTime[MAXPLAYERS+1];
+    bool   teleReuseQueued[MAXPLAYERS+1];
+    float  teleReuseQueuedAt[MAXPLAYERS+1];
+    float  teleReusePathInvalidateUntil[MAXPLAYERS+1];
     float  firstPressureSpawnTime;
 
     float  nextFrameThink;
@@ -86,6 +101,7 @@ enum struct State
         this.totalSI           = 0;
         this.spawnQueueSize    = 0;
         this.teleportQueueSize = 0;
+        this.teleportReuseQueueSize = 0;
         this.waveIndex         = 0;
         this.rushManIndex      = -1;
         this.targetSurvivor    = -1;
@@ -100,6 +116,9 @@ enum struct State
             this.spitterSpitTime[i] = 0.0;
             this.teleInvisibleSeconds[i] = 0.0;
             this.teleLastSampleTime[i] = 0.0;
+            this.teleReuseQueued[i] = false;
+            this.teleReuseQueuedAt[i] = 0.0;
+            this.teleReusePathInvalidateUntil[i] = 0.0;
         }
         for (int i = 0; i < SI_COUNT; i++)
         {
