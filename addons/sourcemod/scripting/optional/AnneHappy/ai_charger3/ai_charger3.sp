@@ -17,16 +17,19 @@
 #include "../ai_path_movement.inc"
 #include "../ai_target_velocity.inc"
 #include "../ai_watch_debounce.inc"
-#include "./stocks.inc"
-#include "./state/state.inc"
 #undef REQUIRE_PLUGIN
 #include <si_target_limit>
+#include <anne_ai_blackboard>
 #define REQUIRE_PLUGIN
+#include "./stocks.inc"
+#include "./state/state.inc"
 
 // 将插件日志前缀改成自己插件的日志前缀
 #define PLUGIN_PREFIX "AI-Charger3"
+#define ACT_NAME_CHARGER_ATTACK		"ChargerAttack"
 #define ACT_NAME_CHARGER_EVADE		"ChargerEvade"
 #define ACT_NAME_CHARGE_AT_VICTIM 	"ChargerChargeAtVictim"
+#define ACT_NAME_ANNE_CHARGER_BAIT	"AnneChargerBait"
 
 ConVar
 	g_cvPluginName,
@@ -45,7 +48,8 @@ public Plugin myinfo =
 }
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax) {
-		return APLRes_Success;
+	MarkNativeAsOptional("L4D_NavArea_GetAdjacentAreas");
+	return APLRes_Success;
 }
 
 public void OnPluginStart() {
@@ -112,6 +116,7 @@ public void OnPluginStart() {
 	g_cvEvadeMoveToRefreshInterval = CreateConVar("ai_charger3_evade_moveto_refresh_interval", "1.0", "ChargerEvade 追击时检查并刷新 BehaviorMoveTo 目标坐标的间隔", CVAR_FLAGS, true, 0.1, true, 10.0);
 	// The maximum depth of path segments that charger will look ahead when it is on ground and preparing to bhop (0 = disabled). Controls how far ahead charger scans the current PATH to find suitable landing spots before hopping from ground
 	g_cvPathLookAheadMaxDepth = CreateConVar("ai_charger3_path_lookahead_maxdepth", "10", "Charger 向前搜索以当前速度可以一步到达的 PathSegment 的最大深度", CVAR_FLAGS, true, 0.0);
+	g_cvActionBait = CreateConVar("ai_charger3_action_bait", "1", "是否启用原生 Actions 子状态机 AnneChargerBait（用 ILocomotion::Approach/FaceTowards 取代地面 TeleportEntity 与 Evade BOT_CMD_MOVE，0=秒切回原路径）", CVAR_FLAGS, true, 0.0, true, 1.0);
 
 	// 兼容 ai_charger_2 的配置。先查找旧 Cvar，支持同一局内从旧版本切换到新版本。
 	g_cvLegacyBhop = getOrCreateLegacyConVar("ai_ChargerBhop", "1", "是否开启 Charger 连跳", true, 0.0, true, 1.0);
@@ -145,6 +150,7 @@ public void OnPluginStart() {
 	HookEvent("round_start", evtRoundStart);
 	HookEvent("round_end", evtRoundEnd);
 	HookEvent("player_spawn", evtPlayerSpawn);
+	HookEvent("player_death", evtPlayerDeath);
 	HookEvent("ability_use", evtAbilityUse);
 
 	log = new Logger(PLUGIN_PREFIX, g_cvLogLevel.IntValue);
@@ -156,6 +162,13 @@ public void OnPluginStart() {
 }
 
 public void OnPluginEnd() {
+	for (int client = 1; client <= MaxClients; client++) {
+		if ((g_hChargerBaitAction[client] != INVALID_ACTION || g_AiChargers[client].m_bEvadeMoveCommandActive)
+			&& IsClientInGame(client) && IsFakeClient(client) && IsPlayerAlive(client)) {
+			L4D2_CommandABot(client, 0, BOT_CMD_RESET);
+		}
+		resetChargerClientState(client);
+	}
 	SetUp_OnModuleEnd();
 	State_OnModuleEnd();
 	Stock_OnModuleEnd();
@@ -252,9 +265,18 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 		return ladderButtonsChanged ? Plugin_Changed : Plugin_Continue;
 	static bool isCharging;
 	isCharging = view_as<bool>(GetEntProp(ability, Prop_Send, "m_isCharging"));
-	if (isCharging && g_AiChargers[client].m_bChargeDelayed) {
-		g_AiChargers[client].m_bChargeDelayed = false;
-		g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
+	if (isCharging) {
+		if (g_AiChargers[client].m_flChargeStartTime <= 0.0)
+			g_AiChargers[client].m_flChargeStartTime = GetGameTime();
+		if (g_AiChargers[client].m_bChargeDelayed) {
+			g_AiChargers[client].m_bChargeDelayed = false;
+			g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
+		}
+		if (tryAbortWhiffedCharge(client, ability))
+			isCharging = false;
+	} else {
+		g_AiChargers[client].m_flChargeStartTime = 0.0;
+		g_AiChargers[client].m_flNextEndChargeCheck = 0.0;
 	}
 
 	// 所有状态统一让出原生冲锋、控人及撞停硬直；不能让 Bait 走位或空中修正绕过保护。
@@ -361,19 +383,60 @@ bool chargerDoorTraceFilter(int entity, int contentsMask, any client) {
 	return entity != client;
 }
 
-void evtRoundStart(Event event, const char[] name, bool dontBroadcast) {
+void resetChargerClientState(int client) {
+	if (client < 1 || client > MaxClients)
+		return;
 
+	g_AiChargers[client].init();
+	g_hChargerBaitAction[client] = INVALID_ACTION;
+	g_ChargerStateContext[client].reset();
+	clearBaitTargetBlacklist(client);
+	clearChargerForcedTarget(client);
+	clearCachedPath(client);
+	resetChargerVisibilityMemo(client);
+	resetChargerWatchLatch(client);
+	AIPathMovement_Reset(client);
+	AIPathMovement_ResetHopChain(client);
+	AIWatch_ResetAttacker(client);
+}
+
+void resetAllChargerClients() {
+	for (int client = 1; client <= MaxClients; client++) {
+		resetChargerClientState(client);
+	}
+}
+
+public void OnClientDisconnect(int client) {
+	resetChargerClientState(client);
+}
+
+void evtRoundStart(Event event, const char[] name, bool dontBroadcast) {
+	resetAllChargerClients();
+	AITargetVel_ResetAll();
+	AIWatch_ResetAll();
 }
 
 void evtRoundEnd(Event event, const char[] name, bool dontBroadcast) {
 
 }
 
+void evtPlayerDeath(Event event, const char[] name, bool dontBroadcast) {
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client >= 1 && client <= MaxClients)
+		resetChargerClientState(client);
+}
+
 void evtPlayerSpawn(Event event, const char[] name, bool dontBroadcast) {
 	static int client;
 	client = GetClientOfUserId(event.GetInt("userid"));
-	if (!isAiCharger(client))
+	if (client < 1 || client > MaxClients)
 		return;
+
+	g_hChargerBaitAction[client] = INVALID_ACTION;
+	if (!isAiCharger(client)) {
+		resetChargerClientState(client);
+		return;
+	}
 	
 	// 新的 charger, 重置状态
 	g_AiChargers[client].init();
@@ -397,6 +460,8 @@ void evtAbilityUse(Event event, const char[] name, bool dontBroadcast) {
 	if (strcmp(abilityName, "ability_charge", false) == 0) {
 		g_AiChargers[client].m_bChargeDelayed = false;
 		g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
+		g_AiChargers[client].m_flChargeStartTime = GetGameTime();
+		g_AiChargers[client].m_flNextEndChargeCheck = 0.0;
 	}
 }
 
@@ -408,11 +473,16 @@ public void OnMapStart() {
 }
 
 public void OnGameFrame() {
-	AITargetVel_Tick();
+	if (!LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+	    || GetFeatureStatus(FeatureType_Native, "AnneAI_GetTargetVelocity") != FeatureStatus_Available)
+		AITargetVel_Tick();
 }
 
 public void OnMapEnd() {
 	resetChargerClawRangeCache();
+	resetAllChargerClients();
+	AITargetVel_ResetAll();
+	AIWatch_ResetAll();
 }
 
 public Action L4D2_OnChooseVictim(int client, int &curTarget) {
@@ -685,6 +755,11 @@ stock void maintainEvadeMoveCommand(int client) {
 	if (!g_AiChargers[client].m_bEvadeMoveCommandActive)
 		return;
 
+	if (isChargerActionBaitEnabled()) {
+		stopEvadeMoveCommand(client, "switched to AnneChargerBait");
+		return;
+	}
+
 	if (!g_cvAntiRetreat.BoolValue) {
 		stopEvadeMoveCommand(client, "anti-retreat disabled");
 		return;
@@ -741,11 +816,12 @@ public void OnActionCreated(BehaviorAction action, int actor, const char[] name)
 	if (action == INVALID_ACTION || !isAiCharger(actor))
 		return;
 
-	if (g_cvAntiRetreat.BoolValue) {
-		if (strcmp(name, ACT_NAME_CHARGER_EVADE, false) == 0) {
-			action.OnUpdate = chargerEvade_OnUpdate;
-			action.OnEnd = chargerEvade_OnEnd;
-		}
+	if (strcmp(name, ACT_NAME_CHARGER_ATTACK, false) == 0) {
+		action.OnUpdate = chargerAttack_OnUpdate;
+	}
+	if (strcmp(name, ACT_NAME_CHARGER_EVADE, false) == 0) {
+		action.OnUpdate = chargerEvade_OnUpdate;
+		action.OnEnd = chargerEvade_OnEnd;
 	}
 	// 防止 charger 刷新距离生还者很近时, 游戏强制冲撞, 但是 APPROACH STATE 同时将 Charger 能力就绪时间设置为 1 秒后, 导致 Charger 原地卡住
 	if (strcmp(name, ACT_NAME_CHARGE_AT_VICTIM, false) == 0) {
@@ -753,12 +829,67 @@ public void OnActionCreated(BehaviorAction action, int actor, const char[] name)
 	}
 }
 
+public void OnActionDestroyed(BehaviorAction action, int actor, const char[] name) {
+	if (action == INVALID_ACTION)
+		return;
+	if (actor >= 1 && actor <= MaxClients) {
+		if (g_hChargerBaitAction[actor] == action) {
+			g_hChargerBaitAction[actor] = INVALID_ACTION;
+			clearChargerActionBaitState(actor);
+		}
+		return;
+	}
+	for (int i = 1; i <= MaxClients; i++) {
+		if (g_hChargerBaitAction[i] == action) {
+			g_hChargerBaitAction[i] = INVALID_ACTION;
+			clearChargerActionBaitState(i);
+		}
+	}
+}
+
+BehaviorAction createAnneChargerBaitAction() {
+	BehaviorAction sub = ActionsManager.Create(ACT_NAME_ANNE_CHARGER_BAIT);
+	if (sub == INVALID_ACTION)
+		return INVALID_ACTION;
+
+	sub.OnStart = anneChargerBait_OnStart;
+	sub.Update = anneChargerBait_OnUpdate;
+	sub.OnEnd = anneChargerBait_OnEnd;
+	sub.OnShoved = anneChargerBait_OnShoved;
+	sub.OnStuck = anneChargerBait_OnStuck;
+	return sub;
+}
+
+Action chargerAttack_OnUpdate(BehaviorAction action, int actor, float interval, ActionResult result) {
+	if (!isAiCharger(actor))
+		return Plugin_Continue;
+	if (!isChargerActionBaitEnabled())
+		return Plugin_Continue;
+	if (g_hChargerBaitAction[actor] != INVALID_ACTION)
+		return Plugin_Continue;
+	if (!g_AiChargers[actor].m_bActionBaitWanted || g_AiChargers[actor].m_eActionBaitMode != CHARGER_ACTION_BAIT_MOVE)
+		return Plugin_Continue;
+
+	if (g_ChargerStateContext[actor].currentStateId != CH_STATE_BAIT
+		|| GetGameTime() > g_AiChargers[actor].m_flActionBaitValidUntil
+		|| isChargerInNativeMotion(actor)
+		|| GetEntityMoveType(actor) == MOVETYPE_LADDER) {
+		g_AiChargers[actor].m_bActionBaitWanted = false;
+		return Plugin_Continue;
+	}
+
+	g_AiChargers[actor].m_bActionBaitWanted = false;
+	BehaviorAction sub = createAnneChargerBaitAction();
+	if (sub == INVALID_ACTION)
+		return Plugin_Continue;
+
+	return action.SuspendFor(sub, "AnneChargerBait melee move");
+}
+
 Action chargerEvade_OnUpdate(BehaviorAction action, int actor, float interval, ActionResult result) {
 	if (!isAiCharger(actor)) {
 		return Plugin_Continue;
 	}
-	if (g_AiChargers[actor].m_bEvadeMoveCommandActive || g_AiChargers[actor].m_bEvadeMoveCommandPending)
-		return Plugin_Continue;
 
 	if (!g_cvAntiRetreat.BoolValue) {
 		clearEvadeMoveCommandTracking(actor);
@@ -768,6 +899,40 @@ Action chargerEvade_OnUpdate(BehaviorAction action, int actor, float interval, A
 	if (isChargerInNativeMotion(actor)) {
 		return Plugin_Continue;
 	}
+
+	// 开启 ai_charger3_action_bait 时，直接用原生子状态机 AnneChargerBait (ILocomotion::Approach) 追击，
+	// 取代易挂死的 L4D2_CommandABot(BOT_CMD_MOVE) 及其 RunCmd 看门狗
+	if (isChargerActionBaitEnabled()) {
+		if (g_hChargerBaitAction[actor] != INVALID_ACTION
+			|| isChargeAbilityReady(actor)
+			|| GetEntityMoveType(actor) == MOVETYPE_LADDER
+			|| GetEngineTime() < g_AiChargers[actor].m_flActionEvadeRetryAt) {
+			return Plugin_Continue;
+		}
+		int chaseTarget = getChargerTarget(actor);
+		if (!IsValidSurvivor(chaseTarget) || !IsPlayerAlive(chaseTarget))
+			return Plugin_Continue;
+
+		float selfPos[3];
+		GetClientAbsOrigin(actor, selfPos);
+		g_AiChargers[actor].m_eActionBaitMode = CHARGER_ACTION_EVADE_CHASE;
+		g_AiChargers[actor].m_bActionBaitWanted = false;
+		g_AiChargers[actor].m_bActionBaitHold = false;
+		g_AiChargers[actor].m_flActionEvadeProgressTime = GetEngineTime();
+		g_AiChargers[actor].m_vecActionEvadeProgressPos = selfPos;
+		g_AiChargers[actor].m_pActionEvadeLastArea = Address_Null;
+		g_AiChargers[actor].m_pActionEvadeCurArea = Address_Null;
+
+		BehaviorAction sub = createAnneChargerBaitAction();
+		if (sub != INVALID_ACTION)
+			return action.SuspendFor(sub, "AnneChargerBait evade chase");
+
+		clearChargerActionBaitState(actor);
+		return Plugin_Continue;
+	}
+
+	if (g_AiChargers[actor].m_bEvadeMoveCommandActive || g_AiChargers[actor].m_bEvadeMoveCommandPending)
+		return Plugin_Continue;
 
 	static int target;
 	target = getChargerTarget(actor);
@@ -793,6 +958,103 @@ Action chargerEvade_OnUpdate(BehaviorAction action, int actor, float interval, A
 	// CommandABot 会同步重组 NextBot 行为树，不能在 actions.ext 的 OnUpdate 传播栈内执行。
 	RequestFrame(issueEvadeMoveCommandNextFrame, GetClientUserId(actor));
 	return Plugin_Continue;
+}
+
+Action anneChargerBait_OnStart(BehaviorAction action, int actor, BehaviorAction priorAction, ActionResult result) {
+	if (!isAiCharger(actor) || !isChargerActionBaitEnabled())
+	{
+		// 句柄尚未登记，OnEnd/OnActionDestroyed 的句柄比对不会命中，这里直接复位追击/诱骗模式残留。
+		if (actor >= 1 && actor <= MaxClients)
+			clearChargerActionBaitState(actor);
+		return action.Done("invalid start");
+	}
+
+	g_hChargerBaitAction[actor] = action;
+	return action.Continue();
+}
+
+Action anneChargerBait_OnUpdate(BehaviorAction action, int actor, float interval, ActionResult result) {
+	if (!isAiCharger(actor))
+		return action.Done("invalid actor");
+	if (!isChargerActionBaitEnabled())
+		return action.Done("disabled");
+	if (isChargerInNativeMotion(actor) || GetEntityMoveType(actor) == MOVETYPE_LADDER)
+		return action.Done("native motion or ladder");
+
+	Address loco = chargerGetLocomotionInterface(actor);
+	if (loco == Address_Null)
+		return action.Done("no locomotion");
+
+	ChargerActionBaitMode mode = g_AiChargers[actor].m_eActionBaitMode;
+	if (mode == CHARGER_ACTION_BAIT_MOVE) {
+		if (g_ChargerStateContext[actor].currentStateId != CH_STATE_BAIT
+			|| GetGameTime() > g_AiChargers[actor].m_flActionBaitValidUntil) {
+			return action.Done("bait move ended");
+		}
+		chargerLocoFaceTowards(loco, g_AiChargers[actor].m_vecActionBaitFace);
+		if (!g_AiChargers[actor].m_bActionBaitHold && g_AiChargers[actor].m_flActionBaitWeight > 0.01) {
+			chargerLocoApproach(loco, g_AiChargers[actor].m_vecActionBaitGoal, g_AiChargers[actor].m_flActionBaitWeight);
+		}
+		return action.Continue();
+	}
+
+	if (mode == CHARGER_ACTION_EVADE_CHASE) {
+		if (!g_cvAntiRetreat.BoolValue)
+			return action.Done("anti-retreat disabled");
+		if (isChargeAbilityReady(actor))
+			return action.Done("charge ready");
+
+		int target = getChargerTarget(actor);
+		if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
+			return action.Done("target invalid");
+
+		float selfPos[3], targetPos[3], goalPos[3];
+		GetClientAbsOrigin(actor, selfPos);
+		GetClientAbsOrigin(target, targetPos);
+
+		float nowEngine = GetEngineTime();
+		if (GetVectorDistance(selfPos, g_AiChargers[actor].m_vecActionEvadeProgressPos) >= ACTION_EVADE_STALL_DIST) {
+			g_AiChargers[actor].m_flActionEvadeProgressTime = nowEngine;
+			g_AiChargers[actor].m_vecActionEvadeProgressPos = selfPos;
+		} else if (nowEngine - g_AiChargers[actor].m_flActionEvadeProgressTime >= ACTION_EVADE_STALL_TIME) {
+			g_AiChargers[actor].m_flActionEvadeRetryAt = nowEngine + 1.0;
+			return action.Done("evade chase stalled");
+		}
+
+		if (!resolveChargerEvadeApproachGoal(actor, target, goalPos))
+			return action.Done("no evade goal");
+
+		chargerLocoApproach(loco, goalPos, 1.0);
+		chargerLocoFaceTowards(loco, targetPos);
+		return action.Continue();
+	}
+
+	return action.Done("idle");
+}
+
+void anneChargerBait_OnEnd(BehaviorAction action, int actor, BehaviorAction nextAction, ActionResult result) {
+	if (actor >= 1 && actor <= MaxClients && g_hChargerBaitAction[actor] == action) {
+		g_hChargerBaitAction[actor] = INVALID_ACTION;
+		clearChargerActionBaitState(actor);
+	}
+}
+
+Action anneChargerBait_OnShoved(BehaviorAction action, int actor, int entity, ActionDesiredResult result) {
+	// 与 OnStuck 一致：追击被推断后退避 1s，避免硬直结束瞬间立即重新挂起追击。
+	if (actor >= 1 && actor <= MaxClients
+		&& g_AiChargers[actor].m_eActionBaitMode == CHARGER_ACTION_EVADE_CHASE)
+		g_AiChargers[actor].m_flActionEvadeRetryAt = GetEngineTime() + 1.0;
+	return action.TryDone(RESULT_CRITICAL, "shoved");
+}
+
+Action anneChargerBait_OnStuck(BehaviorAction action, int actor, ActionDesiredResult result) {
+	if (actor >= 1 && actor <= MaxClients) {
+		if (g_AiChargers[actor].m_eActionBaitMode == CHARGER_ACTION_BAIT_MOVE)
+			flipBaitOrbitDir(actor);
+		else if (g_AiChargers[actor].m_eActionBaitMode == CHARGER_ACTION_EVADE_CHASE)
+			g_AiChargers[actor].m_flActionEvadeRetryAt = GetEngineTime() + 1.0;
+	}
+	return action.TryDone(RESULT_CRITICAL, "stuck");
 }
 
 void issueEvadeMoveCommandNextFrame(any userId) {

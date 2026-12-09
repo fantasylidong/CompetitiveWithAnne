@@ -16,11 +16,15 @@
 #define GAMEDATA 							"l4d2_ai_charger3"
 #define SIG_GET_RUN_TOP_SPEED 				"CTerrorPlayer::GetRunTopSpeed"
 #define SIG_IS_CHARGE_BLOCKED 				"Charger::IsChargeBlocked"
-#define	SIG_MY_NEXTBOT_POINTER				"CBaseEntity::MyNextBotPointer"
+#define SIG_MY_NEXTBOT_POINTER				"CBaseEntity::MyNextBotPointer"
 #define SIG_NEXTBOT_GET_LOCOMOTION			"INextBot::GetLocomotionInterface"
 #define SIG_LOCOMOTION_APPROACH				"ILocomotion::Approach"
 #define SIG_LOCOMOTION_FACE_TO				"ILocomotion::FaceTowards"
-#define SIG_LOCOMOTION_HAS_POTENTIAL_GAP	"ILocomotion::HasPotentialGap"
+
+#define ACTION_BAIT_VALID_TTL				0.20
+#define ACTION_BAIT_GOAL_STEP				72.0
+#define ACTION_EVADE_STALL_TIME				1.2
+#define ACTION_EVADE_STALL_DIST				32.0
 
 #define PLAYER_HEIGHT 						72.0
 #define JUMP_HEIGHT							57.0	// PlayerLocomotion::GetMaxJumpHeight 返回 57.0
@@ -43,6 +47,18 @@
 #define BAIT_BACKHOP_LOCK_TIME				0.45		// 后跳落地后禁止距离控制立刻前进的锁定时长
 #define BAIT_ORBIT_SPEED_RATIO				0.55		// 近战博弈绕圈时切向速度占跑速的比例
 #define BAIT_ORBIT_FLIP_INTERVAL			0.4			// 绕圈方向被挡住后, 最短多久允许再翻一次方向
+#define BAIT_GROUND_CHECK_INTERVAL			0.08		// 近战博弈地面短距安全检查节流间隔
+#define BAIT_GROUND_CHECK_HORIZON			0.25		// 近战博弈地面移动预测时间窗口
+#define BAIT_GROUND_CHECK_MIN_DIST			32.0		// 近战博弈地面短距检查最小距离
+#define BAIT_GROUND_CHECK_MAX_DIST			72.0		// 近战博弈地面短距检查最大距离
+#define BETTER_TARGET_CHECK_INTERVAL		0.08		// 更优目标扫描最多约 12.5 Hz
+#define CHARGE_DELAY_RENEW_THRESHOLD		0.3			// 憋冲剩余时间低于该阈值时再续写 m_timestamp
+#define CHARGE_END_MIN_TIME					0.45		// 冲锋至少持续该时长后才允许判定空冲/撞死角提前收冲
+#define CHARGE_END_STALL_TIME				0.55		// 冲锋贴死角失速判定的最短持续时间
+#define CHARGE_END_STALL_SPEED				120.0		// 冲锋中被地形卡住的水平低速阈值
+#define CHARGE_END_CHECK_INTERVAL			0.08		// 冲锋中提前收冲检测节流间隔
+#define CHARGE_COOP_WINDOW					2.0			// 跨特感进攻协同响应窗口
+#define CHARGE_COOP_RADIUS					450.0		// 跨特感进攻协同响应半径
 #define MELEE_SWING_WINDOW					0.2			// 近战目标挥空后摇窗口阈值 (通用 vulnerable 检查用的是 0.5, 对近战太长抓不到)
 #define MELEE_STALEMATE_KEEP_GAP			2.0			// 距上次近战博弈超过该时间才重置僵持计时, Approach<->Bait 抖动不清零
 #define MELEE_STALEMATE_FEINT_LIMIT			2			// 僵持升级中最多做几次诱骗
@@ -92,7 +108,8 @@ ConVar
 	g_cvProbChargeProb,			// 概率冲锋的概率到达这个数值可冲锋
 	g_cvAntiRetreat,			// 是否阻止 charger 逃跑
 	g_cvEvadeMoveToRefreshInterval,	// ChargerEvade 生成的 BehaviorMoveTo 目标坐标刷新间隔
-	g_cvPathLookAheadMaxDepth;	// 向前搜索 PathSegment 的最大深度
+	g_cvPathLookAheadMaxDepth,	// 向前搜索 PathSegment 的最大深度
+	g_cvActionBait;				// 是否启用原生 Actions 子状态机 AnneChargerBait 取代地面 TeleportEntity 与 Evade BOT_CMD_MOVE
 
 // ai_charger_2 兼容配置。旧配置继续使用原名称，内部转换为 3.0 的行为参数。
 ConVar
@@ -169,6 +186,12 @@ enum struct AirStrafe {
 	}
 }
 
+enum ChargerActionBaitMode {
+	CHARGER_ACTION_NONE = 0,
+	CHARGER_ACTION_BAIT_MOVE,	// 近战博弈绕侧/间距/诱骗走位（ILocomotion::Approach 取代 100Hz 地面 TeleportEntity）
+	CHARGER_ACTION_EVADE_CHASE	// ChargerEvade 期间无技能追击（ILocomotion::Approach 取代 BOT_CMD_MOVE 与看门狗）
+}
+
 enum BhopType {
 	BhopType_None,
 	BhopType_Path,				// 沿着 Path 进行连跳
@@ -184,6 +207,8 @@ enum struct AiCharger {
 	int m_iBetterTarget;				// 更好的目标 userId
 	bool m_bChargeDelayed;				// 目前冲撞能力是否被人为延时
 	float m_flChargeDelayedUntil;		// 最近一次人为延时写入的 m_timestamp，用于识别引擎自然冷却覆写
+	float m_flChargeStartTime;			// 本次真实冲锋开始的时间戳（GameTime），用于安全提前收冲判定
+	float m_flNextEndChargeCheck;		// 冲锋中提前收冲检测的节流截止时间（GameTime）
 	bool m_bHasAirBreaked;				// 在空中时是否急停过了
 	bool m_bBhopBeforeCharge;			// 冲锋之前是否进行了最后一次连跳
 	bool m_bEvadeMoveCommandActive;	// ChargerEvade 是否已经下发 BOT_CMD_MOVE 追击命令
@@ -227,6 +252,9 @@ enum struct AiCharger {
 	float m_flBaitBackhopLockUntil;		// 后跳落地后禁止距离控制前进的截止时间
 	int m_iBaitOrbitDir;				// 近战博弈绕圈方向 (+1 / -1)
 	float m_flBaitOrbitFlipTime;		// 下次允许翻转绕圈方向的时间
+	float m_flBaitMoveCheckTime;		// 上次近战博弈地面短距安全检查时间
+	float m_vecBaitMoveCheckDir[3];		// 上次近战博弈地面检查的水平单位方向
+	bool m_bBaitMoveCheckSafe;			// 上次近战博弈地面短距安全检查结果
 
 	// 近战僵持追踪 (跨 Approach <-> Bait 抖动保留)
 	int m_iStalemateTarget;				// 僵持计时绑定的目标 userId
@@ -238,11 +266,27 @@ enum struct AiCharger {
 	float m_flTargetSwingNextAttack;	// 上次读到的目标近战 m_flNextPrimaryAttack, 用于识别挥空
 	bool m_bTargetSwingBaselineValid;	// 目标近战挥击基线是否有效
 
+	// 原生 Actions 子状态机 AnneChargerBait 共享状态
+	ChargerActionBaitMode m_eActionBaitMode;
+	bool m_bActionBaitWanted;
+	bool m_bActionBaitHold;
+	float m_vecActionBaitGoal[3];
+	float m_vecActionBaitFace[3];
+	float m_flActionBaitWeight;
+	float m_flActionBaitValidUntil;
+	float m_flActionEvadeProgressTime;
+	float m_vecActionEvadeProgressPos[3];
+	float m_flActionEvadeRetryAt;
+	Address m_pActionEvadeLastArea;
+	Address m_pActionEvadeCurArea;
+
 	void init() {
 		this.m_iTarget = -1;
 		this.m_iBetterTarget = -1;
 		this.m_bChargeDelayed = false;
 		this.m_flChargeDelayedUntil = 0.0;
+		this.m_flChargeStartTime = 0.0;
+		this.m_flNextEndChargeCheck = 0.0;
 		this.m_bHasAirBreaked = false;
 		this.m_bBhopBeforeCharge = false;
 		this.m_flLastHopSpeed = 0.0;
@@ -268,6 +312,9 @@ enum struct AiCharger {
 		this.m_flBaitBackhopLockUntil = 0.0;
 		this.m_iBaitOrbitDir = 0;
 		this.m_flBaitOrbitFlipTime = 0.0;
+		this.m_flBaitMoveCheckTime = 0.0;
+		ZeroVector(this.m_vecBaitMoveCheckDir);
+		this.m_bBaitMoveCheckSafe = false;
 		this.m_iStalemateTarget = -1;
 		this.m_flStalemateStart = 0.0;
 		this.m_flLastMeleeBaitTime = 0.0;
@@ -289,21 +336,29 @@ enum struct AiCharger {
 		this.m_flAirTurnDeviation = 0.0;
 		this.m_flLastHopTurn = 0.0;
 		this.m_flLastHopImpulseScale = 1.0;
+		this.m_eActionBaitMode = CHARGER_ACTION_NONE;
+		this.m_bActionBaitWanted = false;
+		this.m_bActionBaitHold = false;
+		ZeroVector(this.m_vecActionBaitGoal);
+		ZeroVector(this.m_vecActionBaitFace);
+		this.m_flActionBaitWeight = 0.0;
+		this.m_flActionBaitValidUntil = 0.0;
+		this.m_flActionEvadeProgressTime = 0.0;
+		ZeroVector(this.m_vecActionEvadeProgressPos);
+		this.m_flActionEvadeRetryAt = 0.0;
+		this.m_pActionEvadeLastArea = Address_Null;
+		this.m_pActionEvadeCurArea = Address_Null;
 	}
 }
 AiCharger g_AiChargers[MAXPLAYERS + 1];
 ArrayList g_ChargerPathSnapshots[MAXPLAYERS + 1];
+BehaviorAction g_hChargerBaitAction[MAXPLAYERS + 1] = { INVALID_ACTION, ... };
 
 // 近战僵持放弃目标后的黑名单 (charger -> survivor 的过期时间), 防止 OnChooseVictim 立刻把同一个人选回来
 float g_flBaitTargetBlacklist[MAXPLAYERS + 1][MAXPLAYERS + 1];
 // 近战僵持换目标后的强制目标, 等待下一次 L4D2_OnChooseVictim 落实
 int g_iChargerForcedTarget[MAXPLAYERS + 1];
 float g_flChargerForcedTargetUntil[MAXPLAYERS + 1];
-
-// 定义状态函数原型 Funcion Properties
-typedef StateFunc_Enter = function void(int client);
-typedef StateFunc_Update = function Action(int client, int& buttons, float vel[3], float ang[3]);
-typedef StateFunc_Exit = function void(int client);
 
 // Charger 状态枚举
 enum {
@@ -316,21 +371,9 @@ enum {
 }
 
 // =========================================================================
-// 每个状态的描述数组
-// =========================================================================
-enum struct ChargerState {
-	char name[64];				// 状态名称
-	StateFunc_Enter OnEnter;	// 进入状态函数指针
-	StateFunc_Update OnUpdate;	// 状态更新函数指针
-	StateFunc_Exit OnExit;		// 退出状态函数指针
-}
-
-ArrayList g_ChargerStates;
-
-// =========================================================================
 // Charger 状态管理器 (持有一个当前状态 ID, 负责状态转换与执行)
-// 1. TransitionTo(int newStateId) 用于进行状态转换
-// 2. update(int& buttons, float vel[3], float ang[3]) 由 OnPlayerRunCmd 调用, 用于每帧执行当前状态
+// 1. transitionTo(int newStateId) 用于进行状态转换
+// 2. update(int& buttons, float vel[3], float ang[3]) 由 OnPlayerRunCmd 调用, 零开销 switch 直接分发
 // =========================================================================   
 enum struct ChargerStateContext {
 	int userId;
@@ -348,22 +391,26 @@ enum struct ChargerStateContext {
 		this.startTime = GetGameTime();
 	}
 
+	void reset() {
+		this.userId = 0;
+		this.currentStateId = CH_STATE_NONE;
+		this.startTime = 0.0;
+	}
+
 	// 状态转移
 	void transitionTo(int newStateId) {
 		if (newStateId == this.currentStateId)
 			return;
-		if (!IsValidClient(GetClientOfUserId(this.userId)))
+		int client = GetClientOfUserId(this.userId);
+		if (!IsValidClient(client))
 			return;
 
-		// 执行旧状态的退出逻辑（必须先读取旧状态数据，再判断 OnExit 是否有效）
-		static ChargerState oldState;
-		if (this.currentStateId != CH_STATE_NONE && g_ChargerStates != null) {
-			g_ChargerStates.GetArray(this.currentStateId, oldState, sizeof(oldState));
-			if (oldState.OnExit != INVALID_FUNCTION) {
-				Call_StartFunction(INVALID_HANDLE, oldState.OnExit);
-				Call_PushCell(GetClientOfUserId(this.userId));
-				Call_Finish();
-			}
+		// 执行旧状态的退出逻辑
+		switch (this.currentStateId) {
+			case CH_STATE_APPROACH: StateApproach_OnExit(client);
+			case CH_STATE_BAIT:     StateBait_OnExit(client);
+			case CH_STATE_LOCKED:   StateLocked_OnExit(client);
+			case CH_STATE_CHARGING: StateCharging_OnExit(client);
 		}
 
 		// 设置状态管理器的当前状态 ID 和开始时间
@@ -371,36 +418,31 @@ enum struct ChargerStateContext {
 		this.startTime = GetGameTime();
 
 		// 执行新状态的进入逻辑
-		static ChargerState newState;
-		g_ChargerStates.GetArray(this.currentStateId, newState, sizeof(newState));
-		if (newState.OnEnter != INVALID_FUNCTION) {
-			Call_StartFunction(INVALID_HANDLE, newState.OnEnter);
-			Call_PushCell(GetClientOfUserId(this.userId));
-			Call_Finish();
+		switch (this.currentStateId) {
+			case CH_STATE_APPROACH: StateApproach_OnEnter(client);
+			case CH_STATE_BAIT:     StateBait_OnEnter(client);
+			case CH_STATE_LOCKED:   StateLocked_OnEnter(client);
+			case CH_STATE_CHARGING: StateCharging_OnEnter(client);
 		}
 	}
 
 	// 状态的每帧更新操作
 	Action update(int& buttons, float vel[3], float ang[3]) {
-		// 默认返回值, 如果没有状态或者没有 update 函数, 返回 Plugin_Continue
-		Action res = Plugin_Continue;
-		if (this.currentStateId == CH_STATE_NONE || g_ChargerStates == null)
-			return res;
+		if (this.currentStateId == CH_STATE_NONE)
+			return Plugin_Continue;
 
-		// 获取当前状态
-		static ChargerState curState;
-		g_ChargerStates.GetArray(this.currentStateId, curState, sizeof(curState));
+		int client = GetClientOfUserId(this.userId);
+		if (client <= 0)
+			return Plugin_Continue;
 
-		if (curState.OnUpdate != INVALID_FUNCTION) {
-			Call_StartFunction(INVALID_HANDLE, curState.OnUpdate);
-			Call_PushCell(GetClientOfUserId(this.userId));
-			Call_PushCellRef(buttons);
-			Call_PushArrayEx(vel, 3, SM_PARAM_COPYBACK);
-			Call_PushArrayEx(ang, 3, SM_PARAM_COPYBACK);
-			Call_Finish(res);
+		switch (this.currentStateId) {
+			case CH_STATE_APPROACH: return StateApproach_OnUpdate(client, buttons, vel, ang);
+			case CH_STATE_BAIT:     return StateBait_OnUpdate(client, buttons, vel, ang);
+			case CH_STATE_LOCKED:   return StateLocked_OnUpdate(client, buttons, vel, ang);
+			case CH_STATE_CHARGING: return StateCharging_OnUpdate(client, buttons, vel, ang);
 		}
 
-		return res;
+		return Plugin_Continue;
 	}
 
 	// 获取当前状态执行时间
@@ -431,19 +473,24 @@ ConVar
 	cvGravity;
 
 Handle
-		g_hSdkGetRunTopSpeed,
-		g_hSdkIsChargeBlocked,
-		g_hSdkMyNextBotPointer,
-	g_hSdkGetLocomotionInterface,
-	g_hSdkLocomotionApproach,
-	g_hSdkLocomotionFaceTo,
-	g_hSdkHasPotentialGap;
+	g_hSdkGetRunTopSpeed,
+	g_hSdkIsChargeBlocked,
+	g_hSdkMyNextBotPointer,
+	g_hSdkGetLocomotion,
+	g_hSdkLocoApproach,
+	g_hSdkLocoFaceTowards;
+
+ArrayList
+	g_hChargerNavScratch;
+
+bool
+	g_bChargerLocoReady,
+	g_bChargerActionsCreateReady;
 
 stock void SetUp_OnModuleStart() {
-	// 初始化状态描述列表
-	g_ChargerStates = new ArrayList(sizeof(ChargerState));
 	for (int client = 1; client <= MaxClients; client++)
 		g_ChargerPathSnapshots[client] = new ArrayList(sizeof(PathSegment));
+	g_hChargerNavScratch = new ArrayList();
 }
 
 stock void SetUp_OnConfigsExecuted() {
@@ -500,73 +547,64 @@ stock void SetUp_OnAllPluginsLoaded() {
 	if (!g_hSdkIsChargeBlocked)
 		SetFailState("Could not prep the %s function.", SIG_IS_CHARGE_BLOCKED);
 
-	// ============================================================
-	// int CBaseEntity::MyNextBotPointer()
-	// ============================================================
+	// =========================================================================
+	// Optional ILocomotion virtual calls for AnneChargerBait (non-fatal fallback)
+	// =========================================================================
+	g_bChargerLocoReady = false;
 	StartPrepSDKCall(SDKCall_Raw);
-	if (!PrepSDKCall_SetFromConf(hGameData, SDKConf_Virtual, SIG_MY_NEXTBOT_POINTER))
-		SetFailState("Failed to load offset for signature %s", SIG_MY_NEXTBOT_POINTER);
-	PrepSDKCall_SetReturnInfo(SDKType_PlainOldData, SDKPass_Plain);
-	g_hSdkMyNextBotPointer = EndPrepSDKCall();
-	if (!g_hSdkMyNextBotPointer)
-		SetFailState("Failed to prep sdk call for signature %s", SIG_MY_NEXTBOT_POINTER);
-
-	// ============================================================
-	// INextBot::GetLocomotionInterface() const
-	// ============================================================
-	StartPrepSDKCall(SDKCall_Raw);
-	if (!PrepSDKCall_SetFromConf(hGameData, SDKConf_Virtual, SIG_NEXTBOT_GET_LOCOMOTION))
-		SetFailState("Failed to load offset for signature %s", SIG_NEXTBOT_GET_LOCOMOTION);
-	PrepSDKCall_SetReturnInfo(SDKType_PlainOldData, SDKPass_Plain);
-	g_hSdkGetLocomotionInterface = EndPrepSDKCall();
-	if (!g_hSdkGetLocomotionInterface)
-		SetFailState("Failed to prep sdk call for signature %s", SIG_NEXTBOT_GET_LOCOMOTION);
-
-	// ============================================================
-	// ILocomotion::Approach(Vector const&, float)
-	// ============================================================
-	StartPrepSDKCall(SDKCall_Raw);
-	if (!PrepSDKCall_SetFromConf(hGameData, SDKConf_Virtual, SIG_LOCOMOTION_APPROACH))
-		SetFailState("Failed to load offset for signature %s", SIG_LOCOMOTION_APPROACH);
-	PrepSDKCall_AddParameter(SDKType_Vector, SDKPass_ByRef);
-	PrepSDKCall_AddParameter(SDKType_Float, SDKPass_Plain);
-	g_hSdkLocomotionApproach = EndPrepSDKCall();
-	if (!g_hSdkLocomotionApproach)
-		SetFailState("Failed to prep sdk call for signature %s", SIG_LOCOMOTION_APPROACH);
-
-	// ============================================================
-	// ILocomotion::FaceTowards(Vector const&)
-	// ============================================================
-	StartPrepSDKCall(SDKCall_Raw);
-	if (!PrepSDKCall_SetFromConf(hGameData, SDKConf_Virtual, SIG_LOCOMOTION_FACE_TO))
-		SetFailState("Failed to load offset for signature %s", SIG_LOCOMOTION_FACE_TO);
-	PrepSDKCall_AddParameter(SDKType_Vector, SDKPass_ByRef);
-	g_hSdkLocomotionFaceTo = EndPrepSDKCall();
-	if (!g_hSdkLocomotionFaceTo)
-		SetFailState("Failed to prep sdk call for signature %s", SIG_LOCOMOTION_FACE_TO);
-
-	// ============================================================
-	// ILocomotion::HasPotentialGap(Vector const&, Vector const&, float*) const
-	// ============================================================
-	StartPrepSDKCall(SDKCall_Raw);
-	if (!PrepSDKCall_SetFromConf(hGameData, SDKConf_Virtual, SIG_LOCOMOTION_HAS_POTENTIAL_GAP))
-		SetFailState("Failed to load offset for signature %s", SIG_LOCOMOTION_HAS_POTENTIAL_GAP);
-	PrepSDKCall_AddParameter(SDKType_Vector, SDKPass_ByRef);
-	PrepSDKCall_AddParameter(SDKType_Vector, SDKPass_ByRef);
-	PrepSDKCall_AddParameter(SDKType_Float, SDKPass_ByRef);
-	PrepSDKCall_SetReturnInfo(SDKType_Bool, SDKPass_Plain);
-	g_hSdkHasPotentialGap = EndPrepSDKCall();
-	if (!g_hSdkHasPotentialGap)
-		SetFailState("Failed to find signature %s", SIG_LOCOMOTION_HAS_POTENTIAL_GAP);
-
-		delete hGameData;
-		if (!SetUp_SetAnneNextBotPathConsumer(true))
-			SetFailState("ai_charger3 requires anne_nextbot path snapshots.");
+	if (PrepSDKCall_SetFromConf(hGameData, SDKConf_Virtual, SIG_MY_NEXTBOT_POINTER)) {
+		PrepSDKCall_SetReturnInfo(SDKType_PlainOldData, SDKPass_Plain);
+		g_hSdkMyNextBotPointer = EndPrepSDKCall();
 	}
 
+	StartPrepSDKCall(SDKCall_Raw);
+	if (PrepSDKCall_SetFromConf(hGameData, SDKConf_Virtual, SIG_NEXTBOT_GET_LOCOMOTION)) {
+		PrepSDKCall_SetReturnInfo(SDKType_PlainOldData, SDKPass_Plain);
+		g_hSdkGetLocomotion = EndPrepSDKCall();
+	}
+
+	StartPrepSDKCall(SDKCall_Raw);
+	if (PrepSDKCall_SetFromConf(hGameData, SDKConf_Virtual, SIG_LOCOMOTION_APPROACH)) {
+		PrepSDKCall_AddParameter(SDKType_Vector, SDKPass_ByRef);
+		PrepSDKCall_AddParameter(SDKType_Float, SDKPass_Plain);
+		g_hSdkLocoApproach = EndPrepSDKCall();
+	}
+
+	StartPrepSDKCall(SDKCall_Raw);
+	if (PrepSDKCall_SetFromConf(hGameData, SDKConf_Virtual, SIG_LOCOMOTION_FACE_TO)) {
+		PrepSDKCall_AddParameter(SDKType_Vector, SDKPass_ByRef);
+		g_hSdkLocoFaceTowards = EndPrepSDKCall();
+	}
+
+	g_bChargerLocoReady = (g_hSdkMyNextBotPointer != null && g_hSdkGetLocomotion != null
+		&& g_hSdkLocoApproach != null && g_hSdkLocoFaceTowards != null);
+	g_bChargerActionsCreateReady =
+		GetFeatureStatus(FeatureType_Native, "ActionsManager.Create") == FeatureStatus_Available
+		&& GetFeatureStatus(FeatureType_Native, "BehaviorAction.SuspendFor") == FeatureStatus_Available;
+
+	delete hGameData;
+	if (!SetUp_SetAnneNextBotPathConsumer(true))
+		SetFailState("ai_charger3 requires anne_nextbot path snapshots.");
+}
+
 stock void SetUp_OnModuleEnd() {
-		SetUp_SetAnneNextBotPathConsumer(false);
-	for (int client = 1; client <= MaxClients; client++)
+	SetUp_SetAnneNextBotPathConsumer(false);
+	for (int client = 1; client <= MaxClients; client++) {
 		delete g_ChargerPathSnapshots[client];
-	delete g_ChargerStates;
+		g_hChargerBaitAction[client] = INVALID_ACTION;
+	}
+	delete g_hChargerNavScratch;
+	g_hChargerNavScratch = null;
+	g_bChargerLocoReady = false;
+	g_bChargerActionsCreateReady = false;
+	delete g_hSdkGetRunTopSpeed;
+	delete g_hSdkIsChargeBlocked;
+	delete g_hSdkMyNextBotPointer;
+	g_hSdkMyNextBotPointer = null;
+	delete g_hSdkGetLocomotion;
+	g_hSdkGetLocomotion = null;
+	delete g_hSdkLocoApproach;
+	g_hSdkLocoApproach = null;
+	delete g_hSdkLocoFaceTowards;
+	g_hSdkLocoFaceTowards = null;
 }

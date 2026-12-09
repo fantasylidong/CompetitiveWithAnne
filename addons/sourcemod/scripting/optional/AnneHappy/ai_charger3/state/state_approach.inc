@@ -24,20 +24,10 @@
 #define AIR_CORRECTION_STEP_INTERVAL    0.05             // 用短步长平滑空中转向，避免离散硬拐
 #define AIR_CORRECTION_MIN_TARGET_DEG   1.0              // 小于该角度不写回速度，避免无效 Teleport 引起抖动
 #define AIR_CORRECTION_MAX_TURN_DEG     89.0             // 空中不允许把速度修正到当前运动方向后方
-#define BETTER_TARGET_CHECK_INTERVAL    0.08             // 更优目标扫描最多约 12.5 Hz
 
 // =========================================================================
 // State Approach 接近目标状态 (连跳等)
-// 注册状态函数
 // =========================================================================
-stock void RegisterState_Approach() {
-    ChargerState stateApproach;
-    strcopy(stateApproach.name, sizeof(stateApproach.name), "State_Approach");
-    stateApproach.OnEnter = StateApproach_OnEnter;
-    stateApproach.OnUpdate = StateApproach_OnUpdate;
-    stateApproach.OnExit = StateApproach_OnExit;
-    g_ChargerStates.PushArray(stateApproach);
-}
 
 // ============================================================
 // OnEnter 函数
@@ -51,6 +41,7 @@ stock void StateApproach_OnEnter(int client) {
 // OnUpdate 函数
 // ============================================================
 stock Action StateApproach_OnUpdate(int client, int& buttons, float vel[3], float ang[3]) {
+    #pragma unused vel
     if (!isAiCharger(client) || IsPinningSurvivor(client))
         return Plugin_Continue;
 
@@ -99,13 +90,16 @@ stock Action StateApproach_OnUpdate(int client, int& buttons, float vel[3], floa
         static int betterTarget;
         betterTarget = getChargeUnavoidableTarget(client, target, pos, dist, g_cvBhopMinDist.FloatValue);
         if (IsValidSurvivor(betterTarget) && IsPlayerAlive(betterTarget) &&
+            !SITL_TargetCapBlocks(client, betterTarget) &&
+            !isChargerTargetInvulnerable(betterTarget) &&
             isChargeAbilityReady(client) &&
             isChargeTargetHeightReachable(client, betterTarget) &&
             !isChargePathBlocked(client, betterTarget)
         ) {
             stateLog.debugAll("Charger (%N) find a better charge target %N, transition to LOCKED STATE", client, betterTarget);
-            // 设置新目标, 转换为冲锋状态
+            // 设置新目标, 同步账本并转换为冲锋状态
             g_AiChargers[client].m_iBetterTarget = GetClientUserId(betterTarget);
+            SITL_CommitVictim(client, betterTarget);
             g_ChargerStateContext[client].transitionTo(CH_STATE_LOCKED);
             return Plugin_Changed;
         }
@@ -360,17 +354,7 @@ stock bool isDirectBhopSafe(int client, const float pos[3], const float targetPo
     routeEnd[1] = pos[1] + vDir[1] * routeCheckDist;
     routeEnd[2] = pos[2] + (heightSlopePerUnit * routeCheckDist);
     
-    // 原生 hasPotentialGap 检查 Charger 位置到目标位置的路线是否存在 Gap, 但不作为最终判断条件, 因为最终判断条件是需要 Charger 位置到 routeEnd 位置的判断
-    /* static bool hasGap;
-    hasGap = hasPotentialGap(pLocomotion, pos, targetPos);
-    stateLog.debugAll("[IsDirectBhopSafe]: hasPotentialGap: %b, routeDist: %.2f", hasGap, routeDist); */
-
-    // 检查整段实际路线, 包括速度太快可能跳到目标后方
-    if (hasPotentialGap2(client, pos, routeEnd, JUMP_HEIGHT)) {
-        return false;
-    }
-    
-    // 检查到目标的方向是否被障碍物阻挡, 如果有阻挡继续沿着 Path 连跳
+    // 先执行单次 Hull 墙体检测，撞墙时可省去后续 6~10 次垂直地面射线
     static float traceStart[3], traceEnd[3];
     L4D_GetEntityWorldSpaceCenter(client, traceStart);
 
@@ -381,11 +365,16 @@ stock bool isDirectBhopSafe(int client, const float pos[3], const float targetPo
     hTrace = TR_TraceHullFilterEx(traceStart, traceEnd, {-16.0, -16.0, -16.0}, {16.0, 16.0, 16.0}, MASK_PLAYERSOLID, _TraceWallFilter, client);
 
     static bool routeBlocked;
-    routeBlocked = TR_DidHit(hTrace);
+    routeBlocked = TR_StartSolid(hTrace) || TR_DidHit(hTrace);
     delete hTrace;
 
     if (routeBlocked)
         return false;
+
+    // 检查整段实际路线, 包括速度太快可能跳到目标后方
+    if (hasPotentialGap2(client, pos, routeEnd, JUMP_HEIGHT)) {
+        return false;
+    }
 
     return true;
 }
@@ -592,14 +581,20 @@ stock Action performDirectGrounBhop(int client, float targetDist, const float po
         return Plugin_Continue;
     }
 
-    if (!isDirectBhopSafe(client, pos, targetPos, vFwd)) {
-        g_AiChargers[client].m_BhopType = BhopType_None;
-        g_AiChargers[client].m_AirStrafe.m_StrafeType = StrafeType_None;
-        AIPathMovement_MarkRouteCheckFailure(client);
-        return Plugin_Continue;
+    // 无视野时保留角度约束（0 Trace），其余 Hull 撞墙与 HasPotentialGap 已由 isDirectBhopSafe 完整覆盖，避免同帧重复扫描
+    if (!visible && g_cvBhopNoVisionMaxAng.FloatValue > 0.0) {
+        static float eyeAngles[3], eyeDir[3];
+        GetClientEyeAngles(client, eyeAngles);
+        GetAngleVectors(eyeAngles, eyeDir, NULL_VECTOR, NULL_VECTOR);
+        if (AIPathMovement_VectorAngle(eyeDir, vFwd, true) > g_cvBhopNoVisionMaxAng.FloatValue) {
+            g_AiChargers[client].m_BhopType = BhopType_None;
+            g_AiChargers[client].m_AirStrafe.m_StrafeType = StrafeType_None;
+            AIPathMovement_MarkRouteCheckFailure(client);
+            return Plugin_Continue;
+        }
     }
 
-    if (!nextTickPosCheck(client, vFwd, visible)) {
+    if (!isDirectBhopSafe(client, pos, targetPos, vFwd)) {
         g_AiChargers[client].m_BhopType = BhopType_None;
         g_AiChargers[client].m_AirStrafe.m_StrafeType = StrafeType_None;
         AIPathMovement_MarkRouteCheckFailure(client);
@@ -1146,6 +1141,9 @@ stock int getChargeUnavoidableTarget(int client, int curTarget, float pos[3], fl
         // 跳过被 hunter 控制的生还者, 无法抢控
         if (isSurvivorPinned(i))
             continue;
+        // 受控上限或处于无敌帧的目标不允许切 betterTarget 绕过
+        if (SITL_TargetCapBlocks(client, i) || isChargerTargetInvulnerable(i))
+            continue;
 
         GetClientAbsOrigin(i, targetPos);
         // 高度差过大的目标不作为直接冲锋目标
@@ -1166,7 +1164,7 @@ stock int getChargeUnavoidableTarget(int client, int curTarget, float pos[3], fl
         static float timeToImpact;
         static float vTarVelVec[3], predictDist;
         timeToImpact = dist / chargeSpeed;
-        AITargetVel_Get(i, vTarVelVec);
+        getChargerTargetVelocity(i, vTarVelVec);
         // 计算玩家在 charger 冲锋到此处的时间后的位置 (线性计算)
         ScaleVector(vTarVelVec, timeToImpact);
         predictDist = GetVectorLength(vTarVelVec);
@@ -1228,7 +1226,7 @@ stock bool preserveAirChargeLine(int client, int target, bool visible, int& butt
     L4D_GetEntityWorldSpaceCenter(client, pos);
     L4D_GetEntityWorldSpaceCenter(target, targetPos);
     GetEntPropVector(client, Prop_Data, "m_vecAbsVelocity", curVel);
-    AITargetVel_Get(target, targetVel, false);
+    getChargerTargetVelocity(target, targetVel, false);
 
     setForwardBhopInput(buttons, false);
     buttons &= ~(IN_ATTACK | IN_ATTACK2);
