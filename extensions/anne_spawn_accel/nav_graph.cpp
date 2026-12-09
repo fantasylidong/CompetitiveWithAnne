@@ -124,6 +124,64 @@ float CenterDistance(const std::vector<float> &centers, std::uint32_t left, std:
     return std::sqrt(x * x + y * y + z * z);
 }
 
+std::uint64_t MakeSpatialCellKey(int cellX, int cellY)
+{
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(cellX)) << 32) |
+           static_cast<std::uint32_t>(cellY);
+}
+
+constexpr float kCos35Deg = 0.81915204f;
+constexpr float kCrosshairMaxRangeSq = 1600.0f * 1600.0f;
+constexpr float kFireHazardRadiusSq = 180.0f * 180.0f;
+constexpr float kFireHazardMaxDz = 128.0f;
+constexpr float kFireHazardPenalty = 5000.0f;
+constexpr float kHighGroundDropMinDz = 48.0f;
+constexpr float kHighGroundDropScale = 0.65f;
+constexpr float kHighGroundElevateMinDz = 64.0f;
+constexpr float kHighGroundElevateScale = 0.80f;
+constexpr float kAStarHeuristicScale = 0.60f;
+constexpr std::size_t kMaxAmbushExpandedNodes = 512;
+constexpr std::size_t kMaxTacticalAStarExpansions = 1024;
+constexpr float kWaypointLookaheadDist = 220.0f;
+constexpr float kWaypointCornerMinDist = 100.0f;
+constexpr float kWaypointCornerCosThreshold = 0.70710678f; // cos(45 deg)
+
+bool IsPointNearFire(float x, float y, float z, const std::vector<AnneFireHazard> &fires)
+{
+    for (const AnneFireHazard &fire : fires)
+    {
+        if (std::fabs(z - fire.z) > kFireHazardMaxDz)
+            continue;
+        float dx = x - fire.x;
+        float dy = y - fire.y;
+        if (dx * dx + dy * dy <= kFireHazardRadiusSq)
+            return true;
+    }
+    return false;
+}
+
+bool IsPointInSurvivorCrosshairCone(
+    float x, float y, float z,
+    const std::vector<AnneTacticalSurvivorInfo> &survivors)
+{
+    for (const AnneTacticalSurvivorInfo &surv : survivors)
+    {
+        float dx = x - surv.eyeX;
+        float dy = y - surv.eyeY;
+        float dz = z - surv.eyeZ;
+        float distSq = dx * dx + dy * dy + dz * dz;
+        if (distSq <= 1.0f || distSq > kCrosshairMaxRangeSq)
+            continue;
+        if (surv.fogEndSq > 0.0f && distSq >= surv.fogEndSq)
+            continue;
+        float invLen = 1.0f / std::sqrt(distSq);
+        float dot = (dx * surv.forwardX + dy * surv.forwardY + dz * surv.forwardZ) * invLen;
+        if (dot >= kCos35Deg)
+            return true;
+    }
+    return false;
+}
+
 void CanonicalizeInputEdges(std::vector<AnneNavGraphInputEdge> &inputEdges)
 {
     std::sort(inputEdges.begin(), inputEdges.end(), [](const auto &left, const auto &right) {
@@ -336,6 +394,38 @@ bool AnneNavGraph::Finalize(std::string &error)
              row < reverseOffsets[current.index + 1]; ++row)
             relaxFlow(current, EdgeTarget(reverseEdges[row]));
     }
+
+    // Build per-area CSR index over parsed .nav HidingSpots.
+    hidingSpots.erase(
+        std::remove_if(hidingSpots.begin(), hidingSpots.end(),
+                       [count](const AnneNavHidingSpot &spot) {
+                           return spot.areaIndex >= count ||
+                                  !std::isfinite(spot.x) ||
+                                  !std::isfinite(spot.y) ||
+                                  !std::isfinite(spot.z);
+                       }),
+        hidingSpots.end());
+    std::sort(hidingSpots.begin(), hidingSpots.end(),
+              [](const AnneNavHidingSpot &left, const AnneNavHidingSpot &right) {
+                  if (left.areaIndex != right.areaIndex)
+                      return left.areaIndex < right.areaIndex;
+                  return left.flags > right.flags;
+              });
+    areaHidingOffsets.assign(count + 1, 0);
+    for (const AnneNavHidingSpot &spot : hidingSpots)
+        areaHidingOffsets[spot.areaIndex + 1]++;
+    for (std::size_t i = 0; i < count; ++i)
+        areaHidingOffsets[i + 1] += areaHidingOffsets[i];
+
+    // Build 2D spatial grid for fast Z-aware nearest-area fallback lookup.
+    spatialCells.clear();
+    spatialCells.reserve(count / 2 + 16);
+    for (std::uint32_t i = 0; i < count; ++i)
+    {
+        int cellX = static_cast<int>(std::floor(centers[static_cast<std::size_t>(i) * 3] / kSpatialCellSize));
+        int cellY = static_cast<int>(std::floor(centers[static_cast<std::size_t>(i) * 3 + 1] / kSpatialCellSize));
+        spatialCells[MakeSpatialCellKey(cellX, cellY)].push_back(i);
+    }
     return true;
 }
 
@@ -345,6 +435,91 @@ bool AnneNavGraph::FindIndex(std::uint32_t navId, std::uint32_t &index) const
     if (found == idToIndex.end())
         return false;
     index = found->second;
+    return true;
+}
+
+bool AnneNavGraph::FindNearestAreaIndex(
+    float x, float y, float z, std::uint32_t &index, float maxDistance) const
+{
+    if (navIds.empty() || !std::isfinite(x) || !std::isfinite(y) ||
+        !std::isfinite(z) || !std::isfinite(maxDistance) || maxDistance <= 0.0f)
+    {
+        return false;
+    }
+
+    int baseCellX = static_cast<int>(std::floor(x / kSpatialCellSize));
+    int baseCellY = static_cast<int>(std::floor(y / kSpatialCellSize));
+    int maxRing = std::min(
+        static_cast<int>(std::ceil(maxDistance / kSpatialCellSize)), 8);
+    float maxDistanceSq = maxDistance * maxDistance;
+
+    bool found = false;
+    bool foundSameFloor = false;
+    std::uint32_t bestIndex = 0;
+    float bestScore = std::numeric_limits<float>::infinity();
+
+    for (int ring = 0; ring <= maxRing; ++ring)
+    {
+        if (foundSameFloor && ring > 0)
+        {
+            float minRingDist = static_cast<float>(ring - 1) * kSpatialCellSize;
+            if (minRingDist * minRingDist > bestScore)
+                break;
+        }
+        int minX = baseCellX - ring;
+        int maxX = baseCellX + ring;
+        int minY = baseCellY - ring;
+        int maxY = baseCellY + ring;
+        for (int cy = minY; cy <= maxY; ++cy)
+        {
+            for (int cx = minX; cx <= maxX; ++cx)
+            {
+                if (ring > 0 && cx != minX && cx != maxX && cy != minY && cy != maxY)
+                    continue;
+                auto it = spatialCells.find(MakeSpatialCellKey(cx, cy));
+                if (it == spatialCells.end())
+                    continue;
+                for (std::uint32_t areaIdx : it->second)
+                {
+                    const float *c = &centers[static_cast<std::size_t>(areaIdx) * 3];
+                    float dx = c[0] - x;
+                    float dy = c[1] - y;
+                    float dz = c[2] - z;
+                    float distSq = dx * dx + dy * dy + dz * dz;
+                    if (distSq > maxDistanceSq)
+                        continue;
+
+                    // Penalize areas on a different floor (especially ceilings above entity).
+                    float zWeight = 1.0f;
+                    bool sameFloor = true;
+                    if (dz > 48.0f)
+                    {
+                        zWeight = 4.0f;
+                        sameFloor = false;
+                    }
+                    else if (dz < -96.0f)
+                    {
+                        zWeight = 2.5f;
+                        sameFloor = false;
+                    }
+                    float weightedZ = dz * zWeight;
+                    float score = dx * dx + dy * dy + weightedZ * weightedZ;
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        bestIndex = areaIdx;
+                        found = true;
+                        if (sameFloor)
+                            foundSameFloor = true;
+                    }
+                }
+            }
+        }
+    }
+
+    if (!found)
+        return false;
+    index = bestIndex;
     return true;
 }
 
@@ -744,6 +919,576 @@ bool AnneResolveTeamCandidateForActiveTargets(
     return std::isfinite(distance) && owner > 0;
 }
 
+void AnneSurvivorNavField::Reset()
+{
+    graphGeneration = 0;
+    blockedEpoch = -1;
+    builtAt = 0.0;
+    areaCount = 0;
+    clientToLayer.fill(-1);
+    survivorClients.clear();
+    survivorAreaIndices.clear();
+    distances.clear();
+    minDistances.clear();
+}
+
+bool AnneSurvivorNavField::GetDistance(
+    std::uint32_t fromAreaIndex, int survivorClient, float &outDist) const
+{
+    if (survivorClient < 1 || survivorClient > kMaxClients)
+        return false;
+    int layer = clientToLayer[static_cast<std::size_t>(survivorClient)];
+    if (layer < 0 || static_cast<std::size_t>(layer) >= distances.size())
+        return false;
+    const std::vector<float> &layerDistances = distances[static_cast<std::size_t>(layer)];
+    if (fromAreaIndex >= layerDistances.size())
+        return false;
+    float d = layerDistances[fromAreaIndex];
+    if (!std::isfinite(d))
+        return false;
+    outDist = d;
+    return true;
+}
+
+bool AnneSurvivorNavField::GetMinDistance(
+    std::uint32_t fromAreaIndex, float &outDist) const
+{
+    if (fromAreaIndex >= minDistances.size())
+        return false;
+    float d = minDistances[fromAreaIndex];
+    if (!std::isfinite(d))
+        return false;
+    outDist = d;
+    return true;
+}
+
+int AnneSurvivorNavField::PickNearest(
+    std::uint32_t fromAreaIndex, const int *candidates, int numCandidates,
+    float &outDist) const
+{
+    outDist = -1.0f;
+    if (!candidates || numCandidates <= 0)
+        return 0;
+
+    int bestClient = 0;
+    float bestDist = std::numeric_limits<float>::infinity();
+    for (int i = 0; i < numCandidates; ++i)
+    {
+        int client = candidates[i];
+        float d = 0.0f;
+        if (!GetDistance(fromAreaIndex, client, d))
+            continue;
+        if (d + 0.01f < bestDist)
+        {
+            bestDist = d;
+            bestClient = client;
+        }
+    }
+    if (bestClient <= 0 || !std::isfinite(bestDist))
+        return 0;
+    outDist = bestDist;
+    return bestClient;
+}
+
+bool AnneBuildSurvivorNavField(
+    const AnneNavGraph &graph,
+    const std::vector<AnneNavSearchTarget> &survivors,
+    float maxDistance,
+    const std::vector<std::uint8_t> &blocked,
+    AnneSurvivorNavField &outField)
+{
+    std::size_t count = graph.navIds.size();
+    if (count == 0 || survivors.empty() || !std::isfinite(maxDistance) ||
+        maxDistance <= 0.0f || blocked.size() != count)
+    {
+        return false;
+    }
+
+    outField.Reset();
+    outField.areaCount = static_cast<std::uint32_t>(count);
+    outField.minDistances.assign(count, std::numeric_limits<float>::infinity());
+
+    // Deduplicate Dijkstra runs when multiple survivors occupy the same NavArea.
+    std::unordered_map<std::uint32_t, int> areaToLayer;
+    areaToLayer.reserve(survivors.size() * 2);
+    std::vector<std::uint8_t> specialScratch;
+
+    for (const AnneNavSearchTarget &target : survivors)
+    {
+        if (target.client < 1 || target.client > AnneSurvivorNavField::kMaxClients ||
+            target.index >= count)
+        {
+            continue;
+        }
+        if (outField.clientToLayer[static_cast<std::size_t>(target.client)] >= 0)
+            continue;
+
+        int layerIdx = -1;
+        auto existing = areaToLayer.find(target.index);
+        if (existing != areaToLayer.end())
+        {
+            layerIdx = existing->second;
+        }
+        else
+        {
+            std::vector<float> layerDist;
+            if (!graph.BuildReverseReachability(target.index, maxDistance, blocked,
+                                                layerDist, specialScratch))
+            {
+                continue;
+            }
+            layerIdx = static_cast<int>(outField.distances.size());
+            for (std::size_t a = 0; a < count; ++a)
+            {
+                if (layerDist[a] < outField.minDistances[a])
+                    outField.minDistances[a] = layerDist[a];
+            }
+            outField.distances.push_back(std::move(layerDist));
+            areaToLayer.emplace(target.index, layerIdx);
+        }
+
+        outField.clientToLayer[static_cast<std::size_t>(target.client)] = layerIdx;
+        outField.survivorClients.push_back(target.client);
+        outField.survivorAreaIndices.push_back(target.index);
+    }
+
+    return !outField.survivorClients.empty();
+}
+
+bool AnneFindTacticalAmbushSpot(
+    const AnneNavGraph &graph,
+    std::uint32_t infectedAreaIndex,
+    int role,
+    float minDist,
+    float maxDist,
+    const std::vector<std::uint8_t> &blocked,
+    AnneAreaVisibilityFn isAreaVisible,
+    void *visibilityUserData,
+    const std::vector<AnneTacticalSurvivorInfo> &survivors,
+    const AnneSurvivorNavField *survivorField,
+    float outPos[3],
+    std::uint32_t *outAreaIndex)
+{
+    std::size_t count = graph.navIds.size();
+    if (!outPos || count == 0 || infectedAreaIndex >= count ||
+        blocked.size() != count || !std::isfinite(minDist) || !std::isfinite(maxDist) ||
+        minDist < 0.0f || maxDist <= 0.0f || minDist > maxDist)
+    {
+        return false;
+    }
+
+    float maxTravel = std::clamp(maxDist * 2.5f, 1600.0f, 3600.0f);
+    struct SearchNode
+    {
+        float dist;
+        std::uint32_t area;
+    };
+    struct MinDistCmp
+    {
+        bool operator()(const SearchNode &left, const SearchNode &right) const
+        {
+            if (left.dist != right.dist)
+                return left.dist > right.dist;
+            return left.area > right.area;
+        }
+    };
+
+    std::priority_queue<SearchNode, std::vector<SearchNode>, MinDistCmp> open;
+    std::unordered_map<std::uint32_t, float> travelDist;
+    travelDist.reserve(256);
+    travelDist.emplace(infectedAreaIndex, 0.0f);
+    open.push({0.0f, infectedAreaIndex});
+
+    const bool rangedVantageRole =
+        role == AnneTacticalRole_Smoker || role == AnneTacticalRole_Spitter ||
+        role == AnneTacticalRole_Hunter;
+    const bool highGroundRole =
+        role != AnneTacticalRole_Tank && role != AnneTacticalRole_Charger;
+    const float idealDist = 0.5f * (minDist + maxDist);
+    const bool hasHidingOffsets = graph.areaHidingOffsets.size() == count + 1;
+
+    bool foundBest = false;
+    float bestScore = -std::numeric_limits<float>::infinity();
+    float bestX = 0.0f;
+    float bestY = 0.0f;
+    float bestZ = 0.0f;
+    std::uint32_t bestArea = infectedAreaIndex;
+
+    auto evaluateSpot = [&](std::uint32_t areaIdx, float px, float py, float pz,
+                            float travel, bool areaVisible, bool isHidingSpot,
+                            std::uint8_t hidingFlags) {
+        float survDist = travel;
+        float nearestSurvZ = pz;
+        if (!survivors.empty())
+        {
+            float min3dSq = std::numeric_limits<float>::infinity();
+            for (const AnneTacticalSurvivorInfo &surv : survivors)
+            {
+                float dx = px - surv.eyeX;
+                float dy = py - surv.eyeY;
+                float dz = pz - surv.eyeZ;
+                float dSq = dx * dx + dy * dy + dz * dz;
+                if (dSq < min3dSq)
+                {
+                    min3dSq = dSq;
+                    nearestSurvZ = surv.eyeZ;
+                }
+            }
+            float min3dDist = std::sqrt(min3dSq);
+            if (min3dDist < minDist * 0.5f)
+                return;
+
+            float navDist = 0.0f;
+            if (survivorField && survivorField->GetMinDistance(areaIdx, navDist) &&
+                navDist > 0.01f)
+            {
+                survDist = navDist;
+            }
+            else
+            {
+                survDist = min3dDist;
+            }
+        }
+
+        if (survDist < minDist || survDist > maxDist)
+            return;
+
+        bool inCone = IsPointInSurvivorCrosshairCone(px, py, pz + 36.0f, survivors);
+
+        float score = 0.0f;
+        // 1. O(1) complete-visibility blind preference (zero runtime raycast).
+        score += areaVisible ? -400.0f : 500.0f;
+        // 2. Crosshair 35-degree cone avoidance.
+        score += inCone ? -280.0f : 180.0f;
+        // 3. .nav HidingSpot cover / sniper vantage bonus.
+        if (isHidingSpot)
+        {
+            score += 140.0f;
+            if ((hidingFlags & kHidingSpotInCover) != 0)
+                score += 220.0f;
+            if ((hidingFlags & kHidingSpotIdealSniper) != 0)
+                score += rangedVantageRole ? 240.0f : 100.0f;
+            else if ((hidingFlags & kHidingSpotGoodSniper) != 0)
+                score += rangedVantageRole ? 150.0f : 60.0f;
+            if ((hidingFlags & kHidingSpotExposed) != 0)
+                score -= 160.0f;
+        }
+        // 4. High ground elevation preference.
+        float deltaZ = pz - nearestSurvZ;
+        if (deltaZ >= 64.0f)
+        {
+            float clampedZ = std::min(deltaZ, highGroundRole ? 300.0f : 200.0f);
+            score += clampedZ * (highGroundRole ? 1.0f : 0.4f);
+        }
+        // 5. Distance shaping: stay near ideal ambush band and reachable quickly.
+        score -= 0.15f * std::fabs(survDist - idealDist);
+        score -= 0.25f * travel;
+
+        if (!foundBest || score > bestScore)
+        {
+            foundBest = true;
+            bestScore = score;
+            bestX = px;
+            bestY = py;
+            bestZ = pz;
+            bestArea = areaIdx;
+        }
+    };
+
+    std::size_t expanded = 0;
+    while (!open.empty() && expanded < kMaxAmbushExpandedNodes)
+    {
+        SearchNode current = open.top();
+        open.pop();
+        auto recorded = travelDist.find(current.area);
+        if (recorded == travelDist.end() || current.dist > recorded->second + 0.01f)
+            continue;
+        ++expanded;
+
+        bool canUseAsAmbush = !blocked[current.area] &&
+            (current.area >= graph.areaAttributes.size() ||
+             (graph.areaAttributes[current.area] & kNavAttrNoSpecialSpawnMask) == 0);
+        if (canUseAsAmbush)
+        {
+            bool visible = isAreaVisible ? isAreaVisible(current.area, visibilityUserData) : false;
+            if (hasHidingOffsets)
+            {
+                std::uint32_t hsBegin = graph.areaHidingOffsets[current.area];
+                std::uint32_t hsEnd = graph.areaHidingOffsets[current.area + 1];
+                for (std::uint32_t hs = hsBegin; hs < hsEnd; ++hs)
+                {
+                    const AnneNavHidingSpot &spot = graph.hidingSpots[hs];
+                    evaluateSpot(current.area, spot.x, spot.y, spot.z,
+                                 current.dist, visible, true, spot.flags);
+                }
+            }
+            const float *c = &graph.centers[static_cast<std::size_t>(current.area) * 3];
+            evaluateSpot(current.area, c[0], c[1], c[2],
+                         current.dist, visible, false, 0);
+        }
+
+        for (std::uint32_t row = graph.offsets[current.area];
+             row < graph.offsets[current.area + 1]; ++row)
+        {
+            std::uint32_t next = AnneNavGraph::EdgeTarget(graph.edges[row]);
+            if (blocked[next])
+                continue;
+            float nextDist = current.dist + CenterDistance(graph.centers, current.area, next);
+            if (nextDist > maxTravel)
+                continue;
+            auto it = travelDist.find(next);
+            if (it == travelDist.end() || nextDist + 0.01f < it->second)
+            {
+                travelDist[next] = nextDist;
+                open.push({nextDist, next});
+            }
+        }
+    }
+
+    if (!foundBest)
+        return false;
+
+    outPos[0] = bestX;
+    outPos[1] = bestY;
+    outPos[2] = bestZ;
+    if (outAreaIndex)
+        *outAreaIndex = bestArea;
+    return true;
+}
+
+bool AnneComputeTacticalWaypoint(
+    const AnneNavGraph &graph,
+    std::uint32_t startAreaIndex,
+    std::uint32_t goalAreaIndex,
+    int role,
+    const std::vector<std::uint8_t> &blocked,
+    AnneAreaVisibilityFn isAreaVisible,
+    void *visibilityUserData,
+    const std::vector<AnneTacticalSurvivorInfo> &survivors,
+    const std::vector<AnneFireHazard> &fires,
+    float outPos[3],
+    std::uint32_t *outAreaIndex)
+{
+    std::size_t count = graph.navIds.size();
+    if (!outPos || count == 0 || startAreaIndex >= count || goalAreaIndex >= count ||
+        startAreaIndex == goalAreaIndex || blocked.size() != count)
+    {
+        return false;
+    }
+
+    struct AStarEntry
+    {
+        float fScore;
+        float gScore;
+        std::uint32_t area;
+    };
+    struct MinFCmp
+    {
+        bool operator()(const AStarEntry &left, const AStarEntry &right) const
+        {
+            if (left.fScore != right.fScore)
+                return left.fScore > right.fScore;
+            if (left.gScore != right.gScore)
+                return left.gScore > right.gScore;
+            return left.area > right.area;
+        }
+    };
+    struct NodeRecord
+    {
+        float gScore = std::numeric_limits<float>::infinity();
+        std::uint32_t parent = AnneNavGraph::kTargetMask;
+        AnneNavEdgeType viaEdgeType = AnneNavEdgeType::Floor;
+        bool threatCached = false;
+        bool visible = false;
+        bool inCone = false;
+        bool inFire = false;
+    };
+
+    const bool fragileFlanker =
+        role != AnneTacticalRole_Tank && role != AnneTacticalRole_Charger;
+    const float goalZ = graph.centers[static_cast<std::size_t>(goalAreaIndex) * 3 + 2];
+
+    std::unordered_map<std::uint32_t, NodeRecord> nodes;
+    nodes.reserve(256);
+    std::priority_queue<AStarEntry, std::vector<AStarEntry>, MinFCmp> open;
+
+    float startH = kAStarHeuristicScale *
+        CenterDistance(graph.centers, startAreaIndex, goalAreaIndex);
+    NodeRecord &startRec = nodes[startAreaIndex];
+    startRec.gScore = 0.0f;
+    startRec.parent = startAreaIndex;
+    open.push({startH, 0.0f, startAreaIndex});
+
+    bool reachedGoal = false;
+    std::uint32_t bestPartialNode = startAreaIndex;
+    float bestPartialDistToGoal =
+        CenterDistance(graph.centers, startAreaIndex, goalAreaIndex);
+
+    std::size_t expanded = 0;
+    while (!open.empty() && expanded < kMaxTacticalAStarExpansions)
+    {
+        AStarEntry current = open.top();
+        open.pop();
+
+        auto curIt = nodes.find(current.area);
+        if (curIt == nodes.end() || current.gScore > curIt->second.gScore + 0.01f)
+            continue;
+        ++expanded;
+
+        if (current.area == goalAreaIndex)
+        {
+            reachedGoal = true;
+            break;
+        }
+
+        if (current.area != startAreaIndex)
+        {
+            float distToGoal = CenterDistance(graph.centers, current.area, goalAreaIndex);
+            if (distToGoal + 1.0f < bestPartialDistToGoal)
+            {
+                bestPartialDistToGoal = distToGoal;
+                bestPartialNode = current.area;
+            }
+        }
+
+        const float *uPos = &graph.centers[static_cast<std::size_t>(current.area) * 3];
+        for (std::uint32_t row = graph.offsets[current.area];
+             row < graph.offsets[current.area + 1]; ++row)
+        {
+            std::uint32_t edge = graph.edges[row];
+            std::uint32_t next = AnneNavGraph::EdgeTarget(edge);
+            if (next != goalAreaIndex && blocked[next])
+                continue;
+            AnneNavEdgeType edgeType = AnneNavGraph::EdgeType(edge);
+
+            const float *vPos = &graph.centers[static_cast<std::size_t>(next) * 3];
+            float baseLen = std::max(CenterDistance(graph.centers, current.area, next), 1.0f);
+
+            NodeRecord &nextRec = nodes[next];
+            if (!nextRec.threatCached)
+            {
+                nextRec.threatCached = true;
+                nextRec.visible = isAreaVisible
+                    ? isAreaVisible(next, visibilityUserData) : false;
+                nextRec.inCone = IsPointInSurvivorCrosshairCone(
+                    vPos[0], vPos[1], vPos[2] + 36.0f, survivors);
+                nextRec.inFire = IsPointNearFire(vPos[0], vPos[1], vPos[2], fires);
+            }
+
+            float mult = 1.0f;
+            if (next != goalAreaIndex && nextRec.visible)
+            {
+                if (nextRec.inCone)
+                    mult *= fragileFlanker ? 4.0f : 3.2f;
+                else
+                    mult *= 2.5f;
+            }
+
+            float dropZ = uPos[2] - vPos[2];
+            if (dropZ >= kHighGroundDropMinDz && edgeType == AnneNavEdgeType::Floor)
+            {
+                mult *= kHighGroundDropScale;
+            }
+            else if (fragileFlanker && next != goalAreaIndex &&
+                     vPos[2] >= goalZ + kHighGroundElevateMinDz)
+            {
+                mult *= kHighGroundElevateScale;
+            }
+
+            float edgeCost = baseLen * mult;
+            if (nextRec.inFire ||
+                (!fires.empty() && IsPointNearFire(
+                    0.5f * (uPos[0] + vPos[0]),
+                    0.5f * (uPos[1] + vPos[1]),
+                    0.5f * (uPos[2] + vPos[2]),
+                    fires)))
+            {
+                edgeCost += kFireHazardPenalty;
+            }
+
+            float tentativeG = current.gScore + edgeCost;
+            if (tentativeG + 0.01f < nextRec.gScore)
+            {
+                nextRec.gScore = tentativeG;
+                nextRec.parent = current.area;
+                nextRec.viaEdgeType = edgeType;
+                float h = kAStarHeuristicScale *
+                    CenterDistance(graph.centers, next, goalAreaIndex);
+                open.push({tentativeG + h, tentativeG, next});
+            }
+        }
+    }
+
+    std::uint32_t endNode = reachedGoal ? goalAreaIndex : bestPartialNode;
+    if (endNode == startAreaIndex)
+        return false;
+
+    // Reconstruct start -> ... -> endNode path.
+    std::vector<std::uint32_t> path;
+    std::vector<AnneNavEdgeType> stepTypes;
+    std::uint32_t cursor = endNode;
+    std::size_t guard = 0;
+    while (cursor != startAreaIndex && guard <= kMaxTacticalAStarExpansions + 2)
+    {
+        auto it = nodes.find(cursor);
+        if (it == nodes.end() || it->second.parent == AnneNavGraph::kTargetMask)
+            return false;
+        path.push_back(cursor);
+        stepTypes.push_back(it->second.viaEdgeType);
+        cursor = it->second.parent;
+        ++guard;
+    }
+    if (cursor != startAreaIndex || path.empty())
+        return false;
+    std::reverse(path.begin(), path.end());
+    std::reverse(stepTypes.begin(), stepTypes.end());
+
+    // Select a smooth tactical lookahead waypoint along the optimal path.
+    std::uint32_t chosenArea = path.back();
+    float accumDist = 0.0f;
+    std::uint32_t prevArea = startAreaIndex;
+    for (std::size_t i = 0; i < path.size(); ++i)
+    {
+        std::uint32_t stepArea = path[i];
+        accumDist += CenterDistance(graph.centers, prevArea, stepArea);
+        if (stepTypes[i] == AnneNavEdgeType::Ladder || accumDist >= kWaypointLookaheadDist)
+        {
+            chosenArea = stepArea;
+            break;
+        }
+        if (accumDist >= kWaypointCornerMinDist && i + 1 < path.size())
+        {
+            const float *p0 = &graph.centers[static_cast<std::size_t>(prevArea) * 3];
+            const float *p1 = &graph.centers[static_cast<std::size_t>(stepArea) * 3];
+            const float *p2 = &graph.centers[static_cast<std::size_t>(path[i + 1]) * 3];
+            float d1x = p1[0] - p0[0];
+            float d1y = p1[1] - p0[1];
+            float d2x = p2[0] - p1[0];
+            float d2y = p2[1] - p1[1];
+            float l1 = std::sqrt(d1x * d1x + d1y * d1y);
+            float l2 = std::sqrt(d2x * d2x + d2y * d2y);
+            if (l1 > 1.0f && l2 > 1.0f)
+            {
+                float cosTurn = (d1x * d2x + d1y * d2y) / (l1 * l2);
+                if (cosTurn < kWaypointCornerCosThreshold)
+                {
+                    chosenArea = stepArea;
+                    break;
+                }
+            }
+        }
+        prevArea = stepArea;
+    }
+
+    const float *outCenter = &graph.centers[static_cast<std::size_t>(chosenArea) * 3];
+    outPos[0] = outCenter[0];
+    outPos[1] = outCenter[1];
+    outPos[2] = outCenter[2];
+    if (outAreaIndex)
+        *outAreaIndex = chosenArea;
+    return true;
+}
+
 std::shared_ptr<AnneNavGraph> AnneBuildNavGraph(
     const AnneNavGraphMetadata &metadata,
     std::vector<AnneNavGraphInputEdge> inputEdges,
@@ -760,6 +1505,7 @@ std::shared_ptr<AnneNavGraph> AnneBuildNavGraph(
     graph->flowDistances = metadata.flowDistances;
     if (metadata.areaAttributes.size() == metadata.navIds.size())
         graph->areaAttributes = metadata.areaAttributes;
+    graph->hidingSpots = metadata.hidingSpots;
     graph->maxFlowDistance = metadata.maxFlowDistance;
 
     CanonicalizeInputEdges(inputEdges);
@@ -823,6 +1569,7 @@ std::shared_ptr<AnneNavGraph> AnneLoadNavGraph(
     graph->flowDistances = metadata.flowDistances;
     if (metadata.areaAttributes.size() == metadata.navIds.size())
         graph->areaAttributes = metadata.areaAttributes;
+    graph->hidingSpots = metadata.hidingSpots;
     graph->maxFlowDistance = metadata.maxFlowDistance;
     if (!ReadVector(file, graph->navIds, header.areaCount) ||
         !ReadVector(file, graph->offsets, static_cast<std::size_t>(header.areaCount) + 1) ||

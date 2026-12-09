@@ -343,3 +343,55 @@ native bool AnneSpawn_PathExists(
 );
 
 native void AnneSpawn_ClearPathCache();
+
+// ---------------------------------------------------------------------------
+// Phase 7: Per-survivor reverse nav distance field (0.2s background refresh,
+// lock-free double-buffered O(1) lookup) + zero-raycast tactical ambush / A*.
+// ---------------------------------------------------------------------------
+
+// Queries O(1) directed Nav path distance from fromEntity's current NavArea
+// to survivorClient's current NavArea (respecting walls, floors, ladders, and
+// infected Nav blockers). Returns false when graph/field is not ready or
+// unreachable.
+native bool AnneSpawn_GetNavDistToSurvivor(
+    int fromEntity,
+    int survivorClient,
+    float &outDist
+);
+
+// Picks the candidate survivor with the shortest directed Nav path distance
+// from infectedClient using the O(1) background reverse distance field.
+// Returns the winning survivor client index (1..MaxClients), or 0 when the
+// distance field is not ready or no candidate is reachable.
+native int AnneSpawn_PickNearestSurvivorByNav(
+    int infectedClient,
+    const int[] candidates,
+    int numCandidates,
+    float &outDist
+);
+
+// Finds a tactical ambush / retreat position within [minDist, maxDist] of
+// survivors using .nav HidingSpots + O(1) m_completeSurvivorVisibility +
+// high-ground preference + 35-deg crosshair avoidance (zero runtime raycasts).
+// role matches L4D2 zombieClass (1=Smoker..6=Charger, 8=Tank, 0=generic).
+native bool AnneSpawn_FindTacticalAmbushSpot(
+    int infectedClient,
+    int role,
+    float minDist,
+    float maxDist,
+    float outPos[3]
+);
+
+// Computes a tactical lookahead waypoint from infectedClient toward
+// targetClient on the in-memory NavGraph using dynamic-cost A*:
+//   - Active fire hazards (firePos[0..fireCount-1]): +5000 penalty
+//   - Survivor visibility + 35-deg crosshair cone: x2.5..x4.0 flanking cost
+//   - High-ground drop edges: x0.65 rooftop drop preference
+native bool AnneSpawn_ComputeTacticalWaypoint(
+    int infectedClient,
+    int targetClient,
+    int role,
+    const float firePos[][3],
+    int fireCount,
+    float outPos[3]
+);

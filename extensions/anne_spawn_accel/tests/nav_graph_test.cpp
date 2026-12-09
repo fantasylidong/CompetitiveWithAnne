@@ -597,6 +597,298 @@ void TestIneligibleAttributesTransitButDoNotSpawn()
     assert(std::fabs(distLayers[0][2] - 600.0f) <= 0.01f);
     assert(specialLayers[0][2] == 0);
 }
+
+bool VectorVisibilityCallback(std::uint32_t areaIndex, void *userData)
+{
+    const auto *vis = static_cast<const std::vector<std::uint8_t> *>(userData);
+    return vis && areaIndex < vis->size() && (*vis)[areaIndex] != 0;
+}
+
+void TestSurvivorNavFieldMultiFloorPickNearest()
+{
+    AnneNavGraphMetadata metadata;
+    metadata.mapName = "survivor_nav_field_multifloor_test";
+    metadata.navIds = {100, 101, 102, 103, 104, 105, 106};
+    metadata.centers = {
+        0.0f, 0.0f, 0.0f,       // 0: infected on ground floor
+        500.0f, 0.0f, 0.0f,     // 1: ground corridor
+        1000.0f, 0.0f, 0.0f,    // 2: ladder bottom
+        1000.0f, 0.0f, 180.0f,  // 3: ladder top (2nd floor)
+        0.0f, 0.0f, 180.0f,     // 4: survivor A directly above infected (180u Euclid, 2180u Nav!)
+        600.0f, 0.0f, 0.0f,     // 5: survivor B & D on ground floor (600u Euclid & 600u Nav)
+        200.0f, 200.0f, 0.0f,   // 6: survivor C behind blocked door
+    };
+    metadata.flowDistances = {0.0f, 500.0f, 1000.0f, 1180.0f, 2180.0f, 600.0f, 280.0f};
+    metadata.maxFlowDistance = 2500.0f;
+    std::vector<AnneNavGraphInputEdge> edges = {
+        {0, 1, AnneNavEdgeType::Floor},
+        {1, 0, AnneNavEdgeType::Floor},
+        {1, 2, AnneNavEdgeType::Floor},
+        {2, 1, AnneNavEdgeType::Floor},
+        {2, 3, AnneNavEdgeType::Ladder},
+        {3, 2, AnneNavEdgeType::Ladder},
+        {3, 4, AnneNavEdgeType::Floor},
+        {4, 3, AnneNavEdgeType::Floor},
+        {0, 5, AnneNavEdgeType::Floor},
+        {5, 0, AnneNavEdgeType::Floor},
+        {0, 6, AnneNavEdgeType::Floor},
+        {6, 0, AnneNavEdgeType::Floor},
+    };
+    std::string error;
+    std::shared_ptr<AnneNavGraph> graph =
+        AnneBuildNavGraph(metadata, std::move(edges), true, error);
+    assert(graph && error.empty());
+
+    // Z-aware nearest-area lookup must distinguish ground floor from 2nd floor directly above.
+    std::uint32_t nearestGround = 999;
+    std::uint32_t nearestUpper = 999;
+    assert(graph->FindNearestAreaIndex(10.0f, 0.0f, 10.0f, nearestGround));
+    assert(nearestGround == 0);
+    assert(graph->FindNearestAreaIndex(10.0f, 0.0f, 190.0f, nearestUpper));
+    assert(nearestUpper == 4);
+
+    // Block node 6 (closed door).
+    std::vector<std::uint8_t> blocked = {0, 0, 0, 0, 0, 0, 1};
+    std::vector<AnneNavSearchTarget> survivors = {
+        {4, 2}, // Survivor A on 2nd floor
+        {5, 5}, // Survivor B on ground floor
+        {6, 7}, // Survivor C behind blocked area
+        {5, 9}, // Survivor D sharing area 5 with Survivor B (layer deduplication)
+    };
+
+    AnneSurvivorNavField field;
+    assert(AnneBuildSurvivorNavField(*graph, survivors, 12000.0f, blocked, field));
+    // Survivors B & D share area 5, so 4 survivors need only 3 unique area layers.
+    assert(field.distances.size() == 3);
+
+    float distA = -1.0f;
+    float distB = -1.0f;
+    float distC = -1.0f;
+    float distD = -1.0f;
+    assert(field.GetDistance(0, 2, distA));
+    assert(std::fabs(distA - 2180.0f) <= 0.1f);
+    assert(field.GetDistance(0, 5, distB));
+    assert(std::fabs(distB - 600.0f) <= 0.1f);
+    assert(field.GetDistance(0, 9, distD));
+    assert(std::fabs(distD - 600.0f) <= 0.1f);
+    assert(!field.GetDistance(0, 7, distC));
+
+    // O(1) selection picks ground-floor survivor 5 (600u Nav) over 2nd-floor survivor 2 (180u Euclid / 2180u Nav).
+    const int candidatesAll[] = {2, 7, 5};
+    float pickedDist = -1.0f;
+    int picked = field.PickNearest(0, candidatesAll, 3, pickedDist);
+    assert(picked == 5);
+    assert(std::fabs(pickedDist - 600.0f) <= 0.1f);
+
+    // When only 2nd-floor survivor 2 and blocked survivor 7 remain, picks reachable survivor 2.
+    const int candidatesUpper[] = {7, 2};
+    picked = field.PickNearest(0, candidatesUpper, 2, pickedDist);
+    assert(picked == 2);
+    assert(std::fabs(pickedDist - 2180.0f) <= 0.1f);
+}
+
+void TestTacticalWaypointFireCrosshairAndRoofDrop()
+{
+    // Subtest A & B: Fire avoidance (+5000) & survivor visibility + 35-deg crosshair flank (x2.5..x4.0).
+    {
+        AnneNavGraphMetadata metadata;
+        metadata.mapName = "tactical_waypoint_fire_flank_test";
+        metadata.navIds = {1, 2, 3, 4};
+        metadata.centers = {
+            0.0f, 0.0f, 0.0f,     // 0: start
+            300.0f, 0.0f, 0.0f,   // 1: direct lane
+            300.0f, 320.0f, 0.0f, // 2: blind flank corridor
+            600.0f, 0.0f, 0.0f,   // 3: survivor goal
+        };
+        metadata.flowDistances = {0.0f, 300.0f, 320.0f, 600.0f};
+        metadata.maxFlowDistance = 600.0f;
+        std::vector<AnneNavGraphInputEdge> edges = {
+            {0, 1, AnneNavEdgeType::Floor},
+            {1, 3, AnneNavEdgeType::Floor},
+            {0, 2, AnneNavEdgeType::Floor},
+            {2, 3, AnneNavEdgeType::Floor},
+        };
+        std::string error;
+        std::shared_ptr<AnneNavGraph> graph =
+            AnneBuildNavGraph(metadata, std::move(edges), true, error);
+        assert(graph && error.empty());
+
+        std::vector<std::uint8_t> blocked(4, 0);
+        std::vector<std::uint8_t> allBlind = {0, 0, 0, 0};
+        std::vector<AnneTacticalSurvivorInfo> noSurvivors;
+        std::vector<AnneFireHazard> noFires;
+        float outPos[3] = {};
+        std::uint32_t outArea = 999;
+
+        // Baseline: direct lane wins when clear.
+        assert(AnneComputeTacticalWaypoint(
+            *graph, 0, 3, AnneTacticalRole_Boomer, blocked,
+            VectorVisibilityCallback, &allBlind, noSurvivors, noFires,
+            outPos, &outArea));
+        assert(outArea == 1);
+
+        // Active fire on direct lane (+5000): must detour via flank node 2.
+        std::vector<AnneFireHazard> directFire = {{300.0f, 0.0f, 0.0f}};
+        assert(AnneComputeTacticalWaypoint(
+            *graph, 0, 3, AnneTacticalRole_Tank, blocked,
+            VectorVisibilityCallback, &allBlind, noSurvivors, directFire,
+            outPos, &outArea));
+        assert(outArea == 2);
+        assert(std::fabs(outPos[1] - 320.0f) <= 0.1f);
+
+        // Fire far above on another floor (dz=300 > 128) must not block ground lane.
+        std::vector<AnneFireHazard> upperFloorFire = {{300.0f, 0.0f, 300.0f}};
+        assert(AnneComputeTacticalWaypoint(
+            *graph, 0, 3, AnneTacticalRole_Tank, blocked,
+            VectorVisibilityCallback, &allBlind, noSurvivors, upperFloorFire,
+            outPos, &outArea));
+        assert(outArea == 1);
+
+        // Survivor at goal aiming straight down direct lane (-X) with direct lane visible:
+        // visible + 35-deg crosshair cone (x4.0 Boomer / x3.2 Tank) routes via blind flank 2.
+        std::vector<std::uint8_t> directVisible = {0, 1, 0, 1};
+        std::vector<AnneTacticalSurvivorInfo> aimingSurvivors = {{
+            1, 3, 600.0f, 0.0f, 64.0f, -1.0f, 0.0f, 0.0f, 0.0f
+        }};
+        assert(AnneComputeTacticalWaypoint(
+            *graph, 0, 3, AnneTacticalRole_Boomer, blocked,
+            VectorVisibilityCallback, &directVisible, aimingSurvivors, noFires,
+            outPos, &outArea));
+        assert(outArea == 2);
+
+        assert(AnneComputeTacticalWaypoint(
+            *graph, 0, 3, AnneTacticalRole_Tank, blocked,
+            VectorVisibilityCallback, &directVisible, aimingSurvivors, noFires,
+            outPos, &outArea));
+        assert(outArea == 2);
+
+        // If direct lane is completely blind (behind wall), aiming direction alone must not penalize it.
+        assert(AnneComputeTacticalWaypoint(
+            *graph, 0, 3, AnneTacticalRole_Boomer, blocked,
+            VectorVisibilityCallback, &allBlind, aimingSurvivors, noFires,
+            outPos, &outArea));
+        assert(outArea == 1);
+    }
+
+    // Subtest C: High-ground roof drop (x0.65) preference for rooftop drop roles.
+    {
+        AnneNavGraphMetadata metadata;
+        metadata.mapName = "tactical_waypoint_roof_drop_test";
+        metadata.navIds = {10, 20, 30, 40};
+        metadata.centers = {
+            0.0f, 0.0f, 0.0f,     // 0: start
+            300.0f, 0.0f, 0.0f,   // 1: ground route (cost 300 + 300 = 600)
+            300.0f, 0.0f, 160.0f, // 2: rooftop (340*0.80 + 340*0.65 = 493 < 600)
+            600.0f, 0.0f, 0.0f,   // 3: target on street below roof
+        };
+        metadata.flowDistances = {0.0f, 300.0f, 300.0f, 600.0f};
+        metadata.maxFlowDistance = 600.0f;
+        std::vector<AnneNavGraphInputEdge> edges = {
+            {0, 1, AnneNavEdgeType::Floor},
+            {1, 3, AnneNavEdgeType::Floor},
+            {0, 2, AnneNavEdgeType::Ladder},
+            {2, 3, AnneNavEdgeType::Floor}, // one-way roof drop
+        };
+        std::string error;
+        std::shared_ptr<AnneNavGraph> graph =
+            AnneBuildNavGraph(metadata, std::move(edges), true, error);
+        assert(graph && error.empty());
+
+        std::vector<std::uint8_t> blocked(4, 0);
+        std::vector<std::uint8_t> allBlind(4, 0);
+        std::vector<AnneTacticalSurvivorInfo> survivors = {{
+            1, 3, 600.0f, 0.0f, 64.0f, 1.0f, 0.0f, 0.0f, 0.0f
+        }};
+        std::vector<AnneFireHazard> noFires;
+        float outPos[3] = {};
+        std::uint32_t outArea = 999;
+
+        assert(AnneComputeTacticalWaypoint(
+            *graph, 0, 3, AnneTacticalRole_Boomer, blocked,
+            VectorVisibilityCallback, &allBlind, survivors, noFires,
+            outPos, &outArea));
+        assert(outArea == 2);
+        assert(std::fabs(outPos[2] - 160.0f) <= 0.1f);
+    }
+}
+
+void TestTacticalAmbushSpotHidingAndBlindFallback()
+{
+    AnneNavGraphMetadata metadata;
+    metadata.mapName = "tactical_ambush_hiding_spot_test";
+    metadata.navIds = {1, 2, 3, 4, 5};
+    metadata.centers = {
+        0.0f, 0.0f, 0.0f,       // 0: infected start
+        400.0f, 0.0f, 0.0f,     // 1: visible open area in crosshair
+        350.0f, 250.0f, 0.0f,   // 2: blind ground corner with IN_COVER HidingSpot
+        350.0f, -250.0f, 180.0f,// 3: blind rooftop with IDEAL_SNIPER HidingSpot
+        800.0f, 0.0f, 0.0f,     // 4: survivor position
+    };
+    metadata.flowDistances = {0.0f, 400.0f, 400.0f, 400.0f, 800.0f};
+    metadata.maxFlowDistance = 800.0f;
+    metadata.hidingSpots = {
+        {1, 405.0f, 0.0f, 0.0f, kHidingSpotExposed},
+        {2, 365.0f, 260.0f, 0.0f, kHidingSpotInCover},
+        {3, 360.0f, -240.0f, 180.0f, kHidingSpotIdealSniper | kHidingSpotInCover},
+    };
+    std::vector<AnneNavGraphInputEdge> edges = {
+        {0, 1, AnneNavEdgeType::Floor},
+        {0, 2, AnneNavEdgeType::Floor},
+        {0, 3, AnneNavEdgeType::Ladder},
+        {1, 4, AnneNavEdgeType::Floor},
+        {2, 4, AnneNavEdgeType::Floor},
+        {3, 4, AnneNavEdgeType::Floor},
+    };
+    std::string error;
+    std::shared_ptr<AnneNavGraph> graph =
+        AnneBuildNavGraph(metadata, edges, true, error);
+    assert(graph && error.empty());
+    assert(graph->hidingSpots.size() == 3);
+    assert(graph->areaHidingOffsets.size() == 6);
+
+    std::vector<std::uint8_t> blocked(5, 0);
+    std::vector<std::uint8_t> visible = {0, 1, 0, 0, 1};
+    std::vector<AnneTacticalSurvivorInfo> survivors = {{
+        1, 4, 800.0f, 0.0f, 64.0f, -1.0f, 0.0f, 0.0f, 0.0f
+    }};
+    AnneSurvivorNavField field;
+    assert(AnneBuildSurvivorNavField(*graph, {{4, 1}}, 4000.0f, blocked, field));
+
+    // Ranged vantage role (Smoker) picks blind elevated IDEAL_SNIPER HidingSpot on area 3.
+    float outPos[3] = {};
+    std::uint32_t outArea = 999;
+    assert(AnneFindTacticalAmbushSpot(
+        *graph, 0, AnneTacticalRole_Smoker, 250.0f, 800.0f,
+        blocked, VectorVisibilityCallback, &visible, survivors, &field,
+        outPos, &outArea));
+    assert(outArea == 3);
+    assert(std::fabs(outPos[0] - 360.0f) <= 0.1f &&
+           std::fabs(outPos[1] - (-240.0f)) <= 0.1f &&
+           std::fabs(outPos[2] - 180.0f) <= 0.1f);
+
+    // When rooftop area 3 is blocked, picks blind IN_COVER HidingSpot on area 2 (never visible area 1).
+    blocked[3] = 1;
+    assert(AnneFindTacticalAmbushSpot(
+        *graph, 0, AnneTacticalRole_Boomer, 250.0f, 800.0f,
+        blocked, VectorVisibilityCallback, &visible, survivors, &field,
+        outPos, &outArea));
+    assert(outArea == 2);
+    assert(std::fabs(outPos[0] - 365.0f) <= 0.1f &&
+           std::fabs(outPos[1] - 260.0f) <= 0.1f);
+
+    // Fallback without .nav HidingSpots: still prefers blind area center over visible area 1.
+    metadata.hidingSpots.clear();
+    std::shared_ptr<AnneNavGraph> fallbackGraph =
+        AnneBuildNavGraph(metadata, edges, true, error);
+    assert(fallbackGraph && fallbackGraph->hidingSpots.empty());
+    assert(AnneFindTacticalAmbushSpot(
+        *fallbackGraph, 0, AnneTacticalRole_Spitter, 250.0f, 800.0f,
+        blocked, VectorVisibilityCallback, &visible, survivors, nullptr,
+        outPos, &outArea));
+    assert(outArea == 2);
+    assert(std::fabs(outPos[0] - 350.0f) <= 0.1f &&
+           std::fabs(outPos[1] - 250.0f) <= 0.1f);
+}
 }
 
 int main()
@@ -610,6 +902,9 @@ int main()
     TestGenericTopologyVariantCachesCoexist();
     TestCacheIoLifecycle();
     TestIneligibleAttributesTransitButDoNotSpawn();
+    TestSurvivorNavFieldMultiFloorPickNearest();
+    TestTacticalWaypointFireCrosshairAndRoofDrop();
+    TestTacticalAmbushSpotHidingAndBlindFallback();
     constexpr std::uint32_t areaCount = 10000;
     constexpr std::uint32_t edgesPerArea = 6;
     const std::string cachePath = "/tmp/anne_spawn_accel_nav_graph_test.anvg";

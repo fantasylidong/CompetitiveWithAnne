@@ -7,10 +7,13 @@
 
 enum AnneNextBotPathConsumer
 {
-    AnneNextBotPathConsumer_Tank = (1 << 0),
+    AnneNextBotPathConsumer_Tank    = (1 << 0),
     AnneNextBotPathConsumer_Charger = (1 << 1),
-    AnneNextBotPathConsumer_Boomer = (1 << 2),
-    AnneNextBotPathConsumer_Spitter = (1 << 3)
+    AnneNextBotPathConsumer_Boomer  = (1 << 2),
+    AnneNextBotPathConsumer_Spitter = (1 << 3),
+    AnneNextBotPathConsumer_Smoker  = (1 << 4),
+    AnneNextBotPathConsumer_Hunter  = (1 << 5),
+    AnneNextBotPathConsumer_Jockey  = (1 << 6)
 };
 
 enum AnneNextBotPathSegmentType
@@ -25,6 +28,7 @@ enum AnneNextBotPathSegmentType
 
 native bool AnneNextBot_IsActive();
 native bool AnneNextBot_IsPathBrokerActive();
+native bool AnneNextBot_IsReachableFixActive();
 
 native bool AnneNextBot_SetPathConsumer(
     AnneNextBotPathConsumer consumer,
@@ -70,7 +74,43 @@ native bool AnneNextBot_Configure(
     int survivorBotTicks
 );
 
+// Native C++ path look-ahead and jump-route safety checks (zero SP trace callbacks).
+native bool AnneNextBot_GetLookAheadGoal(
+    int client,
+    float maxDistance,
+    float lateralOffset,
+    float goal[3],
+    int maxDepth = 0
+);
+
+native bool AnneNextBot_IsJumpRouteSafe(
+    int client,
+    const float velocity[3],
+    float airTime,
+    float maxLocalDrop,
+    bool visible,
+    float noVisionMaxAngle
+);
+
 forward void AnneNextBot_OnTankPathSnapshotUpdated(int client);
 forward void AnneNextBot_OnChargerPathSnapshotUpdated(int client);
 forward void AnneNextBot_OnBoomerPathSnapshotUpdated(int client);
 forward void AnneNextBot_OnSpitterPathSnapshotUpdated(int client);
+forward void AnneNextBot_OnSmokerPathSnapshotUpdated(int client);
+forward void AnneNextBot_OnHunterPathSnapshotUpdated(int client);
+forward void AnneNextBot_OnJockeyPathSnapshotUpdated(int client);
+
+public Extension __ext_anne_nextbot_opt =
+{
+    name = "Anne NextBot",
+    file = "anne_nextbot.ext",
+    autoload = 0,
+    required = 0,
+};
+
+public void __ext_anne_nextbot_opt_SetNTVOptional()
+{
+    MarkNativeAsOptional("AnneNextBot_IsReachableFixActive");
+    MarkNativeAsOptional("AnneNextBot_GetLookAheadGoal");
+    MarkNativeAsOptional("AnneNextBot_IsJumpRouteSafe");
+}

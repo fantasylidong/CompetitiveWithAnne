@@ -70,6 +70,12 @@ constexpr std::uint32_t kNavMeshElevator = 0x40000000u;
 constexpr double kDynamicNavWarmPollSeconds = 0.1;
 constexpr double kDynamicNavIdlePollSeconds = 1.0;
 constexpr double kDynamicNavStableSeconds = 0.2;
+constexpr int kMaxAreaHidingSpots = 64;
+constexpr double kSurvivorFieldRefreshSeconds = 0.2;
+constexpr double kSurvivorFieldMaxAgeSeconds = 2.0;
+constexpr float kSurvivorFieldMaxDistance = 12000.0f;
+constexpr int kMaxTacticalFireHazards = 64;
+constexpr std::size_t kMaxSurvivorFieldTargets = 32;
 
 enum class NavUnknownConnectionKind : std::uint8_t
 {
@@ -339,6 +345,15 @@ int g_LadderTopForwardOffset = -1;
 int g_LadderTopLeftOffset = -1;
 int g_LadderTopRightOffset = -1;
 int g_LadderBottomOffset = -1;
+int g_NavAreaHidingSpotsOffset = -1;
+int g_HidingSpotPosOffset = -1;
+int g_HidingSpotFlagsOffset = -1;
+int g_GetLastKnownAreaVtableIndex = -1;
+int g_EyeAnglePitchOffset = -1;
+int g_EyeAngleYawOffset = -1;
+int g_ViewOffsetZOffset = -1;
+bool g_PlayerLookOffsetsResolved = false;
+bool g_GameFrameHookAdded = false;
 
 AnneWorkerPool g_Workers;
 std::atomic<int> g_NavGraphState{kNavGraphIdle};
@@ -348,8 +363,20 @@ std::atomic<std::uint64_t> g_NavCandidateSerial{0};
 std::mutex g_GraphMutex;
 std::shared_ptr<AnneNavGraphMetadata> g_NavMetadata;
 std::shared_ptr<AnneNavGraph> g_NavGraph;
+// Main-thread mirror of g_NavGraph.get() for zero-lock O(1) read queries.
+const AnneNavGraph *g_MainThreadNavGraph = nullptr;
 std::shared_ptr<AnneNavGraph> g_PendingNavGraph;
 std::unique_ptr<NavGraphCapture> g_NavCapture;
+// Double-buffered per-survivor reverse Dijkstra distance field:
+// worker writes into (1 - active) while main-thread natives read active lock-free.
+AnneSurvivorNavField g_SurvivorFieldSlots[2];
+std::atomic<int> g_SurvivorFieldActive{-1};
+std::atomic<bool> g_SurvivorFieldInFlight{false};
+double g_SurvivorFieldLastTriggerAt = 0.0;
+std::atomic<std::uint64_t> g_SurvivorFieldRebuilds{0};
+std::atomic<float> g_SurvivorFieldLastBuildMs{0.0f};
+std::uint64_t g_SurvivorFieldHits = 0;
+std::uint64_t g_SurvivorFieldMisses = 0;
 std::vector<std::shared_ptr<ReachabilityResult>> g_ReachabilityCache;
 std::vector<std::shared_ptr<ReachabilityResult>> g_PendingReachability;
 std::vector<ReachabilityRequest> g_ReachabilityInFlight;
@@ -378,6 +405,21 @@ T ReadField(const void *base, int offset)
     T value{};
     std::memcpy(&value, static_cast<const std::uint8_t *>(base) + offset, sizeof(value));
     return value;
+}
+
+template <typename Return, typename... Args>
+Return CallVirtual(void *object, int index, Args... args)
+{
+    void **vtable = object ? *reinterpret_cast<void ***>(object) : nullptr;
+    if (!vtable || index < 0)
+        return Return{};
+
+#if defined(_WIN32)
+    using Function = Return(__thiscall *)(void *, Args...);
+#else
+    using Function = Return(*)(void *, Args...);
+#endif
+    return reinterpret_cast<Function>(vtable[index])(object, args...);
 }
 
 bool GetCells(IPluginContext *context, cell_t localAddress, cell_t *&cells)
@@ -1205,6 +1247,47 @@ void CaptureLadderStorage(NavGraphCapture &capture, std::uint32_t from,
     }
 }
 
+void CaptureAreaHidingSpots(NavGraphCapture &capture, std::uint32_t index, void *area)
+{
+    if (g_NavAreaHidingSpotsOffset < 0 || g_HidingSpotPosOffset < 0 ||
+        g_HidingSpotFlagsOffset < 0 || !area)
+    {
+        return;
+    }
+
+    void *storage = ReadField<void *>(area, g_NavAreaHidingSpotsOffset);
+    if (!storage)
+        return;
+
+    int count = ReadField<int>(storage, 0);
+    if (count <= 0 || count > kMaxAreaHidingSpots)
+        return;
+
+    const float cx = capture.metadata->centers[static_cast<std::size_t>(index) * 3];
+    const float cy = capture.metadata->centers[static_cast<std::size_t>(index) * 3 + 1];
+    const float cz = capture.metadata->centers[static_cast<std::size_t>(index) * 3 + 2];
+
+    for (int i = 0; i < count; ++i)
+    {
+        void *spot = ReadField<void *>(
+            storage, 4 + i * static_cast<int>(sizeof(void *)));
+        if (!spot)
+            continue;
+        float sx = ReadField<float>(spot, g_HidingSpotPosOffset);
+        float sy = ReadField<float>(spot, g_HidingSpotPosOffset + 4);
+        float sz = ReadField<float>(spot, g_HidingSpotPosOffset + 8);
+        if (!std::isfinite(sx) || !std::isfinite(sy) || !std::isfinite(sz))
+            continue;
+        float dx = sx - cx;
+        float dy = sy - cy;
+        float dz = sz - cz;
+        if (dx * dx + dy * dy + dz * dz > 4096.0f * 4096.0f)
+            continue;
+        std::uint8_t flags = ReadField<std::uint8_t>(spot, g_HidingSpotFlagsOffset);
+        capture.metadata->hidingSpots.push_back({index, sx, sy, sz, flags});
+    }
+}
+
 void CaptureAreaTopology(NavGraphCapture &capture, std::uint32_t index)
 {
     void *area = reinterpret_cast<void *>(capture.metadata->areaPointers[index]);
@@ -1219,6 +1302,7 @@ void CaptureAreaTopology(NavGraphCapture &capture, std::uint32_t index)
                          ReadField<void *>(area, g_NavAreaLaddersOffset), true);
     CaptureLadderStorage(capture, index,
                          ReadField<void *>(area, g_NavAreaLaddersOffset + 4), false);
+    CaptureAreaHidingSpots(capture, index, area);
 
     if ((ReadField<std::uint32_t>(area, g_NavAreaAttributesOffset)
             & kNavMeshElevator) != 0
@@ -1282,7 +1366,8 @@ void InvalidateDynamicNavGraph(const DynamicNavStateSample &sample, double now)
 {
     {
         std::lock_guard<std::mutex> lock(g_GraphMutex);
-        g_NavGraphGeneration.fetch_add(1);
+        g_NavGraphGeneration.fetch_add(1, std::memory_order_acq_rel);
+        g_MainThreadNavGraph = nullptr;
         g_NavGraph.reset();
         g_PendingNavGraph.reset();
         g_NavCapture.reset();
@@ -1475,9 +1560,11 @@ void PublishPendingResults()
     if (g_PendingNavGraph)
     {
         g_NavGraph = std::move(g_PendingNavGraph);
+        g_MainThreadNavGraph = g_NavGraph.get();
+        g_SurvivorFieldLastTriggerAt = 0.0;
         ClearReachabilityState();
         g_PathCache.clear();
-        g_NavGraphState.store(kNavGraphReady);
+        g_NavGraphState.store(kNavGraphReady, std::memory_order_release);
     }
     for (std::shared_ptr<ReachabilityResult> &result : g_PendingReachability)
     {
@@ -2719,11 +2806,13 @@ cell_t Native_NavGraphStart(IPluginContext *context, const cell_t *params)
     std::uint64_t generation;
     {
         std::lock_guard<std::mutex> lock(g_GraphMutex);
-        generation = g_NavGraphGeneration.fetch_add(1) + 1;
+        generation = g_NavGraphGeneration.fetch_add(1, std::memory_order_acq_rel) + 1;
         g_NavMetadata.reset();
+        g_MainThreadNavGraph = nullptr;
         g_NavGraph.reset();
         g_PendingNavGraph.reset();
         g_NavCapture.reset();
+        g_SurvivorFieldLastTriggerAt = 0.0;
         ClearReachabilityState();
         ResetNavCandidatePerfLocked();
         g_NavGraphError.clear();
@@ -2779,8 +2868,9 @@ cell_t Native_NavGraphStop(IPluginContext *, const cell_t *)
 {
     {
         std::lock_guard<std::mutex> lock(g_GraphMutex);
-        g_NavGraphGeneration.fetch_add(1);
+        g_NavGraphGeneration.fetch_add(1, std::memory_order_acq_rel);
         g_NavMetadata.reset();
+        g_MainThreadNavGraph = nullptr;
         g_NavGraph.reset();
         g_PendingNavGraph.reset();
         g_NavCapture.reset();
@@ -2793,6 +2883,11 @@ cell_t Native_NavGraphStop(IPluginContext *, const cell_t *)
         g_DynamicNav = DynamicNavMonitor{};
     }
     g_Workers.Stop();
+    g_SurvivorFieldActive.store(-1, std::memory_order_release);
+    g_SurvivorFieldInFlight.store(false, std::memory_order_release);
+    g_SurvivorFieldSlots[0].Reset();
+    g_SurvivorFieldSlots[1].Reset();
+    g_SurvivorFieldLastTriggerAt = 0.0;
     g_PathCache.clear();
     g_PathCacheEpoch = -1;
     g_NavGraphState.store(kNavGraphIdle);
@@ -3644,6 +3739,22 @@ cell_t Native_NavGraphGetDiagnostics(IPluginContext *context, const cell_t *para
             reason += " note=";
             reason += g_NavGraphError;
         }
+        {
+            char tacticalText[256];
+            std::size_t hidingCount = g_NavGraph ? g_NavGraph->hidingSpots.size() : 0;
+            std::snprintf(
+                tacticalText, sizeof(tacticalText),
+                " hiding_spots=%llu nav_field_active=%d nav_field_rebuilds=%llu"
+                " nav_field_ms=%.2f nav_field_hits=%llu nav_field_misses=%llu",
+                static_cast<unsigned long long>(hidingCount),
+                g_SurvivorFieldActive.load(std::memory_order_relaxed),
+                static_cast<unsigned long long>(
+                    g_SurvivorFieldRebuilds.load(std::memory_order_relaxed)),
+                g_SurvivorFieldLastBuildMs.load(std::memory_order_relaxed),
+                static_cast<unsigned long long>(g_SurvivorFieldHits),
+                static_cast<unsigned long long>(g_SurvivorFieldMisses));
+            reason += tacticalText;
+        }
     }
     context->StringToLocal(params[1], params[2], reason.c_str());
     return flags;
@@ -4177,6 +4288,649 @@ cell_t Native_ClearPathCache(IPluginContext *, const cell_t *)
     return 0;
 }
 
+bool IsNavMetadataLive(const AnneNavGraphMetadata &metadata)
+{
+    if (!g_TheNavAreas || metadata.areaPointers.empty())
+        return false;
+    void *areaList = ReadField<void *>(g_TheNavAreas, 0);
+    int areaCount = ReadField<int>(g_TheNavAreas, g_NavAreasCountOffset);
+    return areaList &&
+           reinterpret_cast<std::uintptr_t>(areaList) == metadata.navAreasListPointer &&
+           static_cast<std::size_t>(areaCount) == metadata.areaPointers.size();
+}
+
+void EnsurePlayerLookOffsetsResolved()
+{
+    if (g_PlayerLookOffsetsResolved || !gamehelpers)
+        return;
+    g_PlayerLookOffsetsResolved = true;
+
+    sm_sendprop_info_t info{};
+    if (gamehelpers->FindSendPropInfo("CTerrorPlayer", "m_angEyeAngles[0]", &info))
+        g_EyeAnglePitchOffset = info.actual_offset;
+    if (gamehelpers->FindSendPropInfo("CTerrorPlayer", "m_angEyeAngles[1]", &info))
+        g_EyeAngleYawOffset = info.actual_offset;
+    if (gamehelpers->FindSendPropInfo("CTerrorPlayer", "m_vecViewOffset[2]", &info))
+        g_ViewOffsetZOffset = info.actual_offset;
+}
+
+bool TryGetEntityOrigin(int entityIndex, Vector &outOrigin)
+{
+    if (entityIndex <= 0 || !gpGlobals || entityIndex >= gpGlobals->maxEntities || !gamehelpers)
+        return false;
+
+    if (entityIndex <= gpGlobals->maxClients)
+    {
+        IGamePlayer *player = playerhelpers ? playerhelpers->GetGamePlayer(entityIndex) : nullptr;
+        if (!player || !player->IsInGame())
+            return false;
+        IPlayerInfo *info = player->GetPlayerInfo();
+        if (!info)
+            return false;
+        Vector origin = info->GetAbsOrigin();
+        if (!IsFiniteVector(origin))
+            return false;
+        outOrigin = origin;
+        return true;
+    }
+
+    CBaseEntity *entity = gamehelpers->ReferenceToEntity(entityIndex);
+    if (!entity)
+        return false;
+    datamap_t *map = gamehelpers->GetDataMap(entity);
+    if (!map)
+        return false;
+    sm_datatable_info_t info{};
+    if (!gamehelpers->FindDataMapInfo(map, "m_vecAbsOrigin", &info) || info.actual_offset < 0)
+        return false;
+    Vector origin(
+        ReadField<float>(entity, info.actual_offset),
+        ReadField<float>(entity, info.actual_offset + 4),
+        ReadField<float>(entity, info.actual_offset + 8));
+    if (!IsFiniteVector(origin))
+        return false;
+    outOrigin = origin;
+    return true;
+}
+
+bool ResolveEntityNavAreaIndex(
+    int entityIndex, const AnneNavGraph &graph,
+    std::uint32_t &outAreaIndex, Vector *outOrigin = nullptr, bool *outHasOrigin = nullptr)
+{
+    if (outHasOrigin)
+        *outHasOrigin = false;
+    if (entityIndex <= 0 || !gpGlobals || entityIndex >= gpGlobals->maxEntities || !gamehelpers)
+        return false;
+
+    CBaseEntity *entity = gamehelpers->ReferenceToEntity(entityIndex);
+    if (!entity)
+        return false;
+
+    Vector origin(0.0f, 0.0f, 0.0f);
+    bool hasOrigin = TryGetEntityOrigin(entityIndex, origin);
+    if (outOrigin && hasOrigin)
+        *outOrigin = origin;
+    if (outHasOrigin)
+        *outHasOrigin = hasOrigin;
+
+    if (entityIndex <= gpGlobals->maxClients)
+    {
+        IGamePlayer *player = playerhelpers ? playerhelpers->GetGamePlayer(entityIndex) : nullptr;
+        if (!player || !player->IsInGame())
+            return false;
+        if (g_GetLastKnownAreaVtableIndex >= 0 && g_NavAreaIdOffset >= 0)
+        {
+            void *area = CallVirtual<void *>(entity, g_GetLastKnownAreaVtableIndex);
+            if (area)
+            {
+                std::uint32_t navId = ReadField<std::uint32_t>(area, g_NavAreaIdOffset);
+                if (graph.FindIndex(navId, outAreaIndex))
+                    return true;
+            }
+        }
+    }
+
+    if (!hasOrigin)
+        return false;
+    return graph.FindNearestAreaIndex(origin.x, origin.y, origin.z, outAreaIndex, 1024.0f);
+}
+
+void ComputeForwardFromAngles(float pitchDeg, float yawDeg, float &fx, float &fy, float &fz)
+{
+    constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
+    float pitchRad = pitchDeg * kDegToRad;
+    float yawRad = yawDeg * kDegToRad;
+    float cp = std::cos(pitchRad);
+    float sp = std::sin(pitchRad);
+    float cy = std::cos(yawRad);
+    float sy = std::sin(yawRad);
+    fx = cp * cy;
+    fy = cp * sy;
+    fz = -sp;
+}
+
+void CollectLiveTacticalSurvivors(
+    const AnneNavGraph &graph,
+    std::vector<AnneTacticalSurvivorInfo> *outSurvivors,
+    std::vector<AnneNavSearchTarget> *outTargets,
+    float *outMinFogEndSq)
+{
+    if (outSurvivors)
+        outSurvivors->clear();
+    if (outTargets)
+        outTargets->clear();
+    if (outMinFogEndSq)
+        *outMinFogEndSq = 0.0f;
+
+    if (!gpGlobals || !gamehelpers || !playerhelpers)
+        return;
+
+    EnsurePlayerLookOffsetsResolved();
+
+    int maxClients = std::min(gpGlobals->maxClients, AnneSurvivorNavField::kMaxClients);
+    for (int client = 1; client <= maxClients; ++client)
+    {
+        IGamePlayer *gp = playerhelpers->GetGamePlayer(client);
+        if (!gp || !gp->IsInGame())
+            continue;
+        IPlayerInfo *info = gp->GetPlayerInfo();
+        if (!info || info->GetTeamIndex() != kTeamSurvivor || info->IsDead())
+            continue;
+
+        CBaseEntity *entity = gamehelpers->ReferenceToEntity(client);
+        if (!entity)
+            continue;
+
+        Vector origin(0.0f, 0.0f, 0.0f);
+        bool hasOrigin = false;
+        std::uint32_t areaIndex = 0;
+        if (!ResolveEntityNavAreaIndex(client, graph, areaIndex, &origin, &hasOrigin))
+            continue;
+
+        if (outTargets && outTargets->size() < kMaxSurvivorFieldTargets)
+            outTargets->push_back({areaIndex, client});
+
+        if (outSurvivors)
+        {
+            AnneTacticalSurvivorInfo surv;
+            surv.client = client;
+            surv.areaIndex = areaIndex;
+            if (!hasOrigin)
+            {
+                const float *c = &graph.centers[static_cast<std::size_t>(areaIndex) * 3];
+                origin = Vector(c[0], c[1], c[2]);
+            }
+            float viewOffsetZ = 62.0f;
+            if (g_ViewOffsetZOffset >= 0)
+            {
+                float z = ReadField<float>(entity, g_ViewOffsetZOffset);
+                if (std::isfinite(z) && z >= 8.0f && z <= 96.0f)
+                    viewOffsetZ = z;
+            }
+            surv.eyeX = origin.x;
+            surv.eyeY = origin.y;
+            surv.eyeZ = origin.z + viewOffsetZ;
+
+            float pitch = 0.0f;
+            float yaw = 0.0f;
+            if (g_EyeAnglePitchOffset >= 0 && g_EyeAngleYawOffset >= 0)
+            {
+                pitch = ReadField<float>(entity, g_EyeAnglePitchOffset);
+                yaw = ReadField<float>(entity, g_EyeAngleYawOffset);
+            }
+            else
+            {
+                QAngle ang = info->GetAbsAngles();
+                pitch = ang.x;
+                yaw = ang.y;
+            }
+            if (!std::isfinite(pitch))
+                pitch = 0.0f;
+            if (!std::isfinite(yaw))
+                yaw = 0.0f;
+            ComputeForwardFromAngles(pitch, yaw, surv.forwardX, surv.forwardY, surv.forwardZ);
+
+            surv.fogEndSq = ReadSurvivorFogEndSq(client);
+            if (outMinFogEndSq && surv.fogEndSq > 0.0f &&
+                (*outMinFogEndSq <= 0.0f || surv.fogEndSq < *outMinFogEndSq))
+            {
+                *outMinFogEndSq = surv.fogEndSq;
+            }
+            outSurvivors->push_back(surv);
+        }
+    }
+}
+
+struct TacticalVisibilityContext
+{
+    const AnneNavGraphMetadata *metadata = nullptr;
+    const AnneNavGraph *graph = nullptr;
+    const std::vector<AnneTacticalSurvivorInfo> *survivors = nullptr;
+    float minFogEndSq = 0.0f;
+};
+
+bool TacticalAreaVisibleCallback(std::uint32_t areaIndex, void *userData)
+{
+    const auto *ctx = static_cast<const TacticalVisibilityContext *>(userData);
+    if (!ctx || !ctx->metadata || !ctx->graph || !ctx->survivors ||
+        ctx->survivors->empty() || g_NavAreaCompleteVisOffset < 0 ||
+        areaIndex >= ctx->metadata->areaPointers.size())
+    {
+        return false;
+    }
+
+    void *area = reinterpret_cast<void *>(ctx->metadata->areaPointers[areaIndex]);
+    if (!area)
+        return false;
+    if (ReadField<std::uint8_t>(area, g_NavAreaCompleteVisOffset) == 0)
+        return false;
+
+    if (ctx->minFogEndSq > 0.0f)
+    {
+        const float *c = &ctx->graph->centers[static_cast<std::size_t>(areaIndex) * 3];
+        float minDistSq = std::numeric_limits<float>::infinity();
+        for (const AnneTacticalSurvivorInfo &surv : *ctx->survivors)
+        {
+            float dx = c[0] - surv.eyeX;
+            float dy = c[1] - surv.eyeY;
+            float dz = c[2] - surv.eyeZ;
+            float dSq = dx * dx + dy * dy + dz * dz;
+            if (dSq < minDistSq)
+                minDistSq = dSq;
+        }
+        if (minDistSq >= ctx->minFogEndSq)
+            return false;
+    }
+    return true;
+}
+
+const AnneSurvivorNavField *AcquireActiveSurvivorFieldLockFree()
+{
+    int slot = g_SurvivorFieldActive.load(std::memory_order_acquire);
+    if (slot < 0 || slot > 1)
+        return nullptr;
+    const AnneSurvivorNavField &field = g_SurvivorFieldSlots[slot];
+    std::uint64_t generation = g_NavGraphGeneration.load(std::memory_order_acquire);
+    if (field.graphGeneration != generation)
+        return nullptr;
+    if (SteadySeconds() - field.builtAt > kSurvivorFieldMaxAgeSeconds)
+        return nullptr;
+    return &field;
+}
+
+void TriggerSurvivorNavFieldRefresh()
+{
+    if (g_NavGraphState.load(std::memory_order_acquire) != kNavGraphReady)
+        return;
+    if (g_SurvivorFieldInFlight.load(std::memory_order_acquire))
+        return;
+
+    double now = SteadySeconds();
+    if (g_SurvivorFieldLastTriggerAt > 0.0 &&
+        now - g_SurvivorFieldLastTriggerAt < kSurvivorFieldRefreshSeconds)
+    {
+        return;
+    }
+    g_SurvivorFieldLastTriggerAt = now;
+
+    std::shared_ptr<AnneNavGraph> graph;
+    std::shared_ptr<AnneNavGraphMetadata> metadata;
+    {
+        std::lock_guard<std::mutex> lock(g_GraphMutex);
+        graph = g_NavGraph;
+        metadata = g_NavMetadata;
+    }
+    if (!graph || !graph->complete || !metadata || !IsNavMetadataLive(*metadata) ||
+        metadata->areaPointers.size() != graph->navIds.size())
+    {
+        return;
+    }
+
+    if (!RefreshBlockedSnapshot(*graph, *metadata, kTeamInfected, false))
+        return;
+
+    std::vector<AnneNavSearchTarget> targets;
+    CollectLiveTacticalSurvivors(*graph, nullptr, &targets, nullptr);
+    if (targets.empty())
+        return;
+
+    int activeSlot = g_SurvivorFieldActive.load(std::memory_order_acquire);
+    int writeSlot = (activeSlot == 0) ? 1 : 0;
+    std::uint64_t generation = g_NavGraphGeneration.load(std::memory_order_acquire);
+    int blockedEpoch = CurrentBlockedEpoch();
+    std::vector<std::uint8_t> blocked = g_BlockedSnapshot;
+
+    g_SurvivorFieldInFlight.store(true, std::memory_order_release);
+    std::shared_ptr<void> inFlightGuard(nullptr, [](void *) {
+        g_SurvivorFieldInFlight.store(false, std::memory_order_release);
+    });
+
+    g_Workers.Enqueue(
+        [graph = std::move(graph), blocked = std::move(blocked),
+         targets = std::move(targets), writeSlot, generation, blockedEpoch,
+         inFlightGuard = std::move(inFlightGuard)]() mutable {
+            if (g_NavGraphGeneration.load(std::memory_order_acquire) != generation)
+                return;
+
+            double buildStart = SteadySeconds();
+            AnneSurvivorNavField &dst = g_SurvivorFieldSlots[writeSlot];
+            bool ok = AnneBuildSurvivorNavField(
+                *graph, targets, kSurvivorFieldMaxDistance, blocked, dst);
+            double buildEnd = SteadySeconds();
+            if (!ok)
+                return;
+
+            dst.graphGeneration = generation;
+            dst.blockedEpoch = blockedEpoch;
+            dst.builtAt = buildEnd;
+
+            if (g_NavGraphGeneration.load(std::memory_order_acquire) != generation)
+                return;
+
+            g_SurvivorFieldActive.store(writeSlot, std::memory_order_release);
+            g_SurvivorFieldRebuilds.fetch_add(1, std::memory_order_relaxed);
+            g_SurvivorFieldLastBuildMs.store(
+                static_cast<float>((buildEnd - buildStart) * 1000.0),
+                std::memory_order_relaxed);
+        });
+}
+
+void OnGameFrame(bool simulating)
+{
+    if (!simulating)
+        return;
+    TriggerSurvivorNavFieldRefresh();
+}
+
+cell_t Native_GetNavDistToSurvivor(IPluginContext *context, const cell_t *params)
+{
+    if (params[0] != 3)
+        return context->ThrowNativeError(
+            "AnneSpawn_GetNavDistToSurvivor expects 3 parameters");
+
+    cell_t *outDistCell = nullptr;
+    if (!GetCells(context, params[3], outDistCell))
+        return context->ThrowNativeError("Invalid outDist reference");
+    *outDistCell = sp_ftoc(-1.0f);
+
+    int fromEntity = params[1];
+    int survivorClient = params[2];
+    if (fromEntity <= 0 || survivorClient < 1 || survivorClient > AnneSurvivorNavField::kMaxClients)
+    {
+        ++g_SurvivorFieldMisses;
+        return 0;
+    }
+
+    const AnneNavGraph *graph = g_MainThreadNavGraph;
+    const AnneSurvivorNavField *field = AcquireActiveSurvivorFieldLockFree();
+    if (!graph || !graph->complete || !field)
+    {
+        ++g_SurvivorFieldMisses;
+        return 0;
+    }
+
+    Vector fromOrigin(0.0f, 0.0f, 0.0f);
+    bool hasFromOrigin = false;
+    std::uint32_t fromAreaIndex = 0;
+    if (!ResolveEntityNavAreaIndex(fromEntity, *graph, fromAreaIndex, &fromOrigin, &hasFromOrigin))
+    {
+        ++g_SurvivorFieldMisses;
+        return 0;
+    }
+
+    float navDist = 0.0f;
+    if (!field->GetDistance(fromAreaIndex, survivorClient, navDist))
+    {
+        ++g_SurvivorFieldMisses;
+        return 0;
+    }
+
+    // Refine exact 3D distance when entity and survivor share the same NavArea.
+    if (navDist <= 0.01f && hasFromOrigin)
+    {
+        Vector survOrigin(0.0f, 0.0f, 0.0f);
+        if (TryGetEntityOrigin(survivorClient, survOrigin))
+            navDist = (fromOrigin - survOrigin).Length();
+    }
+
+    *outDistCell = sp_ftoc(navDist);
+    ++g_SurvivorFieldHits;
+    return 1;
+}
+
+cell_t Native_PickNearestSurvivorByNav(IPluginContext *context, const cell_t *params)
+{
+    if (params[0] != 4)
+        return context->ThrowNativeError(
+            "AnneSpawn_PickNearestSurvivorByNav expects 4 parameters");
+
+    cell_t *outDistCell = nullptr;
+    if (!GetCells(context, params[4], outDistCell))
+        return context->ThrowNativeError("Invalid outDist reference");
+    *outDistCell = sp_ftoc(-1.0f);
+
+    int infectedClient = params[1];
+    int numCandidates = params[3];
+    if (numCandidates < 0 || numCandidates > kMaxSnapshotClients)
+        return context->ThrowNativeError("Invalid candidate count %d", numCandidates);
+    if (numCandidates == 0 || infectedClient <= 0)
+    {
+        ++g_SurvivorFieldMisses;
+        return 0;
+    }
+
+    cell_t *candidateCells = nullptr;
+    if (!GetCells(context, params[2], candidateCells))
+        return context->ThrowNativeError("Invalid candidates array");
+
+    const AnneNavGraph *graph = g_MainThreadNavGraph;
+    const AnneSurvivorNavField *field = AcquireActiveSurvivorFieldLockFree();
+    if (!graph || !graph->complete || !field)
+    {
+        ++g_SurvivorFieldMisses;
+        return 0;
+    }
+
+    Vector fromOrigin(0.0f, 0.0f, 0.0f);
+    bool hasFromOrigin = false;
+    std::uint32_t fromAreaIndex = 0;
+    if (!ResolveEntityNavAreaIndex(
+            infectedClient, *graph, fromAreaIndex, &fromOrigin, &hasFromOrigin))
+    {
+        ++g_SurvivorFieldMisses;
+        return 0;
+    }
+
+    int bestClient = 0;
+    float bestDist = std::numeric_limits<float>::infinity();
+    for (int i = 0; i < numCandidates; ++i)
+    {
+        int cand = candidateCells[i];
+        float dist = 0.0f;
+        if (!field->GetDistance(fromAreaIndex, cand, dist))
+            continue;
+        if (dist <= 0.01f && hasFromOrigin)
+        {
+            Vector survOrigin(0.0f, 0.0f, 0.0f);
+            if (TryGetEntityOrigin(cand, survOrigin))
+                dist = (fromOrigin - survOrigin).Length();
+        }
+        if (dist + 0.01f < bestDist)
+        {
+            bestDist = dist;
+            bestClient = cand;
+        }
+    }
+
+    if (bestClient <= 0 || !std::isfinite(bestDist))
+    {
+        ++g_SurvivorFieldMisses;
+        return 0;
+    }
+
+    *outDistCell = sp_ftoc(bestDist);
+    ++g_SurvivorFieldHits;
+    return bestClient;
+}
+
+cell_t Native_FindTacticalAmbushSpot(IPluginContext *context, const cell_t *params)
+{
+    if (params[0] != 5)
+        return context->ThrowNativeError(
+            "AnneSpawn_FindTacticalAmbushSpot expects 5 parameters");
+
+    int infectedClient = params[1];
+    int role = params[2];
+    float minDist = sp_ctof(params[3]);
+    float maxDist = sp_ctof(params[4]);
+    cell_t *outPosCells = nullptr;
+    if (!GetCells(context, params[5], outPosCells))
+        return context->ThrowNativeError("Invalid outPos vector");
+    outPosCells[0] = sp_ftoc(0.0f);
+    outPosCells[1] = sp_ftoc(0.0f);
+    outPosCells[2] = sp_ftoc(0.0f);
+
+    if (!std::isfinite(minDist) || !std::isfinite(maxDist) ||
+        minDist < 0.0f || maxDist <= 0.0f || minDist > maxDist)
+    {
+        return context->ThrowNativeError("Invalid ambush distance range");
+    }
+
+    const AnneNavGraph *graph = g_MainThreadNavGraph;
+    std::shared_ptr<AnneNavGraphMetadata> metadata;
+    {
+        std::lock_guard<std::mutex> lock(g_GraphMutex);
+        metadata = g_NavMetadata;
+    }
+    if (!graph || !graph->complete || !metadata || !IsNavMetadataLive(*metadata) ||
+        metadata->areaPointers.size() != graph->navIds.size())
+    {
+        return 0;
+    }
+
+    std::uint32_t infectedAreaIndex = 0;
+    if (!ResolveEntityNavAreaIndex(infectedClient, *graph, infectedAreaIndex))
+        return 0;
+
+    if (!RefreshBlockedSnapshot(*graph, *metadata, kTeamInfected, false))
+        return 0;
+
+    std::vector<AnneTacticalSurvivorInfo> survivors;
+    float minFogEndSq = 0.0f;
+    CollectLiveTacticalSurvivors(*graph, &survivors, nullptr, &minFogEndSq);
+
+    TacticalVisibilityContext visCtx;
+    visCtx.metadata = metadata.get();
+    visCtx.graph = graph;
+    visCtx.survivors = &survivors;
+    visCtx.minFogEndSq = minFogEndSq;
+
+    const AnneSurvivorNavField *field = AcquireActiveSurvivorFieldLockFree();
+    float outPos[3] = {0.0f, 0.0f, 0.0f};
+    if (!AnneFindTacticalAmbushSpot(
+            *graph, infectedAreaIndex, role, minDist, maxDist,
+            g_BlockedSnapshot, TacticalAreaVisibleCallback, &visCtx,
+            survivors, field, outPos))
+    {
+        return 0;
+    }
+
+    outPosCells[0] = sp_ftoc(outPos[0]);
+    outPosCells[1] = sp_ftoc(outPos[1]);
+    outPosCells[2] = sp_ftoc(outPos[2]);
+    return 1;
+}
+
+cell_t Native_ComputeTacticalWaypoint(IPluginContext *context, const cell_t *params)
+{
+    if (params[0] != 6)
+        return context->ThrowNativeError(
+            "AnneSpawn_ComputeTacticalWaypoint expects 6 parameters");
+
+    int infectedClient = params[1];
+    int targetClient = params[2];
+    int role = params[3];
+    int fireCount = params[5];
+    cell_t *outPosCells = nullptr;
+    if (!GetCells(context, params[6], outPosCells))
+        return context->ThrowNativeError("Invalid outPos vector");
+    outPosCells[0] = sp_ftoc(0.0f);
+    outPosCells[1] = sp_ftoc(0.0f);
+    outPosCells[2] = sp_ftoc(0.0f);
+
+    if (fireCount < 0 || fireCount > kMaxTacticalFireHazards)
+        return context->ThrowNativeError("Invalid fire hazard count %d", fireCount);
+
+    std::vector<AnneFireHazard> fires;
+    if (fireCount > 0)
+    {
+        cell_t *outer = nullptr;
+        if (!GetCells(context, params[4], outer))
+            return context->ThrowNativeError("Invalid firePos 2D array");
+        bool directArrays = context->GetRuntime() && context->GetRuntime()->UsesDirectArrays();
+        fires.reserve(static_cast<std::size_t>(fireCount));
+        for (int i = 0; i < fireCount; ++i)
+        {
+            cell_t rowLocalAddr = directArrays
+                ? outer[i]
+                : (params[4] + i * static_cast<cell_t>(sizeof(cell_t)) + outer[i]);
+            cell_t *row = nullptr;
+            if (!GetCells(context, rowLocalAddr, row))
+                return context->ThrowNativeError("Invalid firePos row %d", i);
+            Vector pos = ReadVector(row);
+            if (IsFiniteVector(pos))
+                fires.push_back({pos.x, pos.y, pos.z});
+        }
+    }
+
+    const AnneNavGraph *graph = g_MainThreadNavGraph;
+    std::shared_ptr<AnneNavGraphMetadata> metadata;
+    {
+        std::lock_guard<std::mutex> lock(g_GraphMutex);
+        metadata = g_NavMetadata;
+    }
+    if (!graph || !graph->complete || !metadata || !IsNavMetadataLive(*metadata) ||
+        metadata->areaPointers.size() != graph->navIds.size())
+    {
+        return 0;
+    }
+
+    std::uint32_t startAreaIndex = 0;
+    std::uint32_t goalAreaIndex = 0;
+    if (!ResolveEntityNavAreaIndex(infectedClient, *graph, startAreaIndex) ||
+        !ResolveEntityNavAreaIndex(targetClient, *graph, goalAreaIndex))
+    {
+        return 0;
+    }
+
+    if (!RefreshBlockedSnapshot(*graph, *metadata, kTeamInfected, false))
+        return 0;
+
+    std::vector<AnneTacticalSurvivorInfo> survivors;
+    float minFogEndSq = 0.0f;
+    CollectLiveTacticalSurvivors(*graph, &survivors, nullptr, &minFogEndSq);
+
+    TacticalVisibilityContext visCtx;
+    visCtx.metadata = metadata.get();
+    visCtx.graph = graph;
+    visCtx.survivors = &survivors;
+    visCtx.minFogEndSq = minFogEndSq;
+
+    float outPos[3] = {0.0f, 0.0f, 0.0f};
+    if (!AnneComputeTacticalWaypoint(
+            *graph, startAreaIndex, goalAreaIndex, role,
+            g_BlockedSnapshot, TacticalAreaVisibleCallback, &visCtx,
+            survivors, fires, outPos))
+    {
+        return 0;
+    }
+
+    outPosCells[0] = sp_ftoc(outPos[0]);
+    outPosCells[1] = sp_ftoc(outPos[1]);
+    outPosCells[2] = sp_ftoc(outPos[2]);
+    return 1;
+}
+
 sp_nativeinfo_t g_Natives[] = {
     {"AnneSpawn_IsActive", Native_IsActive},
     {"AnneSpawn_NavGraphStart", Native_NavGraphStart},
@@ -4211,6 +4965,10 @@ sp_nativeinfo_t g_Natives[] = {
     {"AnneSpawn_MapNearest2D", Native_MapNearest2D},
     {"AnneSpawn_PathExists", Native_PathExists},
     {"AnneSpawn_ClearPathCache", Native_ClearPathCache},
+    {"AnneSpawn_GetNavDistToSurvivor", Native_GetNavDistToSurvivor},
+    {"AnneSpawn_PickNearestSurvivorByNav", Native_PickNearestSurvivorByNav},
+    {"AnneSpawn_FindTacticalAmbushSpot", Native_FindTacticalAmbushSpot},
+    {"AnneSpawn_ComputeTacticalWaypoint", Native_ComputeTacticalWaypoint},
     {nullptr, nullptr},
 };
 }
@@ -4301,10 +5059,46 @@ bool AnneSpawnAccelExtension::SDK_OnLoad(char *error, size_t maxlength, bool)
         g_NavAreaCompleteVisOffset = -1;
     }
 
+    g_NavAreaHidingSpotsOffset = -1;
+    if (!g_GameConfig->GetOffset("CNavArea::HidingSpots",
+                                 &g_NavAreaHidingSpotsOffset) ||
+        g_NavAreaHidingSpotsOffset < 0)
+    {
+        g_NavAreaHidingSpotsOffset = -1;
+    }
+
+    g_HidingSpotPosOffset = -1;
+    if (!g_GameConfig->GetOffset("HidingSpot::Pos", &g_HidingSpotPosOffset) ||
+        g_HidingSpotPosOffset < 0)
+    {
+        g_HidingSpotPosOffset = -1;
+    }
+
+    g_HidingSpotFlagsOffset = -1;
+    if (!g_GameConfig->GetOffset("HidingSpot::Flags", &g_HidingSpotFlagsOffset) ||
+        g_HidingSpotFlagsOffset < 0)
+    {
+        g_HidingSpotFlagsOffset = -1;
+    }
+
+    g_GetLastKnownAreaVtableIndex = -1;
+    if (!g_GameConfig->GetOffset("CTerrorPlayer::GetLastKnownArea",
+                                 &g_GetLastKnownAreaVtableIndex) ||
+        g_GetLastKnownAreaVtableIndex < 0)
+    {
+        g_GetLastKnownAreaVtableIndex = -1;
+    }
+
     g_IsVisibleToPlayer = reinterpret_cast<IsVisibleToPlayerFn>(visibleAddress);
     g_NavAreaBuildPath = reinterpret_cast<NavAreaBuildPathFn>(pathAddress);
     g_TheNavAreas = navAreasAddress;
     g_PathCache.reserve(4096);
+
+    if (smutils && !g_GameFrameHookAdded)
+    {
+        smutils->AddGameFrameHook(OnGameFrame);
+        g_GameFrameHookAdded = true;
+    }
 
     sharesys->AddNatives(myself, g_Natives);
     sharesys->RegisterLibrary(myself, "anne_spawn_accel");
@@ -4313,14 +5107,20 @@ bool AnneSpawnAccelExtension::SDK_OnLoad(char *error, size_t maxlength, bool)
 
 void AnneSpawnAccelExtension::SDK_OnUnload()
 {
+    if (smutils && g_GameFrameHookAdded)
+    {
+        smutils->RemoveGameFrameHook(OnGameFrame);
+        g_GameFrameHookAdded = false;
+    }
     {
         std::lock_guard<std::mutex> lock(g_GraphMutex);
-        g_NavGraphGeneration.fetch_add(1);
+        g_NavGraphGeneration.fetch_add(1, std::memory_order_acq_rel);
     }
     g_Workers.Stop();
     {
         std::lock_guard<std::mutex> lock(g_GraphMutex);
         g_NavMetadata.reset();
+        g_MainThreadNavGraph = nullptr;
         g_NavGraph.reset();
         g_PendingNavGraph.reset();
         g_NavCapture.reset();
@@ -4332,6 +5132,15 @@ void AnneSpawnAccelExtension::SDK_OnUnload()
         g_NavUnknownAreaSamples.clear();
         g_DynamicNav = DynamicNavMonitor{};
     }
+    g_SurvivorFieldActive.store(-1, std::memory_order_release);
+    g_SurvivorFieldInFlight.store(false, std::memory_order_release);
+    g_SurvivorFieldSlots[0].Reset();
+    g_SurvivorFieldSlots[1].Reset();
+    g_SurvivorFieldLastTriggerAt = 0.0;
+    g_SurvivorFieldRebuilds.store(0, std::memory_order_relaxed);
+    g_SurvivorFieldLastBuildMs.store(0.0f, std::memory_order_relaxed);
+    g_SurvivorFieldHits = 0;
+    g_SurvivorFieldMisses = 0;
     g_NavGraphState.store(kNavGraphIdle);
     g_SurvivorCount = 0;
     g_SurvivorSpatialKey = 0;
@@ -4353,6 +5162,14 @@ void AnneSpawnAccelExtension::SDK_OnUnload()
     g_CtrlFogEndOffset = -1;
     g_FogOffsetsResolved = false;
     g_NavAreaCompleteVisOffset = -1;
+    g_NavAreaHidingSpotsOffset = -1;
+    g_HidingSpotPosOffset = -1;
+    g_HidingSpotFlagsOffset = -1;
+    g_GetLastKnownAreaVtableIndex = -1;
+    g_EyeAnglePitchOffset = -1;
+    g_EyeAngleYawOffset = -1;
+    g_ViewOffsetZOffset = -1;
+    g_PlayerLookOffsetsResolved = false;
     if (g_GameConfig)
     {
         gameconfs->CloseGameConfigFile(g_GameConfig);
