@@ -420,6 +420,14 @@ stock bool AIPathMovement_IsJumpRouteSafe(
     float noVisionMaxAngle
 )
 {
+#if defined _anne_nextbot_included
+    if (GetFeatureStatus(FeatureType_Native, "AnneNextBot_IsJumpRouteSafe") == FeatureStatus_Available &&
+        LibraryExists(ANNE_NEXTBOT_LIBRARY) && AnneNextBot_IsActive())
+    {
+        return AnneNextBot_IsJumpRouteSafe(client, velocity, airTime, maxLocalDrop, visible, noVisionMaxAngle);
+    }
+#endif
+
     if (client < 1 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
         return false;
     if (airTime <= 0.0)
