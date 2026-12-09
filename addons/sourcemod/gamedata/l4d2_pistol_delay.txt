@@ -4,10 +4,10 @@
 	{
 		"MemPatches"
 		{
-			// Verified against live Linux server_srv.so:
-			// _ZNK7CPistol13GetRateOfFireEv @ 0x00544f00 (109 bytes)
-			// +0x46 (0x00544f46):
-			//   f3 0f 10 05 ec 58 c3 00  movss  0xc358ec, %xmm0  ; 0.075f (9a 99 99 3d), sole ref in .text
+			// Verified against live Linux 2.2.4.3 server_srv.so:
+			// _ZNK7CPistol13GetRateOfFireEv @ 0x00544f60 (109 bytes)
+			// +0x46 (0x00544fa6):
+			//   f3 0f 10 05 cc 5e c3 00  movss  0xc35ecc, %xmm0  ; 0.075f (9a 99 99 3d), sole ref in .text
 			//   f3 0f 11 45 f4           movss  %xmm0, -0xc(%ebp)
 			// SourceScramble preserves all 8 bytes during Enable() so original bytes are saved for
 			// automatic restoration in Disable(); plugin then writes MemoryBlock(4) address at +4.

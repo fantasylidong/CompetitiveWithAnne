@@ -1276,3 +1276,9 @@
 - `optional/AnneHappy/anne_ai_blackboard.smx`: `AnneAI_StartAbilityTimer` passes `duration` to the engine when `timestamp` is `0`, matching the fallback path.
 - `anne_fixes.ext`: no longer caches collisionhook's `CH_PassFilter` forward pointer and declares an optional dependency to keep unload order; `PassServerEntityFilter` always calls the original chain instead of skipping engine checks; Windows virtual detours only take a human player's vtable; the shoot-position cache clears when its module deactivates. (Binaries need a CI rebuild.)
 - `anne_nextbot.ext`: `AnneNextBot_IsJumpRouteSafe` rejects non-finite inputs, clamps velocity and air time, and caps ground samples at 64. (Binaries need a CI rebuild.)
+
+### December 9, 2026 — Retail 2.2.4.3 engine binary audit fixes
+
+- `optional/AnneHappy/l4d_infected_movement.smx`: attach `SDKHook_PostThinkPost` on demand only for active human infected players (keeping AI bots at 0 Think hooks) to clear `m_flStamina` after `PostThink -> UpdateAbility()` writes `3000.0` and before snapshot transmission, eliminating client-side prediction rubberbanding on human Spitter/Tank; also clean up state and hooks on `bot_player_replace` / `player_bot_replace`.
+- `optional/AnneHappy/ai_tank3.smx`: removed the dead CS:GO-only `m_bFireIsBurning` check in `Inferno_FindNearestDanger` after verifying retail 2.2.4.3 `DT_Inferno` only exposes `m_fireCount` and `m_fireX/Y/ZDelta`.
+- `gamedata` (`anne_ai_blackboard.txt`, `anne_ai_hunter_align.txt`, `anne_ai_spitter_arc.txt`, `annoyance_exploit_fixes.txt`, `l4d2_ai_damagefix.txt`, `l4d2_pistol_delay.txt`, `l4d2_voice_mechanics_fix.txt`): corrected the `CBaseAbility::StartActivationTimer(float delay, float duration)` parameter documentation comment and updated reference address comments to retail L4D2 2.2.4.3 `server_srv.so` (comments only; no signature or patch byte changes).

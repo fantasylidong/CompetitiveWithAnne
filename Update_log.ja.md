@@ -1276,3 +1276,9 @@
 - `optional/AnneHappy/anne_ai_blackboard.smx`：`AnneAI_StartAbilityTimer` は `timestamp` が `0` のとき `duration` をエンジンに渡し、フォールバック経路と一致させました。
 - `anne_fixes.ext`：collisionhook の `CH_PassFilter` フォワードの生ポインタをキャッシュせず、アンロード順序を保つため任意依存を宣言しました。`PassServerEntityFilter` はエンジン側の判定を飛ばさず常に元の関数チェーンを呼び出します。Windows の仮想関数 Detour は人間プレイヤーの vtable のみから取得し、射撃位置モジュールの無効化時にキャッシュを消去します。（バイナリは CI での再ビルドが必要）
 - `anne_nextbot.ext`：`AnneNextBot_IsJumpRouteSafe` は非有限値の引数を拒否し、速度と滞空時間を制限し、地面サンプル数の上限を 64 回にしました。（バイナリは CI での再ビルドが必要）
+
+### 2026年12月9日 製品版 2.2.4.3 エンジンバイナリ監査に基づく修正
+
+- `optional/AnneHappy/l4d_infected_movement.smx`：スキル発動中の人間プレイヤー操作の特殊感染者にのみ `SDKHook_PostThinkPost` をオンデマンドで付与し（AI ボットは Think フック 0 を維持）、エンジンの `PostThink -> UpdateAbility()` が `m_flStamina = 3000.0` を書き戻した後かつスナップショット送信前にゼロクリアすることで、人間操作の Spitter/Tank におけるクライアント予測の引き戻しを解消しました。あわせて `bot_player_replace` / `player_bot_replace` 時の状態およびフック解除を追加しました。
+- `optional/AnneHappy/ai_tank3.smx`：製品版 2.2.4.3 の `DT_Inferno`（`m_fireCount` と `m_fireX/Y/ZDelta` のみ公開）の確認に基づき、`Inferno_FindNearestDanger` から存在しない CS:GO 専用の `m_bFireIsBurning` チェックを削除しました。
+- `gamedata`（`anne_ai_blackboard.txt`、`anne_ai_hunter_align.txt`、`anne_ai_spitter_arc.txt`、`annoyance_exploit_fixes.txt`、`l4d2_ai_damagefix.txt`、`l4d2_pistol_delay.txt`、`l4d2_voice_mechanics_fix.txt`）：`CBaseAbility::StartActivationTimer(float delay, float duration)` の引数コメントを修正し、参照アドレスのコメントを L4D2 2.2.4.3 `server_srv.so` に合わせました（コメントのみの変更で、シグネチャやパッチバイトの変更はありません）。

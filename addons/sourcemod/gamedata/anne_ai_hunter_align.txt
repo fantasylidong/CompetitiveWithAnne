@@ -4,12 +4,12 @@
 	{
 		"MemPatches"
 		{
-			// Verified against live Linux server_srv.so:
-			// _ZN13CTerrorPlayer12UpdatePounceEv @ 0x009e88d0
-			// +0x1C5 (0x009e8a95):
-			//   c7 44 24 04 48 3d 04 01   movl   $vec3_origin, 0x4(%esp)
+			// Verified against live Linux 2.2.4.3 server_srv.so:
+			// _ZN13CTerrorPlayer12UpdatePounceEv @ 0x009e8b90
+			// +0x1C5 (0x009e8d55):
+			//   c7 44 24 04 48 4d 04 01   movl   $vec3_origin, 0x4(%esp)
 			//   89 1c 24                  mov    %ebx, (%esp)
-			//   e8 9b 30 c1 ff            call   _ZN11CBaseEntity14SetAbsVelocityERK6Vector
+			//   e8 0b 2f c1 ff            call   _ZN11CBaseEntity14SetAbsVelocityERK6Vector
 			"CTerrorPlayer::UpdatePounce::SkipZeroVelocity"
 			{
 				"signature"		"CTerrorPlayer::UpdatePounce"

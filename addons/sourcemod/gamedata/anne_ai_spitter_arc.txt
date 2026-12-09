@@ -4,7 +4,7 @@
 	{
 		"Functions"
 		{
-			// Verified against live Linux server_srv.so @ 0x0054bf50:
+			// Verified against live Linux 2.2.4.3 server_srv.so @ 0x0054bfb0:
 			// CSpitterProjectile* CSpitterProjectile::Create(
 			//     const Vector &vecOrigin,
 			//     const QAngle &vecAngles,

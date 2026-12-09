@@ -4,11 +4,11 @@
 	{
 		"MemPatches"
 		{
-			// Verified against live Linux server_srv.so:
-			// _ZN13CTerrorPlayer20OnTakeDamageInternalER15CTakeDamageInfo.part.781 @ 0x009ab0e0
-			// +0x780 (0x009ab860):
+			// Verified against live Linux 2.2.4.3 server_srv.so:
+			// _ZN13CTerrorPlayer20OnTakeDamageInternalER15CTakeDamageInfo.part.781 @ 0x009ab3a0
+			// +0x780 (0x009abb20):
 			//   85 c0                   test   %eax, %eax       ; MyNextBotPointer() != NULL
-			//   75 92                   jne    0x009ab7f6       ; +0x782: skip pounce interrupt for AI bots
+			//   75 92                   jne    0x009abab6       ; +0x782: skip pounce interrupt for AI bots
 			//   80 bb 78 3e 00 00 00    cmpb   $0x0, 0x3e78(%ebx) ; m_isAttemptingToPounce
 			"AIHunter::PounceInterrupt"
 			{
@@ -21,12 +21,12 @@
 				}
 			}
 
-			// Verified against live Linux server_srv.so:
-			// _ZN7Charger12OnTakeDamageERK15CTakeDamageInfo @ 0x00a6bd40 (vtable slot 73 of _ZTV7Charger ONLY, AI bot Charger)
-			// +0xB4 (0x00a6bdf4):
+			// Verified against live Linux 2.2.4.3 server_srv.so:
+			// _ZN7Charger12OnTakeDamageERK15CTakeDamageInfo @ 0x00a6c000 (vtable slot 73 of _ZTV7Charger ONLY, AI bot Charger)
+			// +0xB4 (0x00a6c0b4):
 			//   84 c0                   test   %al, %al         ; IsCustomAbilityActive()
-			//   74 12                   je     0x00a6be0a       ; +0xB6: skip 0.333f scaling when not charging
-			//   f3 0f 10 05 30 eb d1 00 movss  0xd1eb30, %xmm0  ; 0.333f (fa 7e aa 3e)
+			//   74 12                   je     0x00a6c0ca       ; +0xB6: skip 0.333f scaling when not charging
+			//   f3 0f 10 05 50 f1 d1 00 movss  0xd1f150, %xmm0  ; 0.333f (fa 7e aa 3e)
 			//   f3 0f 59 45 d4          mulss  -0x2c(%ebp), %xmm0
 			//   f3 0f 11 45 d4          movss  %xmm0, -0x2c(%ebp)
 			// Patching 74 12 -> EB 12 makes AI Charger skip 0.333f damage scaling while charging (1:1 damage),

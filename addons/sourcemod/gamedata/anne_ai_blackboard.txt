@@ -5,8 +5,8 @@
 		"Signatures"
 		{
 			/*
-			 * CBaseAbility::StartActivationTimer(float duration, float timestamp)
-			 * Verified Linux symbol on live L4D2 server_srv.so (0x004c2650).
+			 * CBaseAbility::StartActivationTimer(float delay, float duration)
+			 * Verified Linux symbol on live L4D2 2.2.4.3 server_srv.so (0x004c26b0).
 			 */
 			"CBaseAbility::StartActivationTimer"
 			{
@@ -18,7 +18,7 @@
 
 			/*
 			 * CCharge::EndCharge(void)
-			 * Verified Linux symbol on live L4D2 server_srv.so (0x004c3ab0).
+			 * Verified Linux symbol on live L4D2 2.2.4.3 server_srv.so (0x004c3b10).
 			 */
 			"CCharge::EndCharge"
 			{
@@ -30,7 +30,7 @@
 
 			/*
 			 * CTerrorPlayer::IsInvulnerable(void) const
-			 * Verified Linux symbol on live L4D2 server_srv.so (0x00992e40).
+			 * Verified Linux symbol on live L4D2 2.2.4.3 server_srv.so (0x00993100).
 			 */
 			"CTerrorPlayer::IsInvulnerable"
 			{

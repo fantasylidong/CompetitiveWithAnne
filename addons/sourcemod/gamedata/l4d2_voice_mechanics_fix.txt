@@ -4,8 +4,8 @@
 	{
 		"MemPatches"
 		{
-			// Verified against live Linux server_srv.so:
-			// _ZN13CTerrorPlayer15OnVoiceTransmitEv @ 0x00989ed0 (1271 bytes)
+			// Verified against live Linux 2.2.4.3 server_srv.so:
+			// _ZN13CTerrorPlayer15OnVoiceTransmitEv @ 0x0098a190 (1271 bytes)
 			// Exhaustive vtable check confirms all CTerrorPlayer subclasses (SurvivorBot, Tank,
 			// Boomer, Hunter, Jockey, Smoker, Charger, Spitter) inherit this exact implementation
 			// with no overrides; calling convention is cdecl void(this), all exits are plain ret (0xC3).

@@ -71,6 +71,7 @@
 
 #include <sourcemod>
 #include <sdktools>
+#include <sdkhooks>
 #include <left4dhooks>
 
 #define CVAR_FLAGS			FCVAR_NONE
@@ -82,6 +83,7 @@ bool g_bCvarAllow, g_bMapStarted, g_bLeft4Dead2;
 float g_fSpeedSmoke, g_fSpeedSmokeDef, g_fSpeedSpit, g_fSpeedSpitDef, g_fSpeedTank, g_fSpeedTankDef;
 float g_fTime[MAXPLAYERS+1];
 bool g_bActive[MAXPLAYERS+1];
+bool g_bPostThinkHooked[MAXPLAYERS+1];
 int g_iActiveClass[MAXPLAYERS+1];
 int g_iActiveCount;
 
@@ -177,12 +179,12 @@ public void OnMapStart()
 public void OnMapEnd()
 {
 	g_bMapStarted = false;
-	ResetPlugin(false);
+	ResetPlugin(false, false);
 }
 
 public void OnPluginEnd()
 {
-	ResetPlugin(true);
+	ResetPlugin(true, true);
 }
 
 public void OnConfigsExecuted()
@@ -232,11 +234,13 @@ void IsAllowed()
 		HookEvent("tongue_release",		Event_Death);
 		HookEvent("player_spawn",		Event_ClientReset);
 		HookEvent("player_team",		Event_ClientReset);
+		HookEvent("bot_player_replace",	Event_PlayerSwap);
+		HookEvent("player_bot_replace",	Event_PlayerSwap);
 	}
 	else if( g_bCvarAllow == true && (g_iCvarAllow == 0 || bAllowMode == false) )
 	{
 		g_bCvarAllow = false;
-		ResetPlugin(true);
+		ResetPlugin(true, true);
 		UnhookEvent("round_end",		Event_Reset);
 		UnhookEvent("round_start",		Event_Reset);
 		UnhookEvent("ability_use",		Event_Use);
@@ -244,6 +248,8 @@ void IsAllowed()
 		UnhookEvent("tongue_release",	Event_Death);
 		UnhookEvent("player_spawn",		Event_ClientReset);
 		UnhookEvent("player_team",		Event_ClientReset);
+		UnhookEvent("bot_player_replace", Event_PlayerSwap);
+		UnhookEvent("player_bot_replace", Event_PlayerSwap);
 	}
 }
 
@@ -327,6 +333,16 @@ public void Event_Reset(Event event, const char[] name, bool dontBroadcast)
 	ResetPlugin(false);
 }
 
+void UnhookHumanPostThink(int client, bool callUnhook)
+{
+	if( client <= 0 || client > MaxClients || !g_bPostThinkHooked[client] )
+		return;
+
+	g_bPostThinkHooked[client] = false;
+	if( callUnhook && IsClientInGame(client) )
+		SDKUnhook(client, SDKHook_PostThinkPost, OnHumanPostThinkPost);
+}
+
 void ActivateClient(int client, int zombieClass, float endTime)
 {
 	if( !g_bActive[client] )
@@ -336,12 +352,24 @@ void ActivateClient(int client, int zombieClass, float endTime)
 	}
 	g_iActiveClass[client] = zombieClass;
 	g_fTime[client] = endTime;
+
+	// Human infected clients receive snapshots AFTER PostThink -> UpdateAbility(), where
+	// CSpitAbility::UpdateAbility / CThrow::UpdateAbility rewrite m_flStamina = 3000.0f.
+	// Hook PostThinkPost only on active human infected (AI bots stay 0-Think) so snapshots
+	// carry m_flStamina = 0.0 and prevent client-side prediction rubberbanding.
+	if( IsClientInGame(client) && !IsFakeClient(client) && !g_bPostThinkHooked[client] )
+	{
+		SDKHook(client, SDKHook_PostThinkPost, OnHumanPostThinkPost);
+		g_bPostThinkHooked[client] = true;
+	}
 }
 
-void DeactivateClient(int client, bool restoreSpeed)
+void DeactivateClient(int client, bool restoreSpeed, bool callUnhook = true)
 {
 	if( client <= 0 || client > MaxClients )
 		return;
+
+	UnhookHumanPostThink(client, callUnhook);
 
 	bool wasActive = g_bActive[client];
 	g_bActive[client] = false;
@@ -361,13 +389,13 @@ void DeactivateClient(int client, bool restoreSpeed)
 	}
 }
 
-void ResetPlugin(bool restoreSpeed)
+void ResetPlugin(bool restoreSpeed, bool callUnhook = true)
 {
 	for( int i = 1; i <= MaxClients; i++ )
 	{
-		if( g_bActive[i] || g_fTime[i] != 0.0 || g_iActiveClass[i] != 0 )
+		if( g_bActive[i] || g_bPostThinkHooked[i] || g_fTime[i] != 0.0 || g_iActiveClass[i] != 0 )
 		{
-			DeactivateClient(i, restoreSpeed);
+			DeactivateClient(i, restoreSpeed, callUnhook);
 		}
 	}
 	g_iActiveCount = 0;
@@ -390,6 +418,16 @@ public void Event_ClientReset(Event event, const char[] name, bool dontBroadcast
 	{
 		DeactivateClient(client, false);
 	}
+}
+
+public void Event_PlayerSwap(Event event, const char[] name, bool dontBroadcast)
+{
+	int player = GetClientOfUserId(event.GetInt("player"));
+	int bot = GetClientOfUserId(event.GetInt("bot"));
+	if( player > 0 && player <= MaxClients )
+		DeactivateClient(player, false);
+	if( bot > 0 && bot <= MaxClients )
+		DeactivateClient(bot, false);
 }
 
 public void Event_Death(Event event, const char[] name, bool dontBroadcast)
@@ -511,4 +549,31 @@ public Action L4D_OnGetRunTopSpeed(int target, float &retVal)
 
 	retVal = (class == 1) ? g_fSpeedSmoke : (class == 4) ? g_fSpeedSpit : g_fSpeedTank;
 	return Plugin_Handled;
+}
+
+void OnHumanPostThinkPost(int client)
+{
+	if( !g_bCvarAllow || !g_bActive[client] || !IsClientInGame(client) || IsFakeClient(client) || !IsPlayerAlive(client) || GetClientTeam(client) != 3 )
+	{
+		DeactivateClient(client, false);
+		return;
+	}
+
+	int class = GetEntProp(client, Prop_Send, "m_zombieClass");
+	if( class != g_iActiveClass[client] || (class != 1 && class != 4 && class != g_iClassTank) )
+	{
+		DeactivateClient(client, false);
+		return;
+	}
+
+	if( g_fTime[client] - GetGameTime() <= 0.0 )
+	{
+		DeactivateClient(client, true);
+		return;
+	}
+
+	if( GetEntPropFloat(client, Prop_Send, "m_flStamina") > 0.0 )
+	{
+		SetEntPropFloat(client, Prop_Send, "m_flStamina", 0.0);
+	}
 }

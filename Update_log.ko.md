@@ -1276,3 +1276,9 @@
 - `optional/AnneHappy/anne_ai_blackboard.smx`: `AnneAI_StartAbilityTimer`는 `timestamp`가 `0`이면 `duration`을 엔진에 전달해 대체 경로와 일치시켰습니다.
 - `anne_fixes.ext`: collisionhook의 `CH_PassFilter` 포워드 원시 포인터를 캐시하지 않고, 언로드 순서를 지키기 위해 선택적 의존성을 선언했습니다. `PassServerEntityFilter`는 엔진 판정을 건너뛰지 않고 항상 원래 함수 체인을 호출합니다. Windows 가상 함수 Detour는 사람 플레이어의 vtable에서만 가져오며, 사격 위치 모듈이 비활성화되면 캐시를 비웁니다. (바이너리는 CI 재빌드 필요)
 - `anne_nextbot.ext`: `AnneNextBot_IsJumpRouteSafe`는 유한하지 않은 인자를 거부하고 속도와 체공 시간을 제한하며 지면 샘플 수 상한을 64회로 정했습니다. (바이너리는 CI 재빌드 필요)
+
+### 2026년 12월 9일 정식 2.2.4.3 엔진 바이너리 감사 수정
+
+- `optional/AnneHappy/l4d_infected_movement.smx`: 스킬을 사용 중인 사람 특수 감염자 플레이어에게만 `SDKHook_PostThinkPost`를 필요 시 연결해(AI 봇은 Think 훅 0 유지) 엔진의 `PostThink -> UpdateAbility()`가 `m_flStamina = 3000.0`을 다시 쓴 뒤 스냅샷 전송 전에 0으로 초기화함으로써, 사람 Spitter/Tank의 클라이언트 예측 되돌림 현상을 없앴습니다. 아울러 `bot_player_replace` / `player_bot_replace` 시 상태와 훅 정리도 추가했습니다.
+- `optional/AnneHappy/ai_tank3.smx`: 정식 2.2.4.3 `DT_Inferno`(`m_fireCount`와 `m_fireX/Y/ZDelta`만 노출) 검증 결과에 따라 `Inferno_FindNearestDanger`에서 존재하지 않는 CS:GO 전용 `m_bFireIsBurning` 검사를 제거했습니다.
+- `gamedata`(`anne_ai_blackboard.txt`, `anne_ai_hunter_align.txt`, `anne_ai_spitter_arc.txt`, `annoyance_exploit_fixes.txt`, `l4d2_ai_damagefix.txt`, `l4d2_pistol_delay.txt`, `l4d2_voice_mechanics_fix.txt`): `CBaseAbility::StartActivationTimer(float delay, float duration)` 매개변수 설명 주석을 바로잡고 참조 주소 주석을 L4D2 2.2.4.3 `server_srv.so` 기준으로 갱신했습니다(주석만 변경, 시그니처 및 패치 바이트 변경 없음).

@@ -537,15 +537,11 @@ bool Inferno_FindNearestDanger(const float pos[3], float radius, float outFirePo
             if (count > 64)
                 count = 64;
 
-            bool hasBurnArray = HasEntProp(ent, Prop_Send, "m_bFireIsBurning");
-            bool hasDeltaX = HasEntProp(ent, Prop_Send, "m_fireXDelta");
-            if (hasDeltaX)
+            // L4D2 DT_Inferno 仅暴露 m_fireCount 与 m_fireX/Y/ZDelta（紧凑活火点数组，无 CS:GO 的 m_bFireIsBurning）
+            if (HasEntProp(ent, Prop_Send, "m_fireXDelta"))
             {
                 for (int k = 0; k < count; k++)
                 {
-                    if (hasBurnArray && !GetEntProp(ent, Prop_Send, "m_bFireIsBurning", 1, k))
-                        continue;
-
                     float fp[3];
                     fp[0] = origin[0] + float(GetEntProp(ent, Prop_Send, "m_fireXDelta", 4, k));
                     fp[1] = origin[1] + float(GetEntProp(ent, Prop_Send, "m_fireYDelta", 4, k));

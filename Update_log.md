@@ -1860,3 +1860,9 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `optional/AnneHappy/anne_ai_blackboard.smx`：`AnneAI_StartAbilityTimer` 的 `timestamp` 为 `0` 时统一按 `duration` 传入引擎，与回退路径一致。
 - `anne_fixes.ext`：不再缓存 collisionhook 的 `CH_PassFilter` forward 裸指针，并声明可选依赖保证卸载顺序；`PassServerEntityFilter` 始终调用原函数链，不再跳过引擎判断；Windows 虚函数 Detour 仅取真人玩家 vtable；射击位置模块失活时清空缓存。（需 CI 重新构建二进制）
 - `anne_nextbot.ext`：`AnneNextBot_IsJumpRouteSafe` 拒绝非有限值参数，限制速度与滞空时间并将地面采样上限设为 64 次。（需 CI 重新构建二进制）
+
+### 2026年12月9日 对照 2.2.4.3 正式版引擎审计修复
+
+- `optional/AnneHappy/l4d_infected_movement.smx`：仅为激活技能的真人特感按需挂载 `SDKHook_PostThinkPost`（AI Bot 保持 0 Think 钩子），在引擎 `PostThink -> UpdateAbility()` 回写 `m_flStamina = 3000.0` 之后、快照发送之前清零，消除真人 Spitter/Tank 的客户端预测回拉；补充 `bot_player_replace` / `player_bot_replace` 接管状态与钩子清理。
+- `optional/AnneHappy/ai_tank3.smx`：根据 2.2.4.3 正式版 `DT_Inferno`（仅暴露 `m_fireCount` 与 `m_fireX/Y/ZDelta`），移除 `Inferno_FindNearestDanger` 中不存在的 CS:GO `m_bFireIsBurning` 死检查。
+- `gamedata`（`anne_ai_blackboard.txt`、`anne_ai_hunter_align.txt`、`anne_ai_spitter_arc.txt`、`annoyance_exploit_fixes.txt`、`l4d2_ai_damagefix.txt`、`l4d2_pistol_delay.txt`、`l4d2_voice_mechanics_fix.txt`）：修正 `CBaseAbility::StartActivationTimer(float delay, float duration)` 参数文档注释，并将参考函数地址注释更新至 L4D2 2.2.4.3 `server_srv.so`（不涉及签名与补丁字节变更）。
