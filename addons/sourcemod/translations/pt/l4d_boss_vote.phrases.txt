@@ -42,6 +42,15 @@
     {
         "pt"        "O spawn do Tank é fixo e não pode ser alterado neste mapa."
     }
+    "TankAlreadySpawned"
+    {
+        "pt"        "O Tank já apareceu ou foi morto nesta rodada e não pode mais ser alterado."
+    }
+    "TankChangeCooldown"
+    {
+        "#format"   "{1:i}"
+        "pt"        "O spawn do Tank acabou de ser alterado. Aguarde {blue}{1}{default} s antes de alterá-lo novamente."
+    }
     "WitchStatic"
     {
         "pt"        "O spawn da Witch é fixo e não pode ser alterado neste mapa."

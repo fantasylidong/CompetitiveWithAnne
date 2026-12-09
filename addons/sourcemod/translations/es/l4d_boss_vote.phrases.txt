@@ -46,6 +46,15 @@
     {
         "es"        "La generación del Tank es estática y no se puede cambiar en este mapa."
     }
+    "TankAlreadySpawned"
+    {
+        "es"        "El Tank ya ha aparecido o ha muerto en esta ronda y ya no se puede cambiar."
+    }
+    "TankChangeCooldown"
+    {
+        "#format"   "{1:i}"
+        "es"        "La aparición del Tank acaba de cambiarse. Espera {blue}{1}{default} s antes de volver a cambiarla."
+    }
     "WitchStatic"
     {
         "es"        "La generación de la Witch es estática y no se puede cambiar en este mapa."

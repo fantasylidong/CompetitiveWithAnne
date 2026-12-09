@@ -44,6 +44,15 @@
 	{
 		"chi"		"这张地图Tank位置是固定的，所以不能进行更改."
 	}
+	"TankAlreadySpawned"
+	{
+		"chi"		"本回合的 Tank 已经刷出或已死亡，无法再修改位置。"
+	}
+	"TankChangeCooldown"
+	{
+		"#format"	"{1:i}"
+		"chi"		"Tank 位置刚刚被修改过，请等待 {blue}{1}{default} 秒后再修改。"
+	}
 	"WitchStatic"
 	{
 		"chi"		"这张地图Witch位置是固定的，所以不能进行更改."

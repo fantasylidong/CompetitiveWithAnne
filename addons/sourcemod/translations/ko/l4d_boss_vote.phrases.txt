@@ -44,6 +44,15 @@
 	{
 		"ko"		"이 지도에서 Tank의 위치는 고정되어 있으며 변경할 수 없습니다."
 	}
+	"TankAlreadySpawned"
+	{
+		"ko"		"이번 라운드의 Tank가 이미 등장했거나 처치되어 위치를 변경할 수 없습니다."
+	}
+	"TankChangeCooldown"
+	{
+		"#format"	"{1:i}"
+		"ko"		"Tank 위치가 방금 변경되었습니다. 다시 변경하려면 {blue}{1}{default}초 기다려 주세요."
+	}
 	"WitchStatic"
 	{
 		"ko"		"이 지도에서 Witch의 위치는 고정되어 있으며 변경할 수 없습니다."

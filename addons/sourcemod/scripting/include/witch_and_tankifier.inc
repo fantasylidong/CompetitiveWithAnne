@@ -56,6 +56,20 @@ native bool IsWitchPercentValid(int percent, bool ignoreBlock = false);
 native bool IsWitchPercentBlockedForTank(int percent);
 
 /**
+ * @brief Check if a tank has already been triggered, spawned, or killed this round.
+ *
+ * @return					True if tank spawn can no longer be changed this round, false otherwise.
+ */
+native bool IsTankSpawnedThisRound();
+
+/**
+ * @brief Get remaining cooldown seconds before tank spawn percentage can be changed again.
+ *
+ * @return					Remaining cooldown in seconds, or 0.0 if ready.
+ */
+native float GetTankChangeCooldown();
+
+/**
  * @brief Set the flow percentage of tank on current map.
  * @remarks Passing 0 is allowed and will disable flow tank.
  *
@@ -93,6 +107,8 @@ public void __pl_witch_and_tankifier_SetNTVOptional()
 	MarkNativeAsOptional("IsStaticTankMap");
 	MarkNativeAsOptional("IsTankPercentValid");
 	MarkNativeAsOptional("IsWitchPercentValid");
+	MarkNativeAsOptional("IsTankSpawnedThisRound");
+	MarkNativeAsOptional("GetTankChangeCooldown");
 	MarkNativeAsOptional("SetTankPercent");
 	MarkNativeAsOptional("SetWitchPercent");
 }

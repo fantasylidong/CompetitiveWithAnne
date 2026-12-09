@@ -1866,3 +1866,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `optional/AnneHappy/l4d_infected_movement.smx`：仅为激活技能的真人特感按需挂载 `SDKHook_PostThinkPost`（AI Bot 保持 0 Think 钩子），在引擎 `PostThink -> UpdateAbility()` 回写 `m_flStamina = 3000.0` 之后、快照发送之前清零，消除真人 Spitter/Tank 的客户端预测回拉；补充 `bot_player_replace` / `player_bot_replace` 接管状态与钩子清理。
 - `optional/AnneHappy/ai_tank3.smx`：根据 2.2.4.3 正式版 `DT_Inferno`（仅暴露 `m_fireCount` 与 `m_fireX/Y/ZDelta`），移除 `Inferno_FindNearestDanger` 中不存在的 CS:GO `m_bFireIsBurning` 死检查。
 - `gamedata`（`anne_ai_blackboard.txt`、`anne_ai_hunter_align.txt`、`anne_ai_spitter_arc.txt`、`annoyance_exploit_fixes.txt`、`l4d2_ai_damagefix.txt`、`l4d2_pistol_delay.txt`、`l4d2_voice_mechanics_fix.txt`）：修正 `CBaseAbility::StartActivationTimer(float delay, float duration)` 参数文档注释，并将参考函数地址注释更新至 L4D2 2.2.4.3 `server_srv.so`（不涉及签名与补丁字节变更）。
+
+### 2026年12月9日 改克防双克与冷却限制
+
+- `optional/witch_and_tankifier.smx`：新增本回合 Tank 触发/生成/死亡状态追踪（结合 `L4D_OnSpawnTank_Post`、`tank_spawn`、`tank_killed`、`player_death`、存活 Tank 检测及引擎 `m_bTankThisRound` 消耗状态）与 3 秒改克防覆盖冷却，导出 `IsTankSpawnedThisRound` 与 `GetTankChangeCooldown` 接口，并在 `SetTankPercent` 入口兜底拦截，防止本回合克已触发、存活或死亡后再次将 `m_bTankThisRound` 置回 `true` 导致刷出 2 只 Tank。
+- `optional/AnneHappy/l4d_boss_vote.smx` 与 `optional/l4d_boss_vote.smx`：`sm_ftank` 及 `sm_voteboss`/`sm_bossvote`（含发起投票与投票通过生效前二次校验）统一接入本回合 Tank 锁定与 3 秒禁止覆盖限制，并同步补齐 8 种语言翻译词条（`TankAlreadySpawned`、`TankChangeCooldown`）。

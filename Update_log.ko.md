@@ -1282,3 +1282,8 @@
 - `optional/AnneHappy/l4d_infected_movement.smx`: 스킬을 사용 중인 사람 특수 감염자 플레이어에게만 `SDKHook_PostThinkPost`를 필요 시 연결해(AI 봇은 Think 훅 0 유지) 엔진의 `PostThink -> UpdateAbility()`가 `m_flStamina = 3000.0`을 다시 쓴 뒤 스냅샷 전송 전에 0으로 초기화함으로써, 사람 Spitter/Tank의 클라이언트 예측 되돌림 현상을 없앴습니다. 아울러 `bot_player_replace` / `player_bot_replace` 시 상태와 훅 정리도 추가했습니다.
 - `optional/AnneHappy/ai_tank3.smx`: 정식 2.2.4.3 `DT_Inferno`(`m_fireCount`와 `m_fireX/Y/ZDelta`만 노출) 검증 결과에 따라 `Inferno_FindNearestDanger`에서 존재하지 않는 CS:GO 전용 `m_bFireIsBurning` 검사를 제거했습니다.
 - `gamedata`(`anne_ai_blackboard.txt`, `anne_ai_hunter_align.txt`, `anne_ai_spitter_arc.txt`, `annoyance_exploit_fixes.txt`, `l4d2_ai_damagefix.txt`, `l4d2_pistol_delay.txt`, `l4d2_voice_mechanics_fix.txt`): `CBaseAbility::StartActivationTimer(float delay, float duration)` 매개변수 설명 주석을 바로잡고 참조 주소 주석을 L4D2 2.2.4.3 `server_srv.so` 기준으로 갱신했습니다(주석만 변경, 시그니처 및 패치 바이트 변경 없음).
+
+### 2026년 12월 9일 Tank 위치 변경 이중 등장 방지 및 덮어쓰기 쿨다운
+
+- `optional/witch_and_tankifier.smx`: 라운드별 Tank 트리거/등장/사망 상태 추적(`L4D_OnSpawnTank_Post`, `tank_spawn`, `tank_killed`, `player_death`, 생존 Tank 확인, 엔진 `m_bTankThisRound` 소모 상태)과 3초 덮어쓰기 방지 쿨다운을 추가했습니다. `IsTankSpawnedThisRound` 및 `GetTankChangeCooldown` 네이티브를 노출하고 `SetTankPercent` 진입부에서도 차단해, 이미 Tank가 트리거되거나 등장·처치된 뒤 `m_bTankThisRound`가 다시 `true`로 바뀌어 두 번째 Tank가 등장하는 문제를 막았습니다.
+- `optional/AnneHappy/l4d_boss_vote.smx` 및 `optional/l4d_boss_vote.smx`: `sm_ftank`와 `sm_voteboss`/`sm_bossvote`(투표 시작 시와 통과 적용 전 재검사 포함) 모두에 라운드 Tank 잠금과 3초 덮어쓰기 금지 쿨다운을 적용하고, 8개 언어 번역 파일에 `TankAlreadySpawned`와 `TankChangeCooldown` 문구를 추가했습니다.

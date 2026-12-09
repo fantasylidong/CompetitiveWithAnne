@@ -2,6 +2,7 @@
 #pragma newdecls required
 
 #define DEBUG 0
+#define TANK_CHANGE_COOLDOWN 3.0
 
 #include <sourcemod>
 #include <sdktools>
@@ -48,6 +49,13 @@ ArrayList
 	hValidTankFlows,
 	hValidWitchFlows;
 
+bool
+	g_bFlowTankArmedThisRound,
+	g_bTankSpawnedThisRound;
+
+float
+	g_fLastTankChangeTime = -1.0;
+
 // ======================================
 // Plugin Setup
 // ======================================
@@ -59,6 +67,8 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("IsTankPercentValid", Native_IsTankPercentValid);
 	CreateNative("IsWitchPercentValid", Native_IsWitchPercentValid);
 	CreateNative("IsWitchPercentBlockedForTank", Native_IsWitchPercentBlockedForTank);
+	CreateNative("IsTankSpawnedThisRound", Native_IsTankSpawnedThisRound);
+	CreateNative("GetTankChangeCooldown", Native_GetTankChangeCooldown);
 	CreateNative("SetTankPercent", Native_SetTankPercent);
 	CreateNative("SetWitchPercent", Native_SetWitchPercent);
 
@@ -83,6 +93,9 @@ public void OnPluginStart() {
 	hValidWitchFlows = new ArrayList(2);
 
 	HookEvent("round_start", RoundStartEvent, EventHookMode_PostNoCopy);
+	HookEvent("tank_spawn", TankSpawnEvent, EventHookMode_PostNoCopy);
+	HookEvent("tank_killed", TankKilledEvent, EventHookMode_PostNoCopy);
+	HookEvent("player_death", PlayerDeathEvent, EventHookMode_Post);
 
 	RegServerCmd("static_tank_map", StaticTank_Command);
 	RegServerCmd("static_witch_map", StaticWitch_Command);
@@ -105,6 +118,13 @@ public Action L4D_OnSpawnTank(const float vecPos[3], const float vecAng[3])
 	return g_hCvarTankCanSpawn.BoolValue ? Plugin_Continue : Plugin_Handled;
 }
 
+public void L4D_OnSpawnTank_Post(int client, const float vecPos[3], const float vecAng[3])
+{
+	if (client > 0) {
+		g_bTankSpawnedThisRound = true;
+	}
+}
+
 public Action L4D_OnSpawnWitch(const float vecPos[3], const float vecAng[3])
 {
 	return g_hCvarWitchCanSpawn.BoolValue ? Plugin_Continue : Plugin_Handled;
@@ -115,12 +135,30 @@ public Action L4D2_OnSpawnWitchBride(const float vecPos[3], const float vecAng[3
 	return g_hCvarWitchCanSpawn.BoolValue ? Plugin_Continue : Plugin_Handled;
 }
 
+void TankSpawnEvent(Event event, const char[] name, bool dontBroadcast) {
+	g_bTankSpawnedThisRound = true;
+}
+
+void TankKilledEvent(Event event, const char[] name, bool dontBroadcast) {
+	g_bTankSpawnedThisRound = true;
+}
+
+void PlayerDeathEvent(Event event, const char[] name, bool dontBroadcast) {
+	int victim = GetClientOfUserId(event.GetInt("userid"));
+	if (victim > 0 && victim <= MaxClients && IsClientInGame(victim) && GetClientTeam(victim) == 3 && GetEntProp(victim, Prop_Send, "m_zombieClass") == 8) {
+		g_bTankSpawnedThisRound = true;
+	}
+}
+
 // ======================================
 // Current Map Cache
 // ======================================
 
 public void OnMapStart() {
 	GetCurrentMapLower(g_sCurrentMap, sizeof g_sCurrentMap);
+	g_bFlowTankArmedThisRound = false;
+	g_bTankSpawnedThisRound = false;
+	g_fLastTankChangeTime = -1.0;
 }
 
 // ======================================
@@ -128,6 +166,11 @@ public void OnMapStart() {
 // ======================================
 
 void RoundStartEvent(Event event, const char[] name, bool dontBroadcast) {
+	g_bTankSpawnedThisRound = false;
+	g_fLastTankChangeTime = -1.0;
+	if (!InSecondHalfOfRound()) {
+		g_bFlowTankArmedThisRound = false;
+	}
 	CreateTimer(0.5, AdjustBossFlow, _, TIMER_FLAG_NO_MAPCHANGE);
 }
 
@@ -552,11 +595,21 @@ int Native_IsWitchPercentBlockedForTank(Handle plugin, int numParams) {
 	return false;
 }
 
+int Native_IsTankSpawnedThisRound(Handle plugin, int numParams) {
+	return IsTankSpawnedThisRound();
+}
+
+any Native_GetTankChangeCooldown(Handle plugin, int numParams) {
+	return GetTankChangeCooldownRemaining();
+}
+
 int Native_SetTankPercent(Handle plugin, int numParams) {
 	int flow = GetNativeCell(1);
+	if (IsTankSpawnedThisRound() || GetTankChangeCooldownRemaining() > 0.0) return false;
 	if (!IsTankPercentValid(flow)) return false;
 	DynamicAdjustWitchFlow(flow);
 	SetTankPercent(flow);
+	g_fLastTankChangeTime = GetGameTime();
 	return true;
 }
 
@@ -623,13 +676,46 @@ bool IsWitchPercentValid(int flow){
 	return false;
 }
 
+bool HasActiveTank() {
+	if (L4D2_GetTankCount() > 0) {
+		return true;
+	}
+	for (int i = 1; i <= MaxClients; i++) {
+		if (IsClientInGame(i) && GetClientTeam(i) == 3 && IsPlayerAlive(i) && GetEntProp(i, Prop_Send, "m_zombieClass") == 8) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool IsTankSpawnedThisRound() {
+	if (g_bTankSpawnedThisRound || HasActiveTank()) {
+		return true;
+	}
+	if (g_bFlowTankArmedThisRound && !L4D2Direct_GetVSTankToSpawnThisRound(view_as<int>(InSecondHalfOfRound()))) {
+		g_bTankSpawnedThisRound = true;
+		return true;
+	}
+	return false;
+}
+
+float GetTankChangeCooldownRemaining() {
+	if (g_fLastTankChangeTime < 0.0) {
+		return 0.0;
+	}
+	float remaining = (g_fLastTankChangeTime + TANK_CHANGE_COOLDOWN) - GetGameTime();
+	return remaining > 0.0 ? remaining : 0.0;
+}
+
 void SetTankPercent(int percent) {
 	if (percent == 0) {
+		g_bFlowTankArmedThisRound = false;
 		L4D2Direct_SetVSTankFlowPercent(0, 0.0);
 		L4D2Direct_SetVSTankFlowPercent(1, 0.0);
 		L4D2Direct_SetVSTankToSpawnThisRound(0, false);
 		L4D2Direct_SetVSTankToSpawnThisRound(1, false);
 	} else {
+		g_bFlowTankArmedThisRound = true;
 		float p_newPercent = (float(percent)/100);
 		L4D2Direct_SetVSTankFlowPercent(0, p_newPercent);
 		L4D2Direct_SetVSTankFlowPercent(1, p_newPercent);

@@ -44,6 +44,15 @@
 	{
 		"zho"		"這張地圖Tank位置是固定的，所以不能進行更改."
 	}
+	"TankAlreadySpawned"
+	{
+		"zho"		"本回合的 Tank 已經刷出或已死亡，無法再修改位置。"
+	}
+	"TankChangeCooldown"
+	{
+		"#format"	"{1:i}"
+		"zho"		"Tank 位置剛剛被修改過，請等待 {blue}{1}{default} 秒後再修改。"
+	}
 	"WitchStatic"
 	{
 		"zho"		"這張地圖Witch位置是固定的，所以不能進行更改."

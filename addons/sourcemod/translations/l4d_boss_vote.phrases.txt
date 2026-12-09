@@ -44,6 +44,15 @@
 	{
 		"en"		"Tank spawn is static and can not be changed on this map."
 	}
+	"TankAlreadySpawned"
+	{
+		"en"		"The Tank has already spawned or been killed this round and can no longer be changed."
+	}
+	"TankChangeCooldown"
+	{
+		"#format"	"{1:i}"
+		"en"		"Tank spawn was just changed. Please wait {blue}{1}{default}s before changing it again."
+	}
 	"WitchStatic"
 	{
 		"en"		"Witch spawn is static and can not be changed on this map."

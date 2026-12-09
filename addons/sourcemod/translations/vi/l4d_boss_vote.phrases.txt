@@ -44,6 +44,15 @@
 	{
 		"vi"		"Vị trí của Tank trên bản đồ này là cố định và không thể thay đổi."
 	}
+	"TankAlreadySpawned"
+	{
+		"vi"		"Tank của vòng này đã xuất hiện hoặc đã bị tiêu diệt, không thể thay đổi vị trí nữa."
+	}
+	"TankChangeCooldown"
+	{
+		"#format"	"{1:i}"
+		"vi"		"Vị trí Tank vừa được thay đổi. Vui lòng đợi {blue}{1}{default} giây trước khi thay đổi lại."
+	}
 	"WitchStatic"
 	{
 		"vi"		"Vị trí của Witch trên bản đồ này là cố định và không thể thay đổi."

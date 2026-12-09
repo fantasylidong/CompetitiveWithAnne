@@ -1282,3 +1282,8 @@
 - `optional/AnneHappy/l4d_infected_movement.smx`：スキル発動中の人間プレイヤー操作の特殊感染者にのみ `SDKHook_PostThinkPost` をオンデマンドで付与し（AI ボットは Think フック 0 を維持）、エンジンの `PostThink -> UpdateAbility()` が `m_flStamina = 3000.0` を書き戻した後かつスナップショット送信前にゼロクリアすることで、人間操作の Spitter/Tank におけるクライアント予測の引き戻しを解消しました。あわせて `bot_player_replace` / `player_bot_replace` 時の状態およびフック解除を追加しました。
 - `optional/AnneHappy/ai_tank3.smx`：製品版 2.2.4.3 の `DT_Inferno`（`m_fireCount` と `m_fireX/Y/ZDelta` のみ公開）の確認に基づき、`Inferno_FindNearestDanger` から存在しない CS:GO 専用の `m_bFireIsBurning` チェックを削除しました。
 - `gamedata`（`anne_ai_blackboard.txt`、`anne_ai_hunter_align.txt`、`anne_ai_spitter_arc.txt`、`annoyance_exploit_fixes.txt`、`l4d2_ai_damagefix.txt`、`l4d2_pistol_delay.txt`、`l4d2_voice_mechanics_fix.txt`）：`CBaseAbility::StartActivationTimer(float delay, float duration)` の引数コメントを修正し、参照アドレスのコメントを L4D2 2.2.4.3 `server_srv.so` に合わせました（コメントのみの変更で、シグネチャやパッチバイトの変更はありません）。
+
+### 2026年12月9日 Tank 位置変更の二重出現防止と上書きクールダウン
+
+- `optional/witch_and_tankifier.smx`：ラウンドごとの Tank トリガー／出現／撃破状態の追跡（`L4D_OnSpawnTank_Post`、`tank_spawn`、`tank_killed`、`player_death`、生存 Tank 確認、およびエンジン側 `m_bTankThisRound` の消費状態）と 3 秒間の上書き防止クールダウンを追加しました。`IsTankSpawnedThisRound` と `GetTankChangeCooldown` ネイティブを公開し、`SetTankPercent` 入口でも遮断することで、Tank 出現・撃破後に `m_bTankThisRound` が再び `true` になって 2 体目が出現する問題を防ぎます。
+- `optional/AnneHappy/l4d_boss_vote.smx` および `optional/l4d_boss_vote.smx`：`sm_ftank` と `sm_voteboss`/`sm_bossvote`（投票開始時および可決適用前の再確認を含む）の双方にラウンド内 Tank ロックと 3 秒クールダウンを適用し、全 8 言語の翻訳ファイルに `TankAlreadySpawned` と `TankChangeCooldown` を追加しました。

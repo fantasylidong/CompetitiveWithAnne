@@ -138,14 +138,33 @@ Action VoteBossCmd(int client, int args)
 	}
 	
 	// Check to make sure static bosses don't get changed
-	if (!IsStaticTankMap())
+	int iRequestedTank = StringToInt(bv_sTank);
+	if (iRequestedTank >= 0)
 	{
-		bv_bTank = (bv_iTank = StringToInt(bv_sTank)) > 0;
+		if (IsStaticTankMap())
+		{
+			bv_bTank = false;
+			CReplyToCommand(client, "%t %t", "Tag", "TankStatic");
+		}
+		else if (IsTankSpawnedThisRound())
+		{
+			bv_bTank = false;
+			CReplyToCommand(client, "%t %t", "Tag", "TankAlreadySpawned");
+		}
+		else
+		{
+			float fCooldown = GetTankChangeCooldown();
+			if (fCooldown > 0.0)
+			{
+				CReplyToCommand(client, "%t %t", "Tag", "TankChangeCooldown", RoundToCeil(fCooldown));
+				return Plugin_Handled;
+			}
+			bv_bTank = (bv_iTank = iRequestedTank) > 0;
+		}
 	}
 	else
 	{
 		bv_bTank = false;
-		CReplyToCommand(client, "%t %t", "Tag", "TankStatic");
 	}
 	
 	if (!IsStaticWitchMap())
@@ -162,6 +181,7 @@ Action VoteBossCmd(int client, int args)
 	if (bv_bTank && !IsTankPercentValid(bv_iTank))
 	{
 		bv_bTank = false;
+		bv_iTank = -1;
 		CReplyToCommand(client, "%t %t", "Tag", "TankBanned");
 	}
 	
@@ -272,6 +292,36 @@ void BossVoteResultHandler(Handle vote, int num_votes, int num_clients, const in
 					CPrintToChatAll("%t", "OnlyReadyUp");
 					return;
 				}
+
+				bool bWantsTankChange = (bv_bTank || bv_iTank == 0);
+				bool bWantsWitchChange = (bv_bWitch || bv_iWitch == 0);
+				if (bWantsTankChange)
+				{
+					if (IsTankSpawnedThisRound())
+					{
+						CPrintToChatAll("%t %t", "Tag", "TankAlreadySpawned");
+						bv_bTank = false;
+						bv_iTank = -1;
+						bWantsTankChange = false;
+					}
+					else
+					{
+						float fCooldown = GetTankChangeCooldown();
+						if (fCooldown > 0.0)
+						{
+							CPrintToChatAll("%t %t", "Tag", "TankChangeCooldown", RoundToCeil(fCooldown));
+							bv_bTank = false;
+							bv_iTank = -1;
+							bWantsTankChange = false;
+						}
+					}
+
+					if (!bWantsTankChange && !bWantsWitchChange)
+					{
+						DisplayBuiltinVoteFail(vote, BuiltinVoteFail_Loses);
+						return;
+					}
+				}
 				
 				if (bv_bTank && bv_bWitch)	// Both Tank and Witch can be changed 
 				{
@@ -298,17 +348,28 @@ void BossVoteResultHandler(Handle vote, int num_votes, int num_clients, const in
 					DisplayBuiltinVotePass(vote, buffer);
 				}
 				
-				SetWitchPercent(bv_iWitch);
-				SetTankPercent(bv_iTank);
-				
-				if (bv_iWitch == 0)
+				if (bWantsWitchChange)
 				{
-					SetWitchDisabled(true);
+					SetWitchPercent(bv_iWitch);
+					if (bv_iWitch == 0)
+					{
+						SetWitchDisabled(true);
+					}
 				}
-				
-				if (bv_iTank == 0)
+
+				if (bWantsTankChange)
 				{
-					SetTankDisabled(true);
+					if (SetTankPercent(bv_iTank))
+					{
+						if (bv_iTank == 0)
+						{
+							SetTankDisabled(true);
+						}
+					}
+					else
+					{
+						bv_iTank = -1;
+					}
 				}
 				
 				// Update our shiz yo
@@ -382,6 +443,19 @@ Action ForceTankCommand(int client, int args)
 		return Plugin_Handled;
 	}
 
+	if (IsTankSpawnedThisRound())
+	{
+		CReplyToCommand(client, "%t %t", "Tag", "TankAlreadySpawned");
+		return Plugin_Handled;
+	}
+
+	float fCooldown = GetTankChangeCooldown();
+	if (fCooldown > 0.0)
+	{
+		CReplyToCommand(client, "%t %t", "Tag", "TankChangeCooldown", RoundToCeil(fCooldown));
+		return Plugin_Handled;
+	}
+
 	// Get Requested Tank Percent
 	char bv_sTank[32];
 	GetCmdArg(1, bv_sTank, 32);
@@ -414,7 +488,18 @@ Action ForceTankCommand(int client, int args)
 	}
 	
 	// Set the boss
-	SetTankPercent(p_iRequestedPercent);
+	if (!SetTankPercent(p_iRequestedPercent))
+	{
+		if (IsTankSpawnedThisRound())
+		{
+			CReplyToCommand(client, "%t %t", "Tag", "TankAlreadySpawned");
+		}
+		else if ((fCooldown = GetTankChangeCooldown()) > 0.0)
+		{
+			CReplyToCommand(client, "%t %t", "Tag", "TankChangeCooldown", RoundToCeil(fCooldown));
+		}
+		return Plugin_Handled;
+	}
 	
 	// Let everybody know
 	char clientName[32];

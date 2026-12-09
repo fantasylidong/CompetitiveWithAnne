@@ -44,6 +44,15 @@
 	{
 		"jp"		"この地図上の Tank の位置は固定されており、変更できません。"
 	}
+	"TankAlreadySpawned"
+	{
+		"jp"		"このラウンドの Tank はすでに出現または撃破されているため、位置を変更できません。"
+	}
+	"TankChangeCooldown"
+	{
+		"#format"	"{1:i}"
+		"jp"		"Tank の位置は変更されたばかりです。再度変更するまで {blue}{1}{default} 秒お待ちください。"
+	}
 	"WitchStatic"
 	{
 		"jp"		"この地図上の Witch の位置は固定されており、変更できません。"
