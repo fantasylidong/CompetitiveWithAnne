@@ -1881,7 +1881,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月9日 削弱 MP5：收紧中远距衰减、下调单发与打克伤害并恢复原生穿透
 
 - 依据 NewAnneWeb `2026-12` 枪械平衡统计（12 月 3–9 日药役样本：`AnneHappy` 829.7 小时、`AnneHappyPlus` 780.5 小时）：MP5 在两套配置中持有每秒有效伤害均位居五把 T1 主武器第一（`AnneHappy` 39.0 对 Uzi 34.9 / 消音 34.6 / 铁喷 36.3 / 木喷 36.9；`AnneHappyPlus` 54.5 对 49.2 / 47.7 / 51.5 / 47.1），`AnneHappyPlus` 持有占比升至 36.3%（主力分段 37.7%，实战前 1%–5% 玩家达 63%），单人持枪打克 DPS 亦明显领跑（`AnneHappy` 74.6 对 64.5–68.3；`AnneHappyPlus` 110.4 对 90.4–107.6）；同玩家 L4 专家配对确认其相对 Uzi 存在 +3.3%–+5.1% 的真实枪械溢出（`zonemod` 表现正常，不作改动）。
-- `cfg/vote/weapon/AnneHappy.cfg`：MP5（`smg_mp5`）`damage` 31 → 30，`rangemod` 0.945 → 0.93，`gainrange` 600 → 480，`range` 2200 → 2000，`tankdamagemult` 0.92 → 0.85，移除 `penlayers` / `penpower` / `charpenmaxdist` 覆写以恢复引擎原生穿透（`2 / 30 / 0`，与 Uzi、消音 SMG 一致）。
-- `cfg/vote/weapon/AnneHappyPlus.cfg`：MP5（`smg_mp5`）`damage` 33 → 32，`rangemod` 0.955 → 0.935，`gainrange` 600 → 480，`range` 2200 → 2000，`tankdamagemult` 0.86 → 0.79，同步移除 `penlayers` / `penpower` / `charpenmaxdist` 覆写恢复原生穿透。
+- `cfg/vote/weapon/AnneHappy.cfg`：MP5（`smg_mp5`）`damage` 31 → 30，`rangemod` 0.945 → 0.93，`gainrange` 600 → 480，`range` 2200 → 2000，`tankdamagemult` 0.92 → 0.89，移除 `penlayers` / `penpower` / `charpenmaxdist` 覆写以恢复引擎原生穿透（`2 / 30 / 0`，与 Uzi、消音 SMG 一致）。
+- `cfg/vote/weapon/AnneHappyPlus.cfg`：MP5（`smg_mp5`）`damage` 33 → 32，`rangemod` 0.955 → 0.935，`gainrange` 600 → 480，`range` 2200 → 2000，`tankdamagemult` 0.86 → 0.83，同步移除 `penlayers` / `penpower` / `charpenmaxdist` 覆写恢复原生穿透。
 - 60 发弹匣、2.7 秒换弹、射速以及全部站/蹲/移动散布参数（`0.48 / 0.28 / 2.2 / 0.15`）保持不变，保留站定中远距卡宾手感。
-- 按弹道模型与历史样本回放估算，MP5 站立主导区间从约 320–1170u 收束至约 380–910u（`AnneHappy`）/ 390–900u（`AnneHappyPlus`），将近中距（约 260–390u）归还消音 SMG、将约 860–900u 以外远距及跑打归还 Uzi；预计持有每秒有效伤害降至约 36.3（`AnneHappy`，约 -6.8%）/ 51.5（`AnneHappyPlus`，约 -5.5%），单人持枪打克 DPS 降至约 64.4 / 95.2（约 -13.7% / -13.8%）。以上为模型与日志回放估算，上线后需结合新实战数据复核。
+- 按弹道模型与历史样本回放估算，MP5 站立主导区间从约 320–1170u 收束至约 380–910u（`AnneHappy`）/ 390–900u（`AnneHappyPlus`），将近中距（约 260–390u）归还消音 SMG、将约 860–900u 以外远距及跑打归还 Uzi；预计持有每秒有效伤害降至约 36.6（`AnneHappy`，约 -6.2%）/ 51.8（`AnneHappyPlus`，约 -5.0%），单人持枪打克伤害综合降约 8.4%（同场打克 DPS 约降至 70.6 / 102.3，对齐铁喷与消音）。以上为模型与日志回放估算，上线后需结合新实战数据复核。
