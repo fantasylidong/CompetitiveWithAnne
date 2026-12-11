@@ -1885,3 +1885,12 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `cfg/vote/weapon/AnneHappyPlus.cfg`：MP5（`smg_mp5`）`damage` 33 → 32，`rangemod` 0.955 → 0.935，`gainrange` 600 → 480，`range` 2200 → 2000，`tankdamagemult` 0.86 → 0.83，同步移除 `penlayers` / `penpower` / `charpenmaxdist` 覆写恢复原生穿透。
 - 60 发弹匣、2.7 秒换弹、射速以及全部站/蹲/移动散布参数（`0.48 / 0.28 / 2.2 / 0.15`）保持不变，保留站定中远距卡宾手感。
 - 按弹道模型与历史样本回放估算，MP5 站立主导区间从约 320–1170u 收束至约 380–910u（`AnneHappy`）/ 390–900u（`AnneHappyPlus`），将近中距（约 260–390u）归还消音 SMG、将约 860–900u 以外远距及跑打归还 Uzi；预计持有每秒有效伤害降至约 36.6（`AnneHappy`，约 -6.2%）/ 51.8（`AnneHappyPlus`，约 -5.0%），单人持枪打克伤害综合降约 8.4%（同场打克 DPS 约降至 70.6 / 102.3，对齐铁喷与消音）。以上为模型与日志回放估算，上线后需结合新实战数据复核。
+
+
+### 2026年12月11日 收紧非音理档特感空中技能边界与地面出招连跳冲突
+
+- `optional/AnneHappy/l4d_air_abilities_patch.smx`：将 Charger 空中冲锋补丁（`CCharge::ActivateAbility`）从全档常驻补丁组移入 `l4d_air_abilities_patch_neri`（默认 `0`，仅音理 `level6` 开启），并同步在插件卸载时释放 `MemoryPatch` 句柄；简单至极限档引擎层不再常驻解锁 Charger 空中冲锋。
+- `optional/AnneHappy/ai_smoker3.smx`（1.0.1.7）：非音理档（`ai_smoker3_jump_pull 0`）下，离地帧兜底剥离原生 AI 的 `IN_ATTACK`；地面且技能就绪并进入吐舌射程或已按下 `IN_ATTACK` 时停止叠加插件连跳，地面已按 `IN_ATTACK` 的出舌帧同时剥离 `IN_JUMP | IN_DUCK`，修复 Smoker 边连跳边蓄力及落地带惯性滑空出舌的观感与抢帧问题；音理档（`ai_smoker3_jump_pull 1`）保持原空拉逻辑不变。
+- `optional/AnneHappy/ai_boomer_3.smx`（3.0.14）：非音理档（`ai_BoomerJumpVomit 0`）下，未喷吐且离地时兜底剥离 `IN_ATTACK`；地面准备喷吐帧剥离 `IN_JUMP | IN_DUCK` 并跳过连跳分支，修复 150u–240u 区间内同帧连跳起跳把地面喷吐顶掉的问题；音理档保持原跳喷行为不变。
+- `optional/AnneHappy/ai_charger3.smx`（1.0.1.22）：在 `Charging`、`Approach`、`Locked` 空中分支、爬梯帧以及 `OnPlayerRunCmd` 主入口统一兜底剥离非冲锋态的离地 `IN_ATTACK`，杜绝状态切换空窗在空中漏发冲锋。
+- `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` 与 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：`level1`–`level5` 全部显式补齐 `ai_smoker3_jump_pull "0"` 与 `ai_BoomerJumpVomit "0"`，不再仅依赖运行时基线恢复；并将 `ah_ai_dynamic_fixed_level`、`l4d_air_abilities_patch_neri`、`ai_smoker3_jump_pull`、`ai_BoomerJumpVomit`、`ai_spitter3_air_spit` 加入 `confogl_untracked_cvar_resets.txt`，确保换模式或 `!rmatch` 时可靠复位。

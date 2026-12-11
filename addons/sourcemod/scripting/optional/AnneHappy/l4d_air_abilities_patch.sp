@@ -8,7 +8,6 @@
 
 #include <sourcescramble>
 
-ArrayList gAlwaysPatches;
 ArrayList gNeriPatches;
 DynamicDetour gTongueReadyDetour;
 
@@ -20,9 +19,8 @@ bool gCachedAbilityHasTongueState[MAXPLAYERS + 1];
 
 public void OnPluginStart()
 {
-	gAlwaysPatches = new ArrayList();
 	gNeriPatches = new ArrayList();
-	gCvarNeriPatches = CreateConVar("l4d_air_abilities_patch_neri", "0", "Enable Anne-Neri smoker/boomer air ability patches.", FCVAR_NONE, true, 0.0, true, 1.0);
+	gCvarNeriPatches = CreateConVar("l4d_air_abilities_patch_neri", "0", "Enable Anne-Neri smoker/boomer/charger air ability patches.", FCVAR_NONE, true, 0.0, true, 1.0);
 	gCvarNeriPatches.AddChangeHook(OnNeriPatchesChanged);
 
 	gTongueStateOffset = FindSendPropInfo("CTongue", "m_tongueState");
@@ -32,7 +30,6 @@ public void OnPluginStart()
 	HookEvent("player_death", Event_PlayerDeath);
 	
 	GameData data = new GameData("l4d2_air_data");
-	LoadAlwaysPatches(data);
 	LoadNeriPatches(data);
 	gTongueReadyDetour = DynamicDetour.FromConf(data, "CTongue::IsAbilityReadyToFire");
 	if ( !gTongueReadyDetour || !gTongueReadyDetour.Enable(Hook_Post, DTR_TongueIsAbilityReadyToFire_Post) )
@@ -89,25 +86,13 @@ void ResetAllCachedAbilityState()
 public void OnPluginEnd()
 {
 	DisablePatches(gNeriPatches);
-	DisablePatches(gAlwaysPatches);
+	gNeriPatches = null;
+	gNeriPatchesEnabled = false;
 }
 
 void OnNeriPatchesChanged(ConVar convar, const char[] oldValue, const char[] newValue)
 {
 	SetNeriPatches(convar.BoolValue);
-}
-
-void LoadAlwaysPatches(GameData data)
-{
-	static const char names[][] =
-	{
-		"charger"
-	};
-
-	for (int i; i < sizeof names; i++)
-	{
-		CreatePatch(data, names[i], gAlwaysPatches, true);
-	}
 }
 
 void LoadNeriPatches(GameData data)
@@ -116,7 +101,8 @@ void LoadNeriPatches(GameData data)
 	{
 		"vomit",
 		"tongue_update_attach_state",
-		"tongue_ability"
+		"tongue_ability",
+		"charger"
 	};
 
 	for (int i; i < sizeof names; i++)
@@ -256,6 +242,7 @@ void DisablePatches(ArrayList patches)
 	{
 		MemoryPatch patch = view_as<MemoryPatch>(patches.Get(i));
 		patch.Disable();
+		delete patch;
 	}
 
 	delete patches;

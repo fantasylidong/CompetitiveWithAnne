@@ -149,6 +149,8 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
         if (g_AiChargers[client].m_bBhopBeforeCharge) {
             g_AiChargers[client].m_bFinalBhopAirborne = true;
         }
+        bool clearedAirAttack = (buttons & (IN_ATTACK | IN_ATTACK2)) != 0;
+        buttons &= ~(IN_ATTACK | IN_ATTACK2);
         /*
         * 是否允许进行空中速度方向修正
         * 有时候 Charger 飞到目标背后会导致 visible=false, 但二者之间其实没有障碍, 因此 visible 不是硬条件
@@ -166,7 +168,7 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
             return Plugin_Changed;
         }
 
-        return Plugin_Continue;
+        return clearedAirAttack ? Plugin_Changed : Plugin_Continue;
     }
 
     // ============================================================

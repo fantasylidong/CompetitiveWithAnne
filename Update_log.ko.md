@@ -1301,3 +1301,12 @@
 - `cfg/vote/weapon/AnneHappyPlus.cfg`: MP5(`smg_mp5`) `damage` 33 → 32, `rangemod` 0.955 → 0.935, `gainrange` 600 → 480, `range` 2200 → 2000, `tankdamagemult` 0.86 → 0.83로 조정하고, 마찬가지로 `penlayers` / `penpower` / `charpenmaxdist` 덮어쓰기를 제거해 순정 관통으로 복원했습니다.
 - 60발 탄창, 2.7초 재장전, 연사 속도 및 서기·앉기·이동 산포(`0.48 / 0.28 / 2.2 / 0.15`)는 유지해 정지 중원거리 카빈 손맛을 보존합니다.
 - 탄도 모델 및 기존 로그 리플레이 추정상 서기 우세 구간이 약 320–1170u에서 약 380–910u(`AnneHappy`) / 390–900u(`AnneHappyPlus`)로 좁혀져 근중거리(약 260–390u)를 소음 SMG에, 약 860–900u 이후 원거리와 이동 사격을 Uzi에 돌려줍니다. 보유 초당 유효 피해는 약 36.6(`AnneHappy`, 약 -6.2%) / 51.8(`AnneHappyPlus`, 약 -5.0%), 대 Tank 피해는 약 -8.4%(동일 전투 1인 Tank DPS 약 70.6 / 102.3으로 크롬·소음 SMG와 균형) 수준으로 예상되며, 배포 후 신규 실측 데이터로 재검증이 필요합니다.
+
+
+### 2026년 12월 11일 비음리 구간 특수 감염자 공중 스킬 통제 강화 및 지상 발동·버니합 충돌 수정
+
+- `optional/AnneHappy/l4d_air_abilities_patch.smx`: Charger 공중 돌진 패치(`CCharge::ActivateAbility`)를 전 난이도 상시 그룹에서 `l4d_air_abilities_patch_neri`(기본 `0`, 음리 `level6`에서만 활성) 제어 대상으로 옮기고 플러그인 언로드 시 `MemoryPatch` 핸들을 정리하도록 수정했습니다. 쉬움~극한 구간에서는 더 이상 엔진 차원에서 Charger 공중 돌진이 상시 해제되지 않습니다.
+- `optional/AnneHappy/ai_smoker3.smx`(1.0.1.7): 비음리 구간(`ai_smoker3_jump_pull 0`)에서 공중 프레임의 순정 AI `IN_ATTACK`을 안전장치로 제거하고, 지상에서 혀가 준비되어 사거리 내에 진입했거나 `IN_ATTACK`이 눌린 경우 플러그인 버니합을 중단하며, 지상 `IN_ATTACK` 프레임에서는 `IN_JUMP | IN_DUCK`도 함께 제거해 점프하며 선딜을 넘기거나 착지 관성으로 뜬 채 혀를 쏘는 현상과 프레임 충돌을 방지했습니다. 음리 구간(`ai_smoker3_jump_pull 1`)의 기존 공중 혀 동작은 그대로 유지합니다.
+- `optional/AnneHappy/ai_boomer_3.smx`(3.0.14): 비음리 구간(`ai_BoomerJumpVomit 0`)에서 미분사 공중 상태의 `IN_ATTACK`을 제거하고, 지상 분사 준비 프레임에서는 `IN_JUMP | IN_DUCK`을 제거하고 버니합 분기를 건너뛰어 150u–240u 구간에서 동일 프레임 점프가 지상 분사를 취소시키는 문제를 수정했습니다. 음리 구간의 기존 점프 분사는 유지합니다.
+- `optional/AnneHappy/ai_charger3.smx`(1.0.1.22): `Charging`, `Approach`, `Locked`의 공중 상태 전환, 사다리 프레임 및 `OnPlayerRunCmd` 비돌진 상태 폴백에서 공중 `IN_ATTACK`을 일관되게 제거해 상태 전환 틈새로 공중 돌진이 새지 않도록 차단했습니다.
+- `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` 및 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`: `level1`–`level5`에 `ai_smoker3_jump_pull "0"`과 `ai_BoomerJumpVomit "0"`을 명시해 런타임 기준값 복원에만 의존하지 않도록 보강하고, `ah_ai_dynamic_fixed_level`, `l4d_air_abilities_patch_neri`, `ai_smoker3_jump_pull`, `ai_BoomerJumpVomit`, `ai_spitter3_air_spit`을 `confogl_untracked_cvar_resets.txt`에 추가해 모드 전환이나 `!rmatch` 시 확실히 초기화되도록 했습니다.

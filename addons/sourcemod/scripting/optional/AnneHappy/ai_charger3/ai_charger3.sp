@@ -43,7 +43,7 @@ public Plugin myinfo =
 	name 			= "Ai-Charger 3.0",
 	author 			= "夜羽真白",
 	description 	= "Ai Charger 增强 3.0 版本",
-	version 		= "1.0.1.21",
+	version 		= "1.0.1.22",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -249,14 +249,13 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	// BehaviorMoveTo 无法被 actions.ext 捕获, 因此从始终执行的 RunCmd 维护 BOT_CMD_MOVE 的目标坐标
 	maintainEvadeMoveCommand(client);
 
-	// 梯子上清除跳/蹲输入后必须以 Plugin_Changed 返回, 否则按键修改会被丢弃
+	// 梯子上清除攻击/跳/蹲输入后必须以 Plugin_Changed 返回, 否则按键修改会被丢弃
 	static bool ladderButtonsChanged;
 	ladderButtonsChanged = false;
 	if (GetEntityMoveType(client) == MOVETYPE_LADDER) {
-		if (buttons & (IN_JUMP | IN_DUCK))
+		if (buttons & (IN_ATTACK | IN_JUMP | IN_DUCK))
 			ladderButtonsChanged = true;
-		buttons &= ~IN_JUMP;
-		buttons &= ~IN_DUCK;
+		buttons &= ~(IN_ATTACK | IN_JUMP | IN_DUCK);
 	}
 
 	static int ability;
@@ -296,8 +295,13 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	
 	static int target;
 	target = getChargerTarget(client);
-	if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
+	if (!IsValidSurvivor(target) || !IsPlayerAlive(target)) {
+		if (!IsClientOnGround(client) && (buttons & IN_ATTACK) != 0) {
+			buttons &= ~IN_ATTACK;
+			return Plugin_Changed;
+		}
 		return ladderButtonsChanged ? Plugin_Changed : Plugin_Continue;
+	}
 
 	if (g_ChargerStateContext[client].userId != GetClientUserId(client)) {
 		g_AiChargers[client].init();
@@ -316,6 +320,11 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	// 执行当前状态的每帧行为更新操作
 	static Action stateResult;
 	stateResult = g_ChargerStateContext[client].update(buttons, vel, angles);
+	// 空中兜底剥离原生 IN_ATTACK，避免任一状态切换空窗在离地帧触发冲锋
+	if (!IsClientOnGround(client) && (buttons & IN_ATTACK) != 0) {
+		buttons &= ~IN_ATTACK;
+		stateResult = Plugin_Changed;
+	}
 	if (ladderButtonsChanged && stateResult == Plugin_Continue)
 		stateResult = Plugin_Changed;
 	return stateResult;

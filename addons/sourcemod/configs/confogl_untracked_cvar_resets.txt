@@ -2,10 +2,12 @@
 // confoglcompmod restores these defaults during sm_resetmatch/!rmatch.
 // Keep server.cfg/rate/base server settings out of this file.
 
+ah_ai_dynamic_fixed_level
 ah_ai_dynamic_tank_bhop_override
 ai_BoomerAirAngles
 ai_BoomerBhopSpeed
 ai_BoomerDegreeForceBile
+ai_BoomerJumpVomit
 ai_BoomerTurnInterval
 ai_ChagrerBhopSpeed
 ai_ChargerChargeDistance
@@ -14,8 +16,10 @@ ai_ChargerMeleeAvoid
 ai_ChargerMeleeDamage
 ai_JockeyBhopSpeed
 ai_SmokerBhopSpeed
+ai_smoker3_jump_pull
 ai_SpitterAirAngle
 ai_SpitterBhopSpeed
+ai_spitter3_air_spit
 ai_tank_bhop
 ai_Tank_StopDistance
 ai_TankAirAngleRestrict
@@ -65,6 +69,7 @@ inf_EnableAutoSpawnTime
 inf_SpawnDistanceMin
 inf_TeleportCheckTime
 jockey_pounce_air_speed
+l4d_air_abilities_patch_neri
 l4d_infected_limit
 l4d_multislots_autokicktank
 l4d_multislots_max_survivors

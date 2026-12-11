@@ -253,7 +253,7 @@ public Plugin myinfo =
 	name 			= "Ai-Smoker 3.0",
 	author 			= "夜羽真白",
 	description 	= "Ai-Smoker 增强 3.0 版本",
-	version 		= "1.0.1.6",
+	version 		= "1.0.1.7",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -1359,25 +1359,44 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	
 	bool visible = getCachedTargetVisibility(client, target, targetPos, dist);
 
+	bool onGround = IsClientOnGround(client);
+	bool smokerReady = isSmokerReadyToAttack(client);
+
 	// 目标处于无敌帧时暂不吐舌，避免白白浪费舌头冷却
-	bool suppressedInvulnAttack = false;
-	if ((buttons & IN_ATTACK) && isSmokerReadyToAttack(client) && isSmokerTargetInvulnerable(target)) {
+	bool suppressedAttack = false;
+	if ((buttons & IN_ATTACK) && smokerReady && isSmokerTargetInvulnerable(target)) {
 		buttons &= ~IN_ATTACK;
-		suppressedInvulnAttack = true;
+		suppressedAttack = true;
 	}
 
-	// 无法立刻攻击时, 判断是否允许进行连跳操作（近身挥爪帧不叠加起跳）
-	Action bhopResult = cmdChangedButtons ? Plugin_Continue : checkeEnableBhop(client, target, buttons, pos, targetPos, dist, visible);
+	// 非音理档禁止空中吐舌：离地帧兜底剥离原生 AI 的 IN_ATTACK
+	if (!g_cvJumpPull.BoolValue && !onGround && (buttons & IN_ATTACK)) {
+		buttons &= ~IN_ATTACK;
+		suppressedAttack = true;
+	}
+
+	// 非音理档地面蓄力/出舌期不再叠加连跳；已按下 IN_ATTACK 的出舌帧剥离跳/蹲，避免边跳边蓄力或落地滑空出舌
+	bool blockGroundBhopForPull = !g_cvJumpPull.BoolValue && onGround && smokerReady
+		&& ((buttons & IN_ATTACK) != 0 || isTargetEnterAttackRange(client, target, dist));
+	if (blockGroundBhopForPull && (buttons & IN_ATTACK) != 0 && (buttons & (IN_JUMP | IN_DUCK)) != 0) {
+		buttons &= ~(IN_JUMP | IN_DUCK);
+		suppressedAttack = true;
+	}
+
+	// 无法立刻攻击时, 判断是否允许进行连跳操作（近身挥爪帧及非音理档地面准备拉人期不叠加起跳）
+	Action bhopResult = (cmdChangedButtons || blockGroundBhopForPull)
+		? Plugin_Continue
+		: checkeEnableBhop(client, target, buttons, pos, targetPos, dist, visible);
 	// 梯子上同样没有 m_hGroundEntity，但爬梯不算空中，不能在梯子上强制吐舌；有活跃 MOVE 命令或 AnneSmokerCover 撤离时也不抢发吐舌
 	bool forceAirPull = g_cvJumpPull.BoolValue && g_AiSmokers[client].m_eMoveCmdMode == SMOKER_CMD_NONE
 		&& !g_AiSmokers[client].m_bCoverActionActive
-		&& !IsClientOnGround(client) && GetEntityMoveType(client) != MOVETYPE_LADDER
-		&& isSmokerReadyToAttack(client) && isTargetEnterAttackRange(client, target, dist);
+		&& !onGround && GetEntityMoveType(client) != MOVETYPE_LADDER
+		&& smokerReady && isTargetEnterAttackRange(client, target, dist);
 	if (forceAirPull)
 		buttons |= IN_ATTACK;
 	// 是否允许拉人时视角转向背后
 	checkShouldBackVision(client);
-	return (cmdChangedButtons || forceAirPull || suppressedInvulnAttack) ? Plugin_Changed : bhopResult;
+	return (cmdChangedButtons || forceAirPull || suppressedAttack) ? Plugin_Changed : bhopResult;
 }
 
 /**

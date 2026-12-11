@@ -63,6 +63,10 @@ stock Action StateLocked_OnUpdate(int client, int& buttons, float vel[3], float 
         
         g_AiChargers[client].m_iBetterTarget = 0;
         g_ChargerStateContext[client].transitionTo(CH_STATE_APPROACH);
+        if (!IsClientOnGround(client) && (buttons & (IN_ATTACK | IN_ATTACK2)) != 0) {
+            buttons &= ~(IN_ATTACK | IN_ATTACK2);
+            return Plugin_Changed;
+        }
         return Plugin_Continue;
     }
 
@@ -78,6 +82,9 @@ stock Action StateLocked_OnUpdate(int client, int& buttons, float vel[3], float 
     visible = isSurvivorVisibleToCharger(client, target, targetEyePos);
     if (visible) {
         g_AiChargers[client].m_flLastVisibleTime = GetGameTime();
+    }
+    if (!IsClientOnGround(client)) {
+        buttons &= ~(IN_ATTACK | IN_ATTACK2);
     }
     preserveAirChargeLine(client, target, visible, buttons, ang);
 

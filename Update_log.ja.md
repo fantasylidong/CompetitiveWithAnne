@@ -1301,3 +1301,12 @@
 - `cfg/vote/weapon/AnneHappyPlus.cfg`：MP5（`smg_mp5`）の `damage` 33 → 32、`rangemod` 0.955 → 0.935、`gainrange` 600 → 480、`range` 2200 → 2000、`tankdamagemult` 0.86 → 0.83 に変更し、同様に `penlayers` / `penpower` / `charpenmaxdist` の上書きを削除して標準貫通へ戻しました。
 - 60 発弾倉、2.7 秒リロード、連射速度および立ち・しゃがみ・移動散布（`0.48 / 0.28 / 2.2 / 0.15`）は据え置き、静止中遠距離カービンとしての操作感を維持します。
 - 弾道モデルおよび過去ログのリプレイ試算では、立ち撃ちの優勢帯が約 320–1170u から約 380–910u（`AnneHappy`）/ 390–900u（`AnneHappyPlus`）へ収まり、近中距離（約 260–390u）を消音 SMG に、約 860–900u 以遠および走り撃ちを Uzi に返還します。所持 1 秒あたり有効ダメージは約 36.6（`AnneHappy`、約 -6.2%）/ 51.8（`AnneHappyPlus`、約 -5.0%）、対 Tank ダメージは約 -8.4%（同戦単人対 Tank DPS は約 70.6 / 102.3 でクローム・消音と同水準）となる見込みです。以上はモデル・リプレイ推定のため、反映後に新規実測データで再検証が必要です。
+
+
+### 2026年12月11日 非音理帯の特殊感染者空中スキル制御と地上発動時バニホ競合の引き締め
+
+- `optional/AnneHappy/l4d_air_abilities_patch.smx`：Charger の空中突進パッチ（`CCharge::ActivateAbility`）を全難度常時有効グループから `l4d_air_abilities_patch_neri` 管理下（既定 `0`、音理 `level6` のみ有効）へ移動し、プラグイン終了時に `MemoryPatch` ハンドルを解放するようにしました。簡単〜極限ではエンジン層での Charger 空中突進が常時解放されなくなります。
+- `optional/AnneHappy/ai_smoker3.smx`（1.0.1.7）：非音理帯（`ai_smoker3_jump_pull 0`）では空中フレームの標準 AI `IN_ATTACK` を保険として除去し、地上で舌が準備完了かつ射程内（または `IN_ATTACK` 入力中）のときはプラグイン連跳を停止、さらに地上 `IN_ATTACK` フレームでは `IN_JUMP | IN_DUCK` も除去して、跳ねながらの溜めや着地慣性で浮きながらの舌発射・同時入力競合を解消しました。音理帯（`ai_smoker3_jump_pull 1`）の空中舌ロジックは従来どおり維持します。
+- `optional/AnneHappy/ai_boomer_3.smx`（3.0.14）：非音理帯（`ai_BoomerJumpVomit 0`）では未噴吐かつ空中の `IN_ATTACK` を除去し、地上噴吐準備フレームでは `IN_JUMP | IN_DUCK` を除去して連跳分岐をスキップすることで、150u–240u 帯で同一フレームの連跳が地上噴吐を打ち消す不具合を修正しました。音理帯のジャンプ噴吐は従来どおり維持します。
+- `optional/AnneHappy/ai_charger3.smx`（1.0.1.22）：`Charging`・`Approach`・`Locked` の空中遷移、はしご上、および `OnPlayerRunCmd` の非突進時フォールバックで空中の `IN_ATTACK` を一貫して除去し、状態遷移の隙間で空中突進が漏れるのを防ぎました。
+- `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` および `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：`level1`–`level5` に `ai_smoker3_jump_pull "0"` と `ai_BoomerJumpVomit "0"` を明示記載して実行時ベースライン復元のみへの依存を解消し、`ah_ai_dynamic_fixed_level`・`l4d_air_abilities_patch_neri`・`ai_smoker3_jump_pull`・`ai_BoomerJumpVomit`・`ai_spitter3_air_spit` を `confogl_untracked_cvar_resets.txt` に追加してモード切替や `!rmatch` 時に確実にリセットされるようにしました。

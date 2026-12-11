@@ -50,7 +50,7 @@ public Plugin myinfo =
 		name 			= "Ai Boomer 3.0",
 	author 			= "夜羽真白",
 		description 	= "Ai Boomer 增强 3.0（anne_nextbot Path Follow）",
-		version 		= "3.0.13",
+		version 		= "3.0.14",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -580,6 +580,10 @@ Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 	bool validVomitTarget = IsValidSurvivor(target) && has_sight;
 	bool canUseVomitHere = !onLadder && (onGround || g_hJumpVomit.BoolValue);
 	float vomitRange = (g_hVomitRange != null) ? g_hVomitRange.FloatValue : 300.0;
+	if (!sprayingNow && !onGround && !g_hJumpVomit.BoolValue && (buttons & IN_ATTACK))
+	{
+		buttons &= ~IN_ATTACK;
+	}
 	if (validVomitTarget && canUseVomitHere && !staggering && !shoveSuppressed && abilityReady
 		&& targetDist <= 0.8 * vomitRange
 		&& CanSeeVomitTarget(client, target, self_eye_pos, target_eye_pos))
@@ -608,10 +612,17 @@ Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 		buttons &= ~IN_ATTACK2;
 	}
 
+	// 非音理档在地面准备喷吐时禁止同帧叠加连跳，避免 150u–240u 区间内起跳离地顶掉地面喷吐
+	bool blockBhopForGroundVomit = !g_hJumpVomit.BoolValue && onGround && abilityReady && !sprayingNow && (buttons & IN_ATTACK) != 0;
+	if (blockBhopForGroundVomit)
+	{
+		buttons &= ~(IN_JUMP | IN_DUCK);
+	}
+
 	// 有有效路径时允许在拐角等无直视场景继续沿 PathFollower 连跳。
 	// 上次起跳安全检查因地形失败且仍在冷却期内时跳过尝试，避免受阻时每帧重复整套 trace。
 	bool canUsePath = g_hPathBhop.BoolValue && AIPathSnapshot_IsReady(client) && !AIPathSnapshot_HasSpecialMoveAhead(client, 2);
-	if (!sprayingNow && g_hAllowBhop.BoolValue && IsValidSurvivor(target) && (has_sight || canUsePath) && (flags & FL_ONGROUND)
+	if (!sprayingNow && !blockBhopForGroundVomit && g_hAllowBhop.BoolValue && IsValidSurvivor(target) && (has_sight || canUsePath) && (flags & FL_ONGROUND)
 		&& ((0.5 * vomitRange) < targetDist && targetDist < g_hBhopStartDistance.FloatValue)
 		&& cur_speed > 160.0 && !AIPathMovement_IsRouteCheckThrottled(client))
 	{
