@@ -549,8 +549,11 @@ bool HasTeamPresetAccess(int client)
 		return true;
 	}
 
-	return CheckCommandAccess(client, "sm_team_preset", ADMFLAG_GENERIC)
-		|| CheckCommandAccess(client, "sm_team_preset", ADMFLAG_CHANGEMAP);
+	// sm_team_preset is registered with RegConsoleCmd (no admin flags), so the
+	// command lookup in CheckCommandAccess would grant everyone access. Use
+	// override_only so only admin_overrides or the default flags are checked.
+	return CheckCommandAccess(client, "sm_team_preset", ADMFLAG_GENERIC, true)
+		|| CheckCommandAccess(client, "sm_team_preset", ADMFLAG_CHANGEMAP, true);
 }
 
 void ReplyTeamPreset(int client, const char[] fmt, any ...)
