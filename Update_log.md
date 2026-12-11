@@ -1906,4 +1906,4 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 ### 2026年12月11日 恢复 Boomer 被推后的喷吐延迟
 
-- `optional/l4d2_m2_control_eq.smx`：12 月 8 日去重时删除的 Boomer 分支与 `l4d2_m2_boomer_block_vomit_delay`（默认 `1.0`）恢复。`fixes/l4d2_boomer_shenanigans.smx` 只把喷吐冷却推到推击后约 1.0 秒，大致就是硬直结束的时间，两者并不重复；删除后 Boomer 被推、硬直一结束就能立刻喷吐。恢复后在硬直结束时再补 1.0 秒延迟，与上游 ZoneMod 行为一致，影响 zonemod、eq、pmelite、zoneretro、apex、acemodrv、annehappy、neomod、zonehunters、nextmod、deadman 等加载该插件的配置。
+- `optional/l4d2_m2_control_eq.smx`：12 月 8 日去重时删除的 Boomer 分支与 `l4d2_m2_boomer_block_vomit_delay`（默认 `1.0`）恢复。`fixes/l4d2_boomer_shenanigans.smx` 只把喷吐冷却推到推击后约 1.0 秒，大致就是硬直结束的时间，两者并不重复；删除后 Boomer 被推、硬直一结束就能立刻喷吐。恢复后在硬直结束时再补 1.0 秒延迟，与上游 ZoneMod 行为一致，影响 zonemod、eq、pmelite、zoneretro、apex、acemodrv、neomod、zonehunters、nextmod、deadman 等加载该插件的配置。

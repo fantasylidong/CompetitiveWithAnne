@@ -1322,4 +1322,4 @@
 
 ### 2026年12月11日 シャブ後の Boomer 嘔吐遅延を復元
 
-- `optional/l4d2_m2_control_eq.smx`：12 月 8 日の重複整理で削除された Boomer 分岐と `l4d2_m2_boomer_block_vomit_delay`（既定 `1.0`）を復元しました。`fixes/l4d2_boomer_shenanigans.smx` は嘔吐クールダウンをシャブ後約 1.0 秒（ほぼよろめき終了時）までしか延ばさないため重複ではなく、削除後はよろめき終了直後に即嘔吐できていました。よろめき終了時に再び 1.0 秒の遅延を付与し、上流 ZoneMod と同じ挙動に戻します（zonemod、eq、pmelite、zoneretro、apex、acemodrv、annehappy、neomod、zonehunters、nextmod、deadman など本プラグインを読み込む構成）。
+- `optional/l4d2_m2_control_eq.smx`：12 月 8 日の重複整理で削除された Boomer 分岐と `l4d2_m2_boomer_block_vomit_delay`（既定 `1.0`）を復元しました。`fixes/l4d2_boomer_shenanigans.smx` は嘔吐クールダウンをシャブ後約 1.0 秒（ほぼよろめき終了時）までしか延ばさないため重複ではなく、削除後はよろめき終了直後に即嘔吐できていました。よろめき終了時に再び 1.0 秒の遅延を付与し、上流 ZoneMod と同じ挙動に戻します（zonemod、eq、pmelite、zoneretro、apex、acemodrv、neomod、zonehunters、nextmod、deadman など本プラグインを読み込む構成）。
