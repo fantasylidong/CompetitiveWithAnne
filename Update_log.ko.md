@@ -1323,3 +1323,7 @@
 ### 2026년 12월 11일 밀친 뒤 Boomer 구토 지연 복원
 
 - `optional/l4d2_m2_control_eq.smx`: 12월 8일 중복 정리 때 삭제된 Boomer 분기와 `l4d2_m2_boomer_block_vomit_delay`(기본값 `1.0`)를 복원했습니다. `fixes/l4d2_boomer_shenanigans.smx`는 구토 쿨다운을 밀친 시점부터 약 1.0초(대략 경직이 끝나는 시점)까지만 늦추므로 중복이 아니었고, 삭제 후에는 경직이 끝나자마자 바로 구토할 수 있었습니다. 경직이 끝날 때 다시 1.0초 지연을 적용해 상류 ZoneMod와 같게 되돌립니다(zonemod, eq, pmelite, zoneretro, apex, acemodrv, neomod, zonehunters, nextmod, deadman 등 이 플러그인을 불러오는 설정).
+
+### 2026년 12월 11일 Smoker 측면 버니합 가속 방향 수정
+
+- `optional/AnneHappy/ai_smoker3.smx`(1.0.1.8): `checkeEnableBhop`의 순수 좌우 이동 버니합 가속 방향을 수정했습니다. 기존에는 목표를 향하지 않는 분기(보이지 않음·멀어짐·후퇴)에서 `vDir`에 `GetVectorAngles` 각도가 남아 외적이 항상 월드 X축 방향이 되었고, `{0,0,1} × baseFwd` 외적 순서도 반대여서 좌우 가속이 서로 뒤집혀 있었습니다. 이제 목표를 향하지 않는 분기에서는 `nextTickPosCheck`를 통과한 현재 수평 속도 방향으로 그대로 가속하고, 목표를 향하며 순수 좌우 이동할 때는 `baseFwd × {0,0,1}`으로 바로잡아 우측 이동은 오른쪽, 좌측 이동은 왼쪽으로 가속합니다.

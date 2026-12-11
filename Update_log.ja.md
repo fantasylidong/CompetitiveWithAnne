@@ -1323,3 +1323,7 @@
 ### 2026年12月11日 シャブ後の Boomer 嘔吐遅延を復元
 
 - `optional/l4d2_m2_control_eq.smx`：12 月 8 日の重複整理で削除された Boomer 分岐と `l4d2_m2_boomer_block_vomit_delay`（既定 `1.0`）を復元しました。`fixes/l4d2_boomer_shenanigans.smx` は嘔吐クールダウンをシャブ後約 1.0 秒（ほぼよろめき終了時）までしか延ばさないため重複ではなく、削除後はよろめき終了直後に即嘔吐できていました。よろめき終了時に再び 1.0 秒の遅延を付与し、上流 ZoneMod と同じ挙動に戻します（zonemod、eq、pmelite、zoneretro、apex、acemodrv、neomod、zonehunters、nextmod、deadman など本プラグインを読み込む構成）。
+
+### 2026年12月11日 Smoker の横方向バニホ加速の向きを修正
+
+- `optional/AnneHappy/ai_smoker3.smx`（1.0.1.8）：`checkeEnableBhop` の左右移動のみによるバニホ加速方向を修正しました。従来は目標へ向かっていない分岐（不可視・離脱・撤退）で `vDir` に `GetVectorAngles` の角度が残って外積が常にワールド X 軸方向になり、さらに外積 `{0,0,1} × baseFwd` の向きも逆で左右の横加速が反転していました。現在は目標へ向かっていない分岐では `nextTickPosCheck` 済みの現在水平速度方向へそのまま加速し、目標へ向かいつつ左右移動のみのときは `baseFwd × {0,0,1}` に改めて右移動は右・左移動は左へ正しく加速するようにしました。

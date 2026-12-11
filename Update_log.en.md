@@ -1323,3 +1323,7 @@
 ### December 11, 2026 — Restore the Boomer post-shove vomit delay
 
 - `optional/l4d2_m2_control_eq.smx`: restored the Boomer case and `l4d2_m2_boomer_block_vomit_delay` (default `1.0`) that the December 8 dedup removed. `fixes/l4d2_boomer_shenanigans.smx` only pushes the vomit cooldown to about 1.0s after the shove, which is roughly when the stagger ends, so the two were not duplicates; without this branch a shoved Boomer could vomit the moment its stagger ended. The 1.0s delay is applied again when the stagger ends, matching upstream ZoneMod, for every config that loads the plugin (zonemod, eq, pmelite, zoneretro, apex, acemodrv, neomod, zonehunters, nextmod, deadman).
+
+### December 11, 2026 — Fix Smoker strafe-bhop boost direction
+
+- `optional/AnneHappy/ai_smoker3.smx` (1.0.1.8): fixed Smoker pure-strafe bhop boost direction in `checkeEnableBhop`. Previously, the not-moving-toward-target branch (not visible, moving away, or retreating) left `vDir` holding `GetVectorAngles` angles so the cross product always pushed along the world X axis, and `{0,0,1} × baseFwd` had inverted handedness that flipped left/right strafe boosts. The not-moving-toward-target branch now boosts directly along the current horizontal velocity already verified by `nextTickPosCheck`, while moving-toward-target pure strafing uses `baseFwd × {0,0,1}` so right/left strafe boosts push right/left respectively.

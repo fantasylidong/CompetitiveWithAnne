@@ -1907,3 +1907,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月11日 恢复 Boomer 被推后的喷吐延迟
 
 - `optional/l4d2_m2_control_eq.smx`：12 月 8 日去重时删除的 Boomer 分支与 `l4d2_m2_boomer_block_vomit_delay`（默认 `1.0`）恢复。`fixes/l4d2_boomer_shenanigans.smx` 只把喷吐冷却推到推击后约 1.0 秒，大致就是硬直结束的时间，两者并不重复；删除后 Boomer 被推、硬直一结束就能立刻喷吐。恢复后在硬直结束时再补 1.0 秒延迟，与上游 ZoneMod 行为一致，影响 zonemod、eq、pmelite、zoneretro、apex、acemodrv、neomod、zonehunters、nextmod、deadman 等加载该插件的配置。
+
+### 2026年12月11日 修复 Smoker 侧向连跳加速方向错误
+
+- `optional/AnneHappy/ai_smoker3.smx`（1.0.1.8）：修复 `checkeEnableBhop` 纯侧移连跳加速方向错误。原先在未朝目标移动（不可见、远离或撤退）分支中 `vDir` 残留 `GetVectorAngles` 角度导致叉积总推向世界 X 轴，且叉积 `{0,0,1} × baseFwd` 手性相反导致左右平移加速互反。现未朝目标移动分支直接沿已通过 `nextTickPosCheck` 校验的当前水平速度方向叠加加速，朝向目标且纯侧移时修正为 `baseFwd × {0,0,1}`（右移向右推、左移向左推）。
