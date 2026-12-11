@@ -1319,3 +1319,7 @@
 ### 2026년 12월 11일 sm_team_preset 관리자 권한 검사 무력화 수정
 
 - `extend/anne_team_preset.smx`: `sm_team_preset`이 `RegConsoleCmd`(관리자 플래그 없음)로 등록되어 있어 `CheckCommandAccess(client, "sm_team_preset", ...)`가 명령 자체의 0 플래그로 판정되었고, 누구나 콘솔에서 모드·특감 수·AI 난이도·맵을 바꿀 수 있었습니다. `override_only` 방식으로 검사하도록 바꿔 `admin_overrides` 또는 기본 `ADMFLAG_GENERIC` / `ADMFLAG_CHANGEMAP`만 허용합니다(`docs/plugin_commands.md`의 관리자 전용 표기와 일치).
+
+### 2026년 12월 11일 밀친 뒤 Boomer 구토 지연 복원
+
+- `optional/l4d2_m2_control_eq.smx`: 12월 8일 중복 정리 때 삭제된 Boomer 분기와 `l4d2_m2_boomer_block_vomit_delay`(기본값 `1.0`)를 복원했습니다. `fixes/l4d2_boomer_shenanigans.smx`는 구토 쿨다운을 밀친 시점부터 약 1.0초(대략 경직이 끝나는 시점)까지만 늦추므로 중복이 아니었고, 삭제 후에는 경직이 끝나자마자 바로 구토할 수 있었습니다. 경직이 끝날 때 다시 1.0초 지연을 적용해 상류 ZoneMod와 같게 되돌립니다(zonemod, eq, pmelite, zoneretro, apex, acemodrv, neomod, zonehunters, nextmod, deadman 등 이 플러그인을 불러오는 설정).

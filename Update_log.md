@@ -1903,3 +1903,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月11日 修复 sm_team_preset 管理员权限校验失效
 
 - `extend/anne_team_preset.smx`：`sm_team_preset` 由 `RegConsoleCmd` 注册（命令本身无管理员标志），原先 `CheckCommandAccess(client, "sm_team_preset", ...)` 会命中该命令并按其 0 标志判定，导致任何玩家都能在控制台执行此命令切换模式、特感数、AI 难度与地图。现改为 `override_only` 方式校验，仅按 `admin_overrides` 或默认的 `ADMFLAG_GENERIC` / `ADMFLAG_CHANGEMAP` 放行，与 `docs/plugin_commands.md` 中的管理员限定一致。
+
+### 2026年12月11日 恢复 Boomer 被推后的喷吐延迟
+
+- `optional/l4d2_m2_control_eq.smx`：12 月 8 日去重时删除的 Boomer 分支与 `l4d2_m2_boomer_block_vomit_delay`（默认 `1.0`）恢复。`fixes/l4d2_boomer_shenanigans.smx` 只把喷吐冷却推到推击后约 1.0 秒，大致就是硬直结束的时间，两者并不重复；删除后 Boomer 被推、硬直一结束就能立刻喷吐。恢复后在硬直结束时再补 1.0 秒延迟，与上游 ZoneMod 行为一致，影响 zonemod、eq、pmelite、zoneretro、apex、acemodrv、neomod、zonehunters、nextmod、deadman 等加载该插件的配置。

@@ -1319,3 +1319,7 @@
 ### December 11, 2026 — Fix sm_team_preset admin check being bypassed
 
 - `extend/anne_team_preset.smx`: `sm_team_preset` is registered with `RegConsoleCmd` (no admin flags), so `CheckCommandAccess(client, "sm_team_preset", ...)` matched the command itself and its zero flags, letting any player run it from the console to change mode, SI count, AI difficulty and map. The check now uses `override_only`, so only `admin_overrides` or the default `ADMFLAG_GENERIC` / `ADMFLAG_CHANGEMAP` grant access, matching the admin-only entry in `docs/plugin_commands.md`.
+
+### December 11, 2026 — Restore the Boomer post-shove vomit delay
+
+- `optional/l4d2_m2_control_eq.smx`: restored the Boomer case and `l4d2_m2_boomer_block_vomit_delay` (default `1.0`) that the December 8 dedup removed. `fixes/l4d2_boomer_shenanigans.smx` only pushes the vomit cooldown to about 1.0s after the shove, which is roughly when the stagger ends, so the two were not duplicates; without this branch a shoved Boomer could vomit the moment its stagger ended. The 1.0s delay is applied again when the stagger ends, matching upstream ZoneMod, for every config that loads the plugin (zonemod, eq, pmelite, zoneretro, apex, acemodrv, neomod, zonehunters, nextmod, deadman).
