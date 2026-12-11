@@ -1877,3 +1877,11 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `left4dhooks.smx`（`scripting/l4dd/l4dd_natives.sp`）：重做 `L4D_GetCheckpointFirst()`、`L4D_GetCheckpointLast()` 及 `IsPositionInSaferoom()` 的起终点判定逻辑，改为围绕门体两侧与门心采样 nav 区域并结合 `info_changelevel` / `trigger_changelevel` 触发盒、`TerrorNavMesh::GetInitialCheckpoint`（含无 Landmark 回退）与 `NAV_SPAWN_PLAYER_START` 属性判定，同时过滤无效负流距离（`-9999.0`）并按地图最大流距离中点区分前半程/后半程，修复非首关开局无安全门、流距离受阻断或短图/回路三方图（如活死人黎明 DC M3）误将终点安全门识别为起点安全门的问题（Issue #200）。
 - `extend/l4d_safe_door_spam.smx`（1.21.1）、`extend/l4d2_door_lock.smx`（2.14）与 `scripting/include/anne_checkpoint_door.inc`：新增共用的起点安全门防御校验（检查 `info_changelevel` 触发盒及门周 nav `PLAYER_START`/有效前半程流距离）；`l4d_safe_door_spam` 拒绝将终点或无法确认为起点的安全门挂载“一推就倒”钩子并在确认属于换图区时转交终点防刷门逻辑，`l4d2_door_lock` 仅锁定/解锁并监听已验证的起点安全门实体引用，防止非首关误锁终点安全门触发按 E 损坏无法通关。
+
+### 2026年12月9日 削弱 MP5：收紧中远距衰减、下调单发与打克伤害并恢复原生穿透
+
+- 依据 NewAnneWeb `2026-12` 枪械平衡统计（12 月 3–9 日药役样本：`AnneHappy` 829.7 小时、`AnneHappyPlus` 780.5 小时）：MP5 在两套配置中持有每秒有效伤害均位居五把 T1 主武器第一（`AnneHappy` 39.0 对 Uzi 34.9 / 消音 34.6 / 铁喷 36.3 / 木喷 36.9；`AnneHappyPlus` 54.5 对 49.2 / 47.7 / 51.5 / 47.1），`AnneHappyPlus` 持有占比升至 36.3%（主力分段 37.7%，实战前 1%–5% 玩家达 63%），单人持枪打克 DPS 亦明显领跑（`AnneHappy` 74.6 对 64.5–68.3；`AnneHappyPlus` 110.4 对 90.4–107.6）；同玩家 L4 专家配对确认其相对 Uzi 存在 +3.3%–+5.1% 的真实枪械溢出（`zonemod` 表现正常，不作改动）。
+- `cfg/vote/weapon/AnneHappy.cfg`：MP5（`smg_mp5`）`damage` 31 → 30，`rangemod` 0.945 → 0.93，`gainrange` 600 → 480，`range` 2200 → 2000，`tankdamagemult` 0.92 → 0.85，移除 `penlayers` / `penpower` / `charpenmaxdist` 覆写以恢复引擎原生穿透（`2 / 30 / 0`，与 Uzi、消音 SMG 一致）。
+- `cfg/vote/weapon/AnneHappyPlus.cfg`：MP5（`smg_mp5`）`damage` 33 → 32，`rangemod` 0.955 → 0.935，`gainrange` 600 → 480，`range` 2200 → 2000，`tankdamagemult` 0.86 → 0.79，同步移除 `penlayers` / `penpower` / `charpenmaxdist` 覆写恢复原生穿透。
+- 60 发弹匣、2.7 秒换弹、射速以及全部站/蹲/移动散布参数（`0.48 / 0.28 / 2.2 / 0.15`）保持不变，保留站定中远距卡宾手感。
+- 按弹道模型与历史样本回放估算，MP5 站立主导区间从约 320–1170u 收束至约 380–910u（`AnneHappy`）/ 390–900u（`AnneHappyPlus`），将近中距（约 260–390u）归还消音 SMG、将约 860–900u 以外远距及跑打归还 Uzi；预计持有每秒有效伤害降至约 36.3（`AnneHappy`，约 -6.8%）/ 51.5（`AnneHappyPlus`，约 -5.5%），单人持枪打克 DPS 降至约 64.4 / 95.2（约 -13.7% / -13.8%）。以上为模型与日志回放估算，上线后需结合新实战数据复核。
