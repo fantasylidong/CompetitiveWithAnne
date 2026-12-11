@@ -1316,6 +1316,10 @@
 - `cfg/cfgogl/purecoop_solo`（`PureCoop Solo 1.0`）、`cfg/cfgogl/purerealism_solo`（`PureRealism Solo 1.0`）、`cfg/cfgogl/puremutation4_solo`（`PureMutation4 Solo 1.0`）を新規追加しました。各バニラ純正設定をベースに `survivor_limit 1`・`z_difficulty "Impossible"`・`l4d_multislots_survivors_manager_enable 0` を固定し、`sv_maxplayers` は制限しないことで他プレイヤーの観戦を許可しつつ、その他の純正ルールおよびプラグイン構成は維持しています。
 - これら 3 つのソロモードを `addons/sourcemod/configs/matchmodes.txt`、`addons/sourcemod/configs/cfgs.txt`、および `extend/new_player_guide.smx`（全 6 言語の `new_player_guide.phrases.txt` 翻訳を含む）に登録しました。
 
+### 2026年12月11日 sm_team_preset の管理者権限チェックが無効だった問題を修正
+
+- `extend/anne_team_preset.smx`：`sm_team_preset` は `RegConsoleCmd`（管理者フラグなし）で登録されているため、`CheckCommandAccess(client, "sm_team_preset", ...)` がコマンド自身の 0 フラグで判定され、誰でもコンソールからモード・特殊感染者数・AI 難易度・マップを変更できていました。`override_only` で判定するよう変更し、`admin_overrides` または既定の `ADMFLAG_GENERIC` / `ADMFLAG_CHANGEMAP` のみ許可するようにしました（`docs/plugin_commands.md` の管理者限定と一致）。
+
 ### 2026年12月11日 シャブ後の Boomer 嘔吐遅延を復元
 
 - `optional/l4d2_m2_control_eq.smx`：12 月 8 日の重複整理で削除された Boomer 分岐と `l4d2_m2_boomer_block_vomit_delay`（既定 `1.0`）を復元しました。`fixes/l4d2_boomer_shenanigans.smx` は嘔吐クールダウンをシャブ後約 1.0 秒（ほぼよろめき終了時）までしか延ばさないため重複ではなく、削除後はよろめき終了直後に即嘔吐できていました。よろめき終了時に再び 1.0 秒の遅延を付与し、上流 ZoneMod と同じ挙動に戻します（zonemod、eq、pmelite、zoneretro、apex、acemodrv、annehappy、neomod、zonehunters、nextmod、deadman など本プラグインを読み込む構成）。
