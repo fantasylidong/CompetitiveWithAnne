@@ -1894,3 +1894,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `optional/AnneHappy/ai_boomer_3.smx`（3.0.14）：非音理档（`ai_BoomerJumpVomit 0`）下，未喷吐且离地时兜底剥离 `IN_ATTACK`；地面准备喷吐帧剥离 `IN_JUMP | IN_DUCK` 并跳过连跳分支，修复 150u–240u 区间内同帧连跳起跳把地面喷吐顶掉的问题；音理档保持原跳喷行为不变。
 - `optional/AnneHappy/ai_charger3.smx`（1.0.1.22）：在 `Charging`、`Approach`、`Locked` 空中分支、爬梯帧以及 `OnPlayerRunCmd` 主入口统一兜底剥离非冲锋态的离地 `IN_ATTACK`，杜绝状态切换空窗在空中漏发冲锋。
 - `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` 与 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：`level1`–`level5` 全部显式补齐 `ai_smoker3_jump_pull "0"` 与 `ai_BoomerJumpVomit "0"`，不再仅依赖运行时基线恢复；并将 `ah_ai_dynamic_fixed_level`、`l4d_air_abilities_patch_neri`、`ai_smoker3_jump_pull`、`ai_BoomerJumpVomit`、`ai_spitter3_air_spit` 加入 `confogl_untracked_cvar_resets.txt`，确保换模式或 `!rmatch` 时可靠复位。
+
+### 2026年12月11日 纯净战役、写专、绝境新增单通模式
+
+- 新增 `cfg/cfgogl/purecoop_solo`（纯净战役单通，`PureCoop Solo 1.0`）、`cfg/cfgogl/purerealism_solo`（纯净写专单通，`PureRealism Solo 1.0`）与 `cfg/cfgogl/puremutation4_solo`（纯净绝境单通，`PureMutation4 Solo 1.0`）：在各自原版纯净配置的基础上锁定 `survivor_limit 1`、`z_difficulty "Impossible"` 与 `l4d_multislots_survivors_manager_enable 0`，不限制 `sv_maxplayers`（允许他人进服旁观），其余规则与插件栈与纯净模式保持一致。
+- 同步在 `addons/sourcemod/configs/matchmodes.txt`、`addons/sourcemod/configs/cfgs.txt` 以及 `extend/new_player_guide.smx`（含全 6 语言 `new_player_guide.phrases.txt` 翻译）中补齐上述三个单通模式入口。

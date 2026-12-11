@@ -1310,3 +1310,8 @@
 - `optional/AnneHappy/ai_boomer_3.smx`(3.0.14): 비음리 구간(`ai_BoomerJumpVomit 0`)에서 미분사 공중 상태의 `IN_ATTACK`을 제거하고, 지상 분사 준비 프레임에서는 `IN_JUMP | IN_DUCK`을 제거하고 버니합 분기를 건너뛰어 150u–240u 구간에서 동일 프레임 점프가 지상 분사를 취소시키는 문제를 수정했습니다. 음리 구간의 기존 점프 분사는 유지합니다.
 - `optional/AnneHappy/ai_charger3.smx`(1.0.1.22): `Charging`, `Approach`, `Locked`의 공중 상태 전환, 사다리 프레임 및 `OnPlayerRunCmd` 비돌진 상태 폴백에서 공중 `IN_ATTACK`을 일관되게 제거해 상태 전환 틈새로 공중 돌진이 새지 않도록 차단했습니다.
 - `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` 및 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`: `level1`–`level5`에 `ai_smoker3_jump_pull "0"`과 `ai_BoomerJumpVomit "0"`을 명시해 런타임 기준값 복원에만 의존하지 않도록 보강하고, `ah_ai_dynamic_fixed_level`, `l4d_air_abilities_patch_neri`, `ai_smoker3_jump_pull`, `ai_BoomerJumpVomit`, `ai_spitter3_air_spit`을 `confogl_untracked_cvar_resets.txt`에 추가해 모드 전환이나 `!rmatch` 시 확실히 초기화되도록 했습니다.
+
+### 2026년 12월 11일 순정 캠페인·리얼리즘 전문가·하드 에이트 솔로 모드 추가
+
+- `cfg/cfgogl/purecoop_solo`(`PureCoop Solo 1.0`), `cfg/cfgogl/purerealism_solo`(`PureRealism Solo 1.0`), `cfg/cfgogl/puremutation4_solo`(`PureMutation4 Solo 1.0`)을 추가했습니다. 각 순정 기본 설정에 `survivor_limit 1`, `z_difficulty "Impossible"`, `l4d_multislots_survivors_manager_enable 0`을 고정하며, `sv_maxplayers`는 제한하지 않아 다른 플레이어의 관전을 허용하고 나머지 순정 규칙과 플러그인 구성은 그대로 유지합니다.
+- 세 솔로 모드를 `addons/sourcemod/configs/matchmodes.txt`, `addons/sourcemod/configs/cfgs.txt`, 그리고 `extend/new_player_guide.smx`(6개 언어 `new_player_guide.phrases.txt` 번역 포함)에 모두 등록했습니다.

@@ -105,4 +105,16 @@
 	{
 		"zho"		"我們就是來找樂子的（4個模式）"
 	}
+	"NPG_Mode_PureCoopSolo"
+	{
+		"zho"		"純淨戰役單通 | 1人生還、專家難度、原版合作規則"
+	}
+	"NPG_Mode_PureRealismSolo"
+	{
+		"zho"		"純淨寫專單通 | 1人生還、專家難度、原版寫實規則"
+	}
+	"NPG_Mode_PureMutationSolo"
+	{
+		"zho"		"純淨絕境單通 | 1人生還、專家難度、原版絕境求生規則"
+	}
 }

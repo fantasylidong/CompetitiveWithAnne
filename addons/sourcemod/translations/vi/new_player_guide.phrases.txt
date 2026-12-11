@@ -105,4 +105,16 @@
 	{
 		"vi"		"Chỉ muốn vui (4 chế độ)"
 	}
+	"NPG_Mode_PureCoopSolo"
+	{
+		"vi"		"Chiến dịch thuần Solo | 1 người sống sót, Chuyên gia, luật gốc"
+	}
+	"NPG_Mode_PureRealismSolo"
+	{
+		"vi"		"Hiện thực thuần Solo | 1 người sống sót, Chuyên gia, hiện thực gốc"
+	}
+	"NPG_Mode_PureMutationSolo"
+	{
+		"vi"		"Hard Eight thuần Solo | 1 người sống sót, Chuyên gia, đột biến gốc"
+	}
 }

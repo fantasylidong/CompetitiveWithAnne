@@ -40,6 +40,9 @@ static const char g_sSoloConfigs[][] =
 {
 	"hunters",
 	"alone",
+	"purecoop_solo",
+	"purerealism_solo",
+	"puremutation4_solo",
 	"not0721_mutation4_solo",
 	"not0721_realism_solo",
 	"not0721_coop_solo"
@@ -49,6 +52,9 @@ static const char g_sSoloPhrases[][] =
 {
 	"NPG_Mode_HTTraining",
 	"NPG_Mode_Alone",
+	"NPG_Mode_PureCoopSolo",
+	"NPG_Mode_PureRealismSolo",
+	"NPG_Mode_PureMutationSolo",
 	"NPG_Mode_Not0721MutationSolo",
 	"NPG_Mode_RealismSolo",
 	"NPG_Mode_CampaignSolo"

@@ -1310,3 +1310,8 @@
 - `optional/AnneHappy/ai_boomer_3.smx`（3.0.14）：非音理帯（`ai_BoomerJumpVomit 0`）では未噴吐かつ空中の `IN_ATTACK` を除去し、地上噴吐準備フレームでは `IN_JUMP | IN_DUCK` を除去して連跳分岐をスキップすることで、150u–240u 帯で同一フレームの連跳が地上噴吐を打ち消す不具合を修正しました。音理帯のジャンプ噴吐は従来どおり維持します。
 - `optional/AnneHappy/ai_charger3.smx`（1.0.1.22）：`Charging`・`Approach`・`Locked` の空中遷移、はしご上、および `OnPlayerRunCmd` の非突進時フォールバックで空中の `IN_ATTACK` を一貫して除去し、状態遷移の隙間で空中突進が漏れるのを防ぎました。
 - `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` および `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：`level1`–`level5` に `ai_smoker3_jump_pull "0"` と `ai_BoomerJumpVomit "0"` を明示記載して実行時ベースライン復元のみへの依存を解消し、`ah_ai_dynamic_fixed_level`・`l4d_air_abilities_patch_neri`・`ai_smoker3_jump_pull`・`ai_BoomerJumpVomit`・`ai_spitter3_air_spit` を `confogl_untracked_cvar_resets.txt` に追加してモード切替や `!rmatch` 時に確実にリセットされるようにしました。
+
+### 2026年12月11日 バニラキャンペーン・リアリズムエキスパート・ハードエイトにソロモードを追加
+
+- `cfg/cfgogl/purecoop_solo`（`PureCoop Solo 1.0`）、`cfg/cfgogl/purerealism_solo`（`PureRealism Solo 1.0`）、`cfg/cfgogl/puremutation4_solo`（`PureMutation4 Solo 1.0`）を新規追加しました。各バニラ純正設定をベースに `survivor_limit 1`・`z_difficulty "Impossible"`・`l4d_multislots_survivors_manager_enable 0` を固定し、`sv_maxplayers` は制限しないことで他プレイヤーの観戦を許可しつつ、その他の純正ルールおよびプラグイン構成は維持しています。
+- これら 3 つのソロモードを `addons/sourcemod/configs/matchmodes.txt`、`addons/sourcemod/configs/cfgs.txt`、および `extend/new_player_guide.smx`（全 6 言語の `new_player_guide.phrases.txt` 翻訳を含む）に登録しました。

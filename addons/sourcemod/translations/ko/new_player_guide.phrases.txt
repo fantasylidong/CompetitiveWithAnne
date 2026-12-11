@@ -105,4 +105,16 @@
 	{
 		"ko"		"재미가 목적 (4개 모드)"
 	}
+	"NPG_Mode_PureCoopSolo"
+	{
+		"ko"		"순정 캠페인 솔로 | 생존자 1명, 전문가, 순정 규칙"
+	}
+	"NPG_Mode_PureRealismSolo"
+	{
+		"ko"		"순정 리얼리즘 솔로 | 생존자 1명, 전문가, 순정 리얼리즘"
+	}
+	"NPG_Mode_PureMutationSolo"
+	{
+		"ko"		"순정 하드 에이트 솔로 | 생존자 1명, 전문가, 순정 뮤테이션"
+	}
 }

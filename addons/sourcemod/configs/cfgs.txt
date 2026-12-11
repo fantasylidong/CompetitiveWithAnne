@@ -63,6 +63,10 @@
 		{
 			"message" "纯净战役"
 		}
+		"sm_fm purecoop_solo"
+		{
+			"message" "纯净战役单通"
+		}
 		"sm_fm mutation4"
 		{
 			"message" "Anne绝境"
@@ -71,6 +75,10 @@
 		{
 			"message" "纯净绝境"
 		}
+		"sm_fm puremutation4_solo"
+		{
+			"message" "纯净绝境单通"
+		}
 		"sm_fm realism"
 		{
 			"message" "Anne写实"
@@ -78,6 +86,10 @@
 		"sm_fm purerealism"
 		{
 			"message" "纯净写实"
+		}
+		"sm_fm purerealism_solo"
+		{
+			"message" "纯净写专单通"
 		}
 		"sm_fm purecommunity5"
 		{

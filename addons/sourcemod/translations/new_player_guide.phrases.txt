@@ -113,6 +113,18 @@
 	{
 		"en"		"Alone | 1 survivor, 4 SI, 16s"
 	}
+	"NPG_Mode_PureCoopSolo"
+	{
+		"en"		"Vanilla Campaign Solo | 1 survivor, Expert, vanilla rules"
+	}
+	"NPG_Mode_PureRealismSolo"
+	{
+		"en"		"Vanilla Realism Expert Solo | 1 survivor, Expert, vanilla realism"
+	}
+	"NPG_Mode_PureMutationSolo"
+	{
+		"en"		"Vanilla Hard Eight Solo | 1 survivor, Expert, vanilla mutation"
+	}
 	"NPG_Mode_Not0721MutationSolo"
 	{
 		"en"		"Not0721 Hard Eight Solo | 1 survivor, 8 SI, 15s"

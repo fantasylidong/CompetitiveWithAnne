@@ -113,6 +113,18 @@
 	{
 		"chi"		"单人装逼 | 1人生还、4特、16秒"
 	}
+	"NPG_Mode_PureCoopSolo"
+	{
+		"chi"		"纯净战役单通 | 1人生还、专家难度、原版合作规则"
+	}
+	"NPG_Mode_PureRealismSolo"
+	{
+		"chi"		"纯净写专单通 | 1人生还、专家难度、原版写实规则"
+	}
+	"NPG_Mode_PureMutationSolo"
+	{
+		"chi"		"纯净绝境单通 | 1人生还、专家难度、原版绝境求生规则"
+	}
 	"NPG_Mode_Not0721MutationSolo"
 	{
 		"chi"		"Not0721绝境单通 | 1人生还、8特、15秒"

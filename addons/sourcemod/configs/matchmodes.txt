@@ -41,6 +41,10 @@
 		{
 			"name" "纯净战役"
 		}
+		"purecoop_solo"
+		{
+			"name" "纯净战役单通"
+		}
 		"mutation4"
 		{
 			"name" "Anne绝境"
@@ -49,6 +53,10 @@
 		{
 			"name" "纯净绝境"
 		}
+		"puremutation4_solo"
+		{
+			"name" "纯净绝境单通"
+		}
 		"realism"
 		{
 			"name" "Anne写实"
@@ -56,6 +64,10 @@
 		"purerealism"
 		{
 			"name" "纯净写实"
+		}
+		"purerealism_solo"
+		{
+			"name" "纯净写专单通"
 		}
 		"purecommunity5"
 		{
