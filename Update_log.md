@@ -1899,3 +1899,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - 新增 `cfg/cfgogl/purecoop_solo`（纯净战役单通，`PureCoop Solo 1.0`）、`cfg/cfgogl/purerealism_solo`（纯净写专单通，`PureRealism Solo 1.0`）与 `cfg/cfgogl/puremutation4_solo`（纯净绝境单通，`PureMutation4 Solo 1.0`）：在各自原版纯净配置的基础上锁定 `survivor_limit 1`、`z_difficulty "Impossible"` 与 `l4d_multislots_survivors_manager_enable 0`，不限制 `sv_maxplayers`（允许他人进服旁观），其余规则与插件栈与纯净模式保持一致。
 - 同步在 `addons/sourcemod/configs/matchmodes.txt`、`addons/sourcemod/configs/cfgs.txt` 以及 `extend/new_player_guide.smx`（含全 6 语言 `new_player_guide.phrases.txt` 翻译）中补齐上述三个单通模式入口。
+
+### 2026年12月11日 修复 Smoker 侧向连跳加速方向错误
+
+- `optional/AnneHappy/ai_smoker3.smx`（1.0.1.8）：`checkeEnableBhop` 在未朝目标移动（不可见、远离或撤退）分支中，`vDir` 存的是 `GetVectorAngles` 得到的角度而不是方向；只按左右平移键时，侧向加速会拿它求叉积，结果总是沿世界 X 轴推 Smoker，可能把它推进墙里或推下平台。12 月 8 日改为检测 `IN_MOVELEFT`/`IN_MOVERIGHT` 并扩大到远离/撤退场景后，这条分支才开始真正生效。现在该分支把 `vDir` 改回当前速度方向，侧向加速重新垂直于实际移动方向。

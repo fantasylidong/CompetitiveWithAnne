@@ -1315,3 +1315,7 @@
 
 - Added `cfg/cfgogl/purecoop_solo` (`PureCoop Solo 1.0`), `cfg/cfgogl/purerealism_solo` (`PureRealism Solo 1.0`), and `cfg/cfgogl/puremutation4_solo` (`PureMutation4 Solo 1.0`): each extends its vanilla pure config with `survivor_limit 1`, `z_difficulty "Impossible"`, and `l4d_multislots_survivors_manager_enable 0`, while leaving `sv_maxplayers` unrestricted so other players can still spectate and keeping all other vanilla rules and plugins unchanged.
 - Registered all three solo configs in `addons/sourcemod/configs/matchmodes.txt`, `addons/sourcemod/configs/cfgs.txt`, and `extend/new_player_guide.smx` (including all 6 `new_player_guide.phrases.txt` translation files).
+
+### December 11, 2026 — Fix Smoker strafe-bhop boost direction
+
+- `optional/AnneHappy/ai_smoker3.smx` (1.0.1.8): in `checkeEnableBhop`, the not-moving-toward-target branch (not visible, moving away or retreating) left `vDir` holding the angles from `GetVectorAngles` instead of a direction. When only a strafe key was held, the side boost took a cross product with it and always pushed the Smoker along the world X axis, which could shove it into walls or off ledges. This branch only became reachable after the December 8 change to `IN_MOVELEFT`/`IN_MOVERIGHT` and the wider retreat condition. The branch now sets `vDir` back to the current velocity direction, so the side boost is perpendicular to the actual movement again.

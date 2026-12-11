@@ -253,7 +253,7 @@ public Plugin myinfo =
 	name 			= "Ai-Smoker 3.0",
 	author 			= "夜羽真白",
 	description 	= "Ai-Smoker 增强 3.0 版本",
-	version 		= "1.0.1.7",
+	version 		= "1.0.1.8",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -1562,6 +1562,8 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 		if (!movingTowardTarget) {
 			GetVectorAngles(vecVel, vDir);
 			GetAngleVectors(vDir, vFwd, vRight, NULL_VECTOR);
+			// vDir 此时是角度(pitch/yaw/roll)，下方侧向连跳会把 vDir 当作方向向量求叉积，需改回速度方向
+			vDir = vFwd;
 		} else {
 			// 计算目标预测位置（优先共享黑板平滑预测，无黑板时回退原速度叠加）
 			float leadSec = dist / (speed + g_cvBhopImpulse.FloatValue + 1.0);

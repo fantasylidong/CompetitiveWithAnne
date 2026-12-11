@@ -1315,3 +1315,7 @@
 
 - `cfg/cfgogl/purecoop_solo`(`PureCoop Solo 1.0`), `cfg/cfgogl/purerealism_solo`(`PureRealism Solo 1.0`), `cfg/cfgogl/puremutation4_solo`(`PureMutation4 Solo 1.0`)을 추가했습니다. 각 순정 기본 설정에 `survivor_limit 1`, `z_difficulty "Impossible"`, `l4d_multislots_survivors_manager_enable 0`을 고정하며, `sv_maxplayers`는 제한하지 않아 다른 플레이어의 관전을 허용하고 나머지 순정 규칙과 플러그인 구성은 그대로 유지합니다.
 - 세 솔로 모드를 `addons/sourcemod/configs/matchmodes.txt`, `addons/sourcemod/configs/cfgs.txt`, 그리고 `extend/new_player_guide.smx`(6개 언어 `new_player_guide.phrases.txt` 번역 포함)에 모두 등록했습니다.
+
+### 2026년 12월 11일 Smoker 측면 버니합 가속 방향 수정
+
+- `optional/AnneHappy/ai_smoker3.smx`(1.0.1.8): `checkeEnableBhop`의 목표를 향하지 않는 분기(보이지 않음·멀어짐·후퇴)에서 `vDir`에 방향 대신 `GetVectorAngles`의 각도가 남아 있었습니다. 좌우 이동 키만 누르면 측면 가속이 이 값으로 외적을 구해 항상 월드 X축 방향으로 Smoker를 밀어 벽에 박히거나 단차에서 떨어질 수 있었습니다. 이 분기는 12월 8일 `IN_MOVELEFT`/`IN_MOVERIGHT` 판정과 후퇴 조건 확대 이후 실제로 실행되기 시작했습니다. 분기 안에서 `vDir`을 현재 속도 방향으로 되돌려 측면 가속이 실제 이동 방향에 수직이 되도록 했습니다.
