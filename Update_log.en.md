@@ -1315,3 +1315,7 @@
 
 - Added `cfg/cfgogl/purecoop_solo` (`PureCoop Solo 1.0`), `cfg/cfgogl/purerealism_solo` (`PureRealism Solo 1.0`), and `cfg/cfgogl/puremutation4_solo` (`PureMutation4 Solo 1.0`): each extends its vanilla pure config with `survivor_limit 1`, `z_difficulty "Impossible"`, and `l4d_multislots_survivors_manager_enable 0`, while leaving `sv_maxplayers` unrestricted so other players can still spectate and keeping all other vanilla rules and plugins unchanged.
 - Registered all three solo configs in `addons/sourcemod/configs/matchmodes.txt`, `addons/sourcemod/configs/cfgs.txt`, and `extend/new_player_guide.smx` (including all 6 `new_player_guide.phrases.txt` translation files).
+
+### December 11, 2026 — Fix sm_team_preset admin check being bypassed
+
+- `extend/anne_team_preset.smx`: `sm_team_preset` is registered with `RegConsoleCmd` (no admin flags), so `CheckCommandAccess(client, "sm_team_preset", ...)` matched the command itself and its zero flags, letting any player run it from the console to change mode, SI count, AI difficulty and map. The check now uses `override_only`, so only `admin_overrides` or the default `ADMFLAG_GENERIC` / `ADMFLAG_CHANGEMAP` grant access, matching the admin-only entry in `docs/plugin_commands.md`.
