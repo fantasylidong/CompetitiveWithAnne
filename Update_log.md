@@ -1904,6 +1904,10 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `extend/anne_team_preset.smx`：`sm_team_preset` 由 `RegConsoleCmd` 注册（命令本身无管理员标志），原先 `CheckCommandAccess(client, "sm_team_preset", ...)` 会命中该命令并按其 0 标志判定，导致任何玩家都能在控制台执行此命令切换模式、特感数、AI 难度与地图。现改为 `override_only` 方式校验，仅按 `admin_overrides` 或默认的 `ADMFLAG_GENERIC` / `ADMFLAG_CHANGEMAP` 放行，与 `docs/plugin_commands.md` 中的管理员限定一致。
 
+### 2026年12月11日 恢复 Boomer 被推后的喷吐延迟
+
+- `optional/l4d2_m2_control_eq.smx`：12 月 8 日去重时删除的 Boomer 分支与 `l4d2_m2_boomer_block_vomit_delay`（默认 `1.0`）恢复。`fixes/l4d2_boomer_shenanigans.smx` 只把喷吐冷却推到推击后约 1.0 秒，大致就是硬直结束的时间，两者并不重复；删除后 Boomer 被推、硬直一结束就能立刻喷吐。恢复后在硬直结束时再补 1.0 秒延迟，与上游 ZoneMod 行为一致，影响 zonemod、eq、pmelite、zoneretro、apex、acemodrv、neomod、zonehunters、nextmod、deadman 等加载该插件的配置。
+
 ### 2026年12月11日 修复 Smoker 侧向连跳加速方向错误
 
 - `optional/AnneHappy/ai_smoker3.smx`（1.0.1.8）：`checkeEnableBhop` 在未朝目标移动（不可见、远离或撤退）分支中，`vDir` 存的是 `GetVectorAngles` 得到的角度而不是方向；只按左右平移键时，侧向加速会拿它求叉积，结果总是沿世界 X 轴推 Smoker，可能把它推进墙里或推下平台。12 月 8 日改为检测 `IN_MOVELEFT`/`IN_MOVERIGHT` 并扩大到远离/撤退场景后，这条分支才开始真正生效。现在该分支把 `vDir` 改回当前速度方向，侧向加速重新垂直于实际移动方向。

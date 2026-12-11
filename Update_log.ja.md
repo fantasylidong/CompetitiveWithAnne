@@ -1320,6 +1320,10 @@
 
 - `extend/anne_team_preset.smx`：`sm_team_preset` は `RegConsoleCmd`（管理者フラグなし）で登録されているため、`CheckCommandAccess(client, "sm_team_preset", ...)` がコマンド自身の 0 フラグで判定され、誰でもコンソールからモード・特殊感染者数・AI 難易度・マップを変更できていました。`override_only` で判定するよう変更し、`admin_overrides` または既定の `ADMFLAG_GENERIC` / `ADMFLAG_CHANGEMAP` のみ許可するようにしました（`docs/plugin_commands.md` の管理者限定と一致）。
 
+### 2026年12月11日 シャブ後の Boomer 嘔吐遅延を復元
+
+- `optional/l4d2_m2_control_eq.smx`：12 月 8 日の重複整理で削除された Boomer 分岐と `l4d2_m2_boomer_block_vomit_delay`（既定 `1.0`）を復元しました。`fixes/l4d2_boomer_shenanigans.smx` は嘔吐クールダウンをシャブ後約 1.0 秒（ほぼよろめき終了時）までしか延ばさないため重複ではなく、削除後はよろめき終了直後に即嘔吐できていました。よろめき終了時に再び 1.0 秒の遅延を付与し、上流 ZoneMod と同じ挙動に戻します（zonemod、eq、pmelite、zoneretro、apex、acemodrv、neomod、zonehunters、nextmod、deadman など本プラグインを読み込む構成）。
+
 ### 2026年12月11日 Smoker の横方向バニホ加速の向きを修正
 
 - `optional/AnneHappy/ai_smoker3.smx`（1.0.1.8）：`checkeEnableBhop` の目標へ向かっていない分岐（不可視・離脱・撤退）で、`vDir` に方向ではなく `GetVectorAngles` の角度が入ったままでした。左右移動キーのみのとき横加速がこれと外積を取り、常にワールド X 軸方向へ Smoker を押し出していたため、壁へ押し込んだり段差から落としたりしていました。この分岐は 12 月 8 日に `IN_MOVELEFT`/`IN_MOVERIGHT` 判定と撤退条件の拡大が入ってから実際に通るようになりました。分岐内で `vDir` を現在の速度方向に戻し、横加速が実際の移動方向に対して垂直になるよう修正しました。
