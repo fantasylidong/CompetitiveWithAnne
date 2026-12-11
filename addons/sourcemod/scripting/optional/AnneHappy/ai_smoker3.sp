@@ -1560,9 +1560,10 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 		static float vPredict[3], vDir[3], vFwd[3], vRight[3];
 		// 不可见目标或正在远离/撤离时, 沿当前速度方向连跳加速
 		if (!movingTowardTarget) {
-			GetVectorAngles(vecVel, vDir);
-			GetAngleVectors(vDir, vFwd, vRight, NULL_VECTOR);
-			// vDir 此时是角度(pitch/yaw/roll)，下方侧向连跳会把 vDir 当作方向向量求叉积，需改回速度方向
+			vFwd[0] = vecVel[0];
+			vFwd[1] = vecVel[1];
+			vFwd[2] = 0.0;
+			NormalizeVector(vFwd, vFwd);
 			vDir = vFwd;
 		} else {
 			// 计算目标预测位置（优先共享黑板平滑预测，无黑板时回退原速度叠加）
@@ -1636,29 +1637,31 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 			clampBhopHorizontalSpeed(vAbsVelVec);
 			// 向后连跳, 使用当前速度方向作为加速度方向
 			TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vAbsVelVec);
-		} else {
-			static float baseFwd[3];
-			if (fwdOnly) {
-				baseFwd[0] = vFwd[0];
-				baseFwd[1] = vFwd[1];
-				baseFwd[2] = 0.0;
-			} else if (backOnly && speed > 0.0) {
-				baseFwd[0] = vecVel[0];
-				baseFwd[1] = vecVel[1];
-				baseFwd[2] = 0.0;
+		} else if (rightOnly ^ leftOnly) {
+			if (!movingTowardTarget) {
+				// 不可见或正在远离/撤离时，纯侧移也沿已通过 nextTickPosCheck 校验的当前水平速度方向叠加加速
+				vFwd[0] = vecVel[0];
+				vFwd[1] = vecVel[1];
+				vFwd[2] = 0.0;
+				if (NormalizeVector(vFwd, vFwd) > 0.01) {
+					ScaleVector(vFwd, g_cvBhopImpulse.FloatValue);
+					AddVectors(vAbsVelVec, vFwd, vAbsVelVec);
+					clampBhopHorizontalSpeed(vAbsVelVec);
+					TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vAbsVelVec);
+				}
 			} else {
+				// 朝向目标且纯侧移：Source 右手系下 Fwd × Up 为右向量，确保右移向右推、左移向左推
+				static float baseFwd[3];
 				baseFwd[0] = vDir[0];
 				baseFwd[1] = vDir[1];
 				baseFwd[2] = 0.0;
-			}
-			GetVectorCrossProduct({0.0, 0.0, 1.0}, baseFwd, vRight);
-			NormalizeVector(vRight, vRight);
-			// 避免左右键同时按下仍触发侧向加速
-			if (rightOnly ^ leftOnly) {
-				ScaleVector(vRight, g_cvBhopImpulse.FloatValue * (rightOnly ? 1.0 : -1.0));
-				AddVectors(vAbsVelVec, vRight, vAbsVelVec);
-				clampBhopHorizontalSpeed(vAbsVelVec);
-				TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vAbsVelVec);
+				GetVectorCrossProduct(baseFwd, {0.0, 0.0, 1.0}, vRight);
+				if (NormalizeVector(vRight, vRight) > 0.01) {
+					ScaleVector(vRight, g_cvBhopImpulse.FloatValue * (rightOnly ? 1.0 : -1.0));
+					AddVectors(vAbsVelVec, vRight, vAbsVelVec);
+					clampBhopHorizontalSpeed(vAbsVelVec);
+					TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vAbsVelVec);
+				}
 			}
 		}
 		return Plugin_Changed;

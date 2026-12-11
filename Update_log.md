@@ -1910,4 +1910,4 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 ### 2026年12月11日 修复 Smoker 侧向连跳加速方向错误
 
-- `optional/AnneHappy/ai_smoker3.smx`（1.0.1.8）：`checkeEnableBhop` 在未朝目标移动（不可见、远离或撤退）分支中，`vDir` 存的是 `GetVectorAngles` 得到的角度而不是方向；只按左右平移键时，侧向加速会拿它求叉积，结果总是沿世界 X 轴推 Smoker，可能把它推进墙里或推下平台。12 月 8 日改为检测 `IN_MOVELEFT`/`IN_MOVERIGHT` 并扩大到远离/撤退场景后，这条分支才开始真正生效。现在该分支把 `vDir` 改回当前速度方向，侧向加速重新垂直于实际移动方向。
+- `optional/AnneHappy/ai_smoker3.smx`（1.0.1.8）：修复 `checkeEnableBhop` 纯侧移连跳加速方向错误。原先在未朝目标移动（不可见、远离或撤退）分支中 `vDir` 残留 `GetVectorAngles` 角度导致叉积总推向世界 X 轴，且叉积 `{0,0,1} × baseFwd` 手性相反导致左右平移加速互反。现未朝目标移动分支直接沿已通过 `nextTickPosCheck` 校验的当前水平速度方向叠加加速，朝向目标且纯侧移时修正为 `baseFwd × {0,0,1}`（右移向右推、左移向左推）。
