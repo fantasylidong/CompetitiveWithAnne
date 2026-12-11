@@ -1315,3 +1315,7 @@
 
 - `cfg/cfgogl/purecoop_solo`(`PureCoop Solo 1.0`), `cfg/cfgogl/purerealism_solo`(`PureRealism Solo 1.0`), `cfg/cfgogl/puremutation4_solo`(`PureMutation4 Solo 1.0`)을 추가했습니다. 각 순정 기본 설정에 `survivor_limit 1`, `z_difficulty "Impossible"`, `l4d_multislots_survivors_manager_enable 0`을 고정하며, `sv_maxplayers`는 제한하지 않아 다른 플레이어의 관전을 허용하고 나머지 순정 규칙과 플러그인 구성은 그대로 유지합니다.
 - 세 솔로 모드를 `addons/sourcemod/configs/matchmodes.txt`, `addons/sourcemod/configs/cfgs.txt`, 그리고 `extend/new_player_guide.smx`(6개 언어 `new_player_guide.phrases.txt` 번역 포함)에 모두 등록했습니다.
+
+### 2026년 12월 11일 밀친 뒤 Boomer 구토 지연 복원
+
+- `optional/l4d2_m2_control_eq.smx`: 12월 8일 중복 정리 때 삭제된 Boomer 분기와 `l4d2_m2_boomer_block_vomit_delay`(기본값 `1.0`)를 복원했습니다. `fixes/l4d2_boomer_shenanigans.smx`는 구토 쿨다운을 밀친 시점부터 약 1.0초(대략 경직이 끝나는 시점)까지만 늦추므로 중복이 아니었고, 삭제 후에는 경직이 끝나자마자 바로 구토할 수 있었습니다. 경직이 끝날 때 다시 1.0초 지연을 적용해 상류 ZoneMod와 같게 되돌립니다(zonemod, eq, pmelite, zoneretro, apex, acemodrv, annehappy, neomod, zonehunters, nextmod, deadman 등 이 플러그인을 불러오는 설정).

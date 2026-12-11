@@ -1899,3 +1899,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - 新增 `cfg/cfgogl/purecoop_solo`（纯净战役单通，`PureCoop Solo 1.0`）、`cfg/cfgogl/purerealism_solo`（纯净写专单通，`PureRealism Solo 1.0`）与 `cfg/cfgogl/puremutation4_solo`（纯净绝境单通，`PureMutation4 Solo 1.0`）：在各自原版纯净配置的基础上锁定 `survivor_limit 1`、`z_difficulty "Impossible"` 与 `l4d_multislots_survivors_manager_enable 0`，不限制 `sv_maxplayers`（允许他人进服旁观），其余规则与插件栈与纯净模式保持一致。
 - 同步在 `addons/sourcemod/configs/matchmodes.txt`、`addons/sourcemod/configs/cfgs.txt` 以及 `extend/new_player_guide.smx`（含全 6 语言 `new_player_guide.phrases.txt` 翻译）中补齐上述三个单通模式入口。
+
+### 2026年12月11日 恢复 Boomer 被推后的喷吐延迟
+
+- `optional/l4d2_m2_control_eq.smx`：12 月 8 日去重时删除的 Boomer 分支与 `l4d2_m2_boomer_block_vomit_delay`（默认 `1.0`）恢复。`fixes/l4d2_boomer_shenanigans.smx` 只把喷吐冷却推到推击后约 1.0 秒，大致就是硬直结束的时间，两者并不重复；删除后 Boomer 被推、硬直一结束就能立刻喷吐。恢复后在硬直结束时再补 1.0 秒延迟，与上游 ZoneMod 行为一致，影响 zonemod、eq、pmelite、zoneretro、apex、acemodrv、annehappy、neomod、zonehunters、nextmod、deadman 等加载该插件的配置。

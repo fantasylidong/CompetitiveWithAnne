@@ -24,6 +24,7 @@ ConVar
 	hShovePenaltyAmtCvar,
 	hPounceCrouchDelayCvar,
 	hLeapIntervalCvar,
+	hBlockInstantVomitCvar,
 	hPenaltyIncreaseHunterCvar,
 	hPenaltyIncreaseJockeyCvar,
 	hPenaltyIncreaseSmokerCvar;
@@ -48,6 +49,7 @@ public void OnPluginStart()
 	hPounceCrouchDelayCvar = FindConVar("z_pounce_crouch_delay");
 	hLeapIntervalCvar = FindConVar("z_leap_interval");
 
+	hBlockInstantVomitCvar		= CreateConVar("l4d2_m2_boomer_block_vomit_delay", "1.0", "Boomers vomit delay after getting shoved. (0=No delay)");
 	hPenaltyIncreaseHunterCvar 	= CreateConVar("l4d2_m2_hunter_penalty", "1", "How much penalty gets added when you shove a Hunter");
 	hPenaltyIncreaseJockeyCvar 	= CreateConVar("l4d2_m2_jockey_penalty", "1", "How much penalty gets added when you shove a Jockey");
 	hPenaltyIncreaseSmokerCvar 	= CreateConVar("l4d2_m2_smoker_penalty", "1", "How much penalty gets added when you shove a Smoker");
@@ -152,6 +154,11 @@ public void L4D_OnCancelStagger_Post(int client)
 
 				if (g_flStaggerEndTime != -1.0)
 					recharge += g_flStaggerEndTime - GetGameTime();
+			}
+			case L4D2Infected_Boomer: {
+				// l4d2_boomer_shenanigans only delays vomit until ~1.0s after the shove itself
+				// (roughly when the stagger ends); this keeps the extra delay after the stagger.
+				if (hBlockInstantVomitCvar.FloatValue > 0.0) recharge = hBlockInstantVomitCvar.FloatValue;
 			}
 			default: {
 				return;
