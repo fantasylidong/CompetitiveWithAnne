@@ -64,15 +64,6 @@ stock bool alignChargerFacingWithMovement(int client, const float movement[3], f
     return true;
 }
 
-/**
-* 非音理档 (ai_charger3_air_charge 0) 离地时需要兜底剥离原生冲锋键, 音理档保留原生空中冲锋
-* @param client 客户端索引
-* @return bool, 需要剥离离地冲锋键时返回 true
-**/
-stock bool shouldStripChargerAirAttack(int client) {
-    return !g_cvAirCharge.BoolValue && !IsClientOnGround(client);
-}
-
 stock void setForwardBhopInput(int& buttons, bool startJump) {
     buttons &= ~(IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_LEFT | IN_RIGHT | IN_JUMP | IN_DUCK);
     buttons |= IN_FORWARD;
@@ -407,90 +398,6 @@ stock bool isChargerCoopWindowActive(int target, const float targetPos[3]) {
     if (victim == target)
         return true;
     return GetVectorDistance(targetPos, attackPos) <= CHARGE_COOP_RADIUS;
-}
-
-/**
-* 空冲越过所有目标或撞死角失速时，按严格安全条件调用 AnneAI_EndCharge 提前收冲接平拳。
-* 严禁在携人/砸地/排队砸地/硬直/起冲初期调用。
-**/
-stock bool tryAbortWhiffedCharge(int client, int ability) {
-    if (!LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
-        || GetFeatureStatus(FeatureType_Native, "AnneAI_EndCharge") != FeatureStatus_Available)
-        return false;
-    if (!IsValidEdict(ability) || !IsClientOnGround(client))
-        return false;
-    if (IsValidSurvivor(L4D_GetVictimCarry(client))
-        || IsValidSurvivor(L4D_GetVictimCharger(client))
-        || IsValidSurvivor(L4D2_GetQueuedPummelVictim(client))
-        || L4D_IsPlayerStaggering(client))
-        return false;
-
-    float now = GetGameTime();
-    if (g_AiChargers[client].m_flChargeStartTime <= 0.0)
-        return false;
-    float elapsed = now - g_AiChargers[client].m_flChargeStartTime;
-    if (elapsed < CHARGE_END_MIN_TIME)
-        return false;
-    if (now < g_AiChargers[client].m_flNextEndChargeCheck)
-        return false;
-    g_AiChargers[client].m_flNextEndChargeCheck = now + CHARGE_END_CHECK_INTERVAL;
-
-    float selfPos[3], vel[3], velDir[3];
-    GetClientAbsOrigin(client, selfPos);
-    GetEntPropVector(client, Prop_Data, "m_vecAbsVelocity", vel);
-    float speed2D = getVectorLength2D(vel);
-
-    velDir = vel;
-    velDir[2] = 0.0;
-    bool hasDir = (NormalizeVector(velDir, velDir) > 0.01);
-
-    bool anyAhead = false;
-    bool anyBehindPast = false;
-    float nearestDist = 999999.0;
-    float survPos[3], toSurv[3];
-    for (int i = 1; i <= MaxClients; i++) {
-        if (!IsValidSurvivor(i) || !IsPlayerAlive(i) || IsClientIncapped(i) || IsClientHanging(i))
-            continue;
-        GetClientAbsOrigin(i, survPos);
-        float d = getVectorDistance2D(selfPos, survPos);
-        if (d < nearestDist)
-            nearestDist = d;
-
-        if (hasDir && d > 1.0) {
-            MakeVectorFromPoints(selfPos, survPos, toSurv);
-            toSurv[2] = 0.0;
-            NormalizeVector(toSurv, toSurv);
-            float dot = GetVectorDotProduct(velDir, toSurv);
-            // 前方锥内任意距离仍有生还者（如越过身边一人冲向远处真正目标）都不算空冲。
-            if (dot > 0.35)
-                anyAhead = true;
-            else if (dot < -0.35 && d >= 150.0 && d <= 550.0)
-                anyBehindPast = true;
-        }
-    }
-
-    // 1. 冲锋贴角失速（滑墙/卡死角但未触发撞停硬直），附近有生还者时提前收冲接平拳
-    bool cornerStalled = (elapsed >= CHARGE_END_STALL_TIME && speed2D < CHARGE_END_STALL_SPEED && nearestDist <= 240.0);
-    // 2. 空冲越过全部生还者继续冲向远处空地，且前方锥内再无任何生还者
-    bool whiffedPast = (speed2D >= 180.0 && !anyAhead && anyBehindPast);
-
-    if (!cornerStalled && !whiffedPast)
-        return false;
-
-    if (!AnneAI_EndCharge(ability))
-        return false;
-
-    g_AiChargers[client].m_flChargeStartTime = 0.0;
-    g_AiChargers[client].m_flNextEndChargeCheck = 0.0;
-    g_AiChargers[client].m_iBetterTarget = 0;
-    AIPathMovement_Reset(client);
-    if (nearestDist <= g_cvBhopMinDist.FloatValue + STATE_TOLERANCE_DIST)
-        g_ChargerStateContext[client].transitionTo(CH_STATE_BAIT);
-    else
-        g_ChargerStateContext[client].transitionTo(CH_STATE_APPROACH);
-    stockLog.debugAll("Charger (%N) ended whiffed/stalled charge early (stalled=%d whiff=%d nearest=%.0f)",
-        client, cornerStalled, whiffedPast, nearestDist);
-    return true;
 }
 
 /**

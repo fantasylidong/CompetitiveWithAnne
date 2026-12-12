@@ -1912,7 +1912,9 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `optional/AnneHappy/ai_smoker3.smx`（1.0.1.8）：修复 `checkeEnableBhop` 纯侧移连跳加速方向错误。原先在未朝目标移动（不可见、远离或撤退）分支中 `vDir` 残留 `GetVectorAngles` 角度导致叉积总推向世界 X 轴，且叉积 `{0,0,1} × baseFwd` 手性相反导致左右平移加速互反。现未朝目标移动分支直接沿已通过 `nextTickPosCheck` 校验的当前水平速度方向叠加加速，朝向目标且纯侧移时修正为 `baseFwd × {0,0,1}`（右移向右推、左移向左推）。
 
-### 2026年12月11日 恢复音理档 Charger 空中冲锋
+### 2026年12月12日 音理档 Charger 主动空中冲锋与移除提前终止冲锋
 
-- `optional/AnneHappy/ai_charger3.smx`（1.0.1.23）：新增 `ai_charger3_air_charge`（默认 `0`）。同日收紧空中技能时，Charger 在 `Charging`、`Approach`、`Locked` 空中分支与 `OnPlayerRunCmd` 主入口不分档位剥离离地 `IN_ATTACK`，而音理 `level6` 仍开启 `l4d_air_abilities_patch_neri` 的空中冲锋补丁，导致音理档 Charger 也无法空中冲锋。现与 Smoker（`ai_smoker3_jump_pull`）、Boomer（`ai_BoomerJumpVomit`）一致：仅 `ai_charger3_air_charge 0` 时执行上述离地兜底剥离，`1` 时保留原生空中冲锋键；爬梯帧仍剥离 `IN_ATTACK`。
+- `optional/AnneHappy/ai_charger3.smx`（1.0.1.23）：
+  - 新增 `ai_charger3_air_charge`（默认 `0`）。此前收紧空中技能时在所有档位剥离离地 `IN_ATTACK`，且 `Charging` 空中分支既未解除 `Approach`/`Bait` 写入的人为冷却延迟也未主动发起冲锋，导致开启 `l4d_air_abilities_patch_neri` 的音理 `level6` 无法空中冲锋。现非音理档（`0`）保持离地禁止冲锋；音理档（`1`）在 `CH_STATE_CHARGING` 离地且非爬梯帧，满足视野、高度可达、目标非无敌帧、进入 `commitDist` 且预测瞄点未被阻挡时，直接解除人为冷却延迟、预测瞄准并主动按 `IN_ATTACK` 发起空中冲锋；其余非起冲帧、高度不可达与爬梯帧继续剥离离地 `IN_ATTACK`。
+  - 移除 `tryAbortWhiffedCharge`（不再在空冲越过生还者或贴角失速时调用 `AnneAI_EndCharge` 提前收冲），让 AI Charger 完整执行冲锋流程而不再自行提前终止冲锋。
 - `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` 与 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：`level1`–`level5` 显式设置 `ai_charger3_air_charge "0"`，`level6` 设置 `"1"`，并加入换模式 / `!rmatch` 复位列表。

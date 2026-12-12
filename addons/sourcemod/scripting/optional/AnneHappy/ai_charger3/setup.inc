@@ -53,10 +53,6 @@
 #define BAIT_GROUND_CHECK_MAX_DIST			72.0		// 近战博弈地面短距检查最大距离
 #define BETTER_TARGET_CHECK_INTERVAL		0.08		// 更优目标扫描最多约 12.5 Hz
 #define CHARGE_DELAY_RENEW_THRESHOLD		0.3			// 憋冲剩余时间低于该阈值时再续写 m_timestamp
-#define CHARGE_END_MIN_TIME					0.45		// 冲锋至少持续该时长后才允许判定空冲/撞死角提前收冲
-#define CHARGE_END_STALL_TIME				0.55		// 冲锋贴死角失速判定的最短持续时间
-#define CHARGE_END_STALL_SPEED				120.0		// 冲锋中被地形卡住的水平低速阈值
-#define CHARGE_END_CHECK_INTERVAL			0.08		// 冲锋中提前收冲检测节流间隔
 #define CHARGE_COOP_WINDOW					2.0			// 跨特感进攻协同响应窗口
 #define CHARGE_COOP_RADIUS					450.0		// 跨特感进攻协同响应半径
 #define MELEE_SWING_WINDOW					0.2			// 近战目标挥空后摇窗口阈值 (通用 vulnerable 检查用的是 0.5, 对近战太长抓不到)
@@ -100,7 +96,7 @@ ConVar
 	g_cvAirTurnSpeedLoss,		// 空中实际转向 90 度时损失的水平速度比例
 	g_cvAirSpeedFloorRatio,		// 空中方向修正使用的起跳保存速度下限比例
 	g_cvAirTurnBudget,			// 每次离地后空中速度方向最多偏离起跳方向的角度
-	g_cvAirCharge,				// 是否保留离地时的原生冲锋键 (音理档空中冲锋)
+	g_cvAirCharge,				// 是否允许冲锋态离地主动空中冲锋 (音理档)
 	g_cvBaitMaxDuration,		// charger 进入博弈状态的最长时间
 	g_cvMeleeBaitOrbit,			// 近战博弈死区内是否沿切向绕圈, 代替原地急停
 	g_cvMeleeBaitStalemateSwitch,	// 近战僵持升级到最后一级时是否允许换目标
@@ -208,8 +204,6 @@ enum struct AiCharger {
 	int m_iBetterTarget;				// 更好的目标 userId
 	bool m_bChargeDelayed;				// 目前冲撞能力是否被人为延时
 	float m_flChargeDelayedUntil;		// 最近一次人为延时写入的 m_timestamp，用于识别引擎自然冷却覆写
-	float m_flChargeStartTime;			// 本次真实冲锋开始的时间戳（GameTime），用于安全提前收冲判定
-	float m_flNextEndChargeCheck;		// 冲锋中提前收冲检测的节流截止时间（GameTime）
 	bool m_bHasAirBreaked;				// 在空中时是否急停过了
 	bool m_bBhopBeforeCharge;			// 冲锋之前是否进行了最后一次连跳
 	bool m_bEvadeMoveCommandActive;	// ChargerEvade 是否已经下发 BOT_CMD_MOVE 追击命令
@@ -286,8 +280,6 @@ enum struct AiCharger {
 		this.m_iBetterTarget = -1;
 		this.m_bChargeDelayed = false;
 		this.m_flChargeDelayedUntil = 0.0;
-		this.m_flChargeStartTime = 0.0;
-		this.m_flNextEndChargeCheck = 0.0;
 		this.m_bHasAirBreaked = false;
 		this.m_bBhopBeforeCharge = false;
 		this.m_flLastHopSpeed = 0.0;
