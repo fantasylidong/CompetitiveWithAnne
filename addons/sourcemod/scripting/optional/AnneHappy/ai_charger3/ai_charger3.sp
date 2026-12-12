@@ -43,7 +43,7 @@ public Plugin myinfo =
 	name 			= "Ai-Charger 3.0",
 	author 			= "夜羽真白",
 	description 	= "Ai Charger 增强 3.0 版本",
-	version 		= "1.0.1.22",
+	version 		= "1.0.1.23",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -101,6 +101,8 @@ public void OnPluginStart() {
 	g_cvAirSpeedFloorRatio = CreateConVar("ai_charger3_air_speed_floor_ratio", "0.50", "空中方向修正使用的起跳保存速度下限比例", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// The maximum angle charger's in-air velocity may deviate from its takeoff direction within one hop (0 = unlimited)
 	g_cvAirTurnBudget = CreateConVar("ai_charger3_air_turn_budget", "30.0", "每次离地后空中速度方向最多偏离起跳方向的角度, 用完后按惯性落地, 0 = 不限制", CVAR_FLAGS, true, 0.0, true, 89.0);
+	// whether to allow charger to initiate charge while airborne in CHARGING state (Anne-Neri level6, needs l4d_air_abilities_patch_neri)
+	g_cvAirCharge = CreateConVar("ai_charger3_air_charge", "0", "是否允许 Charger 在冲锋态离地且满足起冲条件时主动空中冲锋 (配合 l4d_air_abilities_patch_neri, 仅音理档开启), 0=离地禁止冲锋, 1=允许空中冲锋", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// the maximum allowed duration (in seconds) for charger to stay in the bait state
 	g_cvBaitMaxDuration = CreateConVar("ai_charger3_bait_max_duration", "7.0", "Charger 进入博弈状态的最大允许时间", CVAR_FLAGS, true, 0.0);
 	g_cvMeleeBaitOrbit = CreateConVar("ai_charger3_melee_bait_orbit", "1", "近战博弈处于博弈区内时, 沿目标切向绕圈代替原地急停 (0 = 关闭, 保持原地站定)", CVAR_FLAGS, true, 0.0, true, 1.0);
@@ -264,18 +266,9 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 		return ladderButtonsChanged ? Plugin_Changed : Plugin_Continue;
 	static bool isCharging;
 	isCharging = view_as<bool>(GetEntProp(ability, Prop_Send, "m_isCharging"));
-	if (isCharging) {
-		if (g_AiChargers[client].m_flChargeStartTime <= 0.0)
-			g_AiChargers[client].m_flChargeStartTime = GetGameTime();
-		if (g_AiChargers[client].m_bChargeDelayed) {
-			g_AiChargers[client].m_bChargeDelayed = false;
-			g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
-		}
-		if (tryAbortWhiffedCharge(client, ability))
-			isCharging = false;
-	} else {
-		g_AiChargers[client].m_flChargeStartTime = 0.0;
-		g_AiChargers[client].m_flNextEndChargeCheck = 0.0;
+	if (isCharging && g_AiChargers[client].m_bChargeDelayed) {
+		g_AiChargers[client].m_bChargeDelayed = false;
+		g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
 	}
 
 	// 所有状态统一让出原生冲锋、控人及撞停硬直；不能让 Bait 走位或空中修正绕过保护。
@@ -320,8 +313,12 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	// 执行当前状态的每帧行为更新操作
 	static Action stateResult;
 	stateResult = g_ChargerStateContext[client].update(buttons, vel, angles);
-	// 空中兜底剥离原生 IN_ATTACK，避免任一状态切换空窗在离地帧触发冲锋
-	if (!IsClientOnGround(client) && (buttons & IN_ATTACK) != 0) {
+	// 空中兜底剥离原生 IN_ATTACK，避免任一状态切换空窗在离地帧触发冲锋；
+	// 音理档 (ai_charger3_air_charge 1) 仅放行 CH_STATE_CHARGING 主动发起的非爬梯空中冲锋
+	if (!IsClientOnGround(client) && (buttons & IN_ATTACK) != 0
+		&& (!g_cvAirCharge.BoolValue
+			|| GetEntityMoveType(client) == MOVETYPE_LADDER
+			|| g_ChargerStateContext[client].currentStateId != CH_STATE_CHARGING)) {
 		buttons &= ~IN_ATTACK;
 		stateResult = Plugin_Changed;
 	}
@@ -469,8 +466,6 @@ void evtAbilityUse(Event event, const char[] name, bool dontBroadcast) {
 	if (strcmp(abilityName, "ability_charge", false) == 0) {
 		g_AiChargers[client].m_bChargeDelayed = false;
 		g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
-		g_AiChargers[client].m_flChargeStartTime = GetGameTime();
-		g_AiChargers[client].m_flNextEndChargeCheck = 0.0;
 	}
 }
 
@@ -1104,7 +1099,7 @@ void chargerEvade_OnEnd(BehaviorAction action, int actor, BehaviorAction nextAct
 }
 
 Action chargerChargeAtVictim_OnUpdate(BehaviorAction action, int actor, float interval, ActionResult result) {
-	if (!isAiCharger(actor))
+	if (!isAiCharger(actor) || isChargerCharging(actor))
 		return Plugin_Continue;
 
 	/*

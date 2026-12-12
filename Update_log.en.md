@@ -1327,3 +1327,10 @@
 ### December 11, 2026 — Fix Smoker strafe-bhop boost direction
 
 - `optional/AnneHappy/ai_smoker3.smx` (1.0.1.8): fixed Smoker pure-strafe bhop boost direction in `checkeEnableBhop`. Previously, the not-moving-toward-target branch (not visible, moving away, or retreating) left `vDir` holding `GetVectorAngles` angles so the cross product always pushed along the world X axis, and `{0,0,1} × baseFwd` had inverted handedness that flipped left/right strafe boosts. The not-moving-toward-target branch now boosts directly along the current horizontal velocity already verified by `nextTickPosCheck`, while moving-toward-target pure strafing uses `baseFwd × {0,0,1}` so right/left strafe boosts push right/left respectively.
+
+### December 12, 2026 — Restore Anne-Neri Charger air charges and remove early charge abort
+
+- `optional/AnneHappy/ai_charger3.smx` (1.0.1.23):
+  - Added `ai_charger3_air_charge` (default `0`). The earlier air-ability tightening stripped airborne `IN_ATTACK` on every tier, and the `Charging` air branch never cleared the artificial cooldown delay written by `Approach`/`Bait` or launched charges itself, so Anne-Neri `level6` could not air-charge even with `l4d_air_abilities_patch_neri` enabled. At `0` (non-Neri tiers), airborne charges remain blocked; at `1` (Neri), while airborne and not on a ladder in `CH_STATE_CHARGING`, the plugin now clears the artificial cooldown delay, aims with lead prediction, and actively fires `IN_ATTACK` once line of sight, height limit, non-invulnerability, `commitDist`, and `IsChargeBlocked` checks pass. Non-launch frames, unreachable-height exits, and ladder frames continue stripping `IN_ATTACK`.
+  - Removed `tryAbortWhiffedCharge` (no longer calls `AnneAI_EndCharge` on whiffed or corner-stalled charges) so AI Chargers finish their charge naturally instead of terminating it early on their own.
+- `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` and `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`: `level1`–`level5` explicitly set `ai_charger3_air_charge "0"` and `level6` sets `"1"`; the cvar is added to the mode-change / `!rmatch` reset list.

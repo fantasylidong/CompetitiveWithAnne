@@ -1327,3 +1327,10 @@
 ### 2026年12月11日 Smoker の横方向バニホ加速の向きを修正
 
 - `optional/AnneHappy/ai_smoker3.smx`（1.0.1.8）：`checkeEnableBhop` の左右移動のみによるバニホ加速方向を修正しました。従来は目標へ向かっていない分岐（不可視・離脱・撤退）で `vDir` に `GetVectorAngles` の角度が残って外積が常にワールド X 軸方向になり、さらに外積 `{0,0,1} × baseFwd` の向きも逆で左右の横加速が反転していました。現在は目標へ向かっていない分岐では `nextTickPosCheck` 済みの現在水平速度方向へそのまま加速し、目標へ向かいつつ左右移動のみのときは `baseFwd × {0,0,1}` に改めて右移動は右・左移動は左へ正しく加速するようにしました。
+
+### 2026年12月12日 音理段階の Charger 空中チャージを復元・チャージ早期終了を削除
+
+- `optional/AnneHappy/ai_charger3.smx`（1.0.1.23）：
+  - `ai_charger3_air_charge`（既定 `0`）を追加しました。先の空中スキル制限で全段階の離地中 `IN_ATTACK` が除去されたうえ、`Charging` 空中分岐も `Approach`/`Bait` が付与した人工クールダウン遅延を解除せず自らチャージも発射しなかったため、`l4d_air_abilities_patch_neri` を有効にしている音理 `level6` でも空中チャージできませんでした。現在は非音理段階（`0`）では引き続き空中チャージを禁止し、音理段階（`1`）では `CH_STATE_CHARGING` の離地かつ非はしごフレームで視界・高低差・無敵フレーム外・`commitDist` 内・障害物なしを満たしたとき、人工クールダウン遅延を解除して予測照準のうえ `IN_ATTACK` で能動的に空中チャージします。それ以外の非発射フレーム・高低差超過時・はしご上では引き続き `IN_ATTACK` を除去します。
+  - `tryAbortWhiffedCharge` を削除しました（空振り通過や角スタック失速時に `AnneAI_EndCharge` で途中終了しないようにし、AI Charger が自らチャージを早期打ち切りせず最後まで走り切るようにしました）。
+- `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` と `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：`level1`–`level5` で `ai_charger3_air_charge "0"`、`level6` で `"1"` を明示し、モード変更 / `!rmatch` 時のリセット対象に追加しました。

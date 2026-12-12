@@ -140,14 +140,16 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
         return Plugin_Continue;
 
     /*
-    * Charging 空中阶段只负责空中速度修正, 不做状态退出和真正冲锋
-    * 有些情况下 Charger 飞到目标背后会导致 visible=false, 但二者之间其实没有障碍
-    * 如果此时先执行 shouldExitChargingState(), Charger 会过早切回 Approach
-    * 然后重新走 Path/Direct 连跳, 可能朝错误的 goal 加速
+    * Charging 空中阶段不做状态退出;
+    * 音理档 (ai_charger3_air_charge 1) 满足起冲条件时直接预测瞄准并主动空中起冲;
+    * 其余情况剥离离地攻击键并执行空中速度修正, 避免飞到目标背后时过早切回 Approach
     */
     if (!isOnGround) {
         if (g_AiChargers[client].m_bBhopBeforeCharge) {
             g_AiChargers[client].m_bFinalBhopAirborne = true;
+        }
+        if (tryLaunchAirCharge(client, target, pos, targetPos, dist, visible, threatType, buttons, ang)) {
+            return Plugin_Changed;
         }
         bool clearedAirAttack = (buttons & (IN_ATTACK | IN_ATTACK2)) != 0;
         buttons &= ~(IN_ATTACK | IN_ATTACK2);
@@ -305,49 +307,106 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
             return Plugin_Changed;
         }
 
-        static float aimPos[3];
-        if (!calculateChargeAimPosition(pos, targetPos, targetAbsVel, chargeSpeed, aimPos))
-            aimPos = targetPos;
-
-        // 对预测瞄点 aimPos 做 IsChargeBlocked 防撞柱检测，避免侧向提前量把冲锋线带向柱子/门框
-        if (isChargePosBlocked(client, aimPos)) {
-            static float midAim[3];
-            midAim[0] = (targetPos[0] + aimPos[0]) * 0.5;
-            midAim[1] = (targetPos[1] + aimPos[1]) * 0.5;
-            midAim[2] = targetPos[2];
-            if (!isChargePosBlocked(client, midAim)) {
-                aimPos = midAim;
-            } else if (!isChargePosBlocked(client, targetPos)) {
-                aimPos = targetPos;
-            } else {
-                stateLog.debugAll("Charger (%N) aimPos and targetPos blocked by obstacle, abort charge launch", client);
-                buttons &= ~IN_ATTACK;
-                setChargerAbilityCooldown(client, 0.5);
-                g_ChargerStateContext[client].transitionTo(CH_STATE_APPROACH);
-                return Plugin_Changed;
-            }
+        if (!launchChargerCharge(client, target, pos, targetPos, targetAbsVel, chargeSpeed, dist, commitDist, false, buttons, ang)) {
+            stateLog.debugAll("Charger (%N) aimPos and targetPos blocked by obstacle, abort charge launch", client);
+            buttons &= ~IN_ATTACK;
+            setChargerAbilityCooldown(client, 0.5);
+            g_ChargerStateContext[client].transitionTo(CH_STATE_APPROACH);
+            return Plugin_Changed;
         }
-
-        // 设置视角方向
-        static float dir[3];
-        MakeVectorFromPoints(pos, aimPos, dir);
-        dir[2] = 0.0;
-
-        // 设置立即冲锋（同步写入 usercmd 视角 ang，防止引擎用旧 usercmd 角度覆写 TeleportEntity 朝向）
-        setChargerAbilityCooldown(client, -1.0);
-        GetVectorAngles(dir, ang);
-        ang[2] = 0.0;
-        TeleportEntity(client, NULL_VECTOR, ang, NULL_VECTOR);
-
-        // 发起冲锋
-        buttons |= IN_ATTACK2;
-        buttons |= IN_ATTACK;
-
-        stateLog.debugAll("Charger (%N) initiated charge towards target (%N), dist %.2f, commitDist %.2f", client, target, dist, commitDist);
 
         return Plugin_Changed;
     }
     return Plugin_Continue;
+}
+
+/**
+* 地面与音理档空中冲锋共用的瞄准、防撞柱与按键发起逻辑。
+* @return bool, 瞄准点未全部被阻挡并已写入起冲输入时返回 true
+**/
+bool launchChargerCharge(int client, int target, const float pos[3], const float targetPos[3],
+    const float targetAbsVel[3], float chargeSpeed, float dist, float commitDist,
+    bool isAirCharge, int& buttons, float ang[3]
+) {
+    static float aimPos[3];
+    if (!calculateChargeAimPosition(pos, targetPos, targetAbsVel, chargeSpeed, aimPos))
+        aimPos = targetPos;
+
+    // 对预测瞄点 aimPos 做 IsChargeBlocked 防撞柱检测，避免侧向提前量把冲锋线带向柱子/门框
+    if (isChargePosBlocked(client, aimPos)) {
+        static float midAim[3];
+        midAim[0] = (targetPos[0] + aimPos[0]) * 0.5;
+        midAim[1] = (targetPos[1] + aimPos[1]) * 0.5;
+        midAim[2] = targetPos[2];
+        if (!isChargePosBlocked(client, midAim)) {
+            aimPos = midAim;
+        } else if (!isChargePosBlocked(client, targetPos)) {
+            aimPos = targetPos;
+        } else {
+            return false;
+        }
+    }
+
+    // 设置视角方向
+    static float dir[3];
+    MakeVectorFromPoints(pos, aimPos, dir);
+    dir[2] = 0.0;
+
+    // 设置立即冲锋（同步写入 usercmd 视角 ang，防止引擎用旧 usercmd 角度覆写 TeleportEntity 朝向）
+    setChargerAbilityCooldown(client, -1.0);
+    if (NormalizeVector(dir, dir) > 0.0) {
+        GetVectorAngles(dir, ang);
+        ang[2] = 0.0;
+        TeleportEntity(client, NULL_VECTOR, ang, NULL_VECTOR);
+    }
+
+    // 发起冲锋（空中只按 IN_ATTACK，避免未开引擎空中补丁时对空气挥拳）
+    if (isAirCharge)
+        buttons &= ~IN_ATTACK2;
+    else
+        buttons |= IN_ATTACK2;
+    buttons |= IN_ATTACK;
+
+    stateLog.debugAll("Charger (%N) initiated %s charge towards target (%N), dist %.2f, commitDist %.2f",
+        client, isAirCharge ? "air" : "ground", target, dist, commitDist);
+    return true;
+}
+
+/**
+* 音理档 (ai_charger3_air_charge 1) 冲锋态离地起冲：满足视野、高度、无敌帧、commitDist 与防撞柱条件时直接解除人为冷却并起冲。
+**/
+bool tryLaunchAirCharge(int client, int target, const float pos[3], const float targetPos[3],
+    float dist, bool visible, TargetThreatType threatType, int& buttons, float ang[3]
+) {
+    if (!g_cvAirCharge.BoolValue || GetEntityMoveType(client) == MOVETYPE_LADDER)
+        return false;
+    if (!visible || !isChargeAbilityReady(client))
+        return false;
+    if (IsClientIncapped(target) || IsClientHanging(target) || isSurvivorPinned(target))
+        return false;
+    if (!isChargeTargetHeightReachable(client, target) || isChargerTargetInvulnerable(target))
+        return false;
+
+    static float chargeSpeed, targetAbsVel[3], commitDist;
+    chargeSpeed = !cvChargeSpeed ? DEFAULT_CHARGE_SPEED : cvChargeSpeed.FloatValue;
+    getChargerTargetVelocity(target, targetAbsVel, false);
+    if (!resolveChargeCommitDist(pos, targetPos, targetAbsVel, chargeSpeed, threatType, dist, commitDist))
+        return false;
+
+    static float airCommitDist;
+    airCommitDist = g_AiChargers[client].m_bBhopBeforeCharge
+        ? (commitDist + CHARGE_COMMIT_GRACE_DIST)
+        : commitDist;
+    if (dist > airCommitDist)
+        return false;
+
+    if (!launchChargerCharge(client, target, pos, targetPos, targetAbsVel, chargeSpeed, dist, commitDist, true, buttons, ang))
+        return false;
+
+    g_AiChargers[client].m_bBhopBeforeCharge = false;
+    g_AiChargers[client].m_flFinalBhopStartTime = 0.0;
+    g_AiChargers[client].m_bFinalBhopAirborne = false;
+    return true;
 }
 
 /**
