@@ -43,7 +43,7 @@ public Plugin myinfo =
 	name 			= "Ai-Charger 3.0",
 	author 			= "夜羽真白",
 	description 	= "Ai Charger 增强 3.0 版本",
-	version 		= "1.0.1.22",
+	version 		= "1.0.1.23",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -101,6 +101,8 @@ public void OnPluginStart() {
 	g_cvAirSpeedFloorRatio = CreateConVar("ai_charger3_air_speed_floor_ratio", "0.50", "空中方向修正使用的起跳保存速度下限比例", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// The maximum angle charger's in-air velocity may deviate from its takeoff direction within one hop (0 = unlimited)
 	g_cvAirTurnBudget = CreateConVar("ai_charger3_air_turn_budget", "30.0", "每次离地后空中速度方向最多偏离起跳方向的角度, 用完后按惯性落地, 0 = 不限制", CVAR_FLAGS, true, 0.0, true, 89.0);
+	// whether to keep the native charge key while airborne (Anne-Neri level6 air charge, needs l4d_air_abilities_patch_neri)
+	g_cvAirCharge = CreateConVar("ai_charger3_air_charge", "0", "是否允许 Charger 离地时保留原生冲锋键 (配合 l4d_air_abilities_patch_neri 实现空中冲锋, 仅音理档开启), 0=离地时剥离冲锋键, 1=保留", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// the maximum allowed duration (in seconds) for charger to stay in the bait state
 	g_cvBaitMaxDuration = CreateConVar("ai_charger3_bait_max_duration", "7.0", "Charger 进入博弈状态的最大允许时间", CVAR_FLAGS, true, 0.0);
 	g_cvMeleeBaitOrbit = CreateConVar("ai_charger3_melee_bait_orbit", "1", "近战博弈处于博弈区内时, 沿目标切向绕圈代替原地急停 (0 = 关闭, 保持原地站定)", CVAR_FLAGS, true, 0.0, true, 1.0);
@@ -296,7 +298,7 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	static int target;
 	target = getChargerTarget(client);
 	if (!IsValidSurvivor(target) || !IsPlayerAlive(target)) {
-		if (!IsClientOnGround(client) && (buttons & IN_ATTACK) != 0) {
+		if (shouldStripChargerAirAttack(client) && (buttons & IN_ATTACK) != 0) {
 			buttons &= ~IN_ATTACK;
 			return Plugin_Changed;
 		}
@@ -320,8 +322,8 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	// 执行当前状态的每帧行为更新操作
 	static Action stateResult;
 	stateResult = g_ChargerStateContext[client].update(buttons, vel, angles);
-	// 空中兜底剥离原生 IN_ATTACK，避免任一状态切换空窗在离地帧触发冲锋
-	if (!IsClientOnGround(client) && (buttons & IN_ATTACK) != 0) {
+	// 非音理档空中兜底剥离原生 IN_ATTACK，避免任一状态切换空窗在离地帧触发冲锋；音理档 (ai_charger3_air_charge 1) 保留空中冲锋
+	if (shouldStripChargerAirAttack(client) && (buttons & IN_ATTACK) != 0) {
 		buttons &= ~IN_ATTACK;
 		stateResult = Plugin_Changed;
 	}

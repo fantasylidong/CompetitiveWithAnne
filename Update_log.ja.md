@@ -1327,3 +1327,8 @@
 ### 2026年12月11日 Smoker の横方向バニホ加速の向きを修正
 
 - `optional/AnneHappy/ai_smoker3.smx`（1.0.1.8）：`checkeEnableBhop` の左右移動のみによるバニホ加速方向を修正しました。従来は目標へ向かっていない分岐（不可視・離脱・撤退）で `vDir` に `GetVectorAngles` の角度が残って外積が常にワールド X 軸方向になり、さらに外積 `{0,0,1} × baseFwd` の向きも逆で左右の横加速が反転していました。現在は目標へ向かっていない分岐では `nextTickPosCheck` 済みの現在水平速度方向へそのまま加速し、目標へ向かいつつ左右移動のみのときは `baseFwd × {0,0,1}` に改めて右移動は右・左移動は左へ正しく加速するようにしました。
+
+### 2026年12月11日 音理段階の Charger 空中チャージを復元
+
+- `optional/AnneHappy/ai_charger3.smx`（1.0.1.23）：`ai_charger3_air_charge`（既定 `0`）を追加しました。同日の空中スキル制限で、Charger は `Charging`・`Approach`・`Locked` の空中分岐と `OnPlayerRunCmd` 入口で段階を問わず離地中の `IN_ATTACK` を除去していましたが、音理 `level6` は `l4d_air_abilities_patch_neri` で空中チャージパッチを有効にしたままのため、音理段階の Charger も空中チャージできなくなっていました。Smoker（`ai_smoker3_jump_pull`）・Boomer（`ai_BoomerJumpVomit`）と同様に、これらの離地時除去は `ai_charger3_air_charge 0` のときだけ行い、`1` では本来の空中チャージ入力を残します。はしご上では引き続き `IN_ATTACK` を除去します。
+- `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` と `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：`level1`–`level5` で `ai_charger3_air_charge "0"`、`level6` で `"1"` を明示し、モード変更 / `!rmatch` 時のリセット対象に追加しました。

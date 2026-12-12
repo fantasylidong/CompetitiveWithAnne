@@ -149,8 +149,12 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
         if (g_AiChargers[client].m_bBhopBeforeCharge) {
             g_AiChargers[client].m_bFinalBhopAirborne = true;
         }
-        bool clearedAirAttack = (buttons & (IN_ATTACK | IN_ATTACK2)) != 0;
-        buttons &= ~(IN_ATTACK | IN_ATTACK2);
+        // 非音理档离地帧剥离攻击键; 音理档 (ai_charger3_air_charge 1) 保留原生空中冲锋
+        bool clearedAirAttack = false;
+        if (!g_cvAirCharge.BoolValue) {
+            clearedAirAttack = (buttons & (IN_ATTACK | IN_ATTACK2)) != 0;
+            buttons &= ~(IN_ATTACK | IN_ATTACK2);
+        }
         /*
         * 是否允许进行空中速度方向修正
         * 有时候 Charger 飞到目标背后会导致 visible=false, 但二者之间其实没有障碍, 因此 visible 不是硬条件

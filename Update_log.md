@@ -1911,3 +1911,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月11日 修复 Smoker 侧向连跳加速方向错误
 
 - `optional/AnneHappy/ai_smoker3.smx`（1.0.1.8）：修复 `checkeEnableBhop` 纯侧移连跳加速方向错误。原先在未朝目标移动（不可见、远离或撤退）分支中 `vDir` 残留 `GetVectorAngles` 角度导致叉积总推向世界 X 轴，且叉积 `{0,0,1} × baseFwd` 手性相反导致左右平移加速互反。现未朝目标移动分支直接沿已通过 `nextTickPosCheck` 校验的当前水平速度方向叠加加速，朝向目标且纯侧移时修正为 `baseFwd × {0,0,1}`（右移向右推、左移向左推）。
+
+### 2026年12月11日 恢复音理档 Charger 空中冲锋
+
+- `optional/AnneHappy/ai_charger3.smx`（1.0.1.23）：新增 `ai_charger3_air_charge`（默认 `0`）。同日收紧空中技能时，Charger 在 `Charging`、`Approach`、`Locked` 空中分支与 `OnPlayerRunCmd` 主入口不分档位剥离离地 `IN_ATTACK`，而音理 `level6` 仍开启 `l4d_air_abilities_patch_neri` 的空中冲锋补丁，导致音理档 Charger 也无法空中冲锋。现与 Smoker（`ai_smoker3_jump_pull`）、Boomer（`ai_BoomerJumpVomit`）一致：仅 `ai_charger3_air_charge 0` 时执行上述离地兜底剥离，`1` 时保留原生空中冲锋键；爬梯帧仍剥离 `IN_ATTACK`。
+- `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` 与 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：`level1`–`level5` 显式设置 `ai_charger3_air_charge "0"`，`level6` 设置 `"1"`，并加入换模式 / `!rmatch` 复位列表。

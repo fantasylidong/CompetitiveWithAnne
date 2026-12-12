@@ -10,6 +10,7 @@ ai_BoomerDegreeForceBile
 ai_BoomerJumpVomit
 ai_BoomerTurnInterval
 ai_ChagrerBhopSpeed
+ai_charger3_air_charge
 ai_ChargerChargeDistance
 ai_ChargerExtraTargetDistance
 ai_ChargerMeleeAvoid

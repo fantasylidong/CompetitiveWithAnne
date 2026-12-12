@@ -100,6 +100,7 @@ ConVar
 	g_cvAirTurnSpeedLoss,		// 空中实际转向 90 度时损失的水平速度比例
 	g_cvAirSpeedFloorRatio,		// 空中方向修正使用的起跳保存速度下限比例
 	g_cvAirTurnBudget,			// 每次离地后空中速度方向最多偏离起跳方向的角度
+	g_cvAirCharge,				// 是否保留离地时的原生冲锋键 (音理档空中冲锋)
 	g_cvBaitMaxDuration,		// charger 进入博弈状态的最长时间
 	g_cvMeleeBaitOrbit,			// 近战博弈死区内是否沿切向绕圈, 代替原地急停
 	g_cvMeleeBaitStalemateSwitch,	// 近战僵持升级到最后一级时是否允许换目标

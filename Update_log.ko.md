@@ -1327,3 +1327,8 @@
 ### 2026년 12월 11일 Smoker 측면 버니합 가속 방향 수정
 
 - `optional/AnneHappy/ai_smoker3.smx`(1.0.1.8): `checkeEnableBhop`의 순수 좌우 이동 버니합 가속 방향을 수정했습니다. 기존에는 목표를 향하지 않는 분기(보이지 않음·멀어짐·후퇴)에서 `vDir`에 `GetVectorAngles` 각도가 남아 외적이 항상 월드 X축 방향이 되었고, `{0,0,1} × baseFwd` 외적 순서도 반대여서 좌우 가속이 서로 뒤집혀 있었습니다. 이제 목표를 향하지 않는 분기에서는 `nextTickPosCheck`를 통과한 현재 수평 속도 방향으로 그대로 가속하고, 목표를 향하며 순수 좌우 이동할 때는 `baseFwd × {0,0,1}`으로 바로잡아 우측 이동은 오른쪽, 좌측 이동은 왼쪽으로 가속합니다.
+
+### 2026년 12월 11일 음리 단계 Charger 공중 돌진 복원
+
+- `optional/AnneHappy/ai_charger3.smx`(1.0.1.23): `ai_charger3_air_charge`(기본값 `0`)를 추가했습니다. 같은 날 공중 스킬을 제한하면서 Charger는 `Charging`·`Approach`·`Locked` 공중 분기와 `OnPlayerRunCmd` 진입부에서 단계와 관계없이 공중의 `IN_ATTACK`을 제거했지만, 음리 `level6`은 `l4d_air_abilities_patch_neri`로 공중 돌진 패치를 계속 켜 두어 음리 단계 Charger도 공중 돌진을 할 수 없게 되었습니다. Smoker(`ai_smoker3_jump_pull`)·Boomer(`ai_BoomerJumpVomit`)와 같이 이 공중 제거는 `ai_charger3_air_charge 0`일 때만 수행하고, `1`이면 원래의 공중 돌진 입력을 유지합니다. 사다리 위에서는 계속 `IN_ATTACK`을 제거합니다.
+- `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg`와 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`: `level1`–`level5`에 `ai_charger3_air_charge "0"`, `level6`에 `"1"`을 명시하고, 모드 변경 / `!rmatch` 시 초기화 목록에 추가했습니다.

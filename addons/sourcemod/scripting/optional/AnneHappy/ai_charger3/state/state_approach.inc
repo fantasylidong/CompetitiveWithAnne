@@ -117,7 +117,7 @@ stock Action StateApproach_OnUpdate(int client, int& buttons, float vel[3], floa
         if (visible && chargeHeightReachable && dist <= baitZoneMax) {
             stateLog.debugAll("Charger (%N) melee threat (%N) dist %.2f < %.2f, transition to BAIT", client, target, dist, baitZoneMax);
             g_ChargerStateContext[client].transitionTo(CH_STATE_BAIT);
-            if (!isOnGround && (buttons & (IN_ATTACK | IN_ATTACK2)) != 0) {
+            if (!isOnGround && !g_cvAirCharge.BoolValue && (buttons & (IN_ATTACK | IN_ATTACK2)) != 0) {
                 buttons &= ~(IN_ATTACK | IN_ATTACK2);
                 return Plugin_Changed;
             }
@@ -139,7 +139,7 @@ stock Action StateApproach_OnUpdate(int client, int& buttons, float vel[3], floa
         // 到目标距离小于允许连跳的最小距离, 转换为博弈状态
         stateLog.debugAll("Charger (%N) to target (%N) dist %.2f <= %.2f, transition to BAIT", client, target, dist, g_cvBhopMinDist.FloatValue);
         g_ChargerStateContext[client].transitionTo(CH_STATE_BAIT);
-        if (!isOnGround && (buttons & (IN_ATTACK | IN_ATTACK2)) != 0) {
+        if (!isOnGround && !g_cvAirCharge.BoolValue && (buttons & (IN_ATTACK | IN_ATTACK2)) != 0) {
             buttons &= ~(IN_ATTACK | IN_ATTACK2);
             return Plugin_Changed;
         }

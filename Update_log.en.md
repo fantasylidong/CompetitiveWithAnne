@@ -1327,3 +1327,8 @@
 ### December 11, 2026 — Fix Smoker strafe-bhop boost direction
 
 - `optional/AnneHappy/ai_smoker3.smx` (1.0.1.8): fixed Smoker pure-strafe bhop boost direction in `checkeEnableBhop`. Previously, the not-moving-toward-target branch (not visible, moving away, or retreating) left `vDir` holding `GetVectorAngles` angles so the cross product always pushed along the world X axis, and `{0,0,1} × baseFwd` had inverted handedness that flipped left/right strafe boosts. The not-moving-toward-target branch now boosts directly along the current horizontal velocity already verified by `nextTickPosCheck`, while moving-toward-target pure strafing uses `baseFwd × {0,0,1}` so right/left strafe boosts push right/left respectively.
+
+### December 11, 2026 — Restore Anne-Neri Charger air charges
+
+- `optional/AnneHappy/ai_charger3.smx` (1.0.1.23): added `ai_charger3_air_charge` (default `0`). The same-day air-ability tightening stripped airborne `IN_ATTACK` in the `Charging`, `Approach` and `Locked` air branches and the `OnPlayerRunCmd` entry on every tier, while Anne-Neri `level6` still enables the air-charge patch through `l4d_air_abilities_patch_neri`, so Neri Chargers could no longer charge in the air either. Matching Smoker (`ai_smoker3_jump_pull`) and Boomer (`ai_BoomerJumpVomit`), those airborne strips now run only when `ai_charger3_air_charge` is `0`; at `1` the native airborne charge key is kept. Ladder frames still strip `IN_ATTACK`.
+- `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` and `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`: `level1`–`level5` explicitly set `ai_charger3_air_charge "0"` and `level6` sets `"1"`; the cvar is added to the mode-change / `!rmatch` reset list.

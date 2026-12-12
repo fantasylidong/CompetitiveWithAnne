@@ -64,6 +64,15 @@ stock bool alignChargerFacingWithMovement(int client, const float movement[3], f
     return true;
 }
 
+/**
+* 非音理档 (ai_charger3_air_charge 0) 离地时需要兜底剥离原生冲锋键, 音理档保留原生空中冲锋
+* @param client 客户端索引
+* @return bool, 需要剥离离地冲锋键时返回 true
+**/
+stock bool shouldStripChargerAirAttack(int client) {
+    return !g_cvAirCharge.BoolValue && !IsClientOnGround(client);
+}
+
 stock void setForwardBhopInput(int& buttons, bool startJump) {
     buttons &= ~(IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_LEFT | IN_RIGHT | IN_JUMP | IN_DUCK);
     buttons |= IN_FORWARD;
