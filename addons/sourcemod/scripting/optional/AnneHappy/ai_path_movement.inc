@@ -260,13 +260,17 @@ stock float AIPathMovement_GetDistance2D(const float first[3], const float secon
     return SquareRoot(dx * dx + dy * dy);
 }
 
-stock float AIPathMovement_GetJumpAirTime(float jumpHeight = 56.0)
+stock float AIPathMovement_GetGravity()
 {
     if (g_AIPathMovementGravityCvar == null)
         g_AIPathMovementGravityCvar = FindConVar("sv_gravity");
     float gravity = g_AIPathMovementGravityCvar == null ? 800.0 : g_AIPathMovementGravityCvar.FloatValue;
-    if (gravity <= 0.0)
-        gravity = 800.0;
+    return gravity > 0.0 ? gravity : 800.0;
+}
+
+stock float AIPathMovement_GetJumpAirTime(float jumpHeight = 56.0)
+{
+    float gravity = AIPathMovement_GetGravity();
     if (jumpHeight <= 0.0)
         jumpHeight = 56.0;
 

@@ -10,6 +10,7 @@
 
 #include "../setup.inc"
 #include "../stocks.inc"
+#include "../../ai_path_snapshot.inc"
 #include "./state.inc"
 
 #define STATE_APPROACH_NAME             "STATE_APPROACH"
@@ -41,7 +42,6 @@ stock void StateApproach_OnEnter(int client) {
 // OnUpdate 函数
 // ============================================================
 stock Action StateApproach_OnUpdate(int client, int& buttons, float vel[3], float ang[3]) {
-    #pragma unused vel
     if (!isAiCharger(client) || IsPinningSurvivor(client))
         return Plugin_Continue;
 
@@ -159,7 +159,7 @@ stock Action StateApproach_OnUpdate(int client, int& buttons, float vel[3], floa
     // 连跳行为 (Bhop Execution)
     // ============================================================
     static Action bhopRes;
-    bhopRes = checkShouldBhop(client, buttons, ang, target, vVel, speed, dist, visible, pos, targetPos);
+    bhopRes = checkShouldBhop(client, buttons, vel, ang, target, vVel, speed, dist, visible, pos, targetPos);
     if (bhopRes != Plugin_Continue)
         return bhopRes;
 
@@ -167,7 +167,7 @@ stock Action StateApproach_OnUpdate(int client, int& buttons, float vel[3], floa
 }
 
 stock Action checkShouldBhop(
-    int client, int& buttons, float ang[3], int target, float vVel[3], float speed,
+    int client, int& buttons, float vel[3], float ang[3], int target, float vVel[3], float speed,
     float dist, bool visible, float pos[3], float targetPos[3]
 ) {
     if (!isAiCharger(client))
@@ -188,6 +188,29 @@ stock Action checkShouldBhop(
     // 连跳距离限制
     if (dist > g_cvBhopMaxDist.FloatValue)
         return Plugin_Continue;
+
+    if (isOnGround && (g_AiChargers[client].m_PathSegment.m_SegmentType == SegType_DropDown ||
+        g_AiChargers[client].m_NextPathSegment.m_SegmentType == SegType_DropDown)) {
+        AIPathSnapshotSegment edge, landing;
+        AIPathRoute route = AIPathSnapshot_GroundRoute(client, edge, landing, JUMP_HEIGHT);
+        if (route == AIPathRoute_Drop || route == AIPathRoute_NativeDrop) {
+            // 下高台时不沿用上一跳的转向和侧移，也不在空中回追上沿。
+            g_AiChargers[client].m_BhopType = BhopType_None;
+            g_AiChargers[client].m_AirStrafe.m_StrafeType = StrafeType_None;
+            ZeroVector(g_AiChargers[client].m_vecAirCorrGoal);
+            if (route == AIPathRoute_Drop && (visible || g_cvBhopNoVision.BoolValue)) {
+                float hopVelocity[3];
+                if (speed >= g_cvBhopMinSpeed.FloatValue && dist > g_cvBhopMinDist.FloatValue)
+                    buildDirectBhopVelocity(client, pos, edge.goal, speed, hopVelocity);
+                if (AIPathSnapshot_MoveDrop(client, edge, landing, buttons, vel, ang, targetPos, hopVelocity,
+                    visible ? 0.0 : g_cvBhopNoVisionMaxAng.FloatValue)) {
+                    clearPathWait(client);
+                    return Plugin_Changed;
+                }
+            }
+            return Plugin_Continue;
+        }
+    }
 
     // 连跳空速限制
     if (speed < g_cvBhopMinSpeed.FloatValue)

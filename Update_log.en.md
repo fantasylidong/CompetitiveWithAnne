@@ -1356,3 +1356,13 @@
 - Jockey rolls once per approach to the same target. Interruptions no longer block the next feint. A shove counts as a miss only after 0.2 s, and hitting another Special Infected counts as a hit. A quick leap after a feint requires the original target to remain visible and rideable and the ability to be ready.
 - Charger skips survivors pinned by a Smoker, Hunter, Jockey or Charger when retargeting and before launching a charge. Collisions during an active charge are unchanged.
 - All seven Anne modes load `l4d2_m2_control_eq` again with `l4d2_m2_boomer_only` enabled. Boomer must wait at least 1 s after a stagger ends to vomit. Longer cooldowns, other infected abilities and survivor shove penalties are unchanged.
+
+### December 12, 2026 — Special Infected dropping from ledges
+
+- Standard, Hardcore and Shotgun Anne modes disable the extra push on spawn and after a stuck infected is teleported. Spawn point selection is unchanged.
+- Boomer, Charger and Spitter check the route and landing before moving down a ledge. Spitter prioritizes spitting or waiting for a pin from high ground. Normal bunny hopping, fall protection and the height limit for starting a charge are unchanged.
+
+### December 13, 2026 — Bunny hopping off ledges
+
+- At a marked drop, Boomer, Charger and Spitter predict where they will land using the height difference and their horizontal speed after the usual hop boost and speed cap. They keep hopping if the target below is far enough away and the arc and landing are clear. If they would overshoot or the jump is blocked, they walk off with their existing momentum when safe. The game AI takes over if neither route is safe.
+- Each class keeps its usual first-hop and landing boosts. There is no extra boost for jumping from height, and hopping can resume on landing.

@@ -621,8 +621,14 @@ Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 
 	// 有有效路径时允许在拐角等无直视场景继续沿 PathFollower 连跳。
 	// 上次起跳安全检查因地形失败且仍在冷却期内时跳过尝试，避免受阻时每帧重复整套 trace。
-	bool canUsePath = g_hPathBhop.BoolValue && AIPathSnapshot_IsReady(client) && !AIPathSnapshot_HasSpecialMoveAhead(client, 2);
-	if (!sprayingNow && !blockBhopForGroundVomit && g_hAllowBhop.BoolValue && IsValidSurvivor(target) && (has_sight || canUsePath) && (flags & FL_ONGROUND)
+	AIPathSnapshotSegment edge, landing;
+	AIPathRoute route = AIPathRoute_Default;
+	if (onGround && !onLadder && g_hAllowBhop.BoolValue && g_hPathBhop.BoolValue && IsValidSurvivor(target)
+		&& targetDist < g_hBhopStartDistance.FloatValue)
+		route = AIPathSnapshot_GroundRoute(client, edge, landing);
+	bool canUsePath = route == AIPathRoute_Ground;
+	bool atDrop = route == AIPathRoute_Drop || route == AIPathRoute_NativeDrop;
+	if (!atDrop && !sprayingNow && !blockBhopForGroundVomit && g_hAllowBhop.BoolValue && IsValidSurvivor(target) && (has_sight || canUsePath) && (flags & FL_ONGROUND)
 		&& ((0.5 * vomitRange) < targetDist && targetDist < g_hBhopStartDistance.FloatValue)
 		&& cur_speed > 160.0 && !AIPathMovement_IsRouteCheckThrottled(client))
 	{
@@ -713,6 +719,20 @@ Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 			reflexSteered = ApplyBoomerShoveEvadeCmd(client, now, buttons, vel, angles)
 				|| ApplyBoomerStuckEvadeCmd(client, now, buttons, vel, angles);
 		}
+	}
+	// 喷吐、受推回避和脱困优先。高台续跳沿用平地的首跳比例、落地加速和限速。
+	if (route == AIPathRoute_Drop && !reflexSteered && !staggering && !sprayingNow && !shoveSuppressed &&
+		!(buttons & (IN_ATTACK | IN_ATTACK2)))
+	{
+		float hopVelocity[3];
+		if (cur_speed > 160.0 && targetDist > 0.5 * vomitRange)
+		{
+			float impulse = AIPathMovement_GetHopImpulse(client, g_hBhopSpeed.FloatValue, g_hBhopFirstHopRatio.FloatValue);
+			vel_buffer = CalculateVel(self_pos, edge.goal, impulse);
+			BuildBhopVelocity(client, vel_buffer, impulse > 0.0, hopVelocity);
+		}
+		if (AIPathSnapshot_MoveDrop(client, edge, landing, buttons, vel, angles, targetPos, hopVelocity, has_sight ? 0.0 : 89.0))
+			return Plugin_Changed;
 	}
 	return (pathAirFacing || reflexSteered || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
 }

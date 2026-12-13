@@ -249,12 +249,12 @@ public Action killSpitterHandler(Handle timer, int userId)
 	return Plugin_Continue;
 }
 
-int GetClosestSurvivorDistFast(int spitter)
+int GetClosestSurvivorDistFast(int spitter, int &closest)
 {
 	float selfPos[3], targetPos[3];
 	GetClientAbsOrigin(spitter, selfPos);
 	float minDistSq = 1.0e18;
-	bool found = false;
+	closest = 0;
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (!IsClientInGame(i) || GetClientTeam(i) != TEAM_SURVIVOR || !IsPlayerAlive(i))
@@ -264,10 +264,10 @@ int GetClosestSurvivorDistFast(int spitter)
 		if (distSq < minDistSq)
 		{
 			minDistSq = distSq;
-			found = true;
+			closest = i;
 		}
 	}
-	return found ? RoundToNearest(SquareRoot(minDistSq)) : -1;
+	return closest > 0 ? RoundToNearest(SquareRoot(minDistSq)) : -1;
 }
 
 public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[3], float angles[3], int& weapon, int& subtype, int& cmdnum, int& tickcount, int& seed, int mouse[2])
@@ -382,15 +382,53 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 		return buttonsChanged ? Plugin_Changed : Plugin_Continue;
 	}
 	AIPathMovement_Reset(spitter);
-	if (curSpeed <= 150.0 || !g_hAllowBhop.BoolValue) { return Plugin_Continue; }
-	targetDist = GetClosestSurvivorDistFast(spitter);
+	if (!g_hAllowBhop.BoolValue) { return Plugin_Continue; }
+	AIPathSnapshotSegment edge, landing;
+	AIPathRoute route = AIPathRoute_Default;
+	if (g_hPathBhop.BoolValue)
+		route = AIPathSnapshot_GroundRoute(spitter, edge, landing);
+	if (route == AIPathRoute_NativeDrop) { return Plugin_Continue; }
+	if (route != AIPathRoute_Drop && curSpeed <= 150.0) { return Plugin_Continue; }
+	int closest;
+	targetDist = GetClosestSurvivorDistFast(spitter, closest);
 	if (targetDist < 0 || targetDist >= g_hBhopStartDistance.FloatValue) { return Plugin_Continue; }
+	if (route == AIPathRoute_Drop)
+	{
+		if ((buttons & (IN_ATTACK | IN_ATTACK2)) || spitHoldActive[spitter] || L4D_IsPlayerStaggering(spitter))
+			return Plugin_Continue;
+		int target = getSpitTarget(spitter);
+		if (target <= 0)
+			target = spitLedgerVictim(spitter);
+		if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
+			target = closest;
+		// 高处能直接吐到当前目标时保留原生攻击机会。
+		if (hasSight && (checkedSpitReady ? spitReady : spitReadyToFire(spitter)))
+		{
+			float eye[3], targetEye[3];
+			GetClientEyePosition(spitter, eye);
+			GetClientEyePosition(target, targetEye);
+			if (GetVectorDistance(eye, targetEye) <= g_hSpitRange.FloatValue &&
+				L4D2_IsVisibleToPlayer(spitter, TEAM_INFECTED, 0, 0, targetEye))
+				return Plugin_Continue;
+		}
+		float targetPos[3], hopVelocity[3];
+		GetClientAbsOrigin(target, targetPos);
+		if (curSpeed > 150.0)
+		{
+			float selfPos[3], direction[3];
+			GetClientAbsOrigin(spitter, selfPos);
+			MakeVectorFromPoints(selfPos, edge.goal, direction);
+			BuildSpitterBhopVelocity(spitter, direction, hopVelocity);
+		}
+		return AIPathSnapshot_MoveDrop(spitter, edge, landing, buttons, vel, angles, targetPos, hopVelocity,
+			hasSight ? 0.0 : 89.0) ? Plugin_Changed : Plugin_Continue;
+	}
 	// 上次起跳安全检查因地形失败且仍在冷却期内时跳过尝试，避免受阻时每帧重复整套 trace
 	if (AIPathMovement_IsRouteCheckThrottled(spitter)) { return Plugin_Continue; }
 	GetClientEyeAngles(spitter, eyeAngle);
 	bool pathGuided = false;
 	float pathGoal[3];
-	if (g_hPathBhop.BoolValue && AIPathSnapshot_IsReady(spitter) && !AIPathSnapshot_HasSpecialMoveAhead(spitter, 2))
+	if (route == AIPathRoute_Ground)
 	{
 		float selfPos[3];
 		float maxEstimateDist = curSpeed * 0.50;
@@ -415,16 +453,7 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 	buttons |= IN_DUCK;
 	float proposedVelocity[3], pushVelocity[3];
 	GetAngleVectors(eyeAngle, pushVelocity, NULL_VECTOR, NULL_VECTOR);
-	// 从跑动直接起跳的第一跳按 first_hop_ratio 折算推力 (0 = 不加), 完整推力留到落地再起跳时追加, 否则离地瞬间凭空多出一整份速度
-	float hopImpulse = AIPathMovement_GetHopImpulse(spitter, g_hBhopSpeed.FloatValue, g_hBhopFirstHopRatio.FloatValue);
-	// 推力只保留水平分量, 防止沿视线俯仰方向向上/向下加速；
-	// 俯仰 ±90 时水平分量为零, 归一化会退化成纯垂直向量, 此时不加推力
-	if (AIPathMovement_NormalizeHorizontal(pushVelocity))
-		ScaleVector(pushVelocity, hopImpulse);
-	GetEntPropVector(spitter, Prop_Data, "m_vecAbsVelocity", proposedVelocity);
-	AddVectors(proposedVelocity, pushVelocity, proposedVelocity);
-	// 起跳前限速, 保证安全检查使用的速度与实际推出的速度一致
-	AIPathMovement_ClampHorizontalSpeed(proposedVelocity, g_hBhopMaxSpeed.FloatValue);
+	BuildSpitterBhopVelocity(spitter, pushVelocity, proposedVelocity);
 	if (!AIPathMovement_IsJumpRouteSafe(
 		spitter,
 		proposedVelocity,
@@ -565,7 +594,17 @@ public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
 	return Plugin_Continue;
 }
 
-// 方法
+// 平地和高台共用水平推力，首跳按比例折算，落地再跳才追加完整推力。
+void BuildSpitterBhopVelocity(int spitter, float direction[3], float velocity[3])
+{
+	float impulse = AIPathMovement_GetHopImpulse(spitter, g_hBhopSpeed.FloatValue, g_hBhopFirstHopRatio.FloatValue);
+	if (AIPathMovement_NormalizeHorizontal(direction))
+		ScaleVector(direction, impulse);
+	GetEntPropVector(spitter, Prop_Data, "m_vecAbsVelocity", velocity);
+	AddVectors(velocity, direction, velocity);
+	AIPathMovement_ClampHorizontalSpeed(velocity, g_hBhopMaxSpeed.FloatValue);
+}
+
 // 起跳速度已在调用方按推力、限速构造并通过路线检查, 这里只负责写回, 保证检查与实际速度一致
 bool spitterDoBhop(int client, int& buttons, const float velocity[3])
 {
