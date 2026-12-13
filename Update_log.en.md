@@ -1340,3 +1340,11 @@
 - In NewAnneWeb's December 3–12 `annehappy` sample, the Silenced SMG averaged just 1.14 effective damage per hit on Special Infected beyond 1200u in Anne and 1.18 in Anne+.
 - Both presets increase the Silenced SMG's `range` from 1400 to 1800 and lower `gainrange` from 450 to 400. The ballistics model puts damage per shot at 1200u at 7.3 in Anne and 7.9 in Anne+, up from 1.4 and 1.5 respectively. MP5 `gainrange` stays at 480. The Uzi is unchanged.
 - In Anne+, the Pump's `reloaddurationmult` drops from 0.77 to 0.72, saving an estimated 0.19 seconds when loading eight shells in succession. The Chrome stays at 0.77. Both shotguns in Anne and all weapons' Tank damage multipliers are unchanged.
+
+### December 12, 2026 — Charger melee back-hop becomes a diagonal backstep
+
+- `optional/AnneHappy/ai_charger3.smx` (1.0.1.24):
+  - Previously, against a melee-wielding target the back-hop launched strictly along the "target → Charger" line, stacked the bhop impulse, turned the Charger's facing to its velocity in mid-air (showing its back to the player), and could hop again right after landing, so it looked like being launched away.
+  - Based on the engine's `CTerrorMeleeWeapon::TestMeleeSwingCollision` (a swing is a `melee_range` ray sweep from the eyes along the swing arc), sidestepping leaves the arc better than backing straight off: the hop direction now deviates 30°–50° from straight back, preferring the current orbit side, trying the other side if the landing is unsafe, and only falling back to straight back last; if all three are unsafe it still switches to charging as before.
+  - The Charger faces its target at takeoff and in the air. Horizontal back-hop speed is 70% of run speed, with no added bhop impulse.
+  - The 0.9 s cooldown starts on landing before the next decision. The Charger backs away on foot during this time. Switching targets or leaving melee bait does not reset the cooldown.

@@ -910,7 +910,7 @@ stock float getTakeoffTurnAngle(int client, const float hopDir[3]) {
 }
 
 /**
-* 本次起跳可追加的加速度, 所有 Charger 起跳 (Path / Direct / 后跳 / 冲锋前最后一跳) 统一走这里
+* 本次起跳可追加的加速度, 适用于 Path、Direct 和冲锋前最后一跳
 * 基础加速度: 第一跳按 first_hop_ratio 折算, 落地跳拿完整加速度
 * 再按转角 θ 折算为 × (1 - θ / 90): θ = 起跳改向角, 落地跳再加上上一次滞空的空中最大偏转角 (非落地跳的空中偏转是旧数据, 不计入)
 * @param client 客户端索引

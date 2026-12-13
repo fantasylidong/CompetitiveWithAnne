@@ -247,9 +247,16 @@ Action maintainMeleeBaitDistance(int client, int target, float dist, bool visibl
         cmdVel[0] = 0.0;
         cmdVel[1] = 0.0;
 
-        // 如果 BhopType 是 BhopType_BaitRetreat, 且当前的 Charger 后跳速度分量有效, 那么说明在空中的这次连跳确实由后跳发起, 保持后跳
+        /*
+        * 后跳在空中: 保持后撤动量, 但身体始终正对目标 (玩家后撤步不会把背亮给对手)
+        * 原来把朝向对齐速度方向, Charger 会在空中整个转身背对玩家, 看起来像被弹飞
+        */
         if (g_AiChargers[client].m_BhopType == BhopType_BaitRetreat && currentAwaySpeed > 1.0) {
-            alignChargerFacingWithMovement(client, currentVel, ang);
+            buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
+            static float faceDir[3];
+            faceDir = awayDir;
+            NegateVector(faceDir);
+            alignChargerFacingWithMovement(client, faceDir, ang);
             return Plugin_Changed;
         }
 
@@ -257,16 +264,6 @@ Action maintainMeleeBaitDistance(int client, int target, float dist, bool visibl
         if (getVectorLength2D(currentVel) > 1.0)
             alignChargerFacingWithMovement(client, currentVel, ang);
         return Plugin_Changed;
-    }
-
-    if (g_AiChargers[client].m_BhopType == BhopType_BaitRetreat) {
-        g_AiChargers[client].m_BhopType = BhopType_None;
-        g_AiChargers[client].m_flLastHopSpeed = 0.0;
-        /*
-        * 后跳刚落地, 锁一小段时间不允许距离控制立刻掉头前进
-        * 否则 "后跳出去 -> 落地即前进 -> 又太近 -> 再后跳" 会在每一帧互相打架, 观感上就是原地抽搐
-        */
-        g_AiChargers[client].m_flBaitBackhopLockUntil = GetGameTime() + BAIT_BACKHOP_LOCK_TIME;
     }
 
     // 只有目标正在看着 Charger 时才进行距离博弈, 否则目标不看着 Charger, 安全, 不需要进行近战博弈操作
@@ -974,52 +971,64 @@ Action pressTowardMeleeTarget(int client, int target, int& buttons, float ang[3]
 }
 
 /**
-* Charger 在面对手持近战目标时, 执行向后连跳操作
-* @param client 客户端索引
-* @param target 目标索引
-* @param dist 距离
-* @param visible 是否可见目标
+* Charger 在面对手持近战目标时, 执行一次斜向后撤跳
+* 改动前: 严格沿 target -> Charger 方向起跳, 叠加连跳加速度, 空中转身背对玩家, 落地立刻还能再跳, 观感像被弹飞
+* 改动后 (参考引擎 CTerrorMeleeWeapon::TestMeleeSwingCollision: 挥砍是从眼睛沿挥砍弧做 melee_range 射线扫描, 横向错开比纯后退更能离开扫描弧):
+*   1. 方向在正后方基础上随机偏 BAIT_BACKHOP_SIDE_MIN_DEG ~ BAIT_BACKHOP_SIDE_MAX_DEG, 优先沿当前绕圈方向, 不安全再换另一侧, 最后才退回正后方
+*   2. 水平速度 = 跑速 × BAIT_BACKHOP_SPEED_RATIO, 不再叠加连跳加速度
+*   3. 起跳和空中都正对目标, 不转身
+*   4. 落地后 BAIT_BACKHOP_COOLDOWN 内不再后跳, 交给地面距离控制
 * @return Action
 **/
 Action performBackwardBhop(int client, int target, bool visible, int& buttons, float ang[3]) {
     if (!IsClientOnGround(client) || !allowToBhop(client))
         return Plugin_Continue;
+    if (GetGameTime() < g_AiChargers[client].m_flBaitBackhopReadyAt)
+        return Plugin_Continue;
 
-    /*
-    * 使用目标到 Charger 的方向, 确保后跳严格远离目标, 不受当前 Charger 视角影响, 之前是使用 Charger 视角方向, 不够健壮
-    */
-    static float pos[3], targetPos[3], vBack[3], currentVel[3];
+    static float pos[3], targetPos[3], vBack[3], hopVel[3], faceDir[3];
     GetClientAbsOrigin(client, pos);
     GetClientAbsOrigin(target, targetPos);
-    GetEntPropVector(client, Prop_Data, "m_vecAbsVelocity", currentVel);
     MakeVectorFromPoints(targetPos, pos, vBack);
     vBack[2] = 0.0;
 
     if (NormalizeVector(vBack, vBack) <= 0.0)
         return Plugin_Continue;
 
-    /*
-    * 后跳跟 Path / Direct 连跳同一套速度: 已有的远离分量留下, 朝目标飞来的速度在转身时丢掉,
-    * 再加落地加速度. 不再按生还者追速 × 1.2 凭空加到 400+, 普通玩家做不出那种后跳
-    */
-    static float baseSpeed, awaySpeed, backSpeed;
-    baseSpeed = SDKCall(g_hSdkGetRunTopSpeed, client);
-    awaySpeed = GetVectorDotProduct(currentVel, vBack);
-    if (awaySpeed < 0.0)
-        awaySpeed = 0.0;
+    static float hopSpeed;
+    hopSpeed = SDKCall(g_hSdkGetRunTopSpeed, client) * BAIT_BACKHOP_SPEED_RATIO;
 
-    backSpeed = awaySpeed;
-    if (backSpeed < baseSpeed)
-        backSpeed = baseSpeed;
-    // 后跳相对当前速度通常是大角度掉头, 按起跳改向折算后加速度会很少甚至为 0
-    backSpeed += getChargerHopImpulse(client, vBack);
+    if (g_AiChargers[client].m_iBaitOrbitDir == 0)
+        g_AiChargers[client].m_iBaitOrbitDir = GetRandomInt(0, 1) == 0 ? -1 : 1;
 
-    ScaleVector(vBack, backSpeed);
-    limitGroundBhopVel(vBack);
-    backSpeed = getVectorLength2D(vBack);
+    static float sideDeg;
+    static int side;
+    sideDeg = GetRandomFloat(BAIT_BACKHOP_SIDE_MIN_DEG, BAIT_BACKHOP_SIDE_MAX_DEG);
+    side = g_AiChargers[client].m_iBaitOrbitDir;
 
-    // 连跳后退的落点不安全的时候, 则转为冲锋状态
-    if (!nextTickPosCheck(client, vBack, visible)) {
+    // 依次尝试: 当前绕圈一侧 -> 另一侧 -> 正后方
+    static bool found;
+    found = false;
+    for (int attempt = 0; attempt < 3 && !found; attempt++) {
+        static float yawOffset;
+        if (attempt == 0)
+            yawOffset = sideDeg * float(side);
+        else if (attempt == 1)
+            yawOffset = -sideDeg * float(side);
+        else
+            yawOffset = 0.0;
+
+        rotateVectorYaw2D(vBack, yawOffset, hopVel);
+        ScaleVector(hopVel, hopSpeed);
+        if (nextTickPosCheck(client, hopVel, visible)) {
+            found = true;
+            if (attempt == 1)
+                g_AiChargers[client].m_iBaitOrbitDir = -side;
+        }
+    }
+
+    // 三个方向的落点都不安全的时候, 则转为冲锋状态
+    if (!found) {
         if (!isChargePathBlocked(client, target) && isChargeAbilityReady(client)) {
             stateLog.debugAll("Charger (%N) bait to holding melee target (%N), backward jump unsafe, transition to LOCKED STATE", client, target);
             g_ChargerStateContext[client].transitionTo(CH_STATE_LOCKED);
@@ -1029,19 +1038,37 @@ Action performBackwardBhop(int client, int target, bool visible, int& buttons, f
         return Plugin_Continue;
     }
 
-    stateLog.debugAll("Charger (%N) bait to holding melee target (%N), performing backward bunnyhop, speed %.2f, hop turn %.1f, impulse scale %.2f",
-        client, target, backSpeed, g_AiChargers[client].m_flLastHopTurn, g_AiChargers[client].m_flLastHopImpulseScale);
+    stateLog.debugAll("Charger (%N) bait to holding melee target (%N), performing diagonal backstep hop, speed %.2f, side %d",
+        client, target, hopSpeed, g_AiChargers[client].m_iBaitOrbitDir);
+    g_AiChargers[client].m_bBaitBackhopPending = true;
     g_AiChargers[client].m_BhopType = BhopType_BaitRetreat;
-    g_AiChargers[client].m_flLastHopSpeed = backSpeed;
+    g_AiChargers[client].m_flLastHopSpeed = hopSpeed;
     ZeroVector(g_AiChargers[client].m_vecAirCorrGoal);
     g_AiChargers[client].m_AirStrafe.init();
-    setForwardBhopInput(buttons, true);
-    buttons &= ~(IN_ATTACK | IN_ATTACK2);
-    alignChargerFacingWithMovement(client, vBack, ang);
-    TeleportEntity(client, NULL_VECTOR, ang, vBack);
+
+    // 只按跳跃, 不带前进键: 速度由下面直接给出, 身体正对目标
+    buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_ATTACK | IN_ATTACK2);
+    buttons |= IN_JUMP;
+    faceDir = vBack;
+    NegateVector(faceDir);
+    alignChargerFacingWithMovement(client, faceDir, ang);
+    hopVel[2] = 0.0;
+    TeleportEntity(client, NULL_VECTOR, ang, hopVel);
     AIPathMovement_MarkHopStart(client);
     g_AiChargers[client].m_flLastAirVecModifyTime = GetEngineTime();
     return Plugin_Changed;
+}
+
+/**
+* 水平向量绕 Z 轴旋转 yawDeg 度
+**/
+void rotateVectorYaw2D(const float vec[3], float yawDeg, float out[3]) {
+    float rad = DegToRad(yawDeg);
+    float c = Cosine(rad), s = Sine(rad);
+    float x = vec[0], y = vec[1];
+    out[0] = x * c - y * s;
+    out[1] = x * s + y * c;
+    out[2] = 0.0;
 }
 
 /**

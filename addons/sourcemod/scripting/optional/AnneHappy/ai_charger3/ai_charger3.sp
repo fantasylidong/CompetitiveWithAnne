@@ -43,7 +43,7 @@ public Plugin myinfo =
 	name 			= "Ai-Charger 3.0",
 	author 			= "夜羽真白",
 	description 	= "Ai Charger 增强 3.0 版本",
-	version 		= "1.0.1.23",
+	version 		= "1.0.1.24",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -243,8 +243,20 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	// 传入 onLadder 让梯顶 dismount 那段短暂离地不被当成落地
 	bool groundedOnLadder = GetEntityMoveType(client) == MOVETYPE_LADDER;
 	bool grounded = groundedOnLadder || IsClientOnGround(client);
-	if (grounded)
+	if (grounded) {
 		AIPathMovement_NotifyGrounded(client, groundedOnLadder);
+		// 先结算后跳，再允许换目标、退出博弈或处理贴脸威胁。
+		if (g_AiChargers[client].m_bBaitBackhopPending) {
+			g_AiChargers[client].m_bBaitBackhopPending = false;
+			float now = GetGameTime();
+			g_AiChargers[client].m_flBaitBackhopLockUntil = now + BAIT_BACKHOP_LOCK_TIME;
+			g_AiChargers[client].m_flBaitBackhopReadyAt = now + BAIT_BACKHOP_COOLDOWN;
+			if (g_AiChargers[client].m_BhopType == BhopType_BaitRetreat) {
+				g_AiChargers[client].m_BhopType = BhopType_None;
+				g_AiChargers[client].m_flLastHopSpeed = 0.0;
+			}
+		}
+	}
 	// 离地登记同样要在提前返回之前完成, 空中转向预算和落地加速度折算都依赖它
 	updateAirTurnTracking(client, grounded);
 

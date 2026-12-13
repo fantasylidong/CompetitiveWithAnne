@@ -45,6 +45,10 @@
 #define BAIT_MOVE_HOLD_TIME					0.25		// 近战博弈距离控制同一方向的最短驻留时间, 抑制方向每帧翻转
 #define BAIT_MOVE_DEADZONE_DAMP				0.7			// 近战博弈死区内每帧的速度衰减系数, 代替直接把速度清零
 #define BAIT_BACKHOP_LOCK_TIME				0.45		// 后跳落地后禁止距离控制立刻前进的锁定时长
+#define BAIT_BACKHOP_SIDE_MIN_DEG			30.0		// 后跳方向相对正后方的最小侧偏角 (近战是沿挥砍弧的射线判定, 侧向撤步比正后方更像玩家)
+#define BAIT_BACKHOP_SIDE_MAX_DEG			50.0		// 后跳方向相对正后方的最大侧偏角
+#define BAIT_BACKHOP_SPEED_RATIO			0.7			// 后跳水平速度占跑速的比例, 不再叠加连跳加速度
+#define BAIT_BACKHOP_COOLDOWN				0.9			// 两次后跳之间的最短间隔 (从落地算起), 期间只用地面距离控制后撤
 #define BAIT_ORBIT_SPEED_RATIO				0.55		// 近战博弈绕圈时切向速度占跑速的比例
 #define BAIT_ORBIT_FLIP_INTERVAL			0.4			// 绕圈方向被挡住后, 最短多久允许再翻一次方向
 #define BAIT_GROUND_CHECK_INTERVAL			0.08		// 近战博弈地面短距安全检查节流间隔
@@ -244,7 +248,9 @@ enum struct AiCharger {
 	// 近战博弈距离控制 (迟滞 + 比例 + 最短驻留)
 	int m_iBaitMoveSign;				// 当前距离控制方向, 带迟滞, 退到带中心才松手
 	float m_flBaitMoveHoldUntil;		// 当前方向的最短驻留截止时间
+	bool m_bBaitBackhopPending;			// 后跳已发出，跨状态等落地再开始冷却
 	float m_flBaitBackhopLockUntil;		// 后跳落地后禁止距离控制前进的截止时间
+	float m_flBaitBackhopReadyAt;		// 下一次允许后跳的时间
 	int m_iBaitOrbitDir;				// 近战博弈绕圈方向 (+1 / -1)
 	float m_flBaitOrbitFlipTime;		// 下次允许翻转绕圈方向的时间
 	float m_flBaitMoveCheckTime;		// 上次近战博弈地面短距安全检查时间
@@ -302,7 +308,9 @@ enum struct AiCharger {
 		this.m_flBaitClawStart = 0.0;
 		this.m_iBaitMoveSign = 0;
 		this.m_flBaitMoveHoldUntil = 0.0;
+		this.m_bBaitBackhopPending = false;
 		this.m_flBaitBackhopLockUntil = 0.0;
+		this.m_flBaitBackhopReadyAt = 0.0;
 		this.m_iBaitOrbitDir = 0;
 		this.m_flBaitOrbitFlipTime = 0.0;
 		this.m_flBaitMoveCheckTime = 0.0;
