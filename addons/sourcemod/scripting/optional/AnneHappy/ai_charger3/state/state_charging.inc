@@ -382,7 +382,7 @@ bool tryLaunchAirCharge(int client, int target, const float pos[3], const float 
         return false;
     if (!visible || !isChargeAbilityReady(client))
         return false;
-    if (IsClientIncapped(target) || IsClientHanging(target) || isSurvivorPinned(target))
+    if (IsClientIncapped(target) || IsClientHanging(target))
         return false;
     if (!isChargeTargetHeightReachable(client, target) || isChargerTargetInvulnerable(target))
         return false;
@@ -425,15 +425,6 @@ bool shouldExitChargingState(int client, int target, float dist, bool visible, T
         return true;
     if (IsClientIncapped(target) || IsClientHanging(target))
         return true;
-
-    /*
-    * Hunter 和其他 Charger 已经占有不可抢占的控制权, 此时不能抢夺目标
-    * isSurvivorPinned 不包含 Smoker/Jockey, 所以这两种控制仍允许 Charger 抢夺
-    */
-    if (isSurvivorPinned(target)) {
-        stateLog.debugAll("Charger (%N), target (%N) is controlled by Hunter/Charger, transition to APPROACH STATE", client, target);
-        return true;
-    }
 
     /*
     * 最后一跳待决期间只忽略软退出条件, 目标状态、阻挡和 Gap 仍然立即生效。

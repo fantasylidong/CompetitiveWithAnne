@@ -685,7 +685,7 @@ stock int getChargerForcedTarget(int client) {
 
     static int target;
     target = GetClientOfUserId(g_iChargerForcedTarget[client]);
-    if (!IsValidSurvivor(target) || !IsPlayerAlive(target)) {
+    if (!IsValidSurvivor(target) || !IsPlayerAlive(target) || IsClientPinned(target)) {
         clearChargerForcedTarget(client);
         return -1;
     }
@@ -1289,20 +1289,6 @@ stock float getVectorLength2D(const float vec[3]) {
 
 stock float getVectorDistance2D(const float vec1[3], const float vec2[3]) {
     return SquareRoot(Pow(vec1[0] - vec2[0], 2.0) + Pow(vec1[1] - vec2[1], 2.0));
-}
-
-stock bool isSurvivorPinned(int client) {
-    if (!IsValidSurvivor(client) || !IsPlayerAlive(client))
-        return false;
-
-    // 检查是否被 Hunter 扑倒
-    if (GetEntPropEnt(client, Prop_Send, "m_pounceAttacker") > 0) return true;
-    // 检查是否被其他 Charger 携带着冲锋
-    if (GetEntPropEnt(client, Prop_Send, "m_carryAttacker") > 0) return true;
-    // 检查是否被其他 Charger 按在地上捶打
-    if (GetEntPropEnt(client, Prop_Send, "m_pummelAttacker") > 0) return true;
-
-    return false;
 }
 
 /* struct Segment

@@ -300,8 +300,23 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	
 	static int target;
 	target = getChargerTarget(client);
+	// 选靶和起冲可能相隔多帧。已冲出的碰撞由上面的原生分支处理。
+	int betterTarget = g_AiChargers[client].m_iBetterTarget > 0 ? GetClientOfUserId(g_AiChargers[client].m_iBetterTarget) : 0;
+	bool pinned = IsClientPinned(target);
+	if (pinned || (betterTarget > 0 && betterTarget != target && IsClientPinned(betterTarget))) {
+		if (pinned) {
+			if (AnneTarget_GetVictimOrDefault(client, 0) == target)
+				SITL_CommitVictim(client, 0);
+			if (GetClientOfUserId(g_AiChargers[client].m_iTarget) == target)
+				g_AiChargers[client].m_iTarget = 0;
+		}
+		g_AiChargers[client].m_iBetterTarget = 0;
+		g_ChargerStateContext[client].transitionTo(CH_STATE_APPROACH);
+		buttons &= ~IN_ATTACK;
+		return Plugin_Changed;
+	}
 	if (!IsValidSurvivor(target) || !IsPlayerAlive(target)) {
-		if (!IsClientOnGround(client) && (buttons & IN_ATTACK) != 0) {
+		if ((buttons & IN_ATTACK) != 0) {
 			buttons &= ~IN_ATTACK;
 			return Plugin_Changed;
 		}
@@ -553,7 +568,7 @@ int selectLegacyCompatibleTarget(int client, int currentTarget)
 {
 	if (!g_cvLegacyTarget || g_cvLegacyTarget.IntValue <= 1)
 	{
-		if (IsValidSurvivor(currentTarget) && IsPlayerAlive(currentTarget) && !isBaitTargetBlacklisted(client, currentTarget))
+		if (IsValidSurvivor(currentTarget) && IsPlayerAlive(currentTarget) && !IsClientPinned(currentTarget) && !isBaitTargetBlacklisted(client, currentTarget))
 			return currentTarget;
 		// 黑名单只是偏好, getClosestSurvivorAndValid 不看黑名单, 保证极端情况下不会没有目标
 		return getClosestSurvivorAndValid(client);
@@ -605,7 +620,7 @@ int selectLegacyCompatibleTarget(int client, int currentTarget)
 
 	if (bestTarget > 0)
 		return bestTarget;
-	if (IsValidSurvivor(currentTarget) && IsPlayerAlive(currentTarget) && !isBaitTargetBlacklisted(client, currentTarget))
+	if (IsValidSurvivor(currentTarget) && IsPlayerAlive(currentTarget) && !IsClientPinned(currentTarget) && !isBaitTargetBlacklisted(client, currentTarget))
 		return currentTarget;
 	return getClosestSurvivorAndValid(client);
 }

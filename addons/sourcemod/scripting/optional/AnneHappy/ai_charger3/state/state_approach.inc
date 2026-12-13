@@ -1122,7 +1122,7 @@ stock void buildAirCorrectionVelocity2D(const float curVel[3], const float desir
 * 2026-01-13
 * Charger 在连跳接近目标的时候, 如果落地, 可以检测周围是否有距离原目标更近的目标, 如果有, 且新目标无法在 Charger 朝他冲锋的时间内躲开冲锋, 直接更换目标冲锋,
 * 这样可以一定程度上减少原目标距离 Charger 较远时, 一味地追击原目标而在追击过程中被其他生还者打掉很多血量, 条件:
-* 1. 新目标是有效生还者, 且没有倒地挂边和被 hunter 控制 (其他特感 smoker, jockey 等控制可以抢控)
+* 1. 新目标是有效生还者, 且未倒地、挂边或被任一控制类特感控制
 * 2. 新目标必须可视, 而且距离新目标的距离比原目标更近
 * @param client 客户端索引
 * @param curTarDist 当前目标距离
@@ -1144,10 +1144,7 @@ stock int getChargeUnavoidableTarget(int client, int curTarget, float pos[3], fl
     for (int i = 1; i <= MaxClients; i++) {
         if (i == client || i == curTarget || !IsValidSurvivor(i) || !IsPlayerAlive(i))
             continue;
-        if (IsClientIncapped(i) || IsClientHanging(i))
-            continue;
-        // 跳过被 hunter 控制的生还者, 无法抢控
-        if (isSurvivorPinned(i))
+        if (IsClientIncapped(i) || IsClientHanging(i) || IsClientPinned(i))
             continue;
         // 受控上限或处于无敌帧的目标不允许切 betterTarget 绕过
         if (SITL_TargetCapBlocks(client, i) || isChargerTargetInvulnerable(i))

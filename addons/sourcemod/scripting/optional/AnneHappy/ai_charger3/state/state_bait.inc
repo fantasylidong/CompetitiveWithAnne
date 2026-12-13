@@ -153,20 +153,6 @@ stock Action StateBait_OnUpdate(int client, int& buttons, float vel[3], float an
     }
 
     // ============================================================
-    // 如果当前目标已经被其他强控特感控制, hunter, charger
-    // 中止转换到 CHARGING STATE, 停留在 BAIT 状态, 持续对目标挥拳
-    // ============================================================
-    if (isSurvivorPinned(target)) {
-        if (isOnGround) {
-            // Charger 挥拳是 IN_ATTACK2, IN_ATTACK 是冲锋能力
-            buttons |= IN_ATTACK2;
-            buttons &= ~IN_ATTACK;
-            return Plugin_Changed;
-        }
-        return Plugin_Continue;
-    }
-
-    // ============================================================
     // 根据威胁类型分别处理
     // ============================================================
     static Action resAction;
