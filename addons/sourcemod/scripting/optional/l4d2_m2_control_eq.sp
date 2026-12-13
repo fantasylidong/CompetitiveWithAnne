@@ -24,6 +24,7 @@ ConVar
 	hShovePenaltyAmtCvar,
 	hPounceCrouchDelayCvar,
 	hLeapIntervalCvar,
+	hBoomerOnlyCvar,
 	hBlockInstantVomitCvar,
 	hPenaltyIncreaseHunterCvar,
 	hPenaltyIncreaseJockeyCvar,
@@ -33,7 +34,7 @@ public Plugin myinfo =
 {
 	name		= "L4D2 M2 Control",
 	author		= "Jahze, Visor, A1m`, Forgetest, Harry",
-	version		= "1.17",
+	version		= "1.18",
 	description	= "Blocks instant repounces and gives m2 penalty after a shove/deadstop",
 	url 		= "https://github.com/SirPlease/L4D2-Competitive-Rework"
 }
@@ -49,6 +50,7 @@ public void OnPluginStart()
 	hPounceCrouchDelayCvar = FindConVar("z_pounce_crouch_delay");
 	hLeapIntervalCvar = FindConVar("z_leap_interval");
 
+	hBoomerOnlyCvar = CreateConVar("l4d2_m2_boomer_only", "0", "Only apply the Boomer vomit delay. Leave shove penalties and other abilities unchanged.", FCVAR_NONE, true, 0.0, true, 1.0);
 	hBlockInstantVomitCvar		= CreateConVar("l4d2_m2_boomer_block_vomit_delay", "1.0", "Boomers vomit delay after getting shoved. (0=No delay)");
 	hPenaltyIncreaseHunterCvar 	= CreateConVar("l4d2_m2_hunter_penalty", "1", "How much penalty gets added when you shove a Hunter");
 	hPenaltyIncreaseJockeyCvar 	= CreateConVar("l4d2_m2_jockey_penalty", "1", "How much penalty gets added when you shove a Jockey");
@@ -74,6 +76,9 @@ public void L4D_OnGameModeChange(int gamemode)
 
 void Event_PlayerShoved(Event hEvent, const char[] eName, bool dontBroadcast)
 {
+	if (hBoomerOnlyCvar.BoolValue)
+		return;
+
 	int shover = GetClientOfUserId(hEvent.GetInt("attacker"));
 	if (!IsSurvivor(shover)) {
 		return;
@@ -140,9 +145,13 @@ public void L4D_OnCancelStagger_Post(int client)
 {
 	if (IsInfected(client) && IsPlayerAlive(client) && !L4D_IsPlayerGhost(client))
 	{
+		int zombieClass = GetInfectedClass(client);
+		if (hBoomerOnlyCvar.BoolValue && zombieClass != L4D2Infected_Boomer)
+			return;
+
 		float recharge = -1.0;
 		bool bAttacking = false;
-		switch (GetInfectedClass(client))
+		switch (zombieClass)
 		{
 			case L4D2Infected_Hunter: {
 				recharge = hPounceCrouchDelayCvar.FloatValue;
