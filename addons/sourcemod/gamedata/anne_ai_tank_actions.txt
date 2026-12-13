@@ -27,24 +27,6 @@
 				"windows"	"71"
 				"linux"		"72"
 			}
-
-			"CThrow::OnStunned"
-			{
-				"windows"	"224"
-				"linux"		"225"
-			}
-		}
-
-		"Signatures"
-		{
-			// void CThrow::OnStunned(float duration)
-			// Invalidates throw timers, clears selecting flag, removes held rock entity,
-			// and restarts activation timer so CThrow::IsActive() becomes false immediately.
-			"CThrow::OnStunned"
-			{
-				"library"	"server"
-				"linux"		"@_ZN6CThrow9OnStunnedEf"
-			}
 		}
 	}
 }

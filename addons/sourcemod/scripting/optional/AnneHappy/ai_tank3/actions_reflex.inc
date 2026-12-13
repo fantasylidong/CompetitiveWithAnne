@@ -4,8 +4,7 @@
 #define _ai_tank3_actions_reflex_included
 
 // =========================================================================
-// actions.ext 原生事件反射、ILocomotion 封装、AnneTankEvade（躲火/躲集火）
-// 以及 Tank 受压主动取消扔石
+// actions.ext 原生事件反射、ILocomotion 封装、AnneTankEvade（躲火）与投石起手判断
 // =========================================================================
 
 // -------------------------------------------------------------------------
@@ -91,23 +90,10 @@ void Actions_InitGameData()
         g_hSdkLocomotionFaceTowards = EndPrepSDKCall();
     }
 
-    // void CThrow::OnStunned(float duration) — 优先使用实证符号，失败回退虚表偏移
-    StartPrepSDKCall(SDKCall_Entity);
-    bool hasThrowStun = PrepSDKCall_SetFromConf(gd, SDKConf_Signature, "CThrow::OnStunned");
-    if (!hasThrowStun)
-        hasThrowStun = PrepSDKCall_SetFromConf(gd, SDKConf_Virtual, "CThrow::OnStunned");
-    if (hasThrowStun)
-    {
-        PrepSDKCall_AddParameter(SDKType_Float, SDKPass_Plain);
-        g_hSdkThrowOnStunned = EndPrepSDKCall();
-    }
-
     delete gd;
 
     if (!Actions_HasLocomotion() && log != null)
         log.error("ILocomotion SDKCalls unavailable from %s: custom actions disabled gracefully", GAMEDATA_ACTIONS);
-    if (g_hSdkThrowOnStunned == null && log != null)
-        log.error("CThrow::OnStunned SDKCall unavailable: rock cancel falls back to pre-throw gating only");
 }
 
 void Actions_ShutdownGameData()
@@ -116,7 +102,6 @@ void Actions_ShutdownGameData()
     delete g_hSdkGetLocomotionInterface;
     delete g_hSdkLocomotionApproach;
     delete g_hSdkLocomotionFaceTowards;
-    delete g_hSdkThrowOnStunned;
 }
 
 Address Actions_GetLocomotion(int tank)
@@ -268,7 +253,7 @@ bool Actions_ApproachWithAvoidance(int tank, const float tankPos[3], const float
                 L4D_GetNavAreaCenter(candArea, candNavCenter);
                 if (FloatAbs(candNavCenter[2] - tankPos[2]) > 56.0)
                     continue;
-                if (g_TankReflex[tank].evadeMode == TankEvade_Fire)
+                if (g_TankReflex[tank].subKind == TankSub_Evade)
                 {
                     float dummyFire[3], dummyDist;
                     if (Inferno_FindNearestDanger(cand, TANK_FIRE_PROX_RADIUS, dummyFire, dummyDist))
@@ -295,7 +280,7 @@ bool Actions_ApproachWithAvoidance(int tank, const float tankPos[3], const float
         Address goalArea = view_as<Address>(L4D_GetNearestNavArea(finalGoal, 128.0, false, false, true, TEAM_INFECTED));
         int goalNavId = goalArea != Address_Null ? L4D_GetNavAreaID(goalArea) : 0;
         bool accelReady = goalNavId > 0 && HitProp_IsSpawnAccelReady();
-        bool avoidFire = g_TankReflex[tank].evadeMode == TankEvade_Fire &&
+        bool avoidFire = g_TankReflex[tank].subKind == TankSub_Evade &&
             g_hActiveInfernos != null && g_hActiveInfernos.Length > 0;
 
         for (int dir = 0; dir < 4; dir++)
@@ -380,7 +365,7 @@ bool Actions_ApproachWithAvoidance(int tank, const float tankPos[3], const float
                 L4D_GetNavAreaCenter(candArea, candNavCenter);
                 if (FloatAbs(candNavCenter[2] - tankPos[2]) > 56.0)
                     continue;
-                if (g_TankReflex[tank].evadeMode == TankEvade_Fire)
+                if (g_TankReflex[tank].subKind == TankSub_Evade)
                 {
                     float dummyFire[3], dummyDist;
                     if (Inferno_FindNearestDanger(cand, TANK_FIRE_PROX_RADIUS, dummyFire, dummyDist))
@@ -593,10 +578,13 @@ void Reflex_RecordDamage(int tank, Address takedamageinfo, float damage, float n
     g_TankReflex[tank].lastInjuredTick = tick;
     g_TankReflex[tank].lastInjuredAddr = takedamageinfo;
 
-    int slot = g_TankReflex[tank].dmgCursor % TANK_DMG_WINDOW_SLOTS;
+    // 同一时间桶累加，避免高频命中挤掉仍在起手判断窗口内的伤害。
+    int bucket = RoundToFloor(now * TANK_DMG_BUCKETS_PER_SEC);
+    int slot = bucket % TANK_DMG_WINDOW_SLOTS;
+    if (RoundToFloor(g_TankReflex[tank].dmgTime[slot] * TANK_DMG_BUCKETS_PER_SEC) != bucket)
+        g_TankReflex[tank].dmgAmount[slot] = 0.0;
     g_TankReflex[tank].dmgTime[slot] = now;
-    g_TankReflex[tank].dmgAmount[slot] = damage;
-    g_TankReflex[tank].dmgCursor = (slot + 1) % TANK_DMG_WINDOW_SLOTS;
+    g_TankReflex[tank].dmgAmount[slot] += damage;
 }
 
 float Reflex_GetWindowDamage(int tank, float windowSec, float now)
@@ -680,7 +668,7 @@ bool Reflex_HasRushingSurvivor(int tank, const float tankPos[3], float closeDist
 }
 
 // -------------------------------------------------------------------------
-// 受压主动取消扔石（前置门控 + 实证 CThrow::OnStunned(0.0) 中止转平拳反打）
+// 受压时拦截普通投石起手
 // -------------------------------------------------------------------------
 
 bool Reflex_ShouldBlockThrowStart(int tank)
@@ -740,70 +728,8 @@ public Action L4D_OnCThrowActivate(int ability)
     return Plugin_Continue;
 }
 
-bool Reflex_TryCancelActiveThrow(int tank, int &buttons, float angles[3], const float tankPos[3], float now)
-{
-    if (!g_cvCancelRockPressure.BoolValue || g_hSdkThrowOnStunned == null)
-        return false;
-    if (!g_Tank[tank].throwing || g_Tank[tank].rockReason != TankRock_None)
-        return false;
-    if (now < g_TankReflex[tank].cancelRockCooldownUntil)
-        return false;
-
-    // 仅在举石前摇阶段、石块尚未脱手且剩余时长充足时取消
-    float gameNow = GetGameTime();
-    float endTime = Combat_GetThrowEndTime(tank);
-    if (endTime <= 0.0 || endTime - gameNow < TANK_CANCEL_ROCK_MIN_REMAIN)
-        return false;
-
-    int threat = -1;
-    float threatDist = 0.0;
-    threat = Reflex_FindClosestVisibleSurvivor(tank, tankPos, TANK_CANCEL_ROCK_ACTIVE_CLOSE, threatDist);
-    if (threat <= 0)
-    {
-        float recentDmg = Reflex_GetWindowDamage(tank, 1.2, now);
-        if (recentDmg >= TANK_CANCEL_ROCK_ACT_FOCUS_DMG)
-            threat = Reflex_FindClosestVisibleSurvivor(tank, tankPos, TANK_CANCEL_ROCK_ACT_FOCUS_DIST, threatDist);
-    }
-    if (threat <= 0)
-        return false;
-
-    int ability = GetEntPropEnt(tank, Prop_Send, "m_customAbility");
-    if (ability <= MaxClients || !IsValidEntity(ability))
-        return false;
-
-    char cls[32];
-    GetEntityClassname(ability, cls, sizeof(cls));
-    if (strcmp(cls, "ability_throw", false) != 0)
-        return false;
-
-    // 实证安全调用 CThrow::OnStunned(0.0f)：
-    // 清理 4 个内部计时器与 m_bSelectingAttack，UTIL_Remove 销毁手中未脱手石块，
-    // 并使 CThrow::IsActive() 立即返回 false 解锁 CTankClaw::PrimaryAttack() 反打。
-    SDKCall(g_hSdkThrowOnStunned, ability, 0.0);
-    Combat_EndThrowState(tank);
-    g_TankReflex[tank].cancelRockCooldownUntil = now + TANK_CANCEL_ROCK_COOLDOWN;
-
-    // 立即转向贴脸生还并剥离 ATTACK2；在射程内立刻按下 IN_ATTACK 反打平拳
-    float targetPos[3], lookVec[3];
-    GetClientAbsOrigin(threat, targetPos);
-    MakeVectorFromPoints(tankPos, targetPos, lookVec);
-    GetVectorAngles(lookVec, angles);
-    angles[0] = 0.0;
-    angles[2] = 0.0;
-    TeleportEntity(tank, NULL_VECTOR, angles, NULL_VECTOR);
-
-    buttons &= ~IN_ATTACK2;
-    float swingReach = (g_fTankSwingRange > 0.0 ? g_fTankSwingRange : DEFAULT_SWING_RANGE) + 32.0;
-    if (threatDist <= swingReach && Combat_IsClawReady(tank))
-        buttons |= IN_ATTACK;
-
-    if (log != null)
-        log.debugAll("%N canceled rock under pressure (threat %N dist=%.0f) -> counter punch", tank, threat, threatDist);
-    return true;
-}
-
 // -------------------------------------------------------------------------
-// AnneTankEvade：躲火 / 躲集火撤掩体选点与原生 Actions 子状态机
+// AnneTankEvade：躲火选点与原生 Actions 子状态机
 // -------------------------------------------------------------------------
 
 bool Evade_FindFireEscapeGoal(int tank, const float tankPos[3], const float firePos[3], float outGoal[3])
@@ -892,130 +818,7 @@ bool Evade_FindFireEscapeGoal(int tank, const float tankPos[3], const float fire
     return found;
 }
 
-bool Evade_FindFocusCoverGoal(int tank, const float tankPos[3], float outGoal[3])
-{
-    Address tankArea = view_as<Address>(L4D_GetLastKnownArea(tank));
-    if (tankArea == Address_Null)
-        return false;
-
-    // 合成附近站立可见生还者的威胁合力方向，取反作为撤退掩体基准角
-    float threatSum[3] = { 0.0, 0.0, 0.0 };
-    int threatCount = 0;
-    float survPos[3], delta[3];
-    for (int s = 1; s <= MaxClients; s++)
-    {
-        if (!IsValidSurvivor(s) || !IsPlayerAlive(s) || IsClientIncapped(s) || IsClientHanging(s))
-            continue;
-        GetClientAbsOrigin(s, survPos);
-        float d = GetVectorDistance(tankPos, survPos);
-        if (d > 1400.0 || !clientIsVisibleToClient(tank, s))
-            continue;
-
-        MakeVectorFromPoints(tankPos, survPos, delta);
-        delta[2] = 0.0;
-        if (AIPathMovement_NormalizeHorizontal(delta))
-        {
-            float w = 1.0 / (d > 100.0 ? d : 100.0);
-            threatSum[0] += delta[0] * w;
-            threatSum[1] += delta[1] * w;
-            threatCount++;
-        }
-    }
-    if (threatCount == 0 || !AIPathMovement_NormalizeHorizontal(threatSum))
-        return false;
-
-    // 背离枪线方向
-    float awayYaw = RadToDeg(ArcTangent2(-threatSum[1], -threatSum[0]));
-    static const float yawOffsets[] = { 0.0, 55.0, -55.0, 95.0, -95.0, 130.0, -130.0 };
-    static const float radii[] = { 240.0, 360.0 };
-
-    bool foundHidden = false;
-    bool foundFallback = false;
-    float bestHiddenDist = 1.0e9;
-    float bestFallbackGoal[3];
-    float bestFallbackScore = -1.0e9;
-
-    for (int r = 0; r < sizeof(radii); r++)
-    {
-        for (int i = 0; i < sizeof(yawOffsets); i++)
-        {
-            float rad = DegToRad(awayYaw + yawOffsets[i]);
-            float cand[3];
-            cand[0] = tankPos[0] + Cosine(rad) * radii[r];
-            cand[1] = tankPos[1] + Sine(rad) * radii[r];
-            cand[2] = tankPos[2];
-
-            Address area = view_as<Address>(L4D_GetNearestNavArea(cand, 128.0, false, false, true, TEAM_INFECTED));
-            if (area == Address_Null || area == tankArea)
-                continue;
-
-            float center[3];
-            L4D_GetNavAreaCenter(area, center);
-            if (FloatAbs(center[2] - tankPos[2]) > 72.0)
-                continue;
-            if (Ladder_FindNear(center, 96.0, LADDER_Z_TOLERANCE) > 0)
-                continue;
-
-            float dummyFire[3], dummyDist;
-            if (Inferno_FindNearestDanger(center, TANK_FIRE_PROX_RADIUS, dummyFire, dummyDist))
-                continue;
-
-            float straight = AIPathMovement_GetDistance2D(tankPos, center);
-            if (straight < 120.0)
-                continue;
-
-            if (!L4D2_NavAreaBuildPath(tankArea, area, straight * 1.8 + 120.0, TEAM_INFECTED, false))
-                continue;
-
-            // 检测该候选点站立眼高是否脱离站立生还者视线（真掩体）
-            float eyeCheck[3];
-            eyeCheck = center;
-            eyeCheck[2] += PLAYER_CHEST;
-
-            int visibleBy = 0;
-            for (int s = 1; s <= MaxClients; s++)
-            {
-                if (!IsValidSurvivor(s) || !IsPlayerAlive(s) || IsClientIncapped(s) || IsClientHanging(s))
-                    continue;
-                if (L4D2_IsVisibleToPlayer(s, TEAM_SURVIVOR, 7, view_as<int>(area), eyeCheck))
-                    visibleBy++;
-            }
-
-            if (visibleBy == 0)
-            {
-                if (straight < bestHiddenDist)
-                {
-                    bestHiddenDist = straight;
-                    outGoal = center;
-                    foundHidden = true;
-                }
-            }
-            else if (!foundHidden)
-            {
-                float score = -float(visibleBy) * 200.0 + straight * 0.4;
-                if (!foundFallback || score > bestFallbackScore)
-                {
-                    foundFallback = true;
-                    bestFallbackScore = score;
-                    bestFallbackGoal = center;
-                }
-            }
-        }
-        if (foundHidden)
-            break;
-    }
-
-    if (foundHidden)
-        return true;
-    if (foundFallback)
-    {
-        outGoal = bestFallbackGoal;
-        return true;
-    }
-    return false;
-}
-
-BehaviorAction Evade_CreateAction(int tank, TankEvadeMode mode, const float goal[3], float now)
+BehaviorAction Evade_CreateAction(int tank, const float goal[3], float now)
 {
     if (!Actions_IsAvailable() || !Actions_HasLocomotion())
         return INVALID_ACTION;
@@ -1035,19 +838,14 @@ BehaviorAction Evade_CreateAction(int tank, TankEvadeMode mode, const float goal
     g_TankReflex[tank].subCreatedTime = now;
     g_TankReflex[tank].subDoneRequested = false;
     g_TankReflex[tank].subDoneReason[0] = '\0';
-    g_TankReflex[tank].evadeMode = mode;
     g_TankReflex[tank].evadeGoal = goal;
-    g_TankReflex[tank].evadeStartTime = now;
-    g_TankReflex[tank].evadeDeadline = now + (mode == TankEvade_Fire ? TANK_EVADE_FIRE_TIMEOUT : TANK_EVADE_FOCUS_TIMEOUT);
+    g_TankReflex[tank].evadeDeadline = now + TANK_EVADE_FIRE_TIMEOUT;
     g_TankReflex[tank].evadeProgressTime = now;
     g_TankReflex[tank].evadeProgressPos = pos;
     g_TankReflex[tank].pendingEvadeFire = false;
     g_TankReflex[tank].ResetWaypoint();
 
-    if (mode == TankEvade_Fire)
-        g_TankReflex[tank].evadeFireCooldownUntil = now + TANK_FIRE_EVADE_COOLDOWN;
-    else if (mode == TankEvade_Focus)
-        g_TankReflex[tank].evadeFocusCooldownUntil = now + TANK_FOCUS_EVADE_COOLDOWN;
+    g_TankReflex[tank].evadeFireCooldownUntil = now + TANK_FIRE_EVADE_COOLDOWN;
 
     evade.OnStart = EvadeAction_OnStart;
     evade.Update = EvadeAction_OnUpdate;
@@ -1067,9 +865,7 @@ void Evade_ClearState(int tank)
         g_TankReflex[tank].subDoneRequested = false;
         g_TankReflex[tank].subDoneReason[0] = '\0';
     }
-    g_TankReflex[tank].evadeMode = TankEvade_None;
     g_TankReflex[tank].evadeGoal = NULL_VECTOR;
-    g_TankReflex[tank].evadeStartTime = 0.0;
     g_TankReflex[tank].evadeDeadline = 0.0;
     g_TankReflex[tank].evadeProgressTime = 0.0;
     g_TankReflex[tank].evadeProgressPos = NULL_VECTOR;
@@ -1085,8 +881,7 @@ Action EvadeAction_OnStart(BehaviorAction action, int actor, BehaviorAction prio
     Movement_Reset(actor);
     if (log != null)
     {
-        log.debugAll("%N start AnneTankEvade (mode=%d) -> (%.0f, %.0f, %.0f)",
-            actor, view_as<int>(g_TankReflex[actor].evadeMode),
+        log.debugAll("%N start AnneTankEvade -> (%.0f, %.0f, %.0f)", actor,
             g_TankReflex[actor].evadeGoal[0], g_TankReflex[actor].evadeGoal[1], g_TankReflex[actor].evadeGoal[2]);
     }
     return action.Continue();
@@ -1100,10 +895,7 @@ Action EvadeAction_OnUpdate(BehaviorAction action, int actor, float interval, Ac
     if (g_TankReflex[actor].subDoneRequested)
         return action.Done(g_TankReflex[actor].subDoneReason[0] != '\0' ? g_TankReflex[actor].subDoneReason : "requested");
 
-    TankEvadeMode mode = g_TankReflex[actor].evadeMode;
-    if ((mode == TankEvade_Fire && !g_cvEvadeFire.BoolValue) ||
-        (mode == TankEvade_Focus && !g_cvEvadeFocus.BoolValue) ||
-        mode == TankEvade_None)
+    if (!g_cvEvadeFire.BoolValue)
         return action.Done("cvar disabled");
 
     if (GetEntityMoveType(actor) != MOVETYPE_WALK || L4D_IsPlayerStaggering(actor))
@@ -1117,19 +909,12 @@ Action EvadeAction_OnUpdate(BehaviorAction action, int actor, float interval, Ac
     GetClientAbsOrigin(actor, pos);
 
     // 贴脸生还者立即终止躲避回头拍人
-    float closeLimit = (mode == TankEvade_Fire) ? TANK_EVADE_FIRE_CLOSE_DIST : TANK_EVADE_FOCUS_CLOSE_DIST;
     float closeDist;
-    if (Reflex_FindClosestVisibleSurvivor(actor, pos, closeLimit, closeDist) > 0)
+    if (Reflex_FindClosestVisibleSurvivor(actor, pos, TANK_EVADE_FIRE_CLOSE_DIST, closeDist) > 0)
         return action.Done("close survivor");
 
-    // 抵达避险/掩体目标
-    float goalDist = AIPathMovement_GetDistance2D(pos, g_TankReflex[actor].evadeGoal);
-    if (goalDist <= TANK_EVADE_ARRIVE_DIST)
-    {
-        if (mode == TankEvade_Focus)
-            g_TankReflex[actor].coverRockUntil = now + TANK_EVADE_COVER_ROCK_WINDOW;
-        return action.Done(mode == TankEvade_Focus ? "cover reached" : "fire cleared");
-    }
+    if (AIPathMovement_GetDistance2D(pos, g_TankReflex[actor].evadeGoal) <= TANK_EVADE_ARRIVE_DIST)
+        return action.Done("fire cleared");
 
     // 停滞检测防卡死
     if (GetVectorDistance(pos, g_TankReflex[actor].evadeProgressPos) >= TANK_EVADE_STALL_DIST)
@@ -1331,7 +1116,7 @@ Action TankAttack_OnUpdate(BehaviorAction action, int actor, float interval, Act
                 float escapeGoal[3];
                 if (Evade_FindFireEscapeGoal(actor, pos, firePos, escapeGoal))
                 {
-                    BehaviorAction evade = Evade_CreateAction(actor, TankEvade_Fire, escapeGoal, now);
+                    BehaviorAction evade = Evade_CreateAction(actor, escapeGoal, now);
                     if (evade != INVALID_ACTION)
                         return action.SuspendFor(evade, "AnneTankEvade:FireProx");
                 }
@@ -1369,31 +1154,15 @@ Action TankAttack_OnIgnite(BehaviorAction action, int actor, ActionDesiredResult
     if (Reflex_FindClosestVisibleSurvivor(actor, pos, TANK_EVADE_FIRE_CLOSE_DIST, closeDist) > 0)
         return Plugin_Continue;
 
-    // 优先绕开附近活体 inferno；若为火焰弹瞬间点燃则以最近攻击者方向做短距避险并设长冷却防死循环
-    float firePos[3], fireDist;
-    bool hasInferno = Inferno_FindNearestDanger(pos, 280.0, firePos, fireDist);
-    float escapeGoal[3];
-    bool foundGoal = false;
-    if (hasInferno)
-    {
-        foundGoal = Evade_FindFireEscapeGoal(actor, pos, firePos, escapeGoal);
-    }
-    else
-    {
-        foundGoal = Evade_FindFocusCoverGoal(actor, pos, escapeGoal);
-        if (foundGoal)
-            g_TankReflex[actor].evadeFireCooldownUntil = now + 8.0;
-    }
-
-    if (!foundGoal)
+    // 只有附近确有地面火源才需要绕行。
+    float firePos[3], fireDist, escapeGoal[3];
+    if (!Inferno_FindNearestDanger(pos, 280.0, firePos, fireDist) ||
+        !Evade_FindFireEscapeGoal(actor, pos, firePos, escapeGoal))
         return Plugin_Continue;
 
-    BehaviorAction evade = Evade_CreateAction(actor, TankEvade_Fire, escapeGoal, now);
+    BehaviorAction evade = Evade_CreateAction(actor, escapeGoal, now);
     if (evade == INVALID_ACTION)
         return Plugin_Continue;
-
-    if (!hasInferno)
-        g_TankReflex[actor].evadeFireCooldownUntil = now + 8.0;
 
     return action.TrySuspendFor(evade, RESULT_IMPORTANT, "AnneTankEvade:OnIgnite");
 }
@@ -1434,7 +1203,7 @@ Action TankAttack_OnInjured(BehaviorAction action, int actor, Address takedamage
                     float escapeGoal[3];
                     if (Evade_FindFireEscapeGoal(actor, pos, firePos, escapeGoal))
                     {
-                        BehaviorAction evade = Evade_CreateAction(actor, TankEvade_Fire, escapeGoal, now);
+                        BehaviorAction evade = Evade_CreateAction(actor, escapeGoal, now);
                         if (evade != INVALID_ACTION)
                             return action.TrySuspendFor(evade, RESULT_IMPORTANT, "AnneTankEvade:BurnFloor");
                     }
@@ -1445,39 +1214,7 @@ Action TankAttack_OnInjured(BehaviorAction action, int actor, Address takedamage
     }
 
     Reflex_RecordDamage(actor, takedamageinfo, damage, now);
-
-    // 高集火撤掩体判定
-    if (!g_cvEvadeFocus.BoolValue || now < g_TankReflex[actor].evadeFocusCooldownUntil)
-        return Plugin_Continue;
-    if (!TankAttack_CanSuspendForSubAction(actor))
-        return Plugin_Continue;
-
-    float windowDmg = Reflex_GetWindowDamage(actor, TANK_FOCUS_WINDOW_SEC, now);
-    if (windowDmg < TANK_FOCUS_EVADE_DMG)
-        return Plugin_Continue;
-
-    float pos[3];
-    GetClientAbsOrigin(actor, pos);
-    if (Movement_IsLadderZone(actor, pos))
-        return Plugin_Continue;
-
-    // 近距离能直接拍人时不撤掩体
-    float closeDist;
-    if (Reflex_FindClosestVisibleSurvivor(actor, pos, TANK_FOCUS_EVADE_MIN_DIST, closeDist) > 0)
-        return Plugin_Continue;
-
-    float coverGoal[3];
-    if (!Evade_FindFocusCoverGoal(actor, pos, coverGoal))
-    {
-        g_TankReflex[actor].evadeFocusCooldownUntil = now + 2.0;
-        return Plugin_Continue;
-    }
-
-    BehaviorAction evade = Evade_CreateAction(actor, TankEvade_Focus, coverGoal, now);
-    if (evade == INVALID_ACTION)
-        return Plugin_Continue;
-
-    return action.TrySuspendFor(evade, RESULT_IMPORTANT, "AnneTankEvade:FocusFire");
+    return Plugin_Continue;
 }
 
 Action TankAttack_OnStuck(BehaviorAction action, int actor, ActionDesiredResult result)
@@ -1508,47 +1245,8 @@ Action TankAttack_OnMoveToFailure(BehaviorAction action, int actor, Address path
 }
 
 // -------------------------------------------------------------------------
-// OnPlayerRunCmd 协作入口（掩体投石 & 子 Action 输入控制让权）
+// OnPlayerRunCmd 协作入口（子 Action 输入控制让权）
 // -------------------------------------------------------------------------
-
-bool Reflex_TryCoverRock(int tank, int &buttons, const float tankPos[3], bool onGround, bool ladderZone, float now)
-{
-    if (!g_cvEvadeFocus.BoolValue || g_TankReflex[tank].coverRockUntil <= now)
-        return false;
-    if (!onGround || ladderZone || g_Tank[tank].throwing || g_Tank[tank].moveActive || g_Tank[tank].rockReason != TankRock_None)
-        return false;
-    if (Actions_IsSubActionActive(tank))
-        return false;
-
-    // 撤到掩体后，若近处无人贴脸且有可投石目标，优先发出一发掩体投石
-    float closeDist;
-    if (Reflex_FindClosestVisibleSurvivor(tank, tankPos, TANK_CANCEL_ROCK_CLOSE_DIST, closeDist) > 0)
-    {
-        g_TankReflex[tank].coverRockUntil = 0.0;
-        return false;
-    }
-
-    int aimTarget = Combat_SelectNormalRockTarget(tank, false);
-    if (aimTarget <= 0)
-        return false;
-
-    float targetPos[3];
-    GetClientAbsOrigin(aimTarget, targetPos);
-    float dist = GetVectorDistance(tankPos, targetPos);
-    float maxRange = g_cvThrowMaxDist.FloatValue;
-    if (maxRange < 750.0)
-        maxRange = 750.0;
-    if (dist < g_cvThrowMinDist.FloatValue || dist > maxRange)
-        return false;
-
-    g_TankReflex[tank].coverRockUntil = 0.0;
-    buttons |= IN_ATTACK2;
-    g_Tank[tank].rockAimUser = GetClientUserId(aimTarget);
-    g_Tank[tank].rockPendingUntil = now + ROCK_PENDING_HOLD_TIME;
-    if (log != null)
-        log.debugAll("%N cover rock at %N (dist=%.0f)", tank, aimTarget, dist);
-    return true;
-}
 
 bool Actions_HandleSubActionRunCmd(int tank, int &buttons, float vel[3], float angles[3], const float pos[3], float now, Action &result)
 {

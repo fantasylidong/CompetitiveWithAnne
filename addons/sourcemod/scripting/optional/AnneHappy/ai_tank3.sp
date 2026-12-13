@@ -46,7 +46,7 @@ public Plugin myinfo =
     name        = "Ai-Tank 3",
     author      = "夜羽真白, AnneHappy",
     description = "Ai Tank 增强 3.0 版本（路径感知连跳、梯子让行、寻路距离选目标、反头顶卡、骑头反制、投石瞄准、Actions 事件反射与主动打铁等）",
-    version     = "2.4.0",
+    version     = "2.4.1",
     url         = "https://steamcommunity.com/id/saku_ra/"
 };
 
@@ -138,10 +138,9 @@ public void OnPluginStart()
     g_cvLadderNearbyRadius = CreateConVar("ai_tank3_ladder_nearby_radius", "180.0", "沿路径距离梯子入口多近算即将爬梯（路径快照不可用时按到梯子包围盒的水平距离）", CVAR_FLAGS, true, 0.0);
     g_cvLadderNearbyCacheTime = CreateConVar("ai_tank3_ladder_nearby_cache", "0.20", "路径快照不可用时，梯子实体检测的缓存时间（秒）", CVAR_FLAGS, true, 0.0);
 
-    // Actions 原生反射 / 躲火 / 躲集火 / 受压取消投石 / 主动打铁
+    // Actions 原生反射 / 躲火 / 投石起手判断 / 主动打铁
     g_cvEvadeFire = CreateConVar("ai_tank3_evade_fire", "1", "Tank 着火或踩火时通过 AnneTankEvade 规避/绕开火区再继续施压，0=禁用，1=启用", CVAR_FLAGS, true, 0.0, true, 1.0);
-    g_cvEvadeFocus = CreateConVar("ai_tank3_evade_focus", "1", "Tank 短时间承受高集火且距目标较远时通过 AnneTankEvade 撤向掩体并优先掩体投石，0=禁用，1=启用", CVAR_FLAGS, true, 0.0, true, 1.0);
-    g_cvCancelRockPressure = CreateConVar("ai_tank3_cancel_rock_pressure", "1", "Tank 面对贴脸突进或极高近距集火时拦截/取消投石转平拳反打，0=禁用，1=启用", CVAR_FLAGS, true, 0.0, true, 1.0);
+    g_cvCancelRockPressure = CreateConVar("ai_tank3_cancel_rock_pressure", "1", "Tank 面对贴脸突进或近距集火时放弃普通投石起手，已起手的投石不受影响，0=禁用，1=启用", CVAR_FLAGS, true, 0.0, true, 1.0);
     g_cvHitProp = CreateConVar("ai_tank3_hit_prop", "1", "AI Tank 主动顺路打铁状态机 AnneTankHitProp（仅高价值 100 血铁器，100% 原版物理），0=禁用，1=启用", CVAR_FLAGS, true, 0.0, true, 1.0);
 
     // 日志
@@ -433,10 +432,6 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
     if (Combat_LimitThrowDistance(client, buttons))
         result = Plugin_Changed;
 
-    // 受压主动取消正在前摇中的投石转平拳反打
-    if (Reflex_TryCancelActiveThrow(client, buttons, angles, pos, now))
-        result = Plugin_Changed;
-
     // AnneTankHitProp / AnneTankEvade 子状态机接管期间：让权跳过连跳、挥拳锁视角与通背拳
     if (Actions_HandleSubActionRunCmd(client, buttons, vel, angles, pos, now, result))
     {
@@ -467,10 +462,6 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
         Movement_Reset(client);
         return result;
     }
-
-    // 躲集火抵达掩体后，优先在安全窗口触发一次掩体投石
-    if (Reflex_TryCoverRock(client, buttons, pos, onGround, ladderZone, now))
-        result = Plugin_Changed;
 
     Combat_PunchLockVision(client, pos, targetPos);
 

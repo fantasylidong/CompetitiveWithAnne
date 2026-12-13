@@ -1352,3 +1352,4 @@
 ### December 12, 2026 — Special Infected targeting and attack timing
 
 - Spitter waits up to 2 s for a pin on the same target. Arc correction over obstacles uses only the target recorded at windup, with up to 0.5 s of lead and 15° of horizontal correction. If the target changes or cannot be verified, the original trajectory stands. Shot count and cooldown stay the same.
+- Tank checks close threats and focus fire only before starting a normal rock throw. Damage is summed in 0.1 s intervals. Tank no longer cancels a throw to punch, seeks cover under fire or prioritizes rocks from cover. Avoiding ground fire, hitting props and throwing rocks against stuck positions remain enabled.

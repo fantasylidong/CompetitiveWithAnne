@@ -15,20 +15,15 @@
 #define ACT_NAME_TANK_EVADE             "AnneTankEvade"
 #define ACT_NAME_TANK_HIT_PROP          "AnneTankHitProp"
 
-// Actions 反射 / 躲火 / 躲集火 / 受压取消投石
-#define TANK_DMG_WINDOW_SLOTS           8
+// Actions 反射 / 躲火 / 投石起手判断
+#define TANK_DMG_WINDOW_SLOTS           16      // 1.5 秒内最多跨 16 个 0.1 秒桶
+#define TANK_DMG_BUCKETS_PER_SEC        10.0
 #define TANK_FOCUS_WINDOW_SEC           1.5
-#define TANK_FOCUS_EVADE_DMG            550.0
-#define TANK_FOCUS_EVADE_MIN_DIST       300.0
-#define TANK_FOCUS_EVADE_COOLDOWN       6.0
-#define TANK_EVADE_FOCUS_TIMEOUT        2.4
 #define TANK_EVADE_FIRE_TIMEOUT         2.2
 #define TANK_EVADE_ARRIVE_DIST          48.0
 #define TANK_EVADE_STALL_TIME           0.6
 #define TANK_EVADE_STALL_DIST           24.0
-#define TANK_EVADE_FOCUS_CLOSE_DIST     200.0
 #define TANK_EVADE_FIRE_CLOSE_DIST      135.0
-#define TANK_EVADE_COVER_ROCK_WINDOW    2.5
 #define TANK_FIRE_EVADE_COOLDOWN        4.5
 #define TANK_FIRE_PROX_RADIUS           175.0
 #define TANK_FIRE_SAFE_RADIUS           240.0
@@ -39,13 +34,8 @@
 #define TANK_CANCEL_ROCK_CLOSE_DIST     190.0
 #define TANK_CANCEL_ROCK_RUSH_DIST      260.0
 #define TANK_CANCEL_ROCK_RUSH_SPEED     130.0
-#define TANK_CANCEL_ROCK_ACTIVE_CLOSE   145.0
 #define TANK_CANCEL_ROCK_PRE_FOCUS_DMG  650.0
 #define TANK_CANCEL_ROCK_PRE_FOCUS_DIST 320.0
-#define TANK_CANCEL_ROCK_ACT_FOCUS_DMG  750.0
-#define TANK_CANCEL_ROCK_ACT_FOCUS_DIST 240.0
-#define TANK_CANCEL_ROCK_MIN_REMAIN     0.30
-#define TANK_CANCEL_ROCK_COOLDOWN       3.0
 
 // AnneTankHitProp 主动打铁
 #define HITPROP_EVAL_INTERVAL           0.30
@@ -233,7 +223,6 @@ ConVar
     g_cvLadderNearbyCacheTime,
     // Actions 原生反射 / 躲避 / 打铁
     g_cvEvadeFire,
-    g_cvEvadeFocus,
     g_cvCancelRockPressure,
     g_cvHitProp;
 
@@ -281,13 +270,6 @@ enum TankSubActionKind
     TankSub_HitProp
 }
 
-enum TankEvadeMode
-{
-    TankEvade_None = 0,
-    TankEvade_Fire,
-    TankEvade_Focus
-}
-
 enum HitPropPhase
 {
     HitProp_None = 0,
@@ -314,24 +296,19 @@ enum struct TankReflexState
     char  subDoneReason[48];
 
     // 受伤 DPS 环形滑窗（非纯火伤）与冒泡去重
-    int     dmgCursor;
     float   dmgTime[TANK_DMG_WINDOW_SLOTS];
     float   dmgAmount[TANK_DMG_WINDOW_SLOTS];
     int     lastInjuredTick;
     Address lastInjuredAddr;
 
-    // 躲火 / 躲集火撤掩体
-    TankEvadeMode evadeMode;
+    // 躲火
     float evadeGoal[3];
-    float evadeStartTime;
     float evadeDeadline;
     float evadeProgressTime;
     float evadeProgressPos[3];
     float evadeFireCooldownUntil;
-    float evadeFocusCooldownUntil;
     float nextFireScanTime;
     bool  pendingEvadeFire;
-    float coverRockUntil;
 
     // 子状态机绕障中间路点与防震荡 NavArea 追踪
     Address navCurArea;
@@ -340,8 +317,7 @@ enum struct TankReflexState
     bool    waypointValid;
     float   waypointNextEval;
 
-    // 受压取消投石 / 卡死与寻路失败记录
-    float cancelRockCooldownUntil;
+    // 卡死与寻路失败记录
     float lastStuckTime;
     float lastMoveFailTime;
 
@@ -361,7 +337,6 @@ enum struct TankReflexState
         this.subCreatedTime = 0.0;
         this.subDoneRequested = false;
         this.subDoneReason[0] = '\0';
-        this.dmgCursor = 0;
         for (int i = 0; i < TANK_DMG_WINDOW_SLOTS; i++)
         {
             this.dmgTime[i] = 0.0;
@@ -369,19 +344,14 @@ enum struct TankReflexState
         }
         this.lastInjuredTick = -1;
         this.lastInjuredAddr = Address_Null;
-        this.evadeMode = TankEvade_None;
         this.evadeGoal = NULL_VECTOR;
-        this.evadeStartTime = 0.0;
         this.evadeDeadline = 0.0;
         this.evadeProgressTime = 0.0;
         this.evadeProgressPos = NULL_VECTOR;
         this.evadeFireCooldownUntil = 0.0;
-        this.evadeFocusCooldownUntil = 0.0;
         this.nextFireScanTime = 0.0;
         this.pendingEvadeFire = false;
-        this.coverRockUntil = 0.0;
         this.ResetWaypoint();
-        this.cancelRockCooldownUntil = 0.0;
         this.lastStuckTime = 0.0;
         this.lastMoveFailTime = 0.0;
     }
@@ -638,7 +608,6 @@ Handle    g_hSdkMyNextBotPointer;
 Handle    g_hSdkGetLocomotionInterface;
 Handle    g_hSdkLocomotionApproach;
 Handle    g_hSdkLocomotionFaceTowards;
-Handle    g_hSdkThrowOnStunned;
 ArrayList g_hLadderNavList;
 ArrayList g_hMapLadders;
 bool      g_bMapLaddersBuilt;
