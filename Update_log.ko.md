@@ -1334,3 +1334,9 @@
   - `ai_charger3_air_charge`(기본값 `0`)를 추가했습니다. 이전 공중 스킬 제한에서 모든 단계의 공중 `IN_ATTACK`을 제거했고, `Charging` 공중 분기도 `Approach`/`Bait`가 설정한 인위적 쿨다운 지연을 해제하거나 직접 돌진을 발사하지 않아 `l4d_air_abilities_patch_neri`가 켜진 음리 `level6`에서도 공중 돌진이 불가능했습니다. 이제 비음리 단계(`0`)는 공중 돌진 차단을 유지하고, 음리 단계(`1`)는 `CH_STATE_CHARGING`의 공중, 비사다리 프레임에서 시야, 고도 차, 무적 프레임 아님, `commitDist` 진입, 경로 장애물 없음 조건을 충족할 때 인위적 쿨다운 지연을 해제하고 예측 조준 후 `IN_ATTACK`으로 능동적으로 공중 돌진을 발사합니다. 그 외 비발사 프레임, 고도 초과 이탈, 사다리 위에서는 계속 `IN_ATTACK`을 제거합니다.
   - `tryAbortWhiffedCharge`를 제거했습니다(헛돌진 통과나 모서리 감속 시 `AnneAI_EndCharge`로 돌진을 조기 종료하지 않도록 하여 AI Charger가 스스로 돌진을 중간에 끊지 않고 끝까지 수행하게 했습니다).
 - `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg`와 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`: `level1`–`level5`에 `ai_charger3_air_charge "0"`, `level6`에 `"1"`을 명시하고, 모드 변경 / `!rmatch` 시 초기화 목록에 추가했습니다.
+
+### 2026년 12월 12일 소음 SMG 원거리 피해 및 Anne+ 펌프 재장전 조정
+
+- NewAnneWeb의 12월 3~12일 `annehappy` 통계에서 1200u를 넘는 거리의 특수 감염자에게 소음 SMG가 명중당 입힌 평균 유효 피해는 Anne에서 1.14, Anne+에서 1.18에 그쳤습니다.
+- 두 설정 모두 소음 SMG의 `range`를 1400에서 1800으로, `gainrange`를 450에서 400으로 조정했습니다. 탄도 모델에 따르면 1200u에서 발당 피해는 Anne에서 1.4에서 7.3으로, Anne+에서 1.5에서 7.9로 증가할 것으로 예상됩니다. MP5의 `gainrange`는 480으로 유지하며 Uzi는 변경하지 않았습니다.
+- Anne+에서 펌프의 `reloaddurationmult`를 0.77에서 0.72로 낮춰 8발을 연속으로 장전할 때 약 0.19초가 단축될 것으로 예상됩니다. 크롬은 0.77을 유지합니다. Anne의 두 산탄총과 모든 무기의 Tank 피해 배율은 그대로입니다.

@@ -1918,3 +1918,9 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
   - 新增 `ai_charger3_air_charge`（默认 `0`）。此前收紧空中技能时在所有档位剥离离地 `IN_ATTACK`，且 `Charging` 空中分支既未解除 `Approach`/`Bait` 写入的人为冷却延迟也未主动发起冲锋，导致开启 `l4d_air_abilities_patch_neri` 的音理 `level6` 无法空中冲锋。现非音理档（`0`）保持离地禁止冲锋；音理档（`1`）在 `CH_STATE_CHARGING` 离地且非爬梯帧，满足视野、高度可达、目标非无敌帧、进入 `commitDist` 且预测瞄点未被阻挡时，直接解除人为冷却延迟、预测瞄准并主动按 `IN_ATTACK` 发起空中冲锋；其余非起冲帧、高度不可达与爬梯帧继续剥离离地 `IN_ATTACK`。
   - 移除 `tryAbortWhiffedCharge`（不再在空冲越过生还者或贴角失速时调用 `AnneAI_EndCharge` 提前收冲），让 AI Charger 完整执行冲锋流程而不再自行提前终止冲锋。
 - `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` 与 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：`level1`–`level5` 显式设置 `ai_charger3_air_charge "0"`，`level6` 设置 `"1"`，并加入换模式 / `!rmatch` 复位列表。
+
+### 2026年12月12日 消音 SMG 远距伤害与 Anne+ 木喷装填调整
+
+- NewAnneWeb 12 月 3–12 日药役统计显示，消音 SMG 在 1200u 以外命中特感时，Anne 和 Anne+ 平均每次仅造成 1.14 和 1.18 点有效伤害。
+- 两套配置将消音 SMG 的 `range` 从 1400 调至 1800，`gainrange` 从 450 调至 400。按弹道模型估算，1200u 处单发伤害分别从 1.4 和 1.5 提高到 7.3 和 7.9。MP5 的 `gainrange` 保持 480，Uzi 不变。
+- Anne+ 木喷的 `reloaddurationmult` 从 0.77 降至 0.72，连续装填 8 发预计节省约 0.19 秒。铁喷保持 0.77。Anne 的两把喷子和所有武器的对 Tank 伤害倍率不变。
