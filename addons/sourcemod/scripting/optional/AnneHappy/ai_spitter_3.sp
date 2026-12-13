@@ -29,6 +29,8 @@
 #define SPIT_ARC_MIN_FLIGHT 0.08
 #define SPIT_ARC_MAX_FLIGHT 1.32
 #define SPIT_ARC_MAX_PITCH_DEG 58.0
+#define SPIT_ARC_MAX_YAW_DEG 15.0
+#define SPIT_ARC_MAX_LEAD 0.50
 #define SPIT_ARC_AIM_Z_OFFSET 18.0
 #define SPIT_ARC_TRACE_STEPS 4
 #define SPITTER_JUMP_DELAY 1.0
@@ -59,7 +61,7 @@ public Plugin myinfo =
 		name 			= "Ai Spitter 3.0",
 	author 			= "夜羽真白",
 		description 	= "Ai Spitter 增强 3.0（anne_nextbot Path Follow）",
-		version 		= "3.0.12",
+		version 		= "3.0.13",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -84,6 +86,8 @@ ConVar
 DynamicDetour
 	g_hDetourSpitCreate = null;
 int
+	g_iSpitTargetOffset = -1,
+	spitArcTargetUserId[MAXPLAYERS + 1],
 	g_iArcTraceOwner = 0,
 	g_iArcTraceTarget = 0;
 float
@@ -131,7 +135,7 @@ public void OnPluginStart()
 	g_hKilledAfterSpit = CreateConVar("ai_SpiiterDieAfterSpit", "0", "是否开启 Spitter 吐完痰后处死功能", CVAR_FLAG, true, 0.0, true, 1.0);
 	g_hAirSpit = CreateConVar("ai_spitter3_air_spit", "0", "是否允许 AI Spitter 空中吐痰, 0=禁止, 1=允许", CVAR_FLAG, true, 0.0, true, 1.0);
 	g_hHoldForControl = CreateConVar("ai_spitter3_hold_for_control", "1", "目标还能自由走动、且有控制类特感正扑向他时, 是否先等对方控住再吐 (最多 2 秒, 自身危险时不等)", CVAR_FLAG, true, 0.0, true, 1.0);
-	g_hBallisticArc = CreateConVar("ai_spitter3_ballistic_arc", "1", "是否对 AI Spitter 正常吐出的唯一一发酸液启用抛物线越障/补控弹道解算（不超速、不多吐、不改冷却）", CVAR_FLAG, true, 0.0, true, 1.0);
+	g_hBallisticArc = CreateConVar("ai_spitter3_ballistic_arc", "1", "是否对 AI Spitter 起手锁定的目标启用有限预判和抛物线越障（单发、原始冷却）", CVAR_FLAG, true, 0.0, true, 1.0);
 	// HookEvent
 	HookEvent("round_start", roundStartHandler, EventHookMode_PostNoCopy);
 	HookEvent("ability_use", abilityUseHandler);
@@ -202,6 +206,7 @@ void resetSpitterClientState(int client)
 	AIPathMovement_ResetHopChain(client);
 	spitOweClear(client);
 	spitHoldReset(client);
+	spitArcTargetUserId[client] = 0;
 	spitLastHurtTime[client] = 0.0;
 	for (int k = 0; k < sizeof(clientDelay[]); k++)
 		clientDelay[client][k] = 0.0;
@@ -223,7 +228,13 @@ public void abilityUseHandler(Event event, const char[] name, bool dontBroadcast
 	int userId = event.GetInt("userid");
 	int client = GetClientOfUserId(userId);
 	if (!isAiSpitter(client)) { return; }
-	// 痰已经吐出去了, 欠账清掉
+	char ability[32];
+	event.GetString("ability", ability, sizeof(ability));
+	if (!StrEqual(ability, "ability_spit")) { return; }
+
+	// ability_use 在前摇开始时触发。只锁定引擎本次攻击的实际目标。
+	int target = getSpitTarget(client);
+	spitArcTargetUserId[client] = (target > 0 && g_hBallisticArc.BoolValue) ? GetClientUserId(target) : 0;
 	spitOweClear(client);
 	spitHoldReset(client);
 	if (!g_hKilledAfterSpit.BoolValue) { return; }
@@ -302,7 +313,14 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 		spitReady = spitReadyToFire(spitter);
 		if (spitReady)
 		{
-			if (spitHoldShouldSuppress(spitter))
+			int target = getSpitTarget(spitter);
+			if (waitingSpit && (target <= 0 || GetClientOfUserId(spitHoldTargetUserId[spitter]) != target))
+			{
+				// 改选或目标失效时结束本口等待，既不补按，也不重新计时。
+				spitHoldFinish(spitter);
+				waitingSpit = false;
+			}
+			if (((buttons & IN_ATTACK) || landingSpit || waitingSpit) && spitHoldShouldSuppress(spitter, target))
 			{
 				AIPathMovement_Reset(spitter);
 				buttons &= ~IN_ATTACK;
@@ -484,6 +502,7 @@ public void playerSpawnHandler(Event event, const char[] name, bool dontBroadcas
 	AIPathMovement_ResetHopChain(client);
 	spitOweClear(client);
 	spitHoldReset(client);
+	spitArcTargetUserId[client] = 0;
 	spitLastHurtTime[client] = 0.0;
 }
 
@@ -774,13 +793,10 @@ int spitLedgerVictim(int attacker)
 	return AnneTarget_GetVictim(attacker);
 }
 
-// 这一口打算吐谁: 优先账本里的目标, 取不到时退回最近的生还者
-int spitHoldGetTarget(int spitter)
+// Spitter 的原生吐痰目标可能与最近一次选靶记录不同。
+int getSpitTarget(int spitter)
 {
-	int target = spitLedgerVictim(spitter);
-	if (IsValidSurvivor(target) && IsPlayerAlive(target))
-		return target;
-	target = GetClosetSurvivor(spitter);
+	int target = g_iSpitTargetOffset > 0 ? GetEntDataEnt2(spitter, g_iSpitTargetOffset) : spitLedgerVictim(spitter);
 	return (IsValidSurvivor(target) && IsPlayerAlive(target)) ? target : 0;
 }
 
@@ -885,7 +901,7 @@ bool spitIsSafe(int spitter)
 	return true;
 }
 
-// 找正在扑向 target 的控制类特感 (AI 看账本对齐且没控人、真人内鬼只看距离与未控人), 或正在抱人冲锋中的 Charger
+// 只等针对同一人的控制。AI 查选靶记录，真人内鬼查准星，已经被抱走的目标等落地。
 bool spitFindIncomingControl(int target, float &distOut)
 {
 	if (GetEntPropEnt(target, Prop_Send, "m_carryAttacker") > 0)
@@ -907,11 +923,11 @@ bool spitFindIncomingControl(int target, float &distOut)
 			continue;
 		if (GetEntProp(i, Prop_Send, "m_isGhost") || IsPinningSurvivor(i))
 			continue;
-		if (IsFakeClient(i) && spitLedgerVictim(i) != target)
-			continue;
 		GetClientAbsOrigin(i, pos);
 		float dist = GetVectorDistance(pos, targetPos);
 		if (dist > SPIT_HOLD_COMMIT_RANGE)
+			continue;
+		if ((IsFakeClient(i) ? spitLedgerVictim(i) : GetClientAimTarget(i, true)) != target)
 			continue;
 		if (!found || dist < distOut)
 		{
@@ -928,7 +944,7 @@ bool spitFindIncomingControl(int target, float &distOut)
  * 全分支统一按 SPIT_HOLD_SCAN_INTERVAL (0.1s) 节流目标/被控/安全/控手扫描，
  * 并由目标被控/倒地/死亡/断开及自身受伤事件即时失效缓存，避免 100Hz 重复扫全员。
  */
-bool spitHoldShouldSuppress(int spitter)
+bool spitHoldShouldSuppress(int spitter, int target)
 {
 	if (!g_hHoldForControl.BoolValue)
 	{
@@ -951,15 +967,7 @@ bool spitHoldShouldSuppress(int spitter)
 			return false;
 		}
 		if (now < spitHoldNextScan[spitter])
-		{
-			int cachedTarget = GetClientOfUserId(spitHoldTargetUserId[spitter]);
-			if (!IsValidSurvivor(cachedTarget) || !IsPlayerAlive(cachedTarget))
-			{
-				spitHoldFinish(spitter);
-				return false;
-			}
 			return true;
-		}
 	}
 	else if (now < spitHoldNextScan[spitter])
 	{
@@ -968,7 +976,6 @@ bool spitHoldShouldSuppress(int spitter)
 
 	spitHoldNextScan[spitter] = now + SPIT_HOLD_SCAN_INTERVAL;
 
-	int target = spitHoldGetTarget(spitter);
 	// 避开生还者无敌帧（刚被救起/刚解控）：仅在自身安全且未耗尽等待额度时短暂压住这一口
 	if (target > 0 && isSpitterTargetInvulnerable(target))
 	{
@@ -987,17 +994,6 @@ bool spitHoldShouldSuppress(int spitter)
 			spitHoldTargetUserId[spitter] = GetClientUserId(target);
 		}
 		return true;
-	}
-
-	// 跨特感进攻协同信号：队友刚刚把目标控住/打倒且非无敌帧，立刻结束等待补痰
-	float coopAge, coopPos[3];
-	int coopVictim;
-	if (spitHoldActive[spitter] && getSpitterCoopAttack(coopAge, coopPos, coopVictim)
-		&& coopAge <= 1.5 && IsValidSurvivor(coopVictim) && IsPlayerAlive(coopVictim)
-		&& spitIsImmobilized(coopVictim) && !isSpitterTargetInvulnerable(coopVictim))
-	{
-		spitHoldFinish(spitter);
-		return false;
 	}
 
 	// 目标已经动不了 (被控 / 倒地 / 挂边), 现在吐正好
@@ -1033,7 +1029,6 @@ bool spitHoldShouldSuppress(int spitter)
 		return true;
 	}
 
-	spitHoldTargetUserId[spitter] = GetClientUserId(target);
 	if (!spitFindIncomingControl(target, dist))
 	{
 		spitHoldFinish(spitter);
@@ -1073,6 +1068,13 @@ void initSpitterBallisticDetour()
 	if (gd == null)
 		return;
 
+	g_iSpitTargetOffset = gd.GetOffset("Spitter::m_hSpitTarget");
+	if (g_iSpitTargetOffset <= 0)
+	{
+		delete gd;
+		LogMessage("[ai_spitter_3] No verified spit target offset. Keeping native spit trajectories.");
+		return;
+	}
 	g_hDetourSpitCreate = DynamicDetour.FromConf(gd, SPIT_ARC_FUNCTION);
 	delete gd;
 
@@ -1100,60 +1102,13 @@ void shutdownSpitterBallisticDetour()
 	}
 }
 
-int selectBallisticSpitTarget(int spitter, const float startPos[3])
-{
-	float minSq = SPIT_ARC_MIN_RANGE * SPIT_ARC_MIN_RANGE;
-	float maxSq = SPIT_ARC_MAX_RANGE * SPIT_ARC_MAX_RANGE;
-	float pos[3];
-
-	// 优先 1：按既有被控优先级选射程内的被控生还者
-	int pinned = getTargetByPriority();
-	if (IsValidSurvivor(pinned) && IsPlayerAlive(pinned) && spitIsImmobilized(pinned))
-	{
-		GetClientAbsOrigin(pinned, pos);
-		float dSq = GetVectorDistance(startPos, pos, true);
-		if (dSq >= minSq && dSq <= maxSq)
-			return pinned;
-	}
-
-	// 优先 2：射程内最近的任意被控/倒地/挂边生还者
-	int bestImmobilized = 0;
-	float bestImmSq = maxSq + 1.0;
-	for (int i = 1; i <= MaxClients; i++)
-	{
-		if (!IsClientInGame(i) || GetClientTeam(i) != TEAM_SURVIVOR || !IsPlayerAlive(i))
-			continue;
-		if (!spitIsImmobilized(i))
-			continue;
-		GetClientAbsOrigin(i, pos);
-		float dSq = GetVectorDistance(startPos, pos, true);
-		if (dSq >= minSq && dSq <= maxSq && dSq < bestImmSq)
-		{
-			bestImmSq = dSq;
-			bestImmobilized = i;
-		}
-	}
-	if (bestImmobilized > 0)
-		return bestImmobilized;
-
-	// 优先 3：当前主目标（账本 / 最近生还者）
-	int primary = spitHoldGetTarget(spitter);
-	if (IsValidSurvivor(primary) && IsPlayerAlive(primary))
-	{
-		GetClientAbsOrigin(primary, pos);
-		float dSq = GetVectorDistance(startPos, pos, true);
-		if (dSq >= minSq && dSq <= maxSq)
-			return primary;
-	}
-
-	return 0;
-}
-
 void predictSpitBallisticAimPos(int target, bool immobilized, float leadSec, const float rawTargetPos[3], float outAim[3])
 {
 	outAim = rawTargetPos;
 	if (!immobilized && leadSec > 0.02)
 	{
+		if (leadSec > SPIT_ARC_MAX_LEAD)
+			leadSec = SPIT_ARC_MAX_LEAD;
 		float pred[3];
 		if (AnneAI_PredictTargetPosSafe(target, leadSec, pred))
 		{
@@ -1280,8 +1235,6 @@ bool isSpitArcClear(int owner, int target, const float startPos[3], const float 
 MRESReturn OnSpitterProjectileCreatePre(DHookReturn hReturn, DHookParam hParams)
 {
 	#pragma unused hReturn
-	if (g_hBallisticArc == null || !g_hBallisticArc.BoolValue)
-		return MRES_Ignored;
 	if (hParams.IsNull(1) || hParams.IsNull(3) || hParams.IsNull(5))
 		return MRES_Ignored;
 
@@ -1293,8 +1246,13 @@ MRESReturn OnSpitterProjectileCreatePre(DHookReturn hReturn, DHookParam hParams)
 	hParams.GetVector(1, startPos);
 	hParams.GetVector(3, origVel);
 
-	int target = selectBallisticSpitTarget(owner, startPos);
-	if (target <= 0)
+	int target = GetClientOfUserId(spitArcTargetUserId[owner]);
+	spitArcTargetUserId[owner] = 0;
+	if (!g_hBallisticArc.BoolValue || target <= 0 || target != getSpitTarget(owner))
+		return MRES_Ignored;
+	int ability = GetEntPropEnt(owner, Prop_Send, "m_customAbility");
+	if (ability <= MaxClients || !IsValidEntity(ability) || !HasEntProp(ability, Prop_Send, "m_bHasBeenActivated")
+		|| !GetEntProp(ability, Prop_Send, "m_bHasBeenActivated"))
 		return MRES_Ignored;
 
 	float baseGravity = (g_hGravity != null && g_hGravity.FloatValue > 1.0) ? g_hGravity.FloatValue : SPIT_ARC_DEFAULT_GRAVITY;
@@ -1314,6 +1272,8 @@ MRESReturn OnSpitterProjectileCreatePre(DHookReturn hReturn, DHookParam hParams)
 	bool immobilized = spitIsImmobilized(target);
 
 	float rawDist = GetVectorDistance(startPos, rawTargetPos);
+	if (rawDist < SPIT_ARC_MIN_RANGE || rawDist > SPIT_ARC_MAX_RANGE)
+		return MRES_Ignored;
 	float estFlight = rawDist / (speedCap * 0.88);
 	if (estFlight < 0.10)
 		estFlight = 0.10;
@@ -1361,8 +1321,7 @@ MRESReturn OnSpitterProjectileCreatePre(DHookReturn hReturn, DHookParam hParams)
 			if (tryFlight <= baseFlight + 0.06)
 				continue;
 
-			float leadT = tryFlight > 1.0 ? 1.0 : tryFlight;
-			predictSpitBallisticAimPos(target, immobilized, leadT, rawTargetPos, aimPos);
+			predictSpitBallisticAimPos(target, immobilized, tryFlight, rawTargetPos, aimPos);
 			float midDist = GetVectorDistance(startPos, aimPos);
 			if (midDist < SPIT_ARC_MIN_RANGE || midDist > SPIT_ARC_MAX_RANGE)
 				continue;
@@ -1381,6 +1340,13 @@ MRESReturn OnSpitterProjectileCreatePre(DHookReturn hReturn, DHookParam hParams)
 
 	// 最终防越界与 NaN 校验：绝不允许超过原版初速上限
 	if (candVel[0] != candVel[0] || candVel[1] != candVel[1] || candVel[2] != candVel[2])
+		return MRES_Ignored;
+
+	// 只限制水平方向的修正，保留同方向越障需要的仰角。
+	float arcDir[3];
+	arcDir = candVel;
+	if (!AIPathMovement_NormalizeHorizontal(origVel) || !AIPathMovement_NormalizeHorizontal(arcDir)
+		|| GetVectorDotProduct(origVel, arcDir) < Cosine(DegToRad(SPIT_ARC_MAX_YAW_DEG)))
 		return MRES_Ignored;
 
 	float finalSpeed = GetVectorLength(candVel);

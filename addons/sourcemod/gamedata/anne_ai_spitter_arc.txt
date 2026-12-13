@@ -2,6 +2,16 @@
 {
 	"left4dead2"
 	{
+		"Offsets"
+		{
+			// Linux 2.2.4.3: CSpitAbility::UpdateAbility reads this EHANDLE at 0x4cbf7a.
+			// SpitterAssault and SpitterAttack write it at 0xabe1ed and 0xaca653.
+			"Spitter::m_hSpitTarget"
+			{
+				"linux"		"17188"
+			}
+		}
+
 		"Functions"
 		{
 			// Verified against live Linux 2.2.4.3 server_srv.so @ 0x0054bfb0:

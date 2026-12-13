@@ -1348,3 +1348,7 @@
   - Based on the engine's `CTerrorMeleeWeapon::TestMeleeSwingCollision` (a swing is a `melee_range` ray sweep from the eyes along the swing arc), sidestepping leaves the arc better than backing straight off: the hop direction now deviates 30°–50° from straight back, preferring the current orbit side, trying the other side if the landing is unsafe, and only falling back to straight back last; if all three are unsafe it still switches to charging as before.
   - The Charger faces its target at takeoff and in the air. Horizontal back-hop speed is 70% of run speed, with no added bhop impulse.
   - The 0.9 s cooldown starts on landing before the next decision. The Charger backs away on foot during this time. Switching targets or leaving melee bait does not reset the cooldown.
+
+### December 12, 2026 — Special Infected targeting and attack timing
+
+- Spitter waits up to 2 s for a pin on the same target. Arc correction over obstacles uses only the target recorded at windup, with up to 0.5 s of lead and 15° of horizontal correction. If the target changes or cannot be verified, the original trajectory stands. Shot count and cooldown stay the same.
