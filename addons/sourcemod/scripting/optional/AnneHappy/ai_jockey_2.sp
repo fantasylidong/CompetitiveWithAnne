@@ -22,6 +22,7 @@
 #define FREEZE_MAX_TIME 0.8
 #define BAIT_MIN_TIME 0.20
 #define SHOVE_INTERVAL 1.0
+#define SHOVE_REACTION_TIME 0.20
 #define MAX_BHOP_BASE_SPEED 400.0
 #define JOCKEY_MIN_JUMP_SPEED 275.0
 #define JOCKEY_WATCH_DEBOUNCE 0.10
@@ -55,7 +56,7 @@ public Plugin myinfo =
 	name 			= "Ai_Jockey 2.0 版本",
 	author 			= "Breezy，High Cookie，Standalone，Newteee，cravenge，Harry，Sorallll，PaimonQwQ，夜羽真白",
 	description 	= "觉得Ai猴子太弱了？ Try this！",
-	version 		= "2026.12.04",
+	version 		= "2026.12.12",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -90,7 +91,7 @@ bool
 	g_bJockeyBaitWanted[MAXPLAYERS + 1] = { false, ... },
 	g_bShoveReactArmed[MAXPLAYERS + 1] = { false, ... };
 int
-	g_iJockeyBaitTarget[MAXPLAYERS + 1] = { 0, ... },
+	g_iJockeyBaitTarget[MAXPLAYERS + 1] = { 0, ... }, // 本轮已抽过骗推的目标 UserID，也是反扑唯一允许的目标
 	g_iJockeyBaitMode[MAXPLAYERS + 1] = { 0, ... },
 	g_iJockeyBaitSide[MAXPLAYERS + 1] = { 1, ... },
 	g_iLastShovedTick[MAXPLAYERS + 1] = { -1, ... },
@@ -114,7 +115,7 @@ public void OnPluginStart()
 	g_hJockeyStumbleRadius = CreateConVar("ai_JockeyStumbleRadius", "50", "Jockey 骑到人后会对多少范围内的生还者产生硬直效果", CVAR_FLAG, true, 0.0);
 	// 骗推设置
 	g_hSpecialJumpAngle = CreateConVar("ai_JockeySpecialJumpAngle", "60", "当目标正在看着 Jockey 并与其处于这个角度之内，Jockey 会尝试骗推", CVAR_FLAG, true, 0.0, true, 180.0);
-	g_hSpecialJumpChance = CreateConVar("ai_JockeySpecialJumpChance", "60", "Jockey 有多少概率执行骗推", CVAR_FLAG, true, 0.0, true, 100.0);
+	g_hSpecialJumpChance = CreateConVar("ai_JockeySpecialJumpChance", "60", "Jockey 每轮接近同一目标时执行骗推的概率", CVAR_FLAG, true, 0.0, true, 100.0);
 	g_hActionChance = CreateConVar("ai_jockeyNoActionChance", "20,20,60", "Jockey 执行以下行为的概率（冻结行动 [时间 0 - FREEZE_MAX_TIME 秒随机]，向后跳，高跳）逗号分割", CVAR_FLAG, true, 0.0, true, 100.0);
 	g_hAllowInterControl = CreateConVar("ai_JockeyAllowInterControl", "0", "Jockey 优先找被这些特感控制的生还者，抢控或补控（不想要这个功能可以设置为 0）", CVAR_FLAG);
 	g_hBackVision = CreateConVar("ai_JockeyBackVision", "50", "Jockey 在空中时将会以这个概率向当前视角反方向看", CVAR_FLAG, true, 0.0, true, 100.0);
@@ -287,7 +288,6 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 		if (now - g_fJockeyBaitWantedAt[jockey] > JOCKEY_BAIT_WANTED_TIMEOUT || now >= g_fJockeyBaitEnd[jockey])
 		{
 			g_bJockeyBaitWanted[jockey] = false;
-			g_fNoActionTime[jockey][0] = g_fNoActionTime[jockey][1] = 0.0;
 		}
 		else
 		{
@@ -304,11 +304,11 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 	// 原生 OnStuck 脱困转向（低速/受卡时必须在 fCurrentSpeed <= 130 之前执行）
 	if (ApplyJockeyStuckEvadeCmd(jockey, now, buttons, vel, angles))
 		return Plugin_Changed;
-	// 刚退出 AnneJockeyBait 且允许立刻反扑：即使刚刚急停降速也能秒回扑击
+	// 急停后可低速反扑一次，仍需原目标可见且技能就绪。
 	if (g_fJockeyBaitPunishUntil[jockey] > now && IsGrounded(jockey))
 	{
-		int punishTarget = GetJockeyTarget(jockey);
-		if (IsValidSurvivor(punishTarget) && IsPlayerAlive(punishTarget))
+		int punishTarget = GetClientOfUserId(g_iJockeyBaitTarget[jockey]);
+		if (punishTarget > 0 && punishTarget == GetJockeyTarget(jockey) && CanJockeyPunish(jockey, punishTarget))
 		{
 			float pSelf[3], pTarget[3];
 			GetClientAbsOrigin(jockey, pSelf);
@@ -341,6 +341,8 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 	GetClientAbsOrigin(jockey, fJockeyPos);
 	GetClientAbsOrigin(iTarget, fTargetPos);
 	float fDistance = GetVectorDistance(fJockeyPos, fTargetPos);
+	if (fDistance > SPECIAL_JUMP_DIST + 45.0)
+		g_iJockeyBaitTarget[jockey] = 0;
 	// 距离不在连跳处理区间时不进行操作
 	if (fDistance > g_hStartHopDistance.FloatValue || fDistance < 40.0) { return Plugin_Continue; }
 
@@ -366,11 +368,8 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 				SetState(jockey, 0, IN_ATTACK);
 				return Plugin_Changed;
 			}
-			// 如果目标正在看着 Jockey 而且正在两次推之间，直接骑乘
-			// 门槛：目标最近这一推如果推中的是 Jockey 自己（时间戳落在同一窗口内），不算“浪费推”，不触发惩罚
-			if (GetGameTime() - g_fPlayerShovedTime[iTarget] < SHOVE_INTERVAL
-				&& GetGameTime() - g_fShovedTime[jockey] >= SHOVE_INTERVAL
-				&& !L4D_IsPlayerStaggering(jockey))
+			// 推击结算后仍未推中任何特感，才允许加速反扑。
+			if (IsMissedShove(jockey, iTarget, now) && CanJockeyPunish(jockey, iTarget))
 			{
 				#if DEBUG_ALL
 					PrintToConsoleAll("[Ai-Jockey]：目标：%N 正在推的 cd 内，直接进行攻击", iTarget);
@@ -393,9 +392,14 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 				SetState(jockey, 0, IN_ATTACK);
 				return Plugin_Changed;
 			}
-			// 如果目标正在看着 Jockey 没有在两次推之间，尝试骗推
-			if (getRandomIntInRange(1, 100) <= g_hSpecialJumpChance.IntValue && fDistance >= BACK_JUMP_DIST && (GetState(jockey, 0) & IN_JUMP))
+			// 同一轮贴近只抽一次，落空、低速和短暂丢失视野都不重抽。
+			if (fDistance >= BACK_JUMP_DIST && (GetState(jockey, 0) & IN_JUMP)
+				&& g_iJockeyBaitTarget[jockey] != GetClientUserId(iTarget))
 			{
+				g_iJockeyBaitTarget[jockey] = GetClientUserId(iTarget);
+				if (getRandomIntInRange(1, 100) > g_hSpecialJumpChance.IntValue)
+					return Plugin_Continue;
+
 				int actionPercent = getRandomIntInRange(1, 100);
 				// 概率骗推：actions.ext 可用且 ai_jockey_action_bait=1 时升级为原生 AnneJockeyBait 子 Action，
 				// 否则保留已修复的 MOVETYPE_NONE -> MOVETYPE_WALK 回退路径
@@ -405,12 +409,9 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 					if (IsJockeyActionBaitReady())
 					{
 						float baitDur = getRandomFloatInRange(BAIT_MIN_TIME, FREEZE_MAX_TIME);
-						g_fNoActionTime[jockey][0] = now;
-						g_fNoActionTime[jockey][1] = baitDur;
 						g_bJockeyBaitWanted[jockey] = true;
 						g_fJockeyBaitWantedAt[jockey] = now;
 						g_fJockeyBaitEnd[jockey] = now + baitDur;
-						g_iJockeyBaitTarget[jockey] = GetClientUserId(iTarget);
 						g_iJockeyBaitMode[jockey] = getRandomIntInRange(0, 2);
 						g_iJockeyBaitSide[jockey] = getRandomIntInRange(0, 1) ? 1 : -1;
 						g_fJockeyBaitPunishUntil[jockey] = 0.0;
@@ -677,6 +678,8 @@ public Action evt_PlayerShoved(Event event, const char[] name, bool dontBroadcas
 {
 	int iShovedPlayer = GetClientOfUserId(event.GetInt("userid"));
 	int iAttacker = GetClientOfUserId(event.GetInt("attacker"));
+	if (IsValidSurvivor(iAttacker) && IsValidInfected(iShovedPlayer))
+		g_fPlayerShovedTime[iAttacker] = 0.0;
 	if (IsAiJockey(iShovedPlayer))
 	{
 		RecordJockeyShoved(iShovedPlayer, iAttacker);
@@ -716,6 +719,7 @@ public void evt_JockeyRide(Event event, const char[] name, bool dontBroadcast)
 		g_bCanBackVision[attacker] = false;
 		g_fShovedTime[attacker] = 0.0;
 		g_bJockeyBaitWanted[attacker] = false;
+		g_iJockeyBaitTarget[attacker] = 0;
 		g_fJockeyBaitPunishUntil[attacker] = 0.0;
 		g_bShoveReactArmed[attacker] = false;
 		g_fShoveEvadeUntil[attacker] = 0.0;
@@ -799,6 +803,29 @@ float GetJockeyMinActionSpeed(float currentSpeed)
 	if (speed < JOCKEY_MIN_JUMP_SPEED)
 		speed = JOCKEY_MIN_JUMP_SPEED;
 	return speed;
+}
+
+bool IsMissedShove(int jockey, int target, float now)
+{
+	float elapsed = now - g_fPlayerShovedTime[target];
+	return g_fPlayerShovedTime[target] > 0.0 && elapsed > SHOVE_REACTION_TIME && elapsed < SHOVE_INTERVAL
+		&& (g_fShovedTime[jockey] <= 0.0 || now - g_fShovedTime[jockey] >= SHOVE_INTERVAL);
+}
+
+bool CanJockeyPunish(int jockey, int target)
+{
+	if (!IsValidSurvivor(target) || !IsPlayerAlive(target) || IsClientIncapped(target)
+		|| IsClientHanging(target) || IsClientPinned(target))
+		return false;
+
+	int ability = GetEntPropEnt(jockey, Prop_Send, "m_customAbility");
+	if (ability <= MaxClients || !IsValidEntity(ability) || IsJockeyLeaping(jockey)
+		|| GetGameTime() < GetEntPropFloat(ability, Prop_Send, "m_nextActivationTimer", 1))
+		return false;
+
+	float eye[3];
+	GetClientEyePosition(target, eye);
+	return L4D2_IsVisibleToPlayer(jockey, TEAM_INFECTED, 0, 0, eye);
 }
 
 bool IsJockeyLeaping(int jockey)
@@ -1232,7 +1259,6 @@ public void OnActionDestroyed(BehaviorAction action, int actor, const char[] nam
 		{
 			g_hJockeyBaitAction[actor] = INVALID_ACTION;
 			g_bJockeyBaitWanted[actor] = false;
-			g_fNoActionTime[actor][0] = g_fNoActionTime[actor][1] = 0.0;
 		}
 		return;
 	}
@@ -1242,7 +1268,6 @@ public void OnActionDestroyed(BehaviorAction action, int actor, const char[] nam
 		{
 			g_hJockeyBaitAction[i] = INVALID_ACTION;
 			g_bJockeyBaitWanted[i] = false;
-			g_fNoActionTime[i][0] = g_fNoActionTime[i][1] = 0.0;
 		}
 	}
 }
@@ -1270,6 +1295,7 @@ Action OnJockeyAttackUpdate(BehaviorAction action, int actor, float interval, Ac
 
 	float now = GetGameTime();
 	if (!IsJockeyActionBaitReady()
+		|| now - g_fJockeyBaitWantedAt[actor] > JOCKEY_BAIT_WANTED_TIMEOUT
 		|| now >= g_fJockeyBaitEnd[actor]
 		|| L4D_IsPlayerStaggering(actor)
 		|| IsPinningSurvivor(actor)
@@ -1277,17 +1303,13 @@ Action OnJockeyAttackUpdate(BehaviorAction action, int actor, float interval, Ac
 		|| GetEntityMoveType(actor) == MOVETYPE_LADDER)
 	{
 		g_bJockeyBaitWanted[actor] = false;
-		g_fNoActionTime[actor][0] = g_fNoActionTime[actor][1] = 0.0;
 		return Plugin_Continue;
 	}
 
 	g_bJockeyBaitWanted[actor] = false;
 	BehaviorAction sub = ActionsManager.Create("AnneJockeyBait");
 	if (sub == INVALID_ACTION)
-	{
-		g_fNoActionTime[actor][0] = g_fNoActionTime[actor][1] = 0.0;
 		return Plugin_Continue;
-	}
 
 	sub.OnStart = AnneJockeyBait_OnStart;
 	sub.Update = AnneJockeyBait_Update;
@@ -1322,7 +1344,8 @@ Action AnneJockeyBait_Update(BehaviorAction action, int actor, float interval, A
 
 	float now = GetGameTime();
 	int target = GetClientOfUserId(g_iJockeyBaitTarget[actor]);
-	if (!IsValidSurvivor(target) || !IsPlayerAlive(target) || IsClientIncapped(target) || IsClientPinned(target))
+	if (!IsValidSurvivor(target) || !IsPlayerAlive(target) || IsClientIncapped(target) || IsClientHanging(target)
+		|| IsClientPinned(target) || target != GetJockeyTarget(actor))
 		return action.Done("target invalid");
 
 	float selfPos[3], targetPos[3];
@@ -1345,7 +1368,7 @@ Action AnneJockeyBait_Update(BehaviorAction action, int actor, float interval, A
 
 	if (!IsTargetWatchingAttacker(actor, target, g_hSpecialJumpAngle.IntValue)
 		|| IsJockeyCoopWindowActive(target, targetPos)
-		|| (now - g_fPlayerShovedTime[target] < SHOVE_INTERVAL && now - g_fShovedTime[actor] >= SHOVE_INTERVAL))
+		|| IsMissedShove(actor, target, now))
 	{
 		g_fJockeyBaitPunishUntil[actor] = now + JOCKEY_BAIT_PUNISH_WINDOW;
 		return action.Done("punish window");
@@ -1400,7 +1423,6 @@ void AnneJockeyBait_OnEnd(BehaviorAction action, int actor, BehaviorAction nextA
 	{
 		g_hJockeyBaitAction[actor] = INVALID_ACTION;
 		g_bJockeyBaitWanted[actor] = false;
-		g_fNoActionTime[actor][0] = g_fNoActionTime[actor][1] = 0.0;
 	}
 }
 
