@@ -338,6 +338,13 @@ enum struct Config
     float fScarcityJitter;
     float fSupportWaiveProb;
 
+    bool  bSavedDirectorNoSpecials;
+    int   iOrigDirectorNoSpecials;
+    bool  bSavedMaxZombies;
+    int   iOrigMaxZombies;
+    bool  bOrigMaxZombiesHasUpper;
+    float fOrigMaxZombiesUpper;
+
     void RefreshRuntimeConVars()
     {
         if (this.SurvivorLimit == null)
@@ -993,7 +1000,14 @@ enum struct Config
         this.DeathCDUnderfill.AddChangeHook(OnCfgChanged);
 
         if (this.DirectorNoSpecials != null)
+        {
+            if (!this.bSavedDirectorNoSpecials)
+            {
+                this.iOrigDirectorNoSpecials = this.DirectorNoSpecials.IntValue;
+                this.bSavedDirectorNoSpecials = true;
+            }
             SetConVarInt(this.DirectorNoSpecials, 1);
+        }
 
         this.SpawnMax.AddChangeHook(OnCfgChanged);
         this.SpawnMin.AddChangeHook(OnCfgChanged);
@@ -1328,8 +1342,39 @@ enum struct Config
 
     void ApplyMaxZombieBound()
     {
+        if (this.MaxPlayerZombies == null)
+            return;
+
+        if (!this.bSavedMaxZombies)
+        {
+            this.iOrigMaxZombies = this.MaxPlayerZombies.IntValue;
+            this.bOrigMaxZombiesHasUpper = this.MaxPlayerZombies.GetBounds(ConVarBound_Upper, this.fOrigMaxZombiesUpper);
+            this.bSavedMaxZombies = true;
+        }
+
         int maxZombies = this.GetMaxPlayerZombieBound();
         SetConVarBounds(this.MaxPlayerZombies, ConVarBound_Upper, true, float(maxZombies));
         this.MaxPlayerZombies.IntValue = maxZombies;
+    }
+
+    void RestoreExternalConVars()
+    {
+        if (this.bSavedMaxZombies && this.MaxPlayerZombies != null)
+        {
+            SetConVarBounds(
+                this.MaxPlayerZombies,
+                ConVarBound_Upper,
+                this.bOrigMaxZombiesHasUpper,
+                this.fOrigMaxZombiesUpper
+            );
+            this.MaxPlayerZombies.IntValue = this.iOrigMaxZombies;
+            this.bSavedMaxZombies = false;
+        }
+
+        if (this.bSavedDirectorNoSpecials && this.DirectorNoSpecials != null)
+        {
+            this.DirectorNoSpecials.IntValue = this.iOrigDirectorNoSpecials;
+            this.bSavedDirectorNoSpecials = false;
+        }
     }
 }

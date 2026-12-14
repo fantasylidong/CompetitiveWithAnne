@@ -1,5 +1,7 @@
-// CVars changed by cfgogl/vote configs through sm_cvar.
-// confoglcompmod restores these defaults during sm_resetmatch/!rmatch.
+// CVars changed by cfgogl/vote configs or plugins outside confogl_addcvar.
+// plugin_manager restores pre-match values and bounds after all mode plugins unload.
+// Only names absent at capture use their registered defaults. Without a snapshot or
+// with pm_cvar_restore_enable 0, Confogl falls back to defaults for this list.
 // Keep server.cfg/rate/base server settings out of this file.
 
 ah_ai_dynamic_fixed_level
@@ -35,17 +37,23 @@ ammo_shotgun_max
 ammo_smg_max
 ammo_sniperrifle_max
 AnnePluginVersion
+confogl_match_killlobbyres
 coopmode
+director_no_specials
 dirspawn_allow_si_with_tank
 dirspawn_auto_announce
 dirspawn_auto_base_count
+dirspawn_auto_base_interval
 dirspawn_auto_count_mode
 dirspawn_auto_enable
 dirspawn_auto_max_count
 dirspawn_auto_min_count
+dirspawn_auto_min_interval
 dirspawn_auto_per_player_add
+dirspawn_auto_per_player_interval_sub
 dirspawn_count
 dirspawn_dominator_limit
+dirspawn_dps_si_limit
 dirspawn_enable
 dirspawn_initial_auto
 dirspawn_initial_kmax
@@ -55,34 +63,58 @@ dirspawn_initial_min
 dirspawn_interval
 dirspawn_kv_enable
 dirspawn_kv_path
+dirspawn_limit_style
 dirspawn_lock_tempo
 dirspawn_lock_tempo_threshold
 dirspawn_relax_auto
 dirspawn_relax_ceil
+dirspawn_relax_enable
 dirspawn_relax_floor
 dirspawn_relax_kmax
 dirspawn_relax_kmin
 dirspawn_relax_max
 dirspawn_relax_min
+dirspawn_relax_off_battlefield_respawn
+dirspawn_relax_off_finale_offer
+dirspawn_relax_off_initial_delay_max
+dirspawn_relax_off_initial_delay_max_extra
+dirspawn_relax_off_initial_delay_min
+dirspawn_relax_off_original_offer
 dirspawn_unlock_maxspecial
 hunter_pounce_air_speed
+inf_boomer_limit
+inf_charger_limit
+inf_DebugMode
 inf_EnableAutoSpawnTime
+inf_hunter_limit
+inf_jockey_limit
+inf_smoker_limit
 inf_SpawnDistanceMin
+inf_spitter_limit
 inf_TeleportCheckTime
 jockey_pounce_air_speed
+join_survivor_models
 l4d_air_abilities_patch_neri
+l4d_bandw_type
 l4d_infected_limit
+l4d_mapcvars_configdir
 l4d_multislots_autokicktank
 l4d_multislots_max_survivors
 l4d_multislots_survivors_manager_enable
 l4d_ready_cfg_name
-l4d2_m2_boomer_only
-l4d2_nav_variant_name
 l4d2_addons_eclipse
+l4d2_chainsaw_refuel_enable
+l4d2_chainsaw_refuel_time
+l4d2_chainsaw_switchspeed
 l4d2_hunter_patch_convert_leap
 l4d2_hunter_patch_crouch_pounce
+l4d2_m2_boomer_only
+l4d2_nav_variant_name
+l4d2_player_attr_db_weapon_config
 l4d2_scripted_hud_enable
+nb_update_framelimit
 nb_update_frequency
+nb_update_maxslide
 ReturnBlood
 rpg_allow_biggun
 rpg_allow_glow
@@ -93,6 +125,10 @@ sm_veterans_minServertotal
 specrates_fulltickspecnum
 stripper_cfg_path
 survivor_limit
+sv_allow_wait_command
+sv_tankpropfade
+upgrade_explosive_multi
+upgrade_incendiary_multi
 versus_round_restarttimer
 versus_round_restarttimer_finale
 versus_special_respawn_interval
@@ -113,6 +149,7 @@ z_gun_swing_vs_max_penalty
 z_gun_swing_vs_min_penalty
 z_hunter_limit
 z_jockey_limit
+z_max_player_zombies
 z_mega_mob_size
 z_mob_spawn_max_size
 z_mob_spawn_min_size
@@ -120,4 +157,10 @@ z_smoker_limit
 z_spawn_safety_range
 z_spit_latency
 z_spitter_limit
+z_versus_boomer_limit
+z_versus_charger_limit
+z_versus_hunter_limit
+z_versus_jockey_limit
+z_versus_smoker_limit
+z_versus_spitter_limit
 ZonemodWeapon

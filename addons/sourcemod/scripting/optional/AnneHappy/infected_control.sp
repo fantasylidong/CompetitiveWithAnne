@@ -612,8 +612,9 @@ public void OnPluginEnd()
     Traitor_ShutdownDamageHooks();
     Visibility_ResetHurtTriggers();
     EventPressure_Shutdown();
-    // 插件结束时清理 Path 缓存
+    // 插件结束时清理 Path 缓存并恢复外部引擎 ConVar 与上界
     ClearPathCache();
+    gCV.RestoreExternalConVars();
 }
 public void OnMapEnd()
 {

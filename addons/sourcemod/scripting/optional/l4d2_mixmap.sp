@@ -22,7 +22,7 @@ public Plugin myinfo =
 	name = "l4d2_mixmap",
 	author = "Bred, Hitomi",
 	description = "Randomly select five maps for versus. Adding for fun and reference from CMT",
-	version = "2.5",
+	version = "2.5.1",
 	url = "https://gitee.com/honghl5/open-source-plug-in/tree/main/l4d2_mixmap"
 };
 
@@ -61,6 +61,7 @@ static ConVar
 #define TEAM_INFECTED  3
 #endif
 char cfg_exec[BUF_SZ];
+char g_sPendingMap[BUF_SZ];
 
 Handle hVoteMixmap;
 Handle hVoteStopMixmap;
@@ -93,6 +94,7 @@ Handle g_hForwardNext;
 Handle g_hForwardEnd;
 
 Handle g_hCountDownTimer;
+Handle g_hTransitionTimer;
 Handle g_hCMapSetCampaignScores;
 
 // ----------------------------------------------------------
@@ -151,6 +153,10 @@ public void OnPluginStart()
 
 void PluginStartInit() 
 {
+	ClearMixmapNextMap();
+	delete g_hCountDownTimer;
+	delete g_hTransitionTimer;
+
 	g_hArrayTags = CreateArray(BUF_SZ/4);	//1 block = 4 characters => X characters = X/4 blocks
 	g_hTriePools = CreateTrie();
 	g_hArrayTagOrder = CreateArray(BUF_SZ/4);
@@ -159,8 +165,8 @@ void PluginStartInit()
 	g_bMapsetInitialized = false;
 	g_bMaplistFinalized = false;
 	g_bMapProgressedThisMap = false;
-
-	g_hCountDownTimer = null;
+	g_bCMapTransitioned = false;
+	g_bServerForceStart = false;
 	
 	g_iMapsPlayed = 0;
 	g_iMapCount = 0;
@@ -194,9 +200,19 @@ void LoadSDK()
 // 		Hooks
 // ----------------------------------------------------------
 
-// Otherwise nextmap would be stuck and people wouldn't be able to play normal campaigns without the plugin 结束后初始化sm_nextmap的值
+// SourceMod 会在换图后回填实际地图名。旧版写入的两个单引号也会触发回填。
+void ClearMixmapNextMap(const char[] currentMap = "")
+{
+	char nextMap[PLATFORM_MAX_PATH];
+	if (GetNextMap(nextMap, sizeof(nextMap)) && (StrEqual(nextMap, "''")
+		|| StrEqual(nextMap, g_sPendingMap, false) || StrEqual(nextMap, currentMap, false))) {
+		FindConVar("sm_nextmap").SetString("");
+	}
+	g_sPendingMap[0] = '\0';
+}
+
 public void OnPluginEnd() {
-	ServerCommand("sm_nextmap ''");
+	ClearMixmapNextMap();
 }
 
 public void OnClientPutInServer(int client)
@@ -209,7 +225,7 @@ public void OnClientPutInServer(int client)
 
 public Action Timer_ShowMaplist(Handle timer, int client)
 {
-	if (IsClientInGame(client))
+	if (g_bMapsetInitialized && IsClientInGame(client))
 	{
 		CPrintToChat(client, "%t", "Auto_Show_Maplist");
 	}
@@ -218,6 +234,10 @@ public Action Timer_ShowMaplist(Handle timer, int client)
 }
 
 public void OnMapStart() {
+	char buffer[BUF_SZ];
+	GetCurrentMap(buffer, sizeof(buffer));
+	ClearMixmapNextMap(buffer);
+	delete g_hTransitionTimer;
 	g_bMapProgressedThisMap = false;
 	
 	if (g_bCMapTransitioned) {
@@ -225,27 +245,22 @@ public void OnMapStart() {
 		g_bCMapTransitioned = false;
 	}
 
-	ServerCommand("sm_nextmap ''");
-	
-	char buffer[BUF_SZ];
-	
+	if (!g_bMaplistFinalized || g_iMapsPlayed >= g_iMapCount) {
+		return;
+	}
+
 	//判断currentmap与预计的map的name是否一致，如果不一致就stopmixmap
-	if (g_bMapsetInitialized)
+	char OriginalSetMapName[BUF_SZ];
+	GetArrayString(g_hArrayMapOrder, g_iMapsPlayed, OriginalSetMapName, BUF_SZ);
+	if (!StrEqual(buffer, OriginalSetMapName))
 	{
-		char OriginalSetMapName[BUF_SZ];
-		GetCurrentMap(buffer, BUF_SZ);
-		GetArrayString(g_hArrayMapOrder, g_iMapsPlayed, OriginalSetMapName, BUF_SZ);
-	
-		if (! StrEqual(buffer,OriginalSetMapName) && g_bMaplistFinalized)
-		{
-			PluginStartInit();
-			CPrintToChatAll("%t", "Differ_Abort");
-			return;
-		}
+		PluginStartInit();
+		CPrintToChatAll("%t", "Differ_Abort");
+		return;
 	}
 
 	// let other plugins know what the map *after* this one will be (unless it is the last map)
-	if (! g_bMaplistFinalized || g_iMapsPlayed >= g_iMapCount-1) {
+	if (g_iMapsPlayed >= g_iMapCount-1) {
 		return;
 	}
 
@@ -258,7 +273,9 @@ public void OnMapStart() {
 
 public Action Timer_OnMapStartDelay(Handle hTimer)
 {
-	SetScores();
+	if (g_bMaplistFinalized && !g_hCountDownTimer) {
+		SetScores();
+	}
 
 	return Plugin_Handled;
 }
@@ -318,7 +335,8 @@ public void L4D2_OnEndVersusModeRound_Post()
 
 stock Action PerformMapProgression() 
 {
-	if (!g_bMapsetInitialized || !g_bMaplistFinalized || g_bMapProgressedThisMap) {
+	if (!g_bMapsetInitialized || !g_bMaplistFinalized || g_bMapProgressedThisMap
+		|| g_hCountDownTimer || g_iMapsPlayed >= g_iMapCount) {
 		return Plugin_Continue;
 	}
 
@@ -330,7 +348,7 @@ stock Action PerformMapProgression()
 		return Plugin_Handled;
 	}
 	else if (g_cvFinaleEndStart.IntValue)
-		CreateTimer(9.0, Timed_ContinueMixmap);
+		g_hCountDownTimer = CreateTimer(9.0, Timed_ContinueMixmap);
 
 	Call_StartForward(g_hForwardEnd);
 	Call_Finish();
@@ -353,12 +371,18 @@ void GotoMap(const char[] sMapName, bool force = false)
 		ForceChangeLevel(sMapName, "Mixmap");
 		return;
 	}
-	ServerCommand("sm_nextmap %s", sMapName);
-	CreateTimer(4.0, Timed_NextMapInfo);
+	if (!SetNextMap(sMapName)) {
+		LogError("Invalid Mixmap destination: %s", sMapName);
+		PluginStartInit();
+		return;
+	}
+	strcopy(g_sPendingMap, sizeof(g_sPendingMap), sMapName);
+	g_hTransitionTimer = CreateTimer(4.0, Timed_NextMapInfo);
 } 
 
 public Action Timed_NextMapInfo(Handle timer)
 {
+	g_hTransitionTimer = null;
 	char sMapName_New[BUF_SZ], sMapName_Old[BUF_SZ];
 	GetArrayString(g_hArrayMapOrder, g_iMapsPlayed, sMapName_New, BUF_SZ);
 	GetArrayString(g_hArrayMapOrder, g_iMapsPlayed - 1, sMapName_Old, BUF_SZ);
@@ -371,10 +395,10 @@ public Action Timed_NextMapInfo(Handle timer)
 		g_iPointsTeam_B = L4D2Direct_GetVSCampaignScore(1);
 		g_bCMapTransitioned = true;
 		if (UsesCampaignMapTransition()) {
-			CreateTimer(3.0, Timed_Gotomap);
+			g_hTransitionTimer = CreateTimer(3.0, Timed_Gotomap);
 		}
 		else {
-			CreateTimer(9.0, Timed_Gotomap);
+			g_hTransitionTimer = CreateTimer(9.0, Timed_Gotomap);
 		}
 	}
 	else if ((!StrEqual(sMapName_Old, "c6m2_bedlam") && StrEqual(sMapName_New, "c7m1_docks")) || (!StrEqual(sMapName_Old, "c9m2_lots") && StrEqual(sMapName_New, "c14m1_junkyard")))
@@ -383,10 +407,10 @@ public Action Timed_NextMapInfo(Handle timer)
 		g_iPointsTeam_B = L4D2Direct_GetVSCampaignScore(1);
 		g_bCMapTransitioned = true;
 		if (UsesCampaignMapTransition()) {
-			CreateTimer(3.0, Timed_Gotomap);
+			g_hTransitionTimer = CreateTimer(3.0, Timed_Gotomap);
 		}
 		else {
-			CreateTimer(10.0, Timed_Gotomap);	//this command must set ahead of the l4d2_map_transition plugin setting. Otherwise the map will be c7m1_docks/c14m1_junkyard after c6m2_bedlam/c9m2_lots
+			g_hTransitionTimer = CreateTimer(10.0, Timed_Gotomap);	//this command must set ahead of the l4d2_map_transition plugin setting. Otherwise the map will be c7m1_docks/c14m1_junkyard after c6m2_bedlam/c9m2_lots
 		}
 	}
 	
@@ -395,6 +419,7 @@ public Action Timed_NextMapInfo(Handle timer)
 
 public Action Timed_Gotomap(Handle timer)
 {
+	g_hTransitionTimer = null;
 	char sMapName_New[BUF_SZ];
 	GetArrayString(g_hArrayMapOrder, g_iMapsPlayed, sMapName_New, BUF_SZ);
 	
@@ -404,7 +429,13 @@ public Action Timed_Gotomap(Handle timer)
 
 public Action Timed_ContinueMixmap(Handle timer)
 {
-	ServerCommand("sm_fmixmap %s", cfg_exec);
+	g_hCountDownTimer = null;
+	PluginStartInit();
+	g_bServerForceStart = true;
+	if (!cfg_exec[0]) {
+		strcopy(cfg_exec, sizeof(cfg_exec), CFG_DEFAULT);
+	}
+	Mixmap();
 	return Plugin_Handled;
 }
 	
@@ -447,11 +478,7 @@ public Action ForceMixmap(int client, int args)
 	if (client) CPrintToChatAllEx(client, "%t", "Force_Start", client, cfg_exec);
 	PluginStartInit();
 	if (client == 0) g_bServerForceStart = true;
-	ServerCommand("exec %s%s.cfg", DIR_CFGS, cfg_exec);
-	g_bMapsetInitialized = true;
-	CreateTimer(0.1, Timed_PostMapSet);
-
-	return Plugin_Handled;
+	return Mixmap();
 }
 
 // Load a specified set of maps
@@ -472,7 +499,7 @@ public Action ManualMixmap(int client, int args)
 		ServerCommand("sm_tagrank %d %d", i, i-1);
 	}
 	g_bMapsetInitialized = true;
-	CreateTimer(0.1, Timed_PostMapSet);
+	g_hCountDownTimer = CreateTimer(0.1, Timed_PostMapSet);
 
 	return Plugin_Handled;
 }
@@ -617,12 +644,8 @@ public void VoteMixmapResultHandler(Handle vote, int num_votes, int num_clients,
 					char cExecTitle[32];
 					Format(cExecTitle, sizeof(cExecTitle), "%T", "Cexec_Title", LANG_SERVER);
 					DisplayBuiltinVotePass(vote, cExecTitle);
-					if (g_hCountDownTimer) {
-						// interrupt any upcoming transitions
-						KillTimer(g_hCountDownTimer);
-					}
 					PluginStartInit();
-					CreateTimer(3.0, StartVoteMixmap_Timer);
+					g_hCountDownTimer = CreateTimer(3.0, StartVoteMixmap_Timer);
 					return;
 				}
 			}
@@ -634,6 +657,7 @@ public void VoteMixmapResultHandler(Handle vote, int num_votes, int num_clients,
 
 public Action StartVoteMixmap_Timer(Handle timer)
 {
+	g_hCountDownTimer = null;
 	Mixmap();
 	
 	return Plugin_Handled;
@@ -645,7 +669,7 @@ public Action Mixmap()
 	ServerCommand("exec %s%s.cfg", DIR_CFGS, cfg_exec);
 //	CPrintToChatAll("{default}Loading {olive}random {default}preset...");
 	g_bMapsetInitialized = true;
-	CreateTimer(0.1, Timed_PostMapSet);
+	g_hCountDownTimer = CreateTimer(0.1, Timed_PostMapSet);
 	
 	return Plugin_Handled;
 }
@@ -694,7 +718,7 @@ public Action Maplist(int client, int args)
 // Abort a currently loaded mapset
 public Action StopMixmap_Cmd(int client, int args) 
 {
-	if (!g_bMapsetInitialized ) 
+	if (!g_bMapsetInitialized && !g_hCountDownTimer)
 	{
 		CPrintToChat(client, "%t", "Not_Start");
 		return Plugin_Handled;
@@ -771,7 +795,8 @@ public void VoteStopMixmapResultHandler(Handle vote, int num_votes, int num_clie
 				if (vote == hVoteStopMixmap)
 				{
 					DisplayBuiltinVotePass(vote, "stop Mixmap……");
-					CreateTimer(1.0, StartVoteStopMixmap_Timer);
+					PluginStartInit();
+					CPrintToChatAll("%t", "Stop_Mixmap");
 					return;
 				}
 			}
@@ -781,36 +806,22 @@ public void VoteStopMixmapResultHandler(Handle vote, int num_votes, int num_clie
 	DisplayBuiltinVoteFail(vote, BuiltinVoteFail_Loses);
 }
 
-public Action StartVoteStopMixmap_Timer(Handle timer)
-{
-	if (g_hCountDownTimer) 
-	{
-		// interrupt any upcoming transitions
-		KillTimer(g_hCountDownTimer);
-	}
-	PluginStartInit();
-	
-	CPrintToChatAll("%t", "Stop_Mixmap");
-	return Plugin_Handled;
-}
-
 public Action StopMixmap(int client, int args) 
 {
-	if (!g_bMapsetInitialized) 
+	if (!g_bMapsetInitialized && !g_hCountDownTimer)
 	{
 		CPrintToChatAll("%t", "Not_Start");
 		return Plugin_Handled;
 	}
 
-	if (g_hCountDownTimer) 
-	{
-		// interrupt any upcoming transitions
-		KillTimer(g_hCountDownTimer);
-	}
-
 	PluginStartInit();
 
-	CPrintToChatAllEx(client, "%t", "Stop_Mixmap_Admin", client);
+	if (client) {
+		CPrintToChatAllEx(client, "%t", "Stop_Mixmap_Admin", client);
+	}
+	else {
+		CPrintToChatAll("%t", "Stop_Mixmap");
+	}
 	return Plugin_Handled;
 }
 
@@ -822,6 +833,7 @@ public Action StopMixmap(int client, int args)
 //creates the initial map list after a map set has been loaded
 public Action Timed_PostMapSet(Handle timer) 
 {
+	g_hCountDownTimer = null;
 	int mapnum = GetArraySize(g_hArrayTagOrder);
 	int triesize = GetTrieSize(g_hTriePools);
 

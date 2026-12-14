@@ -47,6 +47,7 @@ Handle g_hThresholdDbKeepAliveTimer = null;
 int g_iThresholdDbGeneration;
 ArrayList g_aControlledCvars = null;
 StringMap g_mControlledCvarBaselines = null;
+StringMap g_mControlledCvarWrites = null;
 ArrayList g_aProfileCvarOrder = null;
 StringMap g_mProfileCvarSeen = null;
 StringMap g_mLevelProfiles[MAX_DIFFICULTY_LEVEL + 1];
@@ -74,6 +75,7 @@ bool g_bThresholdSchemaReady = false;
 bool g_bThresholdQueryInFlight = false;
 bool g_bDbThresholdReady = false;
 bool g_bConfigsExecuted = false;
+bool g_bMatchUnloading = false;
 char g_sDbThresholdSource[32];
 
 #define THRESHOLD_DB_RECONNECT_DELAY 10.0
@@ -153,10 +155,23 @@ public void OnMapEnd()
     g_bThresholdQueryInFlight = false;
 }
 
+public void LGO_OnMatchModeLoaded()
+{
+    g_bMatchUnloading = false;
+}
+
+public void LGO_OnMatchModeUnloaded()
+{
+    // 先撤销档位覆盖，再由 Confogl 恢复进入模式前的值。
+    g_bMatchUnloading = true;
+    StopDifficultyTimer();
+    RestoreControlledCvars(true);
+}
+
 public void OnPluginEnd()
 {
-    RestoreControlledCvars(true);
     StopDifficultyTimer();
+    RestoreControlledCvars(true);
     StopThresholdDbReconnect();
     CloseThresholdDb();
     // SourceMod 不会在插件卸载时删除已创建的 ConVar。把状态位清零，
@@ -166,7 +181,7 @@ public void OnPluginEnd()
 
 void StartDifficultyTimer()
 {
-    if (g_hTimer != null)
+    if (g_bMatchUnloading || g_hTimer != null)
         return;
 
     g_hTimer = CreateTimer(5.0, Timer_CheckDifficulty, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
@@ -1250,14 +1265,42 @@ bool ConVarValuesEquivalent(const char[] currentValue, const char[] targetValue)
     return false;
 }
 
-bool SetConVarStringIfChanged(ConVar cvar, const char[] value)
+bool SetControlledCvar(const char[] name, ConVar cvar, const char[] value)
 {
     char current[128];
     cvar.GetString(current, sizeof(current));
     if (ConVarValuesEquivalent(current, value))
         return false;
 
+    EnsureControlledCvarStores();
+    if (!g_mControlledCvarBaselines.ContainsKey(name))
+        g_aControlledCvars.PushString(name);
+    if (!g_mControlledCvarWrites.ContainsKey(name))
+        g_mControlledCvarBaselines.SetString(name, current);
+
     cvar.SetString(value, true, false);
+    cvar.GetString(current, sizeof(current));
+    g_mControlledCvarWrites.SetString(name, current);
+    return true;
+}
+
+bool RestoreControlledCvar(const char[] name)
+{
+    char applied[128], current[128], baseline[128];
+    if (!g_mControlledCvarWrites.GetString(name, applied, sizeof(applied)))
+        return false;
+
+    // 档位已退出。管理员或其他插件在最后一次写入之后接管的值应保留。
+    g_mControlledCvarWrites.Remove(name);
+    ConVar cvar = FindConVar(name);
+    if (cvar == null || !g_mControlledCvarBaselines.GetString(name, baseline, sizeof(baseline)))
+        return false;
+
+    cvar.GetString(current, sizeof(current));
+    if (!ConVarValuesEquivalent(current, applied) || ConVarValuesEquivalent(current, baseline))
+        return false;
+
+    cvar.SetString(baseline, true, false);
     return true;
 }
 
@@ -1279,8 +1322,9 @@ bool ApplyTankBhopOverride(bool &written)
 
     if (cvar.IntValue != overrideValue)
     {
-        cvar.SetInt(overrideValue, true, false);
-        written = true;
+        char value[16];
+        IntToString(overrideValue, value, sizeof(value));
+        written = SetControlledCvar("ai_tank_bhop", cvar, value);
     }
     return true;
 }
@@ -1292,6 +1336,9 @@ void EnsureControlledCvarStores()
 
     if (g_mControlledCvarBaselines == null)
         g_mControlledCvarBaselines = new StringMap();
+
+    if (g_mControlledCvarWrites == null)
+        g_mControlledCvarWrites = new StringMap();
 }
 
 void ClearProfileCache()
@@ -1310,27 +1357,6 @@ void ClearProfileCache()
 
     g_bProfilesLoaded = false;
     g_sLoadedConfigPath[0] = '\0';
-}
-
-void CacheControlledCvarBaseline(const char[] name)
-{
-    EnsureControlledCvarStores();
-
-    if (g_mControlledCvarBaselines.ContainsKey(name))
-        return;
-
-    ConVar cvar = FindConVar(name);
-    if (cvar == null)
-    {
-        if (g_cvDebug.BoolValue)
-            LogMessage("[AnneHappyAI] controlled cvar not found while caching baseline: %s", name);
-        return;
-    }
-
-    char baseline[128];
-    cvar.GetString(baseline, sizeof(baseline));
-    g_mControlledCvarBaselines.SetString(name, baseline);
-    g_aControlledCvars.PushString(name);
 }
 
 bool LoadDifficultyProfiles(bool forceReload = false)
@@ -1354,6 +1380,7 @@ bool LoadDifficultyProfiles(bool forceReload = false)
     StringMap newSeen = new StringMap();
     StringMap newLevels[MAX_DIFFICULTY_LEVEL + 1];
     bool newPresent[MAX_DIFFICULTY_LEVEL + 1];
+    bool hasKnownCvar = false;
 
     for (int level = 1; level <= MAX_DIFFICULTY_LEVEL; level++)
     {
@@ -1385,16 +1412,17 @@ bool LoadDifficultyProfiles(bool forceReload = false)
                 newSeen.SetValue(cvarName, 1);
                 newOrder.PushString(cvarName);
             }
-            CacheControlledCvarBaseline(cvarName);
+            if (!hasKnownCvar && FindConVar(cvarName) != null)
+                hasKnownCvar = true;
         }
         while (kv.GotoNextKey(false));
     }
 
     delete kv;
 
-    if (g_aControlledCvars.Length <= 0)
+    if (!hasKnownCvar)
     {
-        LogError("[AnneHappyAI] No controlled cvar baselines were captured from config: %s", path);
+        LogError("[AnneHappyAI] No known cvars found in config: %s", path);
         delete newOrder;
         delete newSeen;
         for (int level = 1; level <= MAX_DIFFICULTY_LEVEL; level++)
@@ -1423,16 +1451,8 @@ int RestoreControlledCvars(bool clearStores = false)
         for (int i = 0; i < g_aControlledCvars.Length; i++)
         {
             char cvarName[64];
-            char baseline[128];
             g_aControlledCvars.GetString(i, cvarName, sizeof(cvarName));
-            if (!g_mControlledCvarBaselines.GetString(cvarName, baseline, sizeof(baseline)))
-                continue;
-
-            ConVar cvar = FindConVar(cvarName);
-            if (cvar == null)
-                continue;
-
-            if (SetConVarStringIfChanged(cvar, baseline))
+            if (RestoreControlledCvar(cvarName))
                 restored++;
         }
     }
@@ -1442,6 +1462,7 @@ int RestoreControlledCvars(bool clearStores = false)
         ClearProfileCache();
         delete g_aControlledCvars;
         delete g_mControlledCvarBaselines;
+        delete g_mControlledCvarWrites;
         g_aControlledCvars = null;
         g_mControlledCvarBaselines = null;
     }
@@ -1452,7 +1473,7 @@ int RestoreControlledCvars(bool clearStores = false)
 void EnforceSurvivorLifeCvars()
 {
     int maxIncaps = g_cvSurvivorMaxIncaps.IntValue;
-    if (maxIncaps < 0)
+    if (g_bMatchUnloading || maxIncaps < 0)
         return;
 
     ConVar cvar = FindConVar("survivor_max_incapacitated_count");
@@ -1460,13 +1481,17 @@ void EnforceSurvivorLifeCvars()
         return;
 
     if (cvar.IntValue != maxIncaps)
-        cvar.SetInt(maxIncaps, true, false);
+    {
+        char value[16];
+        IntToString(maxIncaps, value, sizeof(value));
+        SetControlledCvar("survivor_max_incapacitated_count", cvar, value);
+    }
 }
 
 bool ApplyProfileCvars(int level, int &applied, bool forceReload = false)
 {
     applied = 0;
-    if (!LoadDifficultyProfiles(forceReload))
+    if (g_bMatchUnloading || !LoadDifficultyProfiles(forceReload))
         return false;
 
     int clampedLevel = ClampLevel(level);
@@ -1493,18 +1518,12 @@ bool ApplyProfileCvars(int level, int &applied, bool forceReload = false)
         {
             char cvarName[64];
             g_aControlledCvars.GetString(i, cvarName, sizeof(cvarName));
-            if (g_mProfileCvarSeen.ContainsKey(cvarName))
+            if (g_mProfileCvarSeen.ContainsKey(cvarName)
+                || (tankBhopOverride >= 0 && StrEqual(cvarName, "ai_tank_bhop", false))
+                || (g_cvSurvivorMaxIncaps.IntValue >= 0 && StrEqual(cvarName, "survivor_max_incapacitated_count", false)))
                 continue;
 
-            char baseline[128];
-            if (!g_mControlledCvarBaselines.GetString(cvarName, baseline, sizeof(baseline)))
-                continue;
-
-            ConVar cvar = FindConVar(cvarName);
-            if (cvar == null)
-                continue;
-
-            if (SetConVarStringIfChanged(cvar, baseline))
+            if (RestoreControlledCvar(cvarName))
                 restored++;
             else
                 skipped++;
@@ -1538,24 +1557,14 @@ bool ApplyProfileCvars(int level, int &applied, bool forceReload = false)
                 continue;
             }
 
-            CacheControlledCvarBaseline(cvarName);
-            if (SetConVarStringIfChanged(cvar, targetValue))
+            if (SetControlledCvar(cvarName, cvar, targetValue))
                 changed++;
             else
                 skipped++;
             applied++;
         }
-        else if (g_mControlledCvarBaselines != null && g_mControlledCvarBaselines.GetString(cvarName, targetValue, sizeof(targetValue)))
-        {
-            ConVar cvar = FindConVar(cvarName);
-            if (cvar == null)
-                continue;
-
-            if (SetConVarStringIfChanged(cvar, targetValue))
-                restored++;
-            else
-                skipped++;
-        }
+        else if (RestoreControlledCvar(cvarName))
+            restored++;
     }
 
     bool overrideWritten = false;

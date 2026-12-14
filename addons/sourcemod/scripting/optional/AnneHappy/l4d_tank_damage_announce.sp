@@ -42,7 +42,10 @@ int
 float
 	tankLiveTime[MAXPLAYERS + 1] = { 0.0 };
 bool
-	hasPrintDamage[MAXPLAYERS + 1] = { false };
+	hasPrintDamage[MAXPLAYERS + 1] = { false },
+	g_bSavedTankHealth = false;
+char g_sOrigTankHealth[32];
+int g_iAppliedTankHealth;
 Handle
 	ironCheckTimer[MAXPLAYERS + 1][2];
 
@@ -99,6 +102,23 @@ public void OnMapEnd()
 		ironCheckTimer[i][0] = null;
 		delete ironCheckTimer[i][1];
 	}
+}
+
+public void LGO_OnMatchModeUnloaded()
+{
+	RestoreTankHealth();
+}
+
+public void OnPluginEnd()
+{
+	RestoreTankHealth();
+}
+
+void RestoreTankHealth()
+{
+	if (g_bSavedTankHealth && g_hHealthLimit.FloatValue == float(g_iAppliedTankHealth))
+		g_hHealthLimit.SetString(g_sOrigTankHealth);
+	g_bSavedTankHealth = false;
 }
 
 /* 第一个玩家出门时，给每个生还者设置 OnTakeDamage 的 SDKHook 用来检测吃铁 */
@@ -209,7 +229,14 @@ public void playerSpawnHandler(Event event, const char[] name, bool dontBroadcas
 			if(g_hSurvivorLimit.IntValue > 6)
 				MaxTankHealth += (g_hSurvivorLimit.IntValue - 6) * 500;
 		}
-		SetConVarInt(g_hHealthLimit, MaxTankHealth);
+		if (g_hHealthLimit.IntValue != MaxTankHealth)
+		{
+			if (!g_bSavedTankHealth || g_hHealthLimit.FloatValue != float(g_iAppliedTankHealth))
+				g_hHealthLimit.GetString(g_sOrigTankHealth, sizeof(g_sOrigTankHealth));
+			g_bSavedTankHealth = true;
+			g_iAppliedTankHealth = MaxTankHealth;
+			g_hHealthLimit.IntValue = MaxTankHealth;
+		}
 		SetEntProp(client, Prop_Data, "m_iHealth", g_hHealthLimit.IntValue);
 		SetEntProp(client, Prop_Data, "m_iMaxHealth", g_hHealthLimit.IntValue);
 	}

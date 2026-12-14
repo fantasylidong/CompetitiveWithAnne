@@ -46,6 +46,17 @@ static void InitPaths()
 	DirSeparator = cfgPath[(strlen(cfgPath) - 1)];
 }
 
+bool ResolveCustomCfgDir(const char[] cfgname, char[] path, int maxlength)
+{
+	int length = FormatEx(path, maxlength, "%s%s%c%s", cfgPath, customCfgDir, DirSeparator, cfgname);
+	if (!cfgname[0] || length + 1 >= maxlength || !DirExists(path))
+		return false;
+
+	path[length] = DirSeparator;
+	path[length + 1] = 0;
+	return true;
+}
+
 bool SetCustomCfg(const char[] cfgname)
 {
 	if (!strlen(cfgname)) {
@@ -59,24 +70,13 @@ bool SetCustomCfg(const char[] cfgname)
 		return true;
 	}
 
-	FormatEx(customCfgPath, sizeof(customCfgPath), "%s%s%c%s", cfgPath, customCfgDir, DirSeparator, cfgname);
-	if (!DirExists(customCfgPath)) {
-		Debug_LogError(CONFIGS_MODULE_NAME, "Custom config directory %s does not exist!", customCfgPath);
-		// Revert customCfgPath
-		customCfgPath[0] = 0;
+	char path[PLATFORM_MAX_PATH];
+	if (!ResolveCustomCfgDir(cfgname, path, sizeof(path))) {
+		Debug_LogError(CONFIGS_MODULE_NAME, "Invalid custom config directory: %s", cfgname);
 		return false;
 	}
 
-	int thislen = strlen(customCfgPath);
-	if ((thislen + 1) < sizeof(customCfgPath)) {
-		customCfgPath[thislen] = DirSeparator;
-		customCfgPath[(thislen + 1)] = 0;
-	} else {
-		Debug_LogError(CONFIGS_MODULE_NAME, "Custom config directory %s path too long!", customCfgPath);
-		customCfgPath[0] = 0;
-		return false;
-	}
-
+	strcopy(customCfgPath, sizeof(customCfgPath), path);
 	strcopy(customCfgName, sizeof(customCfgName), cfgname);
 	hCustomConfig.SetString(cfgname);
 

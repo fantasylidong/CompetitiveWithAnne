@@ -1371,3 +1371,14 @@
 
 - When a teleport respawn fails to find a spot, the normal spawn queue gets the next attempt. A queue that is entirely waiting stops retrying for the rest of the frame.
 - If both Nav search and Director fallback fail for a class, its retries consider a limited number of spots behind the target and cap the combined penalty for low ground and trailing map progress. Repeated failures double the retry delay from the default 0.1 seconds up to 1 second. Visibility, distance, landing safety and path checks are unchanged.
+
+### December 13, 2026 — Match unload and cross-mode CVar pollution fixes
+
+- `plugin_manager` 1.1.0 records listed ConVar values and bounds before each match and restores them after mode plugins unload. Only newly registered entries on the reset list use their defaults. Confogl keeps a reference across plugin manager reloads and uses its fallback reset list if the snapshot is missing or automatic restoration is disabled.
+- Dynamic difficulty, map settings and Tank plugins release temporary overrides before Confogl resets the mode. Fixed lingering survivor and infected limits, spawn controls, infected limit protection and Tank prop fading. Confogl now tracks 11 competitive network settings. Mode switches run the outgoing mode’s unload config.
+- `sv_pure` defaults to the last level observed before the match and is skipped if unknown. Returning to normal play runs `anne_p.cfg` when present. Added `pm_cvar_baseline_capture`, `pm_cvar_baseline_restore` and `pm_cvar_baseline_diff` for diagnostics.
+- Corrected ConVar registration order in all 22 `not0721_*` modes and removed duplicate AI damage reduction settings. Repository checks follow nested configs to detect duplicate registrations, broken references and incorrect unload order.
+
+### December 13, 2026 — Repeated chapters after stopping Mixmap
+
+- Fixed a bug that could send players back to the same chapter after stopping or unloading `l4d2_mixmap`. Stopping Mixmap clears its next map selection and cancels pending map changes and automatic restarts.

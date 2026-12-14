@@ -12,6 +12,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 
 CHECKS = (
     "check_convar_visibility.py",
+    "check_cfgogl_cvar_hygiene.py",
     "check_anne_db_policy.py",
     "check_chat_translations.py",
     "check_stripper_anne.py",

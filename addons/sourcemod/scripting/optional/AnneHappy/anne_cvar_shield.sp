@@ -73,6 +73,7 @@ bool g_bTargetReady[PROTECTED_COUNT];
 bool g_bAuthorizedPending[PROTECTED_COUNT];
 bool g_bApplying;
 bool g_bGameModeHooked;
+bool g_bMatchUnloading;
 
 int g_iTarget[PROTECTED_COUNT];
 int g_iAuthorizedValue[PROTECTED_COUNT];
@@ -178,6 +179,21 @@ public void OnPluginEnd()
 {
     ClearTimer(g_hCaptureTimer);
     CancelGuardBurst();
+}
+
+public void LGO_OnMatchModeLoaded()
+{
+    g_bMatchUnloading = false;
+}
+
+public void LGO_OnMatchModeUnloaded()
+{
+    // Disarm before confogl_resetcvars restores mp_gamemode so OnGameModeChanged
+    // never writes Anne's SI targets back during sm_resetmatch / sm_forcechangematch.
+    g_bMatchUnloading = true;
+    ClearTimer(g_hCaptureTimer);
+    CancelGuardBurst();
+    ClearAuthorizationWindows();
 }
 
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
@@ -699,7 +715,7 @@ static bool ShouldSyncClassLimits()
 
 static bool IsShieldEnabled()
 {
-    return (g_hEnable == null || g_hEnable.BoolValue);
+    return !g_bMatchUnloading && (g_hEnable == null || g_hEnable.BoolValue);
 }
 
 static void ClearTimer(Handle &timer)

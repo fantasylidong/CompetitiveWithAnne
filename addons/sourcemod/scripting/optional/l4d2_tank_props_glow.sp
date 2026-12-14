@@ -40,6 +40,8 @@ bool
 	g_bTankAlive = false,
 	g_bRecreatePending = false,
 	g_bStaleCheckPending = false,
+	g_bSavedTankPropFade = false,
+	g_bOrigTankPropFade = true,
 	g_bGlowSent[MAXPLAYERS + 1];
 
 public Plugin myinfo =
@@ -60,6 +62,10 @@ public void OnPluginStart()
 	g_hCvarSpectators = CreateConVar("l4d2_tank_prop_glow_spectators", "1", "Spectators can see the glow too", FCVAR_NONE);
 	g_hCvarRemoveTime = CreateConVar("l4d2_tank_prop_dissapear_time", "10.0", "Time it takes for hittables that were punched by Tank to dissapear after the Tank dies.", FCVAR_NONE);
 	g_hTankPropFade = FindConVar("sv_tankpropfade");
+	if (g_hTankPropFade != null) {
+		g_bOrigTankPropFade = g_hTankPropFade.BoolValue;
+		g_bSavedTankPropFade = true;
+	}
 
 	g_hCvarEnable.AddChangeHook(CvarChanged_Enable);
 	g_hCvarColor.AddChangeHook(CvarChanged_Glow);
@@ -108,6 +114,10 @@ public void OnPluginEnd()
 {
 	// Without the transmit hook every client would see the glows
 	ClearGlows(false);
+	if (g_bSavedTankPropFade && g_hTankPropFade != null) {
+		g_hTankPropFade.SetBool(g_bOrigTankPropFade);
+		g_bSavedTankPropFade = false;
+	}
 }
 
 void CvarChanged_Glow(ConVar hConVar, const char[] sOldValue, const char[] sNewValue)

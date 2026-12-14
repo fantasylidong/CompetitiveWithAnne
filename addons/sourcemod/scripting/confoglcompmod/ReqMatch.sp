@@ -5,7 +5,13 @@
 
 #define RM_DEBUG	   false
 #define RM_MODULE_NAME "ReqMatch"
-#define RM_UNTRACKED_CVAR_RESET_PATH "configs/confogl_untracked_cvar_resets.txt"
+#include "includes/untracked_cvars.inc"
+
+// Keep a second handle to the pre-match snapshot across plugin_manager reloads.
+native ArrayList PM_GetMatchBaseline(int &svPure);
+native bool PM_PrepareMatchRestore(ArrayList baseline, int svPure);
+static ArrayList RM_MatchBaseline;
+static int RM_BaselineSvPure = -1;
 
 #define MAPRESTARTTIME 3.0
 #define RESETMINTIME   60.0
@@ -40,6 +46,8 @@ static ConVar
 
 void RM_APL()
 {
+	MarkNativeAsOptional("PM_GetMatchBaseline");
+	MarkNativeAsOptional("PM_PrepareMatchRestore");
 	RM_hFwdMatchLoad   = CreateGlobalForward("LGO_OnMatchModeLoaded", ET_Ignore);
 	RM_hFwdMatchUnload = CreateGlobalForward("LGO_OnMatchModeUnloaded", ET_Ignore);
 	RM_hFwdResetMode   = CreateGlobalForward("ResetMode", ET_Ignore);
@@ -112,8 +120,8 @@ void RM_OnModuleStart()
 		}
 
 		RM_hChangeMatch.SetString("");
-		SetCustomCfg(sConfig);
-		RM_Match_Load();
+		if (RM_UpdateCfgOn(sConfig, false))
+			RM_Match_Load();
 	}
 }
 
@@ -164,7 +172,6 @@ static void RM_Match_Load()
 		RM_bIsAMatchActive = true;
 	}
 
-	RM_hSbAllBotGame.SetInt(1);
 	char sBuffer[128];
 
 	if (!RM_bIsPluginsLoaded)
@@ -183,7 +190,7 @@ static void RM_Match_Load()
 		int	 iNumPieces = ExplodeString(sBuffer, ";", sPieces, sizeof(sPieces), sizeof(sPieces[]));
 
 		// Unlocking and Unloading Plugins (plugin_manager, last to first loaded, keeping protected plugins).
-		ServerCommand("pm_unload_plugins");
+		ServerCommand("pm_unload_plugins match");
 
 		// Loading Plugins.
 		for (int i = 0; i < iNumPieces; i++)
@@ -195,6 +202,10 @@ static void RM_Match_Load()
 		return;
 	}
 
+	if (!RM_bIsMatchModeLoaded && GetFeatureStatus(FeatureType_Native, "PM_GetMatchBaseline") == FeatureStatus_Available)
+		RM_MatchBaseline = PM_GetMatchBaseline(RM_BaselineSvPure);
+
+	RM_hSbAllBotGame.SetInt(1);
 	RM_hConfigFile_On.GetString(sBuffer, sizeof(sBuffer));
 	ExecuteCfg(sBuffer);
 
@@ -223,7 +234,7 @@ static void RM_Match_Load()
 	{
 		char sMap[PLATFORM_MAX_PATH];
 		RM_hChangeMap.GetString(sMap, sizeof(sMap));
-
+		RM_hChangeMap.SetString("");
 
 		if (strlen(sMap) > 0)
 		  CPrintToChatAll("%t", "ConfoglCompMod_ChangeMap", sMap);
@@ -311,7 +322,11 @@ static void RM_Match_Unload(bool bForced = false)
 	Call_StartForward(RM_hFwdResetMode);
 	Call_Finish();
 
-	RM_RestoreUntrackedCvars();
+	// A valid snapshot takes precedence. Do not fire change hooks with intermediate defaults.
+	if (GetFeatureStatus(FeatureType_Native, "PM_PrepareMatchRestore") != FeatureStatus_Available
+		|| !PM_PrepareMatchRestore(RM_MatchBaseline, RM_BaselineSvPure))
+		RM_RestoreUntrackedCvars();
+	delete RM_MatchBaseline;
 
 	//PrintToChatAll("\x01[\x05Confogl\x01] Match mode unloaded!");
 	CPrintToChatAll("%t", "ConfoglCompMod_CompetitionConfigurationUninstalled");
@@ -330,19 +345,8 @@ static void RM_Match_Unload(bool bForced = false)
 
 static void RM_RestoreUntrackedCvars()
 {
-	char sRelativePath[PLATFORM_MAX_PATH];
-	RM_hUntrackedCvarResetFile.GetString(sRelativePath, sizeof(sRelativePath));
-	TrimString(sRelativePath);
-
-	if (sRelativePath[0] == '\0')
-	{
-		strcopy(sRelativePath, sizeof(sRelativePath), RM_UNTRACKED_CVAR_RESET_PATH);
-	}
-
 	char sPath[PLATFORM_MAX_PATH];
-	BuildPath(Path_SM, sPath, sizeof(sPath), "%s", sRelativePath);
-
-	File hFile = OpenFile(sPath, "r");
+	File hFile = OpenUntrackedCvarFile(RM_hUntrackedCvarResetFile, sPath, sizeof(sPath));
 	if (hFile == null)
 	{
 		if (RM_hUntrackedCvarResetDebug.BoolValue || RM_bDebugEnabled || IsDebugEnabled())
@@ -361,7 +365,7 @@ static void RM_RestoreUntrackedCvars()
 
 	while (!hFile.EndOfFile() && hFile.ReadLine(sLine, sizeof(sLine)))
 	{
-		if (!RM_ParseResetCvarName(sLine, sCvar, sizeof(sCvar)))
+		if (!ParseResetCvarName(sLine, sCvar, sizeof(sCvar)))
 		{
 			iSkipped++;
 			continue;
@@ -380,6 +384,11 @@ static void RM_RestoreUntrackedCvars()
 			continue;
 		}
 
+		if (hCvar.Flags & FCVAR_PROTECTED)
+		{
+			iSkipped++;
+			continue;
+		}
 		hCvar.RestoreDefault();
 		iRestored++;
 	}
@@ -390,50 +399,6 @@ static void RM_RestoreUntrackedCvars()
 	{
 		LogMessage("[%s] Untracked cvar reset complete: restored %d, missing %d, skipped %d", RM_MODULE_NAME, iRestored, iMissing, iSkipped);
 	}
-}
-
-static bool RM_ParseResetCvarName(char[] sLine, char[] sCvar, int iMaxLength)
-{
-	TrimString(sLine);
-
-	if (sLine[0] == '\0' || sLine[0] == '#' || sLine[0] == ';')
-	{
-		return false;
-	}
-
-	if (sLine[0] == '/' && sLine[1] == '/')
-	{
-		return false;
-	}
-
-	int iComment = StrContains(sLine, "//");
-	if (iComment != -1)
-	{
-		sLine[iComment] = '\0';
-	}
-
-	iComment = StrContains(sLine, "#");
-	if (iComment != -1)
-	{
-		sLine[iComment] = '\0';
-	}
-
-	iComment = StrContains(sLine, ";");
-	if (iComment != -1)
-	{
-		sLine[iComment] = '\0';
-	}
-
-	TrimString(sLine);
-	if (sLine[0] == '\0')
-	{
-		return false;
-	}
-
-	BreakString(sLine, sCvar, iMaxLength);
-	TrimString(sCvar);
-
-	return sCvar[0] != '\0';
 }
 
 static Action RM_Match_MapRestart_Timer(Handle hTimer, DataPack hDp)
@@ -588,7 +553,7 @@ static Action RM_CMD_ChangeMatch(int client, int args)
 		return Plugin_Handled;
 	}
 
-	if (!RM_HasPluginManager(client))
+	if (!RM_bIsMatchModeLoaded || !RM_HasPluginManager(client))
 	{
 		return Plugin_Handled;
 	}
@@ -596,7 +561,9 @@ static Action RM_CMD_ChangeMatch(int client, int args)
 	char sBuffer[128];
 	GetCmdArg(1, sBuffer, sizeof(sBuffer));
 
-	if (!RM_UpdateCfgOn(sBuffer, false))
+	// Validate the target without changing the old mode's confogl_off.cfg directory.
+	char targetDir[PLATFORM_MAX_PATH];
+	if (!ResolveCustomCfgDir(sBuffer, targetDir, sizeof(targetDir)))
 	{
 		if (client == 0)
 		{
@@ -629,12 +596,6 @@ static Action RM_CMD_ChangeMatch(int client, int args)
 
 		GetMapDisplayName(sDisplayName, sDisplayName, sizeof(sDisplayName));
 		RM_hChangeMap.SetString(sDisplayName);
-	}
-
-	// Unload
-	if (!RM_bIsMatchModeLoaded)
-	{
-		return Plugin_Handled;
 	}
 
 	if (RM_bDebugEnabled || IsDebugEnabled())

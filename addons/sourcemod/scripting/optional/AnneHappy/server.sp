@@ -75,6 +75,10 @@ int   g_RoundWipeCount = 0;
 
 bool  g_bWitchAndTankSystemAvailable = false;
 bool  g_bFirstMapInScenario = false;
+ConVar g_cvSurvivorLimit = null;
+bool  g_bSavedSurvivorLimitUpper = false;
+bool  g_bOrigSurvivorLimitHasUpper = false;
+float g_fOrigSurvivorLimitUpper = 4.0;
 
 // ---- 黑白提醒 ----
 ConVar g_cvBWEnable, g_cvBWTeam, g_cvBWSound;
@@ -102,7 +106,13 @@ public void OnPluginStart()
     // ---- 管理命令 ----
     RegConsoleCmd("sm_setbot", SetBot);
     RegAdminCmd("sm_kicktank", KickMoreTankThanOne, ADMFLAG_GENERIC, "有多只Tank时，随机踢至只有一只");
-    SetConVarBounds(FindConVar("survivor_limit"), ConVarBound_Upper, true, 31.0);
+    g_cvSurvivorLimit = FindConVar("survivor_limit");
+    if (g_cvSurvivorLimit != null)
+    {
+        g_bOrigSurvivorLimitHasUpper = g_cvSurvivorLimit.GetBounds(ConVarBound_Upper, g_fOrigSurvivorLimitUpper);
+        g_bSavedSurvivorLimitUpper = true;
+        SetConVarBounds(g_cvSurvivorLimit, ConVarBound_Upper, true, 31.0);
+    }
     RegAdminCmd("sm_addbot",   ADMAddBot, ADMFLAG_ROOT, "添加一个生还者Bot（不会被本插件踢）");
     RegAdminCmd("sm_delbot",   ADMDelBot, ADMFLAG_ROOT, "删除一个未被接管的生还者Bot");
     RegConsoleCmd("sm_zs", ZiSha);
@@ -159,6 +169,20 @@ public void OnPluginStart()
 public void OnAllPluginsLoaded()
 {
     g_bWitchAndTankSystemAvailable = LibraryExists("witch_and_tankifier");
+}
+
+public void OnPluginEnd()
+{
+    if (g_bSavedSurvivorLimitUpper && g_cvSurvivorLimit != null)
+    {
+        SetConVarBounds(
+            g_cvSurvivorLimit,
+            ConVarBound_Upper,
+            g_bOrigSurvivorLimitHasUpper,
+            g_fOrigSurvivorLimitUpper
+        );
+        g_bSavedSurvivorLimitUpper = false;
+    }
 }
 
 public void OnLibraryAdded(const char[] name)

@@ -29,6 +29,7 @@ new String: g_sUseConfigDir[MAX_CONFIG_LEN];     // which directory in cfgogl ar
 
 
 new Handle: g_hKvOrig = INVALID_HANDLE;         // kv to store original values in
+new bool: g_bMatchUnloading = false;
 
 
 
@@ -49,13 +50,25 @@ public OnPluginStart() {
     g_hKvOrig = CreateKeyValues("MapCvars_Orig");     // store original values
 }
 
-public OnPluginEnd() {
+public LGO_OnMatchModeLoaded() {
+    g_bMatchUnloading = false;
+}
+
+public LGO_OnMatchModeUnloaded() {
+    g_bMatchUnloading = true;
     ResetMapPrefs();
+}
+
+public OnPluginEnd() {
+    if (!g_bMatchUnloading) {
+        ResetMapPrefs();
+    }
     if (g_hKvOrig != INVALID_HANDLE) { CloseHandle(g_hKvOrig); }
 }
 
 
 void CvarConfigChange( Handle:cvar, const String:oldValue[], const String:newValue[] ) {
+    if (g_bMatchUnloading) { return; }
     strcopy(g_sUseConfigDir, MAX_CONFIG_LEN, newValue);
 
     #if DEBUG
@@ -71,12 +84,13 @@ public OnMapStart() {
 }
 
 public OnMapEnd() {
-    ResetMapPrefs();
+    if (!g_bMatchUnloading) { ResetMapPrefs(); }
 }
 
 
 int GetThisMapPrefs()
 {
+    if (g_bMatchUnloading) { return 0; }
     new iNumChanged = 0;                                // how many cvars were changed for this map
     
     // reopen original keyvalues for clean slate:

@@ -105,7 +105,7 @@ g_hConsumePosRaidus, g_hForceAttackDist, g_hForceAttackProgress, g_hVomitAttackN
 g_hConsumeRockInterval,																							// 控制坦克消耗
 g_hAllowTreeDetect, g_hAntiTreeMethod, g_hTargetChoose,															// 控制坦克目标选择
 g_hAttackRange, g_hSiLimit, g_hVsBossFlowBuffer, g_hVomitInterval, g_hFadeTime, g_hRockInterval,
-g_hRockMinInterval;																								// 坦克攻击距离，特感数量
+g_hRockMinInterval, g_hTankThrowForce;																			// 坦克攻击距离，特感数量
 // Ints
 int throw_min_range = 0, throw_max_range = 0, sicount = 0,														// 最小与最大允许投掷距离，特感数量
 highest_health_target = -1, lowest_health_target = -1;
@@ -115,6 +115,11 @@ Handle hPosCheckTimer[MAXPLAYERS + 1] = { null };
 ArrayList ladderList = null;
 //bool
 bool g_bSISystem = false;
+bool g_bSavedTankThrowForce = false;
+char g_sOrigTankThrowForce[32];
+bool g_bSavedRockIntervals;
+char g_sOrigRockInterval[32], g_sOrigRockMinInterval[32];
+int g_iAppliedRockInterval;
 
 public void OnPluginStart()
 {
@@ -155,6 +160,7 @@ public void OnPluginStart()
 	g_hFadeTime = FindConVar("z_vomit_fade_duration");
 	g_hRockInterval = FindConVar("z_tank_throw_interval");
 	g_hRockMinInterval = FindConVar("tank_throw_min_interval");
+	g_hTankThrowForce = FindConVar("z_tank_throw_force");
 	// HookEvents
 	HookEvent("tank_spawn", evt_TankSpawn);
 	HookEvent("player_incapacitated", evt_PlayerIncapped);
@@ -193,9 +199,50 @@ public Action CalculateLadderNum(int client, int args){
 }
 #endif
 
+public void LGO_OnMatchModeUnloaded()
+{
+	RestoreTankCvars();
+}
+
 public void OnPluginEnd()
 {
+	RestoreTankCvars();
 	delete ladderList;
+}
+
+void RestoreTankCvars()
+{
+	RestoreRockIntervals();
+	if (g_bSavedTankThrowForce && g_hTankThrowForce.FloatValue == 1000.0)
+		g_hTankThrowForce.SetString(g_sOrigTankThrowForce);
+	g_bSavedTankThrowForce = false;
+}
+
+void SetRockIntervals(int interval)
+{
+	if (!g_bSavedRockIntervals || g_hRockInterval.FloatValue != float(g_iAppliedRockInterval))
+		g_hRockInterval.GetString(g_sOrigRockInterval, sizeof(g_sOrigRockInterval));
+	if (!g_bSavedRockIntervals || g_hRockMinInterval.FloatValue != float(g_iAppliedRockInterval))
+		g_hRockMinInterval.GetString(g_sOrigRockMinInterval, sizeof(g_sOrigRockMinInterval));
+
+	g_bSavedRockIntervals = true;
+	g_iAppliedRockInterval = interval;
+	if (g_hRockInterval.FloatValue != float(interval))
+		g_hRockInterval.SetInt(interval);
+	if (g_hRockMinInterval.FloatValue != float(interval))
+		g_hRockMinInterval.SetInt(interval);
+}
+
+void RestoreRockIntervals()
+{
+	if (!g_bSavedRockIntervals)
+		return;
+
+	if (g_hRockInterval.FloatValue == float(g_iAppliedRockInterval))
+		g_hRockInterval.SetString(g_sOrigRockInterval);
+	if (g_hRockMinInterval.FloatValue == float(g_iAppliedRockInterval))
+		g_hRockMinInterval.SetString(g_sOrigRockMinInterval);
+	g_bSavedRockIntervals = false;
 }
 
 public void ConVarChanged_Cvars(ConVar convar, const char[] oldValue, const char[] newValue)
@@ -261,15 +308,12 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 			{
 				if (targetdist > throw_max_range || targetdist < throw_min_range && (g_hRockInterval.IntValue < 999 || g_hRockMinInterval.IntValue < 999))
 				{
-					g_hRockInterval.SetInt(999);
-					g_hRockMinInterval.SetInt(999);
+					SetRockIntervals(999);
 					buttons &= ~ IN_ATTACK2;
 				}
-				else if (g_hRockInterval.IntValue != 5 || g_hRockMinInterval.IntValue != 8)
+				else
 				{
-					
-					g_hRockInterval.RestoreDefault();
-					g_hRockMinInterval.RestoreDefault();
+					RestoreRockIntervals();
 				}
 			}
 			// 连跳距离及防止跳过头控制，要改连跳距离改这里，默认坦克拳头长度 * 0.8 - 1500 距离允许连跳
@@ -396,8 +440,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 			// Cvar 变动，不允许消耗时，重置 Tank 行为
 			if (eTankStructure[client].bCanConsume)
 			{
-				g_hRockInterval.RestoreDefault();
-				g_hRockMinInterval.RestoreDefault();
+				RestoreRockIntervals();
 				CreateTimer(0.5, Timer_TankAction_Reset, client);
 				eTankStructure[client].bCanConsume = eTankStructure[client].bIsReachingFunctionPos = eTankStructure[client].bIsReachingRayPos = eTankStructure[client].bInConsumePlace = false;
 			}
@@ -464,7 +507,12 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 // 坦克跳砖
 public Action L4D_OnCThrowActivate(int ability)
 {
-	SetConVarString(FindConVar("z_tank_throw_force"), "1000");
+	if (g_hTankThrowForce != null && g_hTankThrowForce.FloatValue != 1000.0)
+	{
+		g_hTankThrowForce.GetString(g_sOrigTankThrowForce, sizeof(g_sOrigTankThrowForce));
+		g_bSavedTankThrowForce = true;
+		g_hTankThrowForce.SetString("1000");
+	}
 	int client = GetEntPropEnt(ability, Prop_Data, "m_hOwnerEntity");
 	if (IsAiTank(client))
 	{
@@ -1078,8 +1126,7 @@ public Action Timer_TankAction_Reset(Handle timer, int client)
 		ConsumePosInit(client);
 		eTankStructure[client].struct_Init();
 		eTankStructure[client].bCanInitPos = true;
-		g_hRockInterval.RestoreDefault();
-		g_hRockMinInterval.RestoreDefault();
+		RestoreRockIntervals();
 		#if (DEBUG_ALL)
 			PrintToConsoleAll("[Ai-Tank]：函数内重置当前坦克行为");
 		#endif
@@ -1120,8 +1167,7 @@ Action In_ConsumePos_ThrowRock(int client, float selfpos[3], int sequence, int &
 	{
 		eTankStructure[client].bInConsumePlace = true;
 		eTankStructure[client].bIsReachingFunctionPos = eTankStructure[client].bIsReachingRayPos = false;
-		g_hRockInterval.SetInt(g_hConsumeRockInterval.IntValue);
-		g_hRockMinInterval.SetInt(g_hConsumeRockInterval.IntValue);
+		SetRockIntervals(g_hConsumeRockInterval.IntValue);
 		// 获取当前动画序列，如果当前动画序列等于任意一个投掷动画，则存入时间戳
 		if (sequence == 49 || sequence == 50 || sequence == 51)
 		{
