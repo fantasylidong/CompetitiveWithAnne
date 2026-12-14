@@ -220,4 +220,116 @@
 	{
 		"chi"		"你的 SteamID 未能通过 Steam 验证，请重新连接。"
 	}
+	"Join_PrefMenuEntry"
+	{
+		"chi"		"★ 角色喜好设置 [{1} | 强换:{2}]"
+	}
+	"Join_PrefMenuEntryEmpty"
+	{
+		"chi"		"★ 角色喜好设置 [未设置]"
+	}
+	"Join_PrefMenuTitle"
+	{
+		"chi"		"角色喜好设置 (按优先级)\n当前: {1}\n强制顶替(非管理/低级管理): {2}"
+	}
+	"Join_PrefNone"
+	{
+		"chi"		"未设置"
+	}
+	"Join_PrefStateOn"
+	{
+		"chi"		"开"
+	}
+	"Join_PrefStateOff"
+	{
+		"chi"		"关"
+	}
+	"Join_PrefMenuToggleForce"
+	{
+		"chi"		"强制顶替普通玩家/低级管理: [{1}]"
+	}
+	"Join_PrefMenuApplyNow"
+	{
+		"chi"		"立即按喜好切换"
+	}
+	"Join_PrefMenuClear"
+	{
+		"chi"		"清空全部喜好"
+	}
+	"Join_PrefMenuCharRanked"
+	{
+		"chi"		"[#{1}] {2} (调整/移除)"
+	}
+	"Join_PrefMenuCharAdd"
+	{
+		"chi"		"[+] {1}"
+	}
+	"Join_PrefItemTitle"
+	{
+		"chi"		"管理顺位: {1} (当前第 {2} 顺位)"
+	}
+	"Join_PrefItemTop"
+	{
+		"chi"		"移到第 1 顺位"
+	}
+	"Join_PrefItemUp"
+	{
+		"chi"		"上移一位"
+	}
+	"Join_PrefItemRemove"
+	{
+		"chi"		"从喜好列表移除"
+	}
+	"Join_PrefDisabled"
+	{
+		"chi"		"{green}[Join]{default} 管理员角色喜好功能当前已关闭。"
+	}
+	"Join_PrefDbUnavailable"
+	{
+		"chi"		"{green}[Join]{default} RPG 数据库尚未就绪，暂无法保存角色喜好。"
+	}
+	"Join_PrefSaved"
+	{
+		"chi"		"{green}[Join]{default} 角色喜好已保存：{olive}{1}{default}（强制顶替：{olive}{2}{default}）。"
+	}
+	"Join_PrefCleared"
+	{
+		"chi"		"{green}[Join]{default} 已清空你的角色喜好设置。"
+	}
+	"Join_PrefForceUpdated"
+	{
+		"chi"		"{green}[Join]{default} 强制顶替模式已设为：{olive}{1}{default}。"
+	}
+	"Join_PrefUsage"
+	{
+		"chi"		"{green}[Join]{default} 用法: !cpref [角色名列表 | off | force [on|off] | apply]，例: !cpref zoey rochelle nick"
+	}
+	"Join_PrefAppliedSelf"
+	{
+		"chi"		"{green}[Join]{default} 已按角色喜好切换为 {olive}{1}{default}。"
+	}
+	"Join_PrefAppliedSwap"
+	{
+		"chi"		"{green}[Join]{default} 已按角色喜好切换为 {olive}{1}{default}（已与 {olive}{2}{default} 互换）。"
+	}
+	"Join_PrefDisplacedByAdmin"
+	{
+		"chi"		"{green}[Join]{default} 管理员 {olive}{1}{default} 按角色喜好使用了 {olive}{2}{default}，你的角色已切换为 {olive}{3}{default}。"
+	}
+	"Join_PrefNoMatch"
+	{
+		"chi"		"{green}[Join]{default} 当前所有喜好角色均无法切换（可能已被同级或更高级管理员占用）。"
+	}
+	"Join_PrefAlreadyBest"
+	{
+		"chi"		"{green}[Join]{default} 你当前已经是最高可用顺位角色 {olive}{1}{default}。"
+	}
+	"Join_PrefTooLate"
+	{
+		"chi"		"{green}[Join]{default} 本模式只能在首名生还者离开起始区域前应用角色喜好（设置已保存，下回合自动生效）。"
+	}
+	"Join_PrefNeedSurvivor"
+	{
+		"chi"		"{green}[Join]{default} 仅在生还者阵营存活且可自由行动时才能应用角色喜好（设置已保存，进队后自动生效）。"
+	}
 }

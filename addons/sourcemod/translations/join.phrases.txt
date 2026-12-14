@@ -356,4 +356,128 @@
 	{
 		"en"		"Your SteamID could not be verified by Steam. Please reconnect."
 	}
+	"Join_PrefMenuEntry"
+	{
+		"#format"	"{1:s},{2:s}"
+		"en"		"★ Character Preferences [{1} | Force:{2}]"
+	}
+	"Join_PrefMenuEntryEmpty"
+	{
+		"en"		"★ Character Preferences [None]"
+	}
+	"Join_PrefMenuTitle"
+	{
+		"#format"	"{1:s},{2:s}"
+		"en"		"Character Preferences (Priority Order)\nCurrent: {1}\nForce Displace (Non-Admin / Lower Immunity): {2}"
+	}
+	"Join_PrefNone"
+	{
+		"en"		"None"
+	}
+	"Join_PrefStateOn"
+	{
+		"en"		"On"
+	}
+	"Join_PrefStateOff"
+	{
+		"en"		"Off"
+	}
+	"Join_PrefMenuToggleForce"
+	{
+		"#format"	"{1:s}"
+		"en"		"Force Displace Non-Admin / Lower Admin: [{1}]"
+	}
+	"Join_PrefMenuApplyNow"
+	{
+		"en"		"Apply Preference Now"
+	}
+	"Join_PrefMenuClear"
+	{
+		"en"		"Clear All Preferences"
+	}
+	"Join_PrefMenuCharRanked"
+	{
+		"#format"	"{1:d},{2:s}"
+		"en"		"[#{1}] {2} (Edit / Remove)"
+	}
+	"Join_PrefMenuCharAdd"
+	{
+		"#format"	"{1:s}"
+		"en"		"[+] {1}"
+	}
+	"Join_PrefItemTitle"
+	{
+		"#format"	"{1:s},{2:d}"
+		"en"		"Edit Priority: {1} (Rank #{2})"
+	}
+	"Join_PrefItemTop"
+	{
+		"en"		"Move to #1"
+	}
+	"Join_PrefItemUp"
+	{
+		"en"		"Move Up"
+	}
+	"Join_PrefItemRemove"
+	{
+		"en"		"Remove from List"
+	}
+	"Join_PrefDisabled"
+	{
+		"en"		"{green}[Join]{default} Admin character preferences are currently disabled."
+	}
+	"Join_PrefDbUnavailable"
+	{
+		"en"		"{green}[Join]{default} RPG database is not ready yet; unable to save character preferences."
+	}
+	"Join_PrefSaved"
+	{
+		"#format"	"{1:s},{2:s}"
+		"en"		"{green}[Join]{default} Character preferences saved: {olive}{1}{default} (Force displace: {olive}{2}{default})."
+	}
+	"Join_PrefCleared"
+	{
+		"en"		"{green}[Join]{default} Your character preferences have been cleared."
+	}
+	"Join_PrefForceUpdated"
+	{
+		"#format"	"{1:s}"
+		"en"		"{green}[Join]{default} Force displace mode set to: {olive}{1}{default}."
+	}
+	"Join_PrefUsage"
+	{
+		"en"		"{green}[Join]{default} Usage: !cpref [character list | off | force [on|off] | apply], e.g. !cpref zoey rochelle nick"
+	}
+	"Join_PrefAppliedSelf"
+	{
+		"#format"	"{1:s}"
+		"en"		"{green}[Join]{default} Switched to your preferred character {olive}{1}{default}."
+	}
+	"Join_PrefAppliedSwap"
+	{
+		"#format"	"{1:s},{2:N}"
+		"en"		"{green}[Join]{default} Switched to your preferred character {olive}{1}{default} (swapped with {olive}{2}{default})."
+	}
+	"Join_PrefDisplacedByAdmin"
+	{
+		"#format"	"{1:N},{2:s},{3:s}"
+		"en"		"{green}[Join]{default} Admin {olive}{1}{default} took {olive}{2}{default} via character preference; you are now playing {olive}{3}{default}."
+	}
+	"Join_PrefNoMatch"
+	{
+		"en"		"{green}[Join]{default} None of your preferred characters are currently available."
+	}
+	"Join_PrefAlreadyBest"
+	{
+		"#format"	"{1:s}"
+		"en"		"{green}[Join]{default} You are already playing your highest available preferred character {olive}{1}{default}."
+	}
+	"Join_PrefTooLate"
+	{
+		"en"		"{green}[Join]{default} Character preferences can only be applied before the first survivor leaves the starting area in this mode (settings are saved for the next round)."
+	}
+	"Join_PrefNeedSurvivor"
+	{
+		"en"		"{green}[Join]{default} Character preferences can only be applied while alive and able to move freely as a survivor (settings are saved and will apply automatically on join)."
+	}
 }

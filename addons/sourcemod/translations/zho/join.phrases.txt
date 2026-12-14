@@ -220,4 +220,116 @@
 	{
 		"zho"		"你的 SteamID 未能通過 Steam 驗證，請重新連線。"
 	}
+	"Join_PrefMenuEntry"
+	{
+		"zho"		"★ 角色喜好設定 [{1} | 強換:{2}]"
+	}
+	"Join_PrefMenuEntryEmpty"
+	{
+		"zho"		"★ 角色喜好設定 [未設定]"
+	}
+	"Join_PrefMenuTitle"
+	{
+		"zho"		"角色喜好設定 (按優先級)\n目前: {1}\n強制頂替(非管理/低級管理): {2}"
+	}
+	"Join_PrefNone"
+	{
+		"zho"		"未設定"
+	}
+	"Join_PrefStateOn"
+	{
+		"zho"		"開"
+	}
+	"Join_PrefStateOff"
+	{
+		"zho"		"關"
+	}
+	"Join_PrefMenuToggleForce"
+	{
+		"zho"		"強制頂替普通玩家/低級管理: [{1}]"
+	}
+	"Join_PrefMenuApplyNow"
+	{
+		"zho"		"立即按喜好切換"
+	}
+	"Join_PrefMenuClear"
+	{
+		"zho"		"清空全部喜好"
+	}
+	"Join_PrefMenuCharRanked"
+	{
+		"zho"		"[#{1}] {2} (調整/移除)"
+	}
+	"Join_PrefMenuCharAdd"
+	{
+		"zho"		"[+] {1}"
+	}
+	"Join_PrefItemTitle"
+	{
+		"zho"		"管理順位: {1} (目前第 {2} 順位)"
+	}
+	"Join_PrefItemTop"
+	{
+		"zho"		"移到第 1 順位"
+	}
+	"Join_PrefItemUp"
+	{
+		"zho"		"上移一位"
+	}
+	"Join_PrefItemRemove"
+	{
+		"zho"		"從喜好清單移除"
+	}
+	"Join_PrefDisabled"
+	{
+		"zho"		"{green}[Join]{default} 管理員角色喜好功能目前已經關閉。"
+	}
+	"Join_PrefDbUnavailable"
+	{
+		"zho"		"{green}[Join]{default} RPG 資料庫尚未就緒，暫時無法儲存角色喜好。"
+	}
+	"Join_PrefSaved"
+	{
+		"zho"		"{green}[Join]{default} 角色喜好已儲存：{olive}{1}{default}（強制頂替：{olive}{2}{default}）。"
+	}
+	"Join_PrefCleared"
+	{
+		"zho"		"{green}[Join]{default} 已清空你的角色喜好設定。"
+	}
+	"Join_PrefForceUpdated"
+	{
+		"zho"		"{green}[Join]{default} 強制頂替模式已設為：{olive}{1}{default}。"
+	}
+	"Join_PrefUsage"
+	{
+		"zho"		"{green}[Join]{default} 用法: !cpref [角色名清單 | off | force [on|off] | apply]，例: !cpref zoey rochelle nick"
+	}
+	"Join_PrefAppliedSelf"
+	{
+		"zho"		"{green}[Join]{default} 已按角色喜好切換為 {olive}{1}{default}。"
+	}
+	"Join_PrefAppliedSwap"
+	{
+		"zho"		"{green}[Join]{default} 已按角色喜好切換為 {olive}{1}{default}（已與 {olive}{2}{default} 互換）。"
+	}
+	"Join_PrefDisplacedByAdmin"
+	{
+		"zho"		"{green}[Join]{default} 管理員 {olive}{1}{default} 按角色喜好使用了 {olive}{2}{default}，你的角色已切換為 {olive}{3}{default}。"
+	}
+	"Join_PrefNoMatch"
+	{
+		"zho"		"{green}[Join]{default} 目前所有喜好角色均無法切換（可能已被同級或更高級管理員佔用）。"
+	}
+	"Join_PrefAlreadyBest"
+	{
+		"zho"		"{green}[Join]{default} 你目前已經是最高可用順位角色 {olive}{1}{default}。"
+	}
+	"Join_PrefTooLate"
+	{
+		"zho"		"{green}[Join]{default} 本模式只能在首名倖存者離開起始區域前套用角色喜好（設定已儲存，下回合自動生效）。"
+	}
+	"Join_PrefNeedSurvivor"
+	{
+		"zho"		"{green}[Join]{default} 僅在倖存者陣營存活且可自由行動時才能套用角色喜好（設定已儲存，進隊後自動生效）。"
+	}
 }

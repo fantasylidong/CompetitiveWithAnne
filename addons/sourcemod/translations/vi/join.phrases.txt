@@ -220,4 +220,116 @@
 	{
 		"vi"		"SteamID của bạn không được Steam xác minh. Vui lòng kết nối lại."
 	}
+	"Join_PrefMenuEntry"
+	{
+		"vi"		"★ Nhân vật ưa thích [{1} | Cưỡng chế:{2}]"
+	}
+	"Join_PrefMenuEntryEmpty"
+	{
+		"vi"		"★ Nhân vật ưa thích [Chưa đặt]"
+	}
+	"Join_PrefMenuTitle"
+	{
+		"vi"		"Nhân vật ưa thích (Theo thứ tự ưu tiên)\nHiện tại: {1}\nCưỡng chế đổi (Người chơi/Admin thấp hơn): {2}"
+	}
+	"Join_PrefNone"
+	{
+		"vi"		"Chưa đặt"
+	}
+	"Join_PrefStateOn"
+	{
+		"vi"		"Bật"
+	}
+	"Join_PrefStateOff"
+	{
+		"vi"		"Tắt"
+	}
+	"Join_PrefMenuToggleForce"
+	{
+		"vi"		"Cưỡng chế đổi người chơi/Admin thấp hơn: [{1}]"
+	}
+	"Join_PrefMenuApplyNow"
+	{
+		"vi"		"Áp dụng ưu tiên ngay"
+	}
+	"Join_PrefMenuClear"
+	{
+		"vi"		"Xóa tất cả ưu tiên"
+	}
+	"Join_PrefMenuCharRanked"
+	{
+		"vi"		"[#{1}] {2} (Sửa/Xóa)"
+	}
+	"Join_PrefMenuCharAdd"
+	{
+		"vi"		"[+] {1}"
+	}
+	"Join_PrefItemTitle"
+	{
+		"vi"		"Chỉnh thứ tự: {1} (Hạng #{2})"
+	}
+	"Join_PrefItemTop"
+	{
+		"vi"		"Đưa lên #1"
+	}
+	"Join_PrefItemUp"
+	{
+		"vi"		"Đưa lên một bậc"
+	}
+	"Join_PrefItemRemove"
+	{
+		"vi"		"Xóa khỏi danh sách"
+	}
+	"Join_PrefDisabled"
+	{
+		"vi"		"{green}[Join]{default} Tính năng nhân vật ưa thích của admin hiện đang tắt."
+	}
+	"Join_PrefDbUnavailable"
+	{
+		"vi"		"{green}[Join]{default} Cơ sở dữ liệu RPG chưa sẵn sàng, chưa thể lưu nhân vật ưa thích."
+	}
+	"Join_PrefSaved"
+	{
+		"vi"		"{green}[Join]{default} Đã lưu nhân vật ưa thích: {olive}{1}{default} (Cưỡng chế đổi: {olive}{2}{default})."
+	}
+	"Join_PrefCleared"
+	{
+		"vi"		"{green}[Join]{default} Đã xóa toàn bộ danh sách nhân vật ưa thích."
+	}
+	"Join_PrefForceUpdated"
+	{
+		"vi"		"{green}[Join]{default} Đã đặt chế độ cưỡng chế đổi thành: {olive}{1}{default}."
+	}
+	"Join_PrefUsage"
+	{
+		"vi"		"{green}[Join]{default} Cách dùng: !cpref [danh sách nhân vật | off | force [on|off] | apply], VD: !cpref zoey rochelle nick"
+	}
+	"Join_PrefAppliedSelf"
+	{
+		"vi"		"{green}[Join]{default} Đã chuyển sang nhân vật ưa thích {olive}{1}{default}."
+	}
+	"Join_PrefAppliedSwap"
+	{
+		"vi"		"{green}[Join]{default} Đã chuyển sang nhân vật ưa thích {olive}{1}{default} (đổi với {olive}{2}{default})."
+	}
+	"Join_PrefDisplacedByAdmin"
+	{
+		"vi"		"{green}[Join]{default} Admin {olive}{1}{default} đã chọn {olive}{2}{default} theo ưu tiên; nhân vật của bạn hiện là {olive}{3}{default}."
+	}
+	"Join_PrefNoMatch"
+	{
+		"vi"		"{green}[Join]{default} Hiện không thể chuyển sang bất kỳ nhân vật ưa thích nào."
+	}
+	"Join_PrefAlreadyBest"
+	{
+		"vi"		"{green}[Join]{default} Bạn đang dùng nhân vật ưu tiên cao nhất khả dụng là {olive}{1}{default}."
+	}
+	"Join_PrefTooLate"
+	{
+		"vi"		"{green}[Join]{default} Chế độ này chỉ áp dụng nhân vật ưa thích trước khi người sống sót đầu tiên rời khu vực bắt đầu (đã lưu cho vòng sau)."
+	}
+	"Join_PrefNeedSurvivor"
+	{
+		"vi"		"{green}[Join]{default} Chỉ có thể áp dụng khi còn sống và di chuyển tự do ở phe sống sót (cài đặt đã lưu và sẽ tự động áp dụng khi vào đội)."
+	}
 }

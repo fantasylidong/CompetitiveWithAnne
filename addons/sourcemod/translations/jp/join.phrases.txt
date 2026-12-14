@@ -220,4 +220,116 @@
 	{
 		"jp"		"SteamID を Steam で認証できませんでした。再接続してください。"
 	}
+	"Join_PrefMenuEntry"
+	{
+		"jp"		"★ キャラクター優先設定 [{1} | 強制:{2}]"
+	}
+	"Join_PrefMenuEntryEmpty"
+	{
+		"jp"		"★ キャラクター優先設定 [未設定]"
+	}
+	"Join_PrefMenuTitle"
+	{
+		"jp"		"キャラクター優先設定 (優先順)\n現在: {1}\n強制交代 (一般/下位管理者): {2}"
+	}
+	"Join_PrefNone"
+	{
+		"jp"		"未設定"
+	}
+	"Join_PrefStateOn"
+	{
+		"jp"		"オン"
+	}
+	"Join_PrefStateOff"
+	{
+		"jp"		"オフ"
+	}
+	"Join_PrefMenuToggleForce"
+	{
+		"jp"		"一般/下位管理者の強制交代: [{1}]"
+	}
+	"Join_PrefMenuApplyNow"
+	{
+		"jp"		"今すぐ優先設定を適用"
+	}
+	"Join_PrefMenuClear"
+	{
+		"jp"		"優先設定をすべて消去"
+	}
+	"Join_PrefMenuCharRanked"
+	{
+		"jp"		"[#{1}] {2} (変更/削除)"
+	}
+	"Join_PrefMenuCharAdd"
+	{
+		"jp"		"[+] {1}"
+	}
+	"Join_PrefItemTitle"
+	{
+		"jp"		"優先順位編集: {1} (現在 #{2})"
+	}
+	"Join_PrefItemTop"
+	{
+		"jp"		"1位に移動"
+	}
+	"Join_PrefItemUp"
+	{
+		"jp"		"1つ上げる"
+	}
+	"Join_PrefItemRemove"
+	{
+		"jp"		"リストから削除"
+	}
+	"Join_PrefDisabled"
+	{
+		"jp"		"{green}[Join]{default} 管理者キャラクター優先設定は現在無効です。"
+	}
+	"Join_PrefDbUnavailable"
+	{
+		"jp"		"{green}[Join]{default} RPGデータベースの準備ができていないため、優先設定を保存できません。"
+	}
+	"Join_PrefSaved"
+	{
+		"jp"		"{green}[Join]{default} キャラクター優先設定を保存しました：{olive}{1}{default}（強制交代：{olive}{2}{default}）。"
+	}
+	"Join_PrefCleared"
+	{
+		"jp"		"{green}[Join]{default} キャラクター優先設定を消去しました。"
+	}
+	"Join_PrefForceUpdated"
+	{
+		"jp"		"{green}[Join]{default} 強制交代モードを {olive}{1}{default} に設定しました。"
+	}
+	"Join_PrefUsage"
+	{
+		"jp"		"{green}[Join]{default} 使い方: !cpref [キャラクター一覧 | off | force [on|off] | apply] 例: !cpref zoey rochelle nick"
+	}
+	"Join_PrefAppliedSelf"
+	{
+		"jp"		"{green}[Join]{default} 優先設定に従い {olive}{1}{default} に変更しました。"
+	}
+	"Join_PrefAppliedSwap"
+	{
+		"jp"		"{green}[Join]{default} 優先設定に従い {olive}{1}{default} に変更しました（{olive}{2}{default} と交代）。"
+	}
+	"Join_PrefDisplacedByAdmin"
+	{
+		"jp"		"{green}[Join]{default} 管理者 {olive}{1}{default} が優先設定で {olive}{2}{default} を使用したため、あなたのキャラクターは {olive}{3}{default} に変更されました。"
+	}
+	"Join_PrefNoMatch"
+	{
+		"jp"		"{green}[Join]{default} 優先設定のキャラクターはいずれも現在変更できません。"
+	}
+	"Join_PrefAlreadyBest"
+	{
+		"jp"		"{green}[Join]{default} 現在すでに利用可能な最優先キャラクター {olive}{1}{default} を使用中です。"
+	}
+	"Join_PrefTooLate"
+	{
+		"jp"		"{green}[Join]{default} このモードでは最初の生存者が開始エリアを出る前のみ適用できます（設定は保存され次ラウンドで適用されます）。"
+	}
+	"Join_PrefNeedSurvivor"
+	{
+		"jp"		"{green}[Join]{default} 生存者として生存・行動可能なときのみ適用できます（設定は保存され、参加時に自動適用されます）。"
+	}
 }

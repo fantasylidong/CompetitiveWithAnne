@@ -34,6 +34,9 @@
 #include <SteamWorks>
 #include <confogl>
 #include <adminmenu>
+#include <rpg>
+#include <l4d_hats>
+#include <anne_survivor_pref>
 
 #define IsValidClient(%1)		(1 <= %1 <= MaxClients && IsClientInGame(%1))
 #define IsValidAliveClient(%1)	(1 <= %1 <= MaxClients && IsClientInGame(%1) && IsPlayerAlive(%1))
@@ -270,6 +273,10 @@ public void OnLibraryAdded(const char[] name)
 		g_bInfectedControlAvailable = true;
 		RefreshTraitorEnableConVar();
 	}
+	else if(StrEqual(name, "All_round_survivor_identity_select"))
+	{
+		UpdateSurvivorModelAdminMenu();
+	}
 }
 public void OnLibraryRemoved(const char[] name)
 {
@@ -290,6 +297,10 @@ public void OnLibraryRemoved(const char[] name)
 	{
 		g_ModelAdminMenu = null;
 		g_ModelAdminItem = INVALID_TOPMENUOBJECT;
+	}
+	else if (StrEqual(name, "All_round_survivor_identity_select"))
+	{
+		UpdateSurvivorModelAdminMenu();
 	}
 }
 
@@ -598,6 +609,11 @@ public Action Event_PlayerTeam(Handle event, const char[] name, bool dontBroadca
 		return Plugin_Continue;
 	}
 
+	if (IsValidPlayer(target) && !disconnect && team == TEAM_SURVIVOR_ID && !IsFakeClient(target))
+	{
+		OnJoinSurvivorTeamEntered(target);
+	}
+
 	if (IsValidPlayer(target) && !disconnect && team == TEAM_INFECTED && ShouldRestrictInfectedTeam())
 	{
 		if(IsFakeClient(target))
@@ -875,6 +891,7 @@ public void OnClientDisconnect(int client)
 		CancelAwayTimer(client);
 		ResetDonateClientState(client);
 		StopSteamAuthWatch(client);
+		ResetJoinPrefClient(client);
 	}
 }
 
@@ -1086,26 +1103,52 @@ public Action Listen_SwapCharacterAlias(int client, const char[] command, int ar
 
 public Action Command_SwapCharacterAlias(int client, int args)
 {
+	if(args >= 1 && IsJoinSurvivorPrefEnabled() && AnnePref_CanUsePref(client))
+	{
+		char sub[16];
+		GetCmdArg(1, sub, sizeof(sub));
+		if(StrEqual(sub, "pref", false))
+		{
+			HandleJoinPrefCommand(client, args, 2);
+			return Plugin_Stop;
+		}
+	}
+
 	bool canSwap = HasCharacterSwapPermission(client);
 	bool canChangeModel = IsSurvivorModelSelectionEnabled() && CanUseAdminSurvivorModelMenu(client);
-	if(!canSwap || !canChangeModel)
+	bool canPref = IsJoinSurvivorPrefEnabled() && AnnePref_CanUsePref(client);
+	int optionCount = (canSwap ? 1 : 0) + (canChangeModel ? 1 : 0) + (canPref ? 1 : 0);
+	if(optionCount == 0)
+		return Plugin_Continue;
+	if(optionCount == 1)
 	{
 		if(canSwap)
 			Command_SwapCharacter(client, args);
 		else if(canChangeModel)
 			Command_AdminSurvivorModelMenu(client, args);
 		else
-			return Plugin_Continue;
+			ShowJoinPrefMainMenu(client, false);
 		return Plugin_Stop;
 	}
 
 	Menu menu = new Menu(CharacterAdminMenuHandler);
 	menu.SetTitle("%T", "Join_CharacterAdminTitle", client);
-	char label[96];
-	FormatEx(label, sizeof(label), "%T", "Join_CharacterAdminSwap", client);
-	menu.AddItem("swap", label);
-	FormatEx(label, sizeof(label), "%T", "Join_ModelAdminItem", client);
-	menu.AddItem("model", label);
+	char label[128];
+	if(canSwap)
+	{
+		FormatEx(label, sizeof(label), "%T", "Join_CharacterAdminSwap", client);
+		menu.AddItem("swap", label);
+	}
+	if(canChangeModel)
+	{
+		FormatEx(label, sizeof(label), "%T", "Join_ModelAdminItem", client);
+		menu.AddItem("model", label);
+	}
+	if(canPref)
+	{
+		FormatJoinPrefEntryLabel(client, label, sizeof(label));
+		menu.AddItem("pref", label);
+	}
 	menu.Display(client, 20);
 	return Plugin_Stop;
 }
@@ -1121,8 +1164,10 @@ int CharacterAdminMenuHandler(Menu menu, MenuAction action, int client, int item
 		{
 			if(StrEqual(choice, "swap"))
 				Command_SwapCharacter(client, 0);
-			else
+			else if(StrEqual(choice, "model"))
 				Command_AdminSurvivorModelMenu(client, 0);
+			else if(StrEqual(choice, "pref"))
+				ShowJoinPrefMainMenu(client, true);
 		}
 	}
 	return 0;
@@ -1176,6 +1221,8 @@ public int CharacterSwapMenuHandler(Menu menu, MenuAction action, int client, in
 		bool swapped = SwapSurvivorCharacters(client, target);
 		if(swapped)
 		{
+			MarkJoinManualCharacter(client);
+			MarkJoinManualCharacter(target);
 			LogAction(client, target, "\"%L\" swapped survivor characters with \"%L\"", client, target);
 			CPrintToChat(client, "%t", "Join_SwapCharDone", target);
 			CPrintToChat(target, "%t", "Join_SwapCharDone", client);
