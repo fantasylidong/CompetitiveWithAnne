@@ -1382,3 +1382,17 @@
 ### 2026년 12월 13일 Mixmap 중지 후 같은 챕터가 반복되는 문제 수정
 
 - `l4d2_mixmap`을 중지하거나 언로드한 뒤 챕터를 완료해도 같은 챕터로 돌아갈 수 있던 문제를 수정했다. 중지 시 Mixmap이 지정한 다음 맵을 해제하고 예약된 맵 변경과 자동 재시작을 취소한다.
+
+### 2026년 12월 13일 PVE 모드 생존자 캐릭터 선택 및 세대 교차·중복 버그 수정 도입
+
+- 협동 및 PVE 모드(AnneHappy, Coop, Realism, Mutation4, PureCoop, Not0721 등)에 `duoren/` 생존자 캐릭터 선택 3종(`l4d2_survivor_set_manager`, `l4d2_survivor_identity_manager`, `All_round_survivor_identity_select`)을 `cfg/sourcemod/pve_character_select.cfg`로 통합 로드하도록 추가하고 대전 모드는 비활성 상태를 유지한다. 모든 플레이어가 안전 구역 내에서 `!csm`으로 중복 없이 실제 생존자 신원과 음성을 변경할 수 있으며(이미 사용 중인 캐릭터는 봇 확인 또는 플레이어 교환 요청으로 처리), 다른 세대 캐릭터 선택은 기본적으로 관리자만 허용한다(`All_round_block_cross_generation 2`). L4D1과 L4D2 맵 모두에서 8인 캐릭터 풀을 활성화하되 L4D1 맵에서는 L4D1 캐릭터를 우선 배치하며, 해당 플러그인 활성화 시 `join.smx`는 `sm_csc` 및 관리자 메뉴 항목을 자동으로 양보한다.
+- 함께 `l4d2_restart_equipment_manager`(Coop, Realism, Mutation4, PureCoop, Not0721 등 캠페인 계열 모드에서만 로드하여 전멸 재시작 시 UserId 기준으로 장비와 캐릭터를 정확히 복원하며, 수동 세이브 포기 명령은 제거하고 대전 및 AnneHappy에서는 로드하지 않음), `l4d2_cameo_isolation`(L4D2 맵 카메오 연출의 오작동 텔레포트·강제 퇴장 격리), `l4d2_survivor_slot_mirror`(L4D1 캐릭터 선택기 기반 텔레포트를 L4D2 캐릭터로 미러링), `l4d2_prevent_inputkill`(`CBaseEntity::InputKill()` 오작동 퇴장 차단), `l4d_forcefinalestart_fix`(`ForceFinaleStart` 피날레 진행 멈춤 방지)를 추가했다.
+- `duoren/Charger_Collision_patch`를 SourceScramble 기반 v2.0.1로 업그레이드하여 `z_charge_*_force` 훼손을 없애고, 기존 `Witch_Target_patch`를 `duoren/l4d2_witch_pursuit_manager`로 교체하며 대체된 `l4d2_character_manager`를 제거했다. PVE 상시 로드되는 `survivor_afk_fix`, `Defib_Fix`, `RequestFrame` 기반으로 최적화한 `l4d2_RemoveSurvivorDeathModel`과 결합하고, `duoren_on/off/off2.cfg`는 5~8인 전용 플러그인만 전환하도록 정리했다.
+- 플레이어가 합류할 때는 계속 캐릭터 중복을 자동으로 줄인다. `sm_setleast`를 사용하거나 캐릭터 풀 변경 시 팀 전체를 자동으로 재배정하려면 `l4d2_survivor_identity_setleast`를 수동으로 로드한다. 카메오 플러그인의 이름 없는 위치 정리 기능은 기본적으로 꺼져 있다. 수동으로 켜도 피날레가 아닌 카메오 맵의 각 라운드 시작 시 한 번만 검사하고 구조 차량의 추가 탑승 위치는 유지한다.
+- Charger의 충돌음은 돌진 중에만 감시한다. Witch는 기본적으로 맵의 안전실 규칙을 따르며 안전실 추격을 켜면 해당 판정만 후킹한다. 전역 스크립트 값 조회 감시는 제거했다. 시체 검사는 생존자 또는 해당 시체와 관련된 팀 변경 및 접속 종료 시에만 실행한다.
+
+### 2026년 12월 13일 관리자 다중 우선순위 캐릭터 선호 설정 및 DB 저장 추가
+
+- `l4d2stats.RPG` 테이블에 `SURVIVOR_PREF` 및 `SURVIVOR_PREF_FORCE` 컬럼을 추가(멱등 마이그레이션 `database/migrations/20261213_survivor_preferences.sql` 및 `rpg.sp` 자동 컬럼 보강 포함)하고, `rpg.smx`에서 통합 캐시·저장하며 `rpg.inc`를 통해 `L4D_RPG_GetSurvivorPref`, `L4D_RPG_SetSurvivorPref`, `L4D_RPG_OnClientDataLoaded`를 제공한다.
+- 협동/PVE 모드(`duoren/All_round_survivor_identity_select.smx`)와 대전/일반 모드(`extend/join.smx`) 모두에 관리자 다중 우선순위 캐릭터 선호 기능을 연동했다. `!cpref`, `!csm`(PVE), `!c`(대전/일반) 메뉴에서 우선순위 목록과 강제 교체 스위치를 관리할 수 있으며, 합류 또는 라운드 시작 시 면역 등급 내림차순으로 자동 적용된다. 일반 플레이어와 면역 등급이 더 낮은 관리자는 강제 교체되며(밀려난 하위 관리자는 다음 우선순위로 자동 전환), 동일 면역 등급 간에는 선착순이 유지된다.
+- PVE 모드에서는 안전 구역 이탈 후 중도 합류 시에도 제자리 무감각 교체를 지원해 대상 플레이어의 위치·체력·장비와 진행 중인 재장전·회복·사격을 끊지 않고 캐릭터만 전환하며(모자 부착 재동기화 및 일반 플레이어의 타 세대 캐릭터 오배정 방지), 대전/일반 모드에서는 첫 생존자가 시작 안전 구역을 벗어나기 전에만 자동 적용한다.

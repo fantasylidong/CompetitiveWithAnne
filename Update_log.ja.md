@@ -1382,3 +1382,17 @@
 ### 2026年12月13日 Mixmap 停止後に同じチャプターを繰り返す不具合の修正
 
 - `l4d2_mixmap` の停止またはアンロード後、クリアしたチャプターに戻ることがある不具合を修正。停止時に Mixmap が指定した次のマップを解除し、予約済みのマップ変更と自動再開を取り消す。
+
+### 2026年12月13日 PVE モードでの生存者キャラクター選択と世代間・重複不具合対策の導入
+
+- 協力・PVE モード（AnneHappy、Coop、Realism、Mutation4、PureCoop、Not0721 など）向けに、`duoren/` の生存者キャラクター選択プラグイン群（`l4d2_survivor_set_manager`、`l4d2_survivor_identity_manager`、`All_round_survivor_identity_select`）を `cfg/sourcemod/pve_character_select.cfg` から一括読み込みするよう追加し、対戦モードでは無効のまま維持。全プレイヤーが安全区域内で `!csm` によりキャラクター本体とボイスを重複なしで変更でき（使用中キャラは Bot 確認またはプレイヤー交換リクエストに移行）、別世代キャラクターの選択は既定で管理者のみ許可（`All_round_block_cross_generation 2`）。L4D1/L4D2 両マップで 8 キャラプールを有効にし、L4D1 マップでは初代キャラを優先する。動作中は `join.smx` が `sm_csc` と管理メニュー項目を自動で譲る。
+- 併せて `l4d2_restart_equipment_manager`（Coop、Realism、Mutation4、PureCoop、Not0721 のキャンペーン系モードのみで読み込み、全滅リスタート時に UserId 基準で装備・キャラを正確に復元。手動のセーブ破棄コマンドは設けず、対戦および AnneHappy では非読み込み）、`l4d2_cameo_isolation`（L4D2 マップのカメオ演出による誤テレポートや誤キックを隔離）、`l4d2_survivor_slot_mirror`（L4D1 キャラ指定の全体テレポートを L4D2 キャラへミラー）、`l4d2_prevent_inputkill`（`CBaseEntity::InputKill()` による誤キック防止）、`l4d_forcefinalestart_fix`（`ForceFinaleStart` でのフィナーレ進行不能を防止）を導入。
+- `duoren/Charger_Collision_patch` を SourceScramble 版 v2.0.1 へ更新（`z_charge_*_force` を改変しない）、旧 `Witch_Target_patch` を `duoren/l4d2_witch_pursuit_manager` へ置き換え、不要になった `l4d2_character_manager` を削除。PVE 常駐の `survivor_afk_fix`、`Defib_Fix`、および `RequestFrame` 化した `l4d2_RemoveSurvivorDeathModel` と組み合わせ、`duoren_on/off/off2.cfg` は 5〜8 人専用プラグインのみの切替に整理した。
+- 参加時には引き続きキャラクターの重複を自動で抑える。`sm_setleast` を使う場合や、キャラクタープールの切替時にチーム全員を自動で再割り当てする場合は `l4d2_survivor_identity_setleast` を手動で読み込む。カメオ演出用プラグインによる無名の配置地点の削除は既定で無効。手動で有効にしても、フィナーレ以外のカメオ演出があるマップで各ラウンド開始時に一度だけ確認し、救助車両の追加乗車位置を残す。
+- Charger の衝突音は突進中のみ監視する。Witch は既定でマップのセーフルーム設定に従い、セーフルーム内への追跡を有効にしたときだけ専用の判定をフックする。スクリプト値の取得を常時監視する処理は削除した。遺体の走査は生存者またはその遺体に関係するチーム変更・切断時に限る。
+
+### 2026年12月13日 管理者向け複数優先キャラクター設定とデータベース永続化
+
+- `l4d2stats.RPG` テーブルに `SURVIVOR_PREF` と `SURVIVOR_PREF_FORCE` 列を追加し（冪等マイグレーション `database/migrations/20261213_survivor_preferences.sql` および `rpg.sp` の自動列追加に対応）、`rpg.smx` で一括キャッシュ・保存して `rpg.inc` に `L4D_RPG_GetSurvivorPref`、`L4D_RPG_SetSurvivorPref`、`L4D_RPG_OnClientDataLoaded` を公開。
+- 協力・PVE モード（`duoren/All_round_survivor_identity_select.smx`）と対戦・汎用モード（`extend/join.smx`）の双方に管理者向け複数優先キャラクター設定を実装。`!cpref`、`!csm`（PVE）、`!c`（対戦・汎用）メニューから優先順位リストと強制交代スイッチを管理できる。参加時やラウンド開始時に免疫レベル降順で自動適用され、一般プレイヤーおよび免疫レベルが厳密に低い管理者が占有中の場合は強制交代（交代された下位管理者は次の優先キャラへ自動フォールバック）し、同順位の管理者同士は先着優先となる。
+- PVE モードでは安全区域出発後の途中参加でも自動切替とその場での無感交代に対応（位置・体力・装備を維持し、武器の再装備によるリロード・回復・射撃の中断を避けつつ帽子アタッチメントを再同期し、一般プレイヤーが禁止された別世代キャラにならないよう保護）。対戦・汎用モードでは最初の生存者が開始エリアを出る前のみ自動適用する。

@@ -14,14 +14,14 @@
 
 ## 统计
 
-- 当前模式配置引用插件：329 个。
-- 主表已抽取命令/监听入口：461 条。
-- 对抗通用：394 条。
-- Anne 模式专用：67 条。
-- 启用目录存在但当前模式配置未加载的插件命令：30 条。
+- 当前模式配置引用插件：362 个。
+- 主表已抽取命令/监听入口：466 条。
+- 对抗通用：395 条。
+- Anne 模式专用：71 条。
+- 启用目录存在但当前模式配置未加载的插件命令：31 条。
 - 未找到源码的未加载启用目录插件：16 个。
 - 配置引用但 `addons/sourcemod/plugins/` 启用目录未找到同路径二进制：1 个。
-  - `playercommands.smx`；当前仓库里可见的位置是 `addons/sourcemod/plugins/disabled/playercommands.smx`。
+  - `cfg/sharedplugins.cfg` 引用了 `anne_mission_cfg_rules.smx`。
 
 ## 对抗通用命令
 
@@ -105,8 +105,9 @@
 | `extend/hextags.smx` | `sm_toggletags` | 管理员 | ADMFLAG_GENERIC | Toggle the visibility of your tags. | 34 个模式 |
 | `extend/join.smx` | `sm_afk` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_away` | 玩家/控制台 | - | - | 34 个模式 |
-| `extend/join.smx` | `sm_c` | 管理员 | ADMFLAG_GENERIC | 打开角色管理菜单，可在开局互换角色或更换模型 | 34 个模式 |
-| `extend/join.smx` | `sm_csc` | 管理员 | ADMFLAG_GENERIC | 开局为符合目标权限的生还者更换外观 | 启用模型选择时 |
+| `extend/join.smx` | `sm_c` | 管理员 | ADMFLAG_GENERIC | 打开角色管理菜单，可在开局互换角色、更换模型或配置多优先级角色喜好 | 34 个模式 |
+| `extend/join.smx` | `sm_cpref` | 管理员 | ADMFLAG_GENERIC | 配置并保存管理员多优先级角色喜好及强制顶替开关（PVE 模式加载 `All_round_survivor_identity_select.smx` 时自动让权） | 34 个模式 |
+| `extend/join.smx` | `sm_csc` | 管理员 | ADMFLAG_GENERIC | 开局为符合目标权限的生还者更换外观（PVE 模式加载 `All_round_survivor_identity_select.smx` 时自动让权） | 启用模型选择时 |
 | `extend/join.smx` | `sm_donate` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_donate_reload` | 管理员 | ADMFLAG_CONFIG | Reload donate amount config | 34 个模式 |
 | `extend/join.smx` | `sm_finish` | 玩家/控制台 | - | - | 34 个模式 |
@@ -426,10 +427,14 @@
 
 ## Anne 模式专用命令
 
-共 67 条命令/监听入口。
+共 71 条命令/监听入口。
 
 | 插件 | 命令 | 类型 | 权限 | 说明 | 出现模式 |
 | --- | --- | --- | --- | --- | --- |
+| `duoren/All_round_survivor_identity_select.smx` | `sm_cpref` | 管理员 | ADMFLAG_GENERIC | 配置并保存管理员多优先级角色喜好及强制顶替开关（支持 `!cpref <角色列表|off|force|apply>`，也可经 `!csm` / `!csm pref` 进入） | 合作/PVE 模式 |
+| `duoren/All_round_survivor_identity_select.smx` | `sm_csm` | 玩家/控制台 | - | 安全区内选择或互换生还者真实角色身份（禁止同角色重复，仅管理员允许跨代选角与角色喜好管理） | 合作/PVE 模式（`annehappy`/`coop`/`realism`/`mutation4`/`purecoop`/`not0721_*` 等） |
+| `duoren/All_round_survivor_identity_select.smx` | `sm_csc` | 管理员 | ADMFLAG_GENERIC | 管理员修改目标生还者真实角色身份（校验免疫等级） | 合作/PVE 模式 |
+| `duoren/l4d2_survivor_identity_manager.smx` | `sm_survivor_identity_status` | 管理员 | ADMFLAG_ROOT | 查看出生前生还者身份管理器的运行状态 | 合作/PVE 模式 |
 | `extend/gnome.smx` | `sm_gnome` | 管理员 | ADMFLAG_ROOT | Spawns a temporary gnome at your crosshair. | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `coop`, `hunters`, `realism`, `witchparty` |
 | `extend/gnome.smx` | `sm_gnomeang` | 管理员 | ADMFLAG_ROOT | Displays a menu to adjust the gnome angles your crosshair is over. | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `coop`, `hunters`, `realism`, `witchparty` |
 | `extend/gnome.smx` | `sm_gnomedel` | 管理员 | ADMFLAG_ROOT | Removes the gnome you are pointing at and deletes from the config if saved. | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `coop`, `hunters`, `realism`, `witchparty` |
@@ -607,7 +612,7 @@ sm_pwa_clear "#userid"
 
 ## 附录：未被当前模式配置加载的启用目录插件命令
 
-共 30 条命令/监听入口。
+共 31 条命令/监听入口。
 
 | 插件 | 命令 | 类型 | 权限 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -630,6 +635,7 @@ sm_pwa_clear "#userid"
 | `basevotes.smx` | `sm_votemap` | 管理员 | ADMFLAG_VOTE\|ADMFLAG_CHANGEMAP | sm_votemap <mapname> [mapname2] ... [mapname5] |
 | `clientprefs.smx` | `sm_cookies` | 玩家/控制台 | - | sm_cookies <name> [value] |
 | `clientprefs.smx` | `sm_settings` | 玩家/控制台 | - | - |
+| `duoren/l4d2_survivor_identity_setleast.smx` | `sm_setleast` | 管理员 | ADMFLAG_ROOT | 按需加载此插件后，按最少重复规则重新分配全队生还者角色 |
 | `optional/AnneHappy/ai_tank_2.smx` | `sm_checkladder` | 管理员 | ADMFLAG_ROOT | 测试当前地图有多少个梯子 |
 | `optional/AnneHappy/ai_tank_new.smx` | `sm_con` | 管理员 | ADMFLAG_BAN | - |
 | `optional/code_patcher.smx` | `codepatch_list` | 服务器配置 | - | - |

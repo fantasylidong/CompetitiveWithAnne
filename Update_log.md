@@ -1966,3 +1966,17 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月13日 Mixmap 关闭后重复关卡修复
 
 - 修复停止或卸载 `l4d2_mixmap` 后，过关可能重回本关的问题。停止时会清除混图指定的下一关，并取消待执行的换图和自动续局。
+
+### 2026年12月13日 合作模式真角色选择与跨代配套修复
+
+- 合作与 PVE 模式（AnneHappy、Coop、Realism、Mutation4、PureCoop、Not0721 等）新增 `duoren/` 真角色选择三件套（`l4d2_survivor_set_manager`、`l4d2_survivor_identity_manager`、`All_round_survivor_identity_select`），统一通过 `cfg/sourcemod/pve_character_select.cfg` 加载，对抗模式保持关闭。全员可在安全区内使用 `!csm` 切换真实角色身份与语音，禁止同角色重复（已占用角色走 Bot 确认或玩家互换流程），跨代选角默认仅对管理员开放（`All_round_block_cross_generation 2`），同时在一代与二代地图均启用 8 角色池并优先保留一代图原主角。`join.smx` 在新选角插件运行时自动让出 `sm_csc` 与管理菜单入口。
+- 配套接入 `l4d2_restart_equipment_manager`（仅在 Coop、Realism、Mutation4、PureCoop、Not0721 等战役类模式加载，团灭重启按 UserId 准确恢复装备与角色，不包含手动放弃存档指令，对抗与药役不加载）、`l4d2_cameo_isolation`（隔离 L4D2 客串图守卫者演出与误传送/误踢）、`l4d2_survivor_slot_mirror`（一代图角色选择器向二代角色镜像传送）、`l4d2_prevent_inputkill`（拦截 `CBaseEntity::InputKill()` 误踢真人）与 `l4d_forcefinalestart_fix`（防止 `ForceFinaleStart` 救援卡死）。
+- 升级 `duoren/Charger_Collision_patch` 至基于 SourceScramble 的 v2.0.1（不再缩减 `z_charge_*_force` 撞飞力度），新增 `duoren/l4d2_witch_pursuit_manager` 替换旧版 `Witch_Target_patch` 并移除被替代的 `l4d2_character_manager`，搭配常驻的 `survivor_afk_fix`、`Defib_Fix` 与改用 `RequestFrame` 的 `l4d2_RemoveSurvivorDeathModel`，并将 `duoren_on/off/off2.cfg` 收敛为仅切换 5-8 人专用插件。
+- 玩家加入时仍会自动减少角色重复。需要 `sm_setleast` 或在切换角色池时自动重排全队，可手动加载 `l4d2_survivor_identity_setleast`。客串插件默认关闭无名站位清理，手动开启后也只在非救援客串图每回合开局检查一次，保留多人救援站位。
+- Charger 仅在冲锋期间监听碰撞音效。Witch 默认沿用地图的安全屋规则，开启安全屋追击时才单独挂接该判断，移除了全局脚本取值监听。尸体扫描只响应涉及生还者或其尸体的换队和断线事件。
+
+### 2026年12月13日 管理员多优先级角色喜好与数据库持久化
+
+- 在 `l4d2stats.RPG` 表新增 `SURVIVOR_PREF` 与 `SURVIVOR_PREF_FORCE` 字段（附带幂等迁移脚本 `database/migrations/20261213_survivor_preferences.sql` 与 `rpg.sp` 自动补列），由 `rpg.smx` 统一加载缓存并通过 `rpg.inc` 暴露 `L4D_RPG_GetSurvivorPref`、`L4D_RPG_SetSurvivorPref` 与 `L4D_RPG_OnClientDataLoaded`。
+- 合作/PVE 模式（`duoren/All_round_survivor_identity_select.smx`）与对抗/通用模式（`extend/join.smx`）均接入管理员多优先级角色喜好：通过 `!cpref`、`!csm`（PVE）或 `!c`（对抗/通用）菜单可按顺位管理喜爱角色及强制顶替开关。进队或开局按免疫等级降序自动切换，非管理员与免疫等级严格更低的管理员占用时可按顺位顶替并自动顺延被顶管理员的下一顺位，同免疫等级先来先到。
+- PVE 模式下离开安全区后中途加入同样支持自动切换与原地无感顶替（保留原玩家位置、血量、装备与战斗动作，不强制重装备武器打断换弹/打药/开火，并同步刷新帽子挂点与避免把非管理员换入禁用跨代角色）；对抗/通用模式限定仅在首名生还者离开起始安全区前自动生效。
