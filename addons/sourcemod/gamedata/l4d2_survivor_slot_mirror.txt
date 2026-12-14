@@ -1,0 +1,46 @@
+"Games"
+{
+	"left4dead2"
+	{
+		"Functions"
+		{
+			"CTerrorPlayer::GetPlayerByCharacter"
+			{
+				"signature"	"CTerrorPlayer::GetPlayerByCharacter"
+				"callconv"	"cdecl"
+				"return"	"cbaseentity"
+				"this"		"ignore"
+				"arguments"
+				{
+					"CharacterIndex"
+					{
+						"type"	"int"
+					}
+				}
+			}
+		}
+
+
+		"Signatures"
+		{
+			/* Map's "Teleport To Survivor Position" input:
+			 *   parameter = position name (e.g. billfall / checkpoint1)
+			 *   internally: SetPlayerPositionEntity + sets the animation sequence */
+			"CTerrorPlayer::InputTeleportToSurvivorPosition"
+			{
+				"library"	"server"
+				"linux"		"@_ZN13CTerrorPlayer31InputTeleportToSurvivorPositionER11inputdata_t"
+			
+				"windows"	"\x55\x8B\xEC\x8B\x45\x2A\x53\x56\x83\xC0\x08"
+			}
+			"CTerrorPlayer::GetPlayerByCharacter"
+			{
+				"library"	"server"
+				"linux"		"@_ZN13CTerrorPlayer20GetPlayerByCharacterE21SurvivorCharacterType"
+				"windows"	"\x55\x8B\xEC\x8B\x45\x08\x83\xEC\x08\x83\xF8\x08"
+			}
+
+
+		}
+	}
+}

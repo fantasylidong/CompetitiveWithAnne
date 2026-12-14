@@ -1,0 +1,27 @@
+"Games"
+{
+    "left4dead2"
+    {
+        "Functions"
+        {
+            "CTerrorPlayer::RoundRespawn"
+            {
+                "signature"     "CTerrorPlayer::RoundRespawn"
+                "callconv"      "thiscall"
+                "return"        "void"
+                "this"          "entity"
+            }
+        }
+
+        "Signatures"
+        {
+            "CTerrorPlayer::RoundRespawn"
+            {
+                "library"    "server"
+                "linux"      "@_ZN13CTerrorPlayer12RoundRespawnEv"
+            
+				"windows"	"\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\xE8\x2A\x2A\x2A\x2A\x84\x2A\x75\x2A\x8B\x2A\xE8\x2A\x2A\x2A\x2A\xC6\x86"
+			}
+        }
+    }
+}

@@ -1,0 +1,69 @@
+"Games"
+{
+	"left4dead2"
+	{
+		"Signatures"
+		{
+			"CTerrorPlayer::GetPlayerByCharacter"
+			{
+				"library"	"server"
+				"linux"		"@_ZN13CTerrorPlayer20GetPlayerByCharacterE21SurvivorCharacterType"
+				"windows"	"\x55\x8B\xEC\x8B\x45\x08\x83\xEC\x08\x83\xF8\x08"
+			}
+
+
+			/* 客串出生：生成守卫者（队伍 4）角色，并可能把正在扮演该角色的
+			 * 生还者传送到出生点。 */
+			"CL4D1SurvivorSpawn::InputSpawnSurvivor"
+			{
+				"library"	"server"
+				"linux"		"@_ZN18CL4D1SurvivorSpawn18InputSpawnSurvivorER11inputdata_t"
+			
+				"windows"	"\x56\x8B\xF1\x8B\x86\x2A\x2A\x2A\x2A\x83\xF8\x04"
+			}
+
+			/* 坐标写入点（本插件不读取其 vector 参数，避免无效指针崩溃）。 */
+			"CBaseEntity::InputKill"
+			{
+				"library"	"server"
+				"linux"		"@_ZN11CBaseEntity9InputKillER11inputdata_t"
+				"windows"	"\x56\x8B\xF1\x8B\x86\x2A\x2A\x2A\x2A\x83\xF8\xFF\x74\x2A\x8B\x15\x2A\x2A\x2A\x2A\x8B\xC8\x81\xE1\xFF\x0F\x00\x00\x03\xC9\x8D\x4C\xCA\x2A\x85\xC9\x74\x2A\xC1\xE8\x0C\x39\x41\x2A\x75\x2A\x8B\x09\x85\xC9\x74\x2A\x8B\x01\x8B\x90\x2A\x2A\x2A\x2A\x56\xFF\xD2\x8B\x06\x8B\x50"
+			}
+
+			"CBaseEntity::Teleport"
+			{
+				"library"	"server"
+				"linux"		"@_ZN11CBaseEntity8TeleportEPK6VectorPK6QAngleS2_"
+			
+				"windows"	"\x55\x8B\xEC\x83\xEC\x1C\xA1\x2A\x2A\x2A\x2A\x8B\x15"
+			}
+
+			/* 把玩家摆到 info_survivor_position 的咽喉函数：
+			 *   传送 + 禁止操作 + 无敌标志 都在这里。 */
+			"CTerrorPlayer::SetPlayerPositionEntity"
+			{
+				"library"	"server"
+				"linux"		"@_ZN13CTerrorPlayer23SetPlayerPositionEntityEP17CSurvivorPosition"
+			
+				"windows"	"\x55\x8B\xEC\x53\x56\x8B\xF1\x8B\x86\x2A\x2A\x2A\x2A\x57\x83\xF8\xFF"
+			}
+
+			/* 地图的 ReleaseFromSurvivorPosition 输入（解除站位、恢复控制）。 */
+			"CTerrorPlayer::InputReleaseFromSurvivorPosition"
+			{
+				"library"	"server"
+				"linux"		"@_ZN13CTerrorPlayer32InputReleaseFromSurvivorPositionER11inputdata_t"
+				"windows"	"\x56\x6A\x00\x8B\xF1\xE8\x2A\x2A\x2A\x2A\x8B\x8E\x2A\x2A\x2A\x2A\xE8\x2A\x2A\x2A\x2A\x5E\xC2\x04\x00"
+			}
+
+			/* 地图的 TeleportToSurvivorPosition 输入（会施加定格 pose）。 */
+			"CTerrorPlayer::InputTeleportToSurvivorPosition"
+			{
+				"library"	"server"
+				"linux"		"@_ZN13CTerrorPlayer31InputTeleportToSurvivorPositionER11inputdata_t"
+			
+				"windows"	"\x55\x8B\xEC\x8B\x45\x2A\x53\x56\x83\xC0\x08"
+			}
+		}
+	}
+}
