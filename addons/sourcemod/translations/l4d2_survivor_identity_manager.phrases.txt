@@ -1,0 +1,19 @@
+"Phrases"
+{
+	"StatusLine"
+	{
+		"#format"	"{1:d},{2:d},{3:d},{4:d}"
+		"chi"	"[IdentityFix] 启用={1} 调试={2} | 栈深={3} 累计注入={4}"
+		"zho"	"[IdentityFix] 啟用={1} 除錯={2} | 堆疊深度={3} 累計注入={4}"
+		"en"	"[IdentityFix] enabled={1} debug={2} | depth={3} injected={4}"
+		"jp"	"[IdentityFix] 有効={1} デバッグ={2} | 深さ={3} 注入合計={4}"
+	}
+	"DetourLine"
+	{
+		"#format"	"{1:s},{2:s},{3:s},{4:s}"
+		"chi"	"[IdentityFix] detours: SetCharPre={1} SetCharPost={2} ReplaceWithBot={3} TakeOverBot={4}"
+		"zho"	"[IdentityFix] detours: SetCharPre={1} SetCharPost={2} ReplaceWithBot={3} TakeOverBot={4}"
+		"en"	"[IdentityFix] detours: SetCharPre={1} SetCharPost={2} ReplaceWithBot={3} TakeOverBot={4}"
+		"jp"	"[IdentityFix] detours: SetCharPre={1} SetCharPost={2} ReplaceWithBot={3} TakeOverBot={4}"
+	}
+}

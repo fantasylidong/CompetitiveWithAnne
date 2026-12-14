@@ -1,0 +1,598 @@
+"Phrases"
+{
+	"AdminChanged"
+	{
+		"#format"	"{1:s},{2:s}"
+		"chi"	"管理员{green}{1}{olive}使用admin强行修改了{green}{2}{olive}的角色身份，出现异常游戏体验概不负责！"
+		"zho"	"管理員{green}{1}{olive}使用admin強行修改了{green}{2}{olive}的角色身份，出現異常遊戲體驗概不負責！"
+		"en"	"Admin {green}{1}{olive} forced a character change on {green}{2}{olive}. Abnormal gameplay may occur."
+		"jp"	"管理者 {green}{1}{olive} が {green}{2}{olive} のキャラクターを強制変更しました。異常な動作が発生する場合があります。"
+	}
+	"SafeZoneLock"
+	{
+		"chi"	"离开安全区域后禁止更换角色。"
+		"zho"	"離開安全區域後禁止更換角色。"
+		"en"	"Character changes are disabled after leaving the safe area."
+		"jp"	"安全地帯を離れた後はキャラクターを変更できません。"
+	}
+	"TargetLeft"
+	{
+		"chi"	"你已离开生还者或死亡，角色交换申请已取消。"
+		"zho"	"你已離開生還者或死亡，角色交換申請已取消。"
+		"en"	"You left the survivors or died. The swap request was cancelled."
+		"jp"	"サバイバーを離れたか死亡したため、交換リクエストはキャンセルされました。"
+	}
+	"TargetLeftNamed"
+	{
+		"#format"	"{1:N}"
+		"chi"	"{1} 已离开生还者或死亡，角色交换申请已取消。"
+		"zho"	"{1} 已離開生還者或死亡，角色交換申請已取消。"
+		"en"	"{1} left the survivors or died. The swap request was cancelled."
+		"jp"	"{1} がサバイバーを離れたか死亡したため、交換リクエストはキャンセルされました。"
+	}
+	"SwapBusy"
+	{
+		"chi"	"目标玩家正在和其他玩家交换角色，请稍后再尝试。"
+		"zho"	"目標玩家正在和其他玩家交換角色，請稍後再嘗試。"
+		"en"	"That player is already swapping with someone else. Try again later."
+		"jp"	"対象は他のプレイヤーと交換中です。後でもう一度お試しください。"
+	}
+	"SwapCooldown"
+	{
+		"#format"	"{1:d}"
+		"chi"	"你在 {1} 秒内无法再向该玩家发送角色交换申请。"
+		"zho"	"你在 {1} 秒內無法再向該玩家發送角色交換申請。"
+		"en"	"You cannot send another swap request to that player for {1} seconds."
+		"jp"	"{1} 秒間はそのプレイヤーに交換リクエストを送れません。"
+	}
+	"SwapBotConfirm"
+	{
+		"chi"	"你选择的生还者已经被机器人扮演了，需要和该机器人交换扮演的角色吗？"
+		"zho"	"你選擇的生還者已經被機器人扮演了，需要和該機器人交換扮演的角色嗎？"
+		"en"	"That survivor is currently played by a bot. Swap characters with the bot?"
+		"jp"	"選択したサバイバーはBotが操作中です。Botとキャラクターを交換しますか？"
+	}
+	"Swap"
+	{
+		"chi"	"交换"
+		"zho"	"交換"
+		"en"	"Swap"
+		"jp"	"交換"
+	}
+	"Cancel"
+	{
+		"chi"	"取消"
+		"zho"	"取消"
+		"en"	"Cancel"
+		"jp"	"キャンセル"
+	}
+	"Agree"
+	{
+		"chi"	"同意"
+		"zho"	"同意"
+		"en"	"Accept"
+		"jp"	"同意"
+	}
+	"Reject"
+	{
+		"chi"	"拒绝"
+		"zho"	"拒絕"
+		"en"	"Decline"
+		"jp"	"拒否"
+	}
+	"SwapAbort"
+	{
+		"chi"	"交换中止！双方已经有玩家离开生还者阵营！"
+		"zho"	"交換中止！雙方已經有玩家離開生還者陣營！"
+		"en"	"Swap cancelled: one player has left the survivor team."
+		"jp"	"交換中止：どちらかがサバイバーチームを離れました。"
+	}
+	"SwapBotSuccess"
+	{
+		"chi"	"你已与机器人交换扮演的角色身份。"
+		"zho"	"你已與機器人交換扮演的角色身份。"
+		"en"	"You swapped character identity with the bot."
+		"jp"	"Botとキャラクターを交換しました。"
+	}
+	"TargetGone"
+	{
+		"chi"	"该玩家已不存在，无法发送交换申请。"
+		"zho"	"該玩家已不存在，無法發送交換申請。"
+		"en"	"That player no longer exists. Cannot send a swap request."
+		"jp"	"そのプレイヤーは存在しません。交換リクエストを送れません。"
+	}
+	"SwapSent"
+	{
+		"#format"	"{1:N}"
+		"chi"	"已向 {1} 发送角色交换申请，等待对方回应。"
+		"zho"	"已向 {1} 發送角色交換申請，等待對方回應。"
+		"en"	"Swap request sent to {1}. Waiting for a response."
+		"jp"	"{1} に交換リクエストを送りました。返答を待っています。"
+	}
+	"SwapRequestTitle"
+	{
+		"#format"	"{1:N}"
+		"chi"	"{1} 想与你交换扮演的角色身份："
+		"zho"	"{1} 想與你交換扮演的角色身份："
+		"en"	"{1} wants to swap character identities with you:"
+		"jp"	"{1} がキャラクター交換を希望しています："
+	}
+	"SwapPlayerTitle"
+	{
+		"#format"	"{1:N}"
+		"chi"	"你选择的生还者已经被 {1} 扮演了，需要发送交换扮演角色的请求吗？"
+		"zho"	"你選擇的生還者已經被 {1} 扮演了，需要發送交換扮演角色的請求嗎？"
+		"en"	"That survivor is played by {1}. Send a character swap request?"
+		"jp"	"選択したサバイバーは {1} が操作中です。交換リクエストを送りますか？"
+	}
+	"SwapExpired"
+	{
+		"chi"	"该交换申请已失效。"
+		"zho"	"該交換申請已失效。"
+		"en"	"That swap request is no longer valid."
+		"jp"	"その交換リクエストは無効になりました。"
+	}
+	"SwapAgreed"
+	{
+		"chi"	"你同意了角色身份交换申请。"
+		"zho"	"你同意了角色身份交換申請。"
+		"en"	"You accepted the character swap request."
+		"jp"	"キャラクター交換リクエストを承諾しました。"
+	}
+	"SwapAgreedBy"
+	{
+		"#format"	"{1:N}"
+		"chi"	"{1} 同意了你的角色交换申请！"
+		"zho"	"{1} 同意了你的角色交換申請！"
+		"en"	"{1} accepted your character swap request!"
+		"jp"	"{1} がキャラクター交換リクエストを承諾しました！"
+	}
+	"SwapRejected"
+	{
+		"chi"	"你拒绝了角色身份交换申请。"
+		"zho"	"你拒絕了角色身份交換申請。"
+		"en"	"You declined the character swap request."
+		"jp"	"キャラクター交換リクエストを拒否しました。"
+	}
+	"SwapRejectedBy"
+	{
+		"#format"	"{1:N}"
+		"chi"	"{1} 拒绝了你的角色交换申请。"
+		"zho"	"{1} 拒絕了你的角色交換申請。"
+		"en"	"{1} declined your character swap request."
+		"jp"	"{1} がキャラクター交換リクエストを拒否しました。"
+	}
+	"SwapTimeout"
+	{
+		"chi"	"角色交换申请已超时，视为拒绝。"
+		"zho"	"角色交換申請已超時，視為拒絕。"
+		"en"	"The swap request timed out and is treated as declined."
+		"jp"	"交換リクエストはタイムアウトし、拒否扱いになりました。"
+	}
+	"SwapNoReply"
+	{
+		"#format"	"{1:N}"
+		"chi"	"{1} 未在15秒内回应，角色交换申请已超时。"
+		"zho"	"{1} 未在15秒內回應，角色交換申請已超時。"
+		"en"	"{1} did not respond within 15 seconds. The swap request timed out."
+		"jp"	"{1} が15秒以内に応答しなかったため、交換リクエストはタイムアウトしました。"
+	}
+	"SelectTarget"
+	{
+		"chi"	"目标玩家:"
+		"zho"	"目標玩家:"
+		"en"	"Target player:"
+		"jp"	"対象プレイヤー:"
+	}
+	"Character"
+	{
+		"chi"	"人物:"
+		"zho"	"人物:"
+		"en"	"Character:"
+		"jp"	"キャラクター:"
+	}
+	"SelectCharacter"
+	{
+		"chi"	"选择人物:"
+		"zho"	"選擇人物:"
+		"en"	"Select character:"
+		"jp"	"キャラクター選択:"
+	}
+
+	"GroupConflict"
+	{
+		"#format"	"{1:s},{2:s}"
+		"chi"	"当前已有其他生还者使用该角色（服务器当前未开启角色读取拓展，一代地图中不存在二代角色的索引，{1}和{2}实际为同一个角色）"
+		"zho"	"目前已有其他生還者使用該角色（伺服器目前未開啟角色讀取擴展，一代地圖中不存在二代角色的索引，{1}和{2}實際為同一個角色）"
+		"en"	"Another survivor already uses this character (character-set extension is off; on L4D1 maps {1} and {2} are the same character)."
+		"jp"	"他のサバイバーがこのキャラクターを使用中です（キャラクター拡張が無効で、L4D1マップでは {1} と {2} は同一キャラクターです）。"
+	}
+	"GroupConflictGeneric"
+	{
+		"chi"	"当前已有其他生还者使用该角色（服务器当前未开启角色读取拓展，在一代地图中该角色索引已被同组其他角色占用）"
+		"zho"	"目前已有其他生還者使用該角色（伺服器目前未開啟角色讀取擴展，在一代地圖中該角色索引已被同組其他角色佔用）"
+		"en"	"Another survivor already uses this character (character-set extension is off; this index is occupied by the other character in the same group on L4D1 maps)."
+		"jp"	"他のサバイバーがこのキャラクターを使用中です（キャラクター拡張が無効で、L4D1マップでは同じグループの別キャラクターがこの索引を使用しています）。"
+	}
+	"TargetGoneAdmin"
+	{
+		"chi"	"目标生还者已经不在服务器中，本次操作已取消"
+		"zho"	"目標生還者已經不在伺服器中，本次操作已取消"
+		"en"	"That survivor is no longer on the server. Action cancelled."
+		"jp"	"そのサバイバーはサーバーにいません。操作をキャンセルしました。"
+	}
+	"TargetLeftTeamInfected"
+	{
+		"chi"	"目标玩家已离开生还者阵营（当前为感染者），本次操作已取消"
+		"zho"	"目標玩家已離開生還者陣營（目前為感染者），本次操作已取消"
+		"en"	"That player left the survivor team (currently infected). Action cancelled."
+		"jp"	"対象はサバイバーチームを離れました（現在感染者）。操作をキャンセルしました。"
+	}
+	"TargetLeftTeamSpectator"
+	{
+		"chi"	"目标玩家已离开生还者阵营（当前为旁观者，无附属生还者 Bot），本次操作已取消"
+		"zho"	"目標玩家已離開生還者陣營（目前為旁觀者，無附屬生還者 Bot），本次操作已取消"
+		"en"	"That player left the survivor team (spectator without a survivor bot). Action cancelled."
+		"jp"	"対象はサバイバーチームを離れました（サバイバーBotのない観戦者）。操作をキャンセルしました。"
+	}
+	"SelfSelectOff"
+	{
+		"chi"	"玩家角色自选功能已关闭。"
+		"zho"	"玩家角色自選功能已關閉。"
+		"en"	"Player character selection is disabled."
+		"jp"	"プレイヤーのキャラクター選択は無効です。"
+	}
+	"AdminOnlyMenu"
+	{
+		"chi"	"只有管理员才能使用该菜单。"
+		"zho"	"只有管理員才能使用該選單。"
+		"en"	"Only admins can use this menu."
+		"jp"	"このメニューは管理者のみ使用できます。"
+	}
+	"SpectatorNoCommand"
+	{
+		"chi"	"旁观者无法使用该指令。"
+		"zho"	"旁觀者無法使用該指令。"
+		"en"	"Spectators cannot use this command."
+		"jp"	"観戦者はこのコマンドを使用できません。"
+	}
+	"DeadNoCommand"
+	{
+		"chi"	"死亡状态下无法使用该指令。"
+		"zho"	"死亡狀態下無法使用該指令。"
+		"en"	"Cannot use this command while dead."
+		"jp"	"死亡中はこのコマンドを使用できません。"
+	}
+	"StunnedNoCommand"
+	{
+		"chi"	"硬直状态下无法使用该指令。"
+		"zho"	"硬直狀態下無法使用該指令。"
+		"en"	"Cannot use this command while stunned."
+		"jp"	"硬直中はこのコマンドを使用できません。"
+	}
+	"GettingUpNoCommand"
+	{
+		"chi"	"起身过程中无法使用该指令。"
+		"zho"	"起身過程中無法使用該指令。"
+		"en"	"Cannot use this command while getting up."
+		"jp"	"起き上がり中はこのコマンドを使用できません。"
+	}
+	"PinnedNoCommand"
+	{
+		"chi"	"被控制时无法使用该指令。"
+		"zho"	"被控制時無法使用該指令。"
+		"en"	"Cannot use this command while pinned."
+		"jp"	"拘束中はこのコマンドを使用できません。"
+	}
+	"InfectedNoCommand"
+	{
+		"chi"	"特感团队禁止使用该指令。"
+		"zho"	"特感團隊禁止使用該指令。"
+		"en"	"Infected team cannot use this command."
+		"jp"	"感染者チームはこのコマンドを使用できません。"
+	}
+	"LeaveSafeZoneNoChange"
+	{
+		"chi"	"离开安全区后无法更换角色。"
+		"zho"	"離開安全區後無法更換角色。"
+		"en"	"Cannot change characters after leaving the safe area."
+		"jp"	"安全地帯を離れた後はキャラクターを変更できません。"
+	}
+	"CrossGenerationDisabled"
+	{
+		"chi"	"服务器当前禁止切换异代角色。"
+		"zho"	"伺服器目前禁止切換異代角色。"
+		"en"	"Switching between L4D1/L4D2 characters is currently disabled."
+		"jp"	"現在、L4D1/L4D2間のキャラクター切り替えは禁止されています。"
+		"ko"	"현재 L4D1/L4D2 간 캐릭터 전환이 비활성화되어 있습니다."
+	}
+	"CrossGenerationAdminOnly"
+	{
+		"chi"	"跨代角色仅管理员可以选择。"
+		"zho"	"跨代角色僅管理員可以選擇。"
+		"en"	"Only admins can select cross-generation characters."
+		"jp"	"別世代のキャラクターは管理者のみ選択できます。"
+		"ko"	"다른 세대 캐릭터는 관리자만 선택할 수 있습니다."
+	}
+	"CrossGenerationAdminTag"
+	{
+		"#format"	"{1:s}"
+		"chi"	"{1} (仅管理员跨代)"
+		"zho"	"{1} (僅管理員跨代)"
+		"en"	"{1} (Admin Cross-Gen)"
+		"jp"	"{1} (管理者専用)"
+		"ko"	"{1} (관리자 전용)"
+	}
+	"TargetNoImmunity"
+	{
+		"chi"	"你无法修改该目标的角色身份。"
+		"zho"	"你無法修改該目標的角色身份。"
+		"en"	"You cannot change that target's character identity."
+		"jp"	"この対象のキャラクターを変更できません。"
+		"ko"	"해당 대상의 캐릭터를 변경할 수 없습니다."
+	}
+
+	"PrefixHint"
+	{
+		"chi"	"[提示]"
+		"zho"	"[提示]"
+		"en"	"[Hint]"
+		"jp"	"[ヒント]"
+	}
+	"PrefixWarning"
+	{
+		"chi"	"[警告]"
+		"zho"	"[警告]"
+		"en"	"[Warning]"
+		"jp"	"[警告]"
+	}
+	"PrefixSwapSuccess"
+	{
+		"chi"	"[交换成功]"
+		"zho"	"[交換成功]"
+		"en"	"[Swap successful]"
+		"jp"	"[交換成功]"
+	}
+	"PrefixSwapReject"
+	{
+		"chi"	"[拒绝交换]"
+		"zho"	"[拒絕交換]"
+		"en"	"[Swap rejected]"
+		"jp"	"[交換拒否]"
+	}
+	"AdminMenuChangeModel"
+	{
+		"chi"	"更改生还者模型"
+		"zho"	"更改生還者模型"
+		"en"	"Change survivor model"
+		"jp"	"サバイバーのモデルを変更"
+	}
+	"PrefMenuEntry"
+	{
+		"#format"	"{1:s},{2:s}"
+		"chi"	"★ 角色喜好设置 [{1} | 强换:{2}]"
+		"zho"	"★ 角色喜好設定 [{1} | 強換:{2}]"
+		"en"	"★ Character Preferences [{1} | Force:{2}]"
+		"jp"	"★ キャラクター優先設定 [{1} | 強制:{2}]"
+		"ko"	"★ 캐릭터 선호 설정 [{1} | 강제:{2}]"
+	}
+	"PrefMenuEntryEmpty"
+	{
+		"chi"	"★ 角色喜好设置 [未设置]"
+		"zho"	"★ 角色喜好設定 [未設定]"
+		"en"	"★ Character Preferences [None]"
+		"jp"	"★ キャラクター優先設定 [未設定]"
+		"ko"	"★ 캐릭터 선호 설정 [미설정]"
+	}
+	"PrefMenuTitle"
+	{
+		"#format"	"{1:s},{2:s}"
+		"chi"	"角色喜好设置 (按优先级)\n当前: {1}\n强制顶替(非管理/低级管理): {2}"
+		"zho"	"角色喜好設定 (按優先級)\n目前: {1}\n強制頂替(非管理/低級管理): {2}"
+		"en"	"Character Preferences (Priority Order)\nCurrent: {1}\nForce Displace (Non-Admin / Lower Immunity): {2}"
+		"jp"	"キャラクター優先設定 (優先順)\n現在: {1}\n強制交代 (一般/下位管理者): {2}"
+		"ko"	"캐릭터 선호 설정 (우선순위)\n현재: {1}\n강제 교체 (일반/하위 관리자): {2}"
+	}
+	"PrefNone"
+	{
+		"chi"	"未设置"
+		"zho"	"未設定"
+		"en"	"None"
+		"jp"	"未設定"
+		"ko"	"미설정"
+	}
+	"PrefStateOn"
+	{
+		"chi"	"开"
+		"zho"	"開"
+		"en"	"On"
+		"jp"	"オン"
+		"ko"	"켜짐"
+	}
+	"PrefStateOff"
+	{
+		"chi"	"关"
+		"zho"	"關"
+		"en"	"Off"
+		"jp"	"オフ"
+		"ko"	"꺼짐"
+	}
+	"PrefMenuToggleForce"
+	{
+		"#format"	"{1:s}"
+		"chi"	"强制顶替普通玩家/低级管理: [{1}]"
+		"zho"	"強制頂替普通玩家/低級管理: [{1}]"
+		"en"	"Force Displace Non-Admin / Lower Admin: [{1}]"
+		"jp"	"一般/下位管理者の強制交代: [{1}]"
+		"ko"	"일반/하위 관리자 강제 교체: [{1}]"
+	}
+	"PrefMenuApplyNow"
+	{
+		"chi"	"立即按喜好切换"
+		"zho"	"立即按喜好切換"
+		"en"	"Apply Preference Now"
+		"jp"	"今すぐ優先設定を適用"
+		"ko"	"지금 선호 캐릭터 적용"
+	}
+	"PrefMenuClear"
+	{
+		"chi"	"清空全部喜好"
+		"zho"	"清空全部喜好"
+		"en"	"Clear All Preferences"
+		"jp"	"優先設定をすべて消去"
+		"ko"	"모든 선호 설정 지우기"
+	}
+	"PrefMenuCharRanked"
+	{
+		"#format"	"{1:d},{2:s}"
+		"chi"	"[#{1}] {2} (调整/移除)"
+		"zho"	"[#{1}] {2} (調整/移除)"
+		"en"	"[#{1}] {2} (Edit / Remove)"
+		"jp"	"[#{1}] {2} (変更/削除)"
+		"ko"	"[#{1}] {2} (순서 변경/삭제)"
+	}
+	"PrefMenuCharAdd"
+	{
+		"#format"	"{1:s}"
+		"chi"	"[+] {1}"
+		"zho"	"[+] {1}"
+		"en"	"[+] {1}"
+		"jp"	"[+] {1}"
+		"ko"	"[+] {1}"
+	}
+	"PrefItemTitle"
+	{
+		"#format"	"{1:s},{2:d}"
+		"chi"	"管理顺位: {1} (当前第 {2} 顺位)"
+		"zho"	"管理順位: {1} (目前第 {2} 順位)"
+		"en"	"Edit Priority: {1} (Rank #{2})"
+		"jp"	"優先順位編集: {1} (現在 #{2})"
+		"ko"	"우선순위 편집: {1} (현재 #{2})"
+	}
+	"PrefItemTop"
+	{
+		"chi"	"移到第 1 顺位"
+		"zho"	"移到第 1 順位"
+		"en"	"Move to #1"
+		"jp"	"1位に移動"
+		"ko"	"1순위로 이동"
+	}
+	"PrefItemUp"
+	{
+		"chi"	"上移一位"
+		"zho"	"上移一位"
+		"en"	"Move Up"
+		"jp"	"1つ上げる"
+		"ko"	"한 단계 위로"
+	}
+	"PrefItemRemove"
+	{
+		"chi"	"从喜好列表移除"
+		"zho"	"從喜好清單移除"
+		"en"	"Remove from List"
+		"jp"	"リストから削除"
+		"ko"	"목록에서 제거"
+	}
+	"PrefDisabled"
+	{
+		"chi"	"管理员角色喜好功能当前已关闭。"
+		"zho"	"管理員角色喜好功能目前已經關閉。"
+		"en"	"Admin character preferences are currently disabled."
+		"jp"	"管理者キャラクター優先設定は現在無効です。"
+		"ko"	"관리자 캐릭터 선호 기능이 현재 비활성화되어 있습니다."
+	}
+	"PrefDbUnavailable"
+	{
+		"chi"	"RPG 数据库尚未就绪，暂无法保存角色喜好。"
+		"zho"	"RPG 資料庫尚未就緒，暫時無法儲存角色喜好。"
+		"en"	"RPG database is not ready yet; unable to save character preferences."
+		"jp"	"RPGデータベースの準備ができていないため、キャラクター優先設定を保存できません。"
+		"ko"	"RPG 데이터베이스가 아직 준비되지 않아 캐릭터 선호 설정을 저장할 수 없습니다."
+	}
+	"PrefSaved"
+	{
+		"#format"	"{1:s},{2:s}"
+		"chi"	"角色喜好已保存：{green}{1}{olive}（强制顶替：{green}{2}{olive}）。"
+		"zho"	"角色喜好已儲存：{green}{1}{olive}（強制頂替：{green}{2}{olive}）。"
+		"en"	"Character preferences saved: {green}{1}{olive} (Force displace: {green}{2}{olive})."
+		"jp"	"キャラクター優先設定を保存しました：{green}{1}{olive}（強制交代：{green}{2}{olive}）。"
+		"ko"	"캐릭터 선호 설정이 저장되었습니다: {green}{1}{olive} (강제 교체: {green}{2}{olive})."
+	}
+	"PrefCleared"
+	{
+		"chi"	"已清空你的角色喜好设置。"
+		"zho"	"已清空你的角色喜好設定。"
+		"en"	"Your character preferences have been cleared."
+		"jp"	"キャラクター優先設定を消去しました。"
+		"ko"	"캐릭터 선호 설정이 모두 초기화되었습니다."
+	}
+	"PrefForceUpdated"
+	{
+		"#format"	"{1:s}"
+		"chi"	"强制顶替模式已设为：{green}{1}{olive}。"
+		"zho"	"強制頂替模式已設為：{green}{1}{olive}。"
+		"en"	"Force displace mode set to: {green}{1}{olive}."
+		"jp"	"強制交代モードを {green}{1}{olive} に設定しました。"
+		"ko"	"강제 교체 모드가 {green}{1}{olive}(으)로 설정되었습니다."
+	}
+	"PrefUsage"
+	{
+		"chi"	"用法: !cpref [角色名列表 | off | force [on|off] | apply]，例: !cpref zoey rochelle nick"
+		"zho"	"用法: !cpref [角色名清單 | off | force [on|off] | apply]，例: !cpref zoey rochelle nick"
+		"en"	"Usage: !cpref [character list | off | force [on|off] | apply], e.g. !cpref zoey rochelle nick"
+		"jp"	"使い方: !cpref [キャラクター一覧 | off | force [on|off] | apply] 例: !cpref zoey rochelle nick"
+		"ko"	"사용법: !cpref [캐릭터 목록 | off | force [on|off] | apply], 예: !cpref zoey rochelle nick"
+	}
+	"PrefAppliedSelf"
+	{
+		"#format"	"{1:s}"
+		"chi"	"已按角色喜好切换为 {green}{1}{olive}。"
+		"zho"	"已按角色喜好切換為 {green}{1}{olive}。"
+		"en"	"Switched to your preferred character {green}{1}{olive}."
+		"jp"	"優先設定に従い {green}{1}{olive} に変更しました。"
+		"ko"	"선호 설정에 따라 {green}{1}{olive}(으)로 전환되었습니다."
+	}
+	"PrefAppliedSwap"
+	{
+		"#format"	"{1:s},{2:N}"
+		"chi"	"已按角色喜好切换为 {green}{1}{olive}（已与 {green}{2}{olive} 互换）。"
+		"zho"	"已按角色喜好切換為 {green}{1}{olive}（已與 {green}{2}{olive} 互換）。"
+		"en"	"Switched to your preferred character {green}{1}{olive} (swapped with {green}{2}{olive})."
+		"jp"	"優先設定に従い {green}{1}{olive} に変更しました（{green}{2}{olive} と交代）。"
+		"ko"	"선호 설정에 따라 {green}{1}{olive}(으)로 전환되었습니다 ({green}{2}{olive}님과 교체)."
+	}
+	"PrefDisplacedByAdmin"
+	{
+		"#format"	"{1:N},{2:s},{3:s}"
+		"chi"	"管理员 {green}{1}{olive} 按角色喜好使用了 {green}{2}{olive}，你的角色已原地切换为 {green}{3}{olive}（位置与装备不变）。"
+		"zho"	"管理員 {green}{1}{olive} 按角色喜好使用了 {green}{2}{olive}，你的角色已原地切換為 {green}{3}{olive}（位置與裝備不變）。"
+		"en"	"Admin {green}{1}{olive} took {green}{2}{olive} via character preference; your character changed in place to {green}{3}{olive} (position and gear preserved)."
+		"jp"	"管理者 {green}{1}{olive} が優先設定で {green}{2}{olive} を使用したため、あなたのキャラクターはそのまま {green}{3}{olive} に変更されました（位置・装備は維持）。"
+		"ko"	"관리자 {green}{1}{olive}님이 선호 설정으로 {green}{2}{olive}을(를) 선택하여 캐릭터가 제자리에서 {green}{3}{olive}(으)로 변경되었습니다 (위치와 장비 유지)."
+	}
+	"PrefNoMatch"
+	{
+		"chi"	"当前所有喜好角色均无法切换（可能已被同级或更高级管理员占用）。"
+		"zho"	"目前所有喜好角色均無法切換（可能已被同級或更高級管理員佔用）。"
+		"en"	"None of your preferred characters are currently available (they may be held by an equal or higher admin)."
+		"jp"	"優先設定のキャラクターはいずれも現在変更できません（同等以上の管理者が使用中の可能性があります）。"
+		"ko"	"선호 캐릭터가 모두 사용 중이어서 전환할 수 없습니다 (동급 또는 상위 관리자가 사용 중일 수 있습니다)."
+	}
+	"PrefAlreadyBest"
+	{
+		"#format"	"{1:s}"
+		"chi"	"你当前已经是最高可用顺位角色 {green}{1}{olive}。"
+		"zho"	"你目前已經是最高可用順位角色 {green}{1}{olive}。"
+		"en"	"You are already playing your highest available preferred character {green}{1}{olive}."
+		"jp"	"現在すでに利用可能な最優先キャラクター {green}{1}{olive} を使用中です。"
+		"ko"	"현재 이미 사용 가능한 최우선 선호 캐릭터 {green}{1}{olive}을(를) 플레이 중입니다."
+	}
+	"PrefNeedSurvivor"
+	{
+		"chi"	"仅在生还者阵营存活且可自由行动时才能应用角色喜好（设置已保存，进队后自动生效）。"
+		"zho"	"僅在生還者陣營存活且可自由行動時才能套用角色喜好（設定已儲存，進隊後自動生效）。"
+		"en"	"Character preferences can only be applied while alive and able to act as a survivor (settings are saved and will apply automatically on join)."
+		"jp"	"生存者として生存・行動可能なときのみ適用できます（設定は保存され、参加時に自動適用されます）。"
+		"ko"	"생존자로 살아 있고 행동 가능할 때만 적용할 수 있습니다 (설정은 저장되며 합류 시 자동 적용됩니다)."
+	}
+}

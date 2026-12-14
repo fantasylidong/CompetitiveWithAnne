@@ -1,0 +1,252 @@
+"Games"
+{
+	"left4dead2"
+
+
+	{
+		"Addresses"
+		{
+			"CDirector"
+			{
+				"linux"
+				{
+					"signature"	"TheDirector"
+				}
+				"windows"
+				{
+					"signature"	"CDirectorMusicBanks::OnRoundStart"
+					"read"		"12"
+				}
+				"read"	"0"
+			}
+
+		}
+
+"Signatures"
+		{
+			/* CTerrorPlayer::SetCharacter(SurvivorCharacterType)
+			 * 2243: 0x98a5f0 (454 bytes)
+			 *
+			 * Engine function called once the survivor character has been determined. It only writes
+			 * m_survivorCharacter and never sets the model. It is called repeatedly during the
+			 * survivor spawn flow (each call resets to the default character), so it must be
+			 * intercepted continuously inside the window.
+			 */
+			"CTerrorPlayer::SetCharacter"
+			{
+				"library"	"server"
+				"linux"		"@_ZN13CTerrorPlayer12SetCharacterE21SurvivorCharacterType"
+				"windows"	"\x55\x8B\xEC\x56\x57\x8B\xF1\xE8\x2A\x2A\x2A\x2A\x50"
+			}
+
+			/* Engine query entry points for the "survivor_set actually in use":
+			 *   GetSurvivorSet / FastGetSurvivorSet
+			 * This plugin hooks their Post callbacks and observes the value returned by the engine
+			 * in real time (without depending on any other plugin).
+			 * When All_round_enable_identity_of_l4d2_in_l4d1_map is enabled,
+			 * another plugin rewrites that value to 2, so what we observe is the rewritten value. */
+
+			/* CTerrorGameRules::GetMissionInfo()
+			 * Used to read survivor_set from the map's mission file (L4D1 = 1 / L4D2 = 2),
+			 * and, together with All_round_enable_identity_of_l4d2_in_l4d1_map, decides
+			 * which character index pool the engine is actually using. */
+			"CTerrorGameRules::GetMissionInfo"
+			{
+				"library"	"server"
+				"linux"		"@_ZN16CTerrorGameRules14GetMissionInfoEv"
+				"windows"	"\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x8B\x2A\x8B\x2A\x2A\x56\xFF\x2A\x8B\x2A\x8B\x2A\x8B\x2A\x2A\x6A\x2A\xFF\x2A\x8B\x2A\x85\x2A\x75\x2A\x5E"
+			}
+
+			/* KeyValues::GetInt(const char *, int) */
+			"KeyValues::GetInt"
+			{
+				"library"	"server"
+				"linux"		"@_ZN9KeyValues6GetIntEPKci"
+				"windows"	"\x2A\x2A\x2A\x2A\x2A\x2A\x6A\x2A\x50\xE8\x2A\x2A\x2A\x2A\x85\x2A\x74\x2A\x0F\x2A\x2A\x2A\x49"
+			}
+
+			/* KeyValues::GetString(const char *, const char *) */
+			"KeyValues::GetString"
+			{
+				"library"	"server"
+				"linux"		"@_ZN9KeyValues9GetStringEPKcS1_"
+				"windows"	"\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\xA1\x2A\x2A\x2A\x2A\x33\x2A\x89\x2A\x2A\x53\x8B\x2A\x2A\x56\x57\x6A\x2A\x53\x8B\x2A\xE8\x2A\x2A\x2A\x2A\x8B\x2A\x85\x2A\x0F\x84\x2A\x2A\x2A\x2A\x0F\x2A\x2A\x2A\x48\x83\x2A\x2A\x0F\x87\x2A\x2A\x2A\x2A\xFF\x24\x2A\x2A\x2A\x2A\x2A\xD9\x2A\x2A\x83\x2A\x2A\xDD\x2A\x2A\x68"
+			}
+
+			/* CTerrorPlayer::HandleCommand_JoinTeam(int team, SurvivorCharacterType ch, bool)
+			 * Where the engine **actually processes** jointeam (ClientCommand reaches it through a
+			 * virtual call).
+			 * When team=3 is attempted in Coop, the engine decides the final team here and may
+			 * re-select the character.
+			 * This plugin only hooks Pre to "record identity" and never intercepts. */
+			"CTerrorPlayer::HandleCommand_JoinTeam"
+			{
+				"library"	"server"
+				"linux"		"@_ZN13CTerrorPlayer22HandleCommand_JoinTeamEi21SurvivorCharacterTypeb"
+				"windows"	"\x55\x8B\xEC\x56\x57\x8B\xF1\xE8\x2A\x2A\x2A\x2A\x8B\x7D\x2A\x3B\xC7"
+			}
+
+			/* CTerrorPlayer::ReplaceWithBot(bool)
+			 * 2243: 0x9bb080 (1474 bytes)
+			 *
+			 * Player leaves the survivor team → a bot is created to take over.
+			 * m_survivorCharacter here is still the player's real identity.
+			 * Call order (observed crash stack):
+			 *   ReplaceWithBot -> SurvivorReplacement::Restore
+			 *     -> HandleCommand_JoinTeam -> ChangeTeam(2)
+			 *     -> SurvivorBot::Spawn -> CTerrorPlayer::Spawn
+			 *     -> CCSPlayer::Spawn -> SetCharacter
+			 */
+			"CTerrorPlayer::ReplaceWithBot"
+			{
+				"library"	"server"
+				"linux"		"@_ZN13CTerrorPlayer14ReplaceWithBotEb"
+				"windows"	"\x55\x8B\xEC\x81\xEC\x2A\x2A\x2A\x2A\xA1\x2A\x2A\x2A\x2A\x33\xC5\x89\x45\x2A\x56\x8B\xF1\x8B\x06\x8B\x90\x2A\x2A\x2A\x2A\xFF\xD2\x84\xC0\x74"
+			}
+
+			/* CTerrorPlayer::TakeOverBot(bool)
+			 * 2243: 0x9ba880 (1569 bytes)
+			 *
+			 * Player joins the survivor team → takes over the bot.
+			 * Note: while the player is controlled by a special infected the model may become the
+			 * attacker's model, but m_survivorCharacter is still the real identity, so only the
+			 * character index is authoritative.
+			 */
+			"CTerrorPlayer::TakeOverBot"
+			{
+				"library"	"server"
+				"linux"		"@_ZN13CTerrorPlayer11TakeOverBotEb"
+				"windows"	"\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\xA1\x2A\x2A\x2A\x2A\x33\xC5\x89\x45\xFC\x53\x56\x8D\x85"
+			}
+			"CTerrorPlayer::ChangeTeam"
+			{
+				"library"	"server"
+				"windows"	"\x55\x8B\xEC\x81\xEC\xA4\x03\x00\x00"
+			}
+
+			"InfoChangelevel::ChangeLevelNow"
+			{
+				"library"	"server"
+				"linux"		"@_ZN15InfoChangelevel14ChangeLevelNowEv"
+				"windows"	"\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x8B\x2A\x8B\x2A\x2A\xFF\x2A\x84\x2A\x74\x2A\x8B\x0D\x2A\x2A\x2A\x2A\x6A"
+			}
+
+			"CSurvivorRescue::GetSurvivor"
+			{
+				"library"	"server"
+				"linux"		"@_ZNK15CSurvivorRescue11GetSurvivorEv"
+				"windows"	"\x8B\x81\x2A\x2A\x2A\x2A\x83\xF8\xFF\x74\x2A\x8B\x15\x2A\x2A\x2A\x2A\x8B\xC8\x81\xE1\xFF\x0F\x00\x00\x03\xC9\x8D\x4C\xCA\x2A\x85\xC9\x74\x2A\xC1\xE8\x0C\x39\x41\x2A\x75\x2A\x8B\x01\xC3"
+			}
+
+			"CSurvivorRescue::InputRescue"
+			{
+				"library"	"server"
+				"linux"		"@_ZN15CSurvivorRescue11InputRescueER11inputdata_t"
+				"windows"	"\x55\x8B\xEC\x83\xEC\x08\x53\x56\x8B\xD9"
+			}
+
+			"CTerrorPlayer::RoundRespawn"
+			{
+				"library"	"server"
+				"linux"		"@_ZN13CTerrorPlayer12RoundRespawnEv"
+				"windows"	"\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\xE8\x2A\x2A\x2A\x2A\x84\x2A\x75\x2A\x8B\x2A\xE8\x2A\x2A\x2A\x2A\xC6\x86"
+			}
+
+			"PlayerSaveData::Restore"
+			{
+				"library"	"server"
+				"linux"		"@_ZN14PlayerSaveData7RestoreEP13CTerrorPlayer"
+				"windows"	"\x2A\x2A\x2A\x2A\x2A\x2A\x53\x8B\x2A\x2A\x8B\x2A\x2A\x56\x8B\x2A\x8B\x0D"
+			}
+
+			"CreateInfoTransitioningPlayers"
+			{
+				"library"	"server"
+				"linux"		"@_Z30CreateInfoTransitioningPlayersv"
+				"windows"	"\x55\x8B\xEC\x81\xEC\xAC\x00\x00\x00\xA1\x2A\x2A\x2A\x2A\x33\xC5\x89\x45\x2A\x53\x33\xDB"
+			}
+
+			"CDirectorSessionManager::FillRemainingSurvivorTeamSlotsWithBots"
+			{
+				"library"	"server"
+				"linux"		"@_ZN23CDirectorSessionManager38FillRemainingSurvivorTeamSlotsWithBotsEv"
+				"windows"	"\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x8B\x2A\x83\x2A\x2A\x85\x2A\x74\x2A\x8B\x2A\x8B\x90\x2A\x2A\x2A\x2A\x8B\x2A\xFF\x2A\x83"
+			}
+
+			"RestoreTransitionedSurvivorBots"
+			{
+				"library"	"server"
+				"linux"		"@_Z31RestoreTransitionedSurvivorBotsv"
+				"windows"	"\x55\x8B\xEC\xA1\x2A\x2A\x2A\x2A\x83\xEC\x08\x85\xC0\x0F\x84\x2A\x2A\x2A\x2A\x53\x56\x57\x50\x68"
+			}
+
+
+			"TheDirector"
+			{
+				"library"	"server"
+				"linux"		"@TheDirector"
+			}
+
+			"CDirectorMusicBanks::OnRoundStart"
+			{
+				"library"	"server"
+				"windows"	"\x2A\x2A\x2A\x2A\x2A\x2A\x56\x57\x8B\x2A\x8B\x0D\x2A\x2A\x2A\x2A\xE8\x2A\x2A\x2A\x2A\x84\x2A\x0F"
+			}
+
+			"CDirector::IsInTransition"
+			{
+				"library"	"server"
+				"linux"		"@_ZNK9CDirector14IsInTransitionEv"
+				"windows"	"\x80\x3D\x2A\x2A\x2A\x2A\x00\x75\x2A\x80\xB9\x8C\x02\x00\x00\x00"
+			}
+
+			"CDirector::AddSurvivorBot"
+			{
+				"library"	"server"
+				"linux"		"@_ZNK9CDirector14AddSurvivorBotE21SurvivorCharacterType"
+			}
+
+
+			"CTerrorPlayer::TransitionRestore"
+			{
+				"library"	"server"
+				"linux"		"@_ZN13CTerrorPlayer17TransitionRestoreEv"
+			}
+
+
+			"CDirector::Restart"
+			{
+				"library"	"server"
+				"linux"		"@_ZN9CDirector7RestartEv"
+			}
+
+
+			"CTerrorPlayer::OnRevived"
+			{
+				"library"	"server"
+				"linux"		"@_ZN13CTerrorPlayer9OnRevivedEv"
+				"windows"	"\x2A\x2A\x2A\x2A\x2A\x2A\x53\x56\x8B\xF1\x8B\x06\x8B\x90\x2A\x2A\x2A\x2A\x57\xFF\xD2\x84\xC0\x0F\x84\x2A\x2A\x2A\x2A\x8B\xCE"
+			}
+
+			"CTerrorPlayer::OnRevivedByDefibrillator"
+			{
+				"library"	"server"
+				"linux"		"@_ZN13CTerrorPlayer24OnRevivedByDefibrillatorEPS_P19CSurvivorDeathModel"
+				"windows"	"\x2A\x2A\x2A\x2A\x2A\x2A\x53\x56\x8B\xF1\x8A\x86\xE1\x3F\x00\x00"
+			}
+
+			/* CCSPlayer::ChangeTeam(int team)
+			 * All team changes eventually pass through here. NextBotCreatePlayerBot
+			 * fake clients go directly through this function.
+			 */
+			"CCSPlayer::ChangeTeam"
+			{
+				"library"	"server"
+				"linux"		"@_ZN9CCSPlayer10ChangeTeamEi"
+				"windows"	"\x55\x8B\xEC\x83\xEC\x0C\x56\x57\x8B\x7D\x08\x57\x8B\xF1\xE8\x2A\x2A\x2A\x2A\x83\xC4\x04\x85\xC0\x75"
+			}
+
+
+		}
+	}
+}
