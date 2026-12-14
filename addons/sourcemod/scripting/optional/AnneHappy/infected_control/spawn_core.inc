@@ -119,6 +119,7 @@ static bool SpawnCore_EvaluateNavCandidate(int zc,
                                            float minRange,
                                            float searchRange,
                                            bool teleportMode,
+                                           bool fullRetry,
                                            int areaIdx,
                                            float navDistance,
                                            float navRankDistance,
@@ -207,10 +208,9 @@ static bool SpawnCore_EvaluateNavCandidate(int zc,
     candidateBucket = ClampInt(candidateBucket, 0, 100);
     int scoringCenterBucket = centerBucket >= 0 ? centerBucket : candidateBucket;
 
-    // 3) owner 进度低于 90% 时保留后方硬边界；达到 90% 后只做评分扣分，
-    //    避免地图末端因前方 Nav 不足而过早进入 Director 回退。
+    // 3) 常规搜索限制后方进度差，尾段或完整失败后的重试按预算评估后点。
     if (candidateBucketKnown
-        && SpawnScore_ShouldRejectBehindFlow(candidateBucket, scoringCenterBucket, zc))
+        && SpawnScore_ShouldRejectBehindFlow(candidateBucket, scoringCenterBucket, zc, fullRetry))
     {
         stats.behindFlow++;
         SpawnPerf_RecordFilterByBehindFlow();
@@ -310,7 +310,7 @@ static bool SpawnCore_EvaluateNavCandidate(int zc,
         return false;
 
     // 8) 有向图已经按 candidate -> survivor 路径距离筛出连通候选。
-    //    Flow 已在廉价阶段执行 dF<-8 硬拒绝；允许范围内继续参与评分。
+    //    Flow 已在廉价阶段过滤；重试也必须通过后续所有安全检查。
     //    卡壳、可见性、路径都是昂贵检查，必须排在轻量过滤之后。
     //    单次 DropToGround Hull 扫描同时返回精确落地坐标 landingPos，避免重复
     //    的 SourcePawn 多高度可见性探测。
@@ -379,7 +379,7 @@ static bool SpawnCore_EvaluateNavCandidate(int zc,
                                    candidateBucketKnown,
                                    refEyeZ, targetFootZ, areaIdx,
                                    tacticalQuality, kernelProximity, candDbg,
-                                   true, landingPos))
+                                   true, landingPos, fullRetry))
     {
         stats.flow++;
         SpawnPerf_RecordFilterByFlow();
@@ -1483,6 +1483,7 @@ static SpawnSearchResult FindSpawnPosViaNavAreaStepForCursor(
     tertileAccepted[0] = tertileAccepted[1] = tertileAccepted[2] = 0;
     bool exhausted = false;
     bool foundThisTick = false;
+    bool fullRetry = SpawnAttempts_IsFullRetry(zc, teleportMode);
     float bestScore = -1.0e9;
     float bestQuality = -1.0e9;
     float now = GetGameTime();
@@ -1546,11 +1547,11 @@ static SpawnSearchResult FindSpawnPosViaNavAreaStepForCursor(
             evalTarget = ownerClient;
         }
 
-        // 尾段软化会让大量后方候选涌入评估管线，每个都要做昂贵的可见性
+        // 放宽后会有大量后方候选涌入评估管线，每个都要做昂贵的可见性
         // 检查，把 Director 兜底拖到永远轮不上。每个距离层只评估有限个
         // "本应被后方硬拒绝"的候选，超出预算直接跳过。
         if (gCV.iSpawnBehindEvalBudget > 0
-            && SpawnScore_IsBehindSoftened(frame.centerBucket)
+            && SpawnScore_IsBehindSoftened(frame.centerBucket, fullRetry)
             && SpawnScore_IsBehindBeyondGap(candidateBucket, frame.centerBucket, zc))
         {
             if (cursor.behindBudgetUsed >= gCV.iSpawnBehindEvalBudget)
@@ -1578,7 +1579,7 @@ static SpawnSearchResult FindSpawnPosViaNavAreaStepForCursor(
         bool accepted = SpawnCore_EvaluateNavCandidate(
             zc, evalTarget,
             frame.targetPoint, minRange,
-            maxRange, teleportMode,
+            maxRange, teleportMode, fullRetry,
             areaIdx, navDistance, navRankDistance,
             candidateBucket, rejectBadFlow,
             frame.mapMaxFlowDist, frame.finaleArea,

@@ -242,22 +242,11 @@ stock int SpawnScore_GetBehindRejectGap(int zc)
     return gCV.iScoreBehindRejectGap;
 }
 
-stock bool SpawnScore_ShouldRejectBehindFlow(int candBucket, int centerBucket, int zc = -1)
+// 完整找位失败后沿用尾段的后点预算。101 显式要求全程硬拒绝。
+stock bool SpawnScore_IsBehindSoftened(int centerBucket, bool fullRetry = false)
 {
-    int gap = SpawnScore_GetBehindRejectGap(zc);
-    if (candBucket < 0 || centerBucket < 0 || gap < 0
-        || centerBucket >= gCV.iScoreBehindSoftPct)
-    {
-        return false;
-    }
-
-    return candBucket - centerBucket < -gap;
-}
-
-// 尾段软化是否对该 owner 生效（生效时后方候选只扣分、不硬拒绝）。
-stock bool SpawnScore_IsBehindSoftened(int centerBucket)
-{
-    return centerBucket >= 0 && centerBucket >= gCV.iScoreBehindSoftPct;
+    return centerBucket >= 0 && (centerBucket >= gCV.iScoreBehindSoftPct
+        || (fullRetry && gCV.iScoreBehindSoftPct <= 100));
 }
 
 // 该候选是否属于"若无尾段软化本应被硬拒绝"的后方候选。
@@ -267,6 +256,29 @@ stock bool SpawnScore_IsBehindBeyondGap(int candBucket, int centerBucket, int zc
     if (candBucket < 0 || centerBucket < 0 || gap < 0)
         return false;
     return candBucket - centerBucket < -gap;
+}
+
+stock bool SpawnScore_ShouldRejectBehindFlow(int candBucket, int centerBucket, int zc = -1,
+                                            bool fullRetry = false)
+{
+    return !SpawnScore_IsBehindSoftened(centerBucket, fullRetry)
+        && SpawnScore_IsBehindBeyondGap(candBucket, centerBucket, zc);
+}
+
+// 重试时仍优先高质量点，后方和低点两项合计最多扣掉原分的 90%。
+// 按比例缩减两项，保证选点日志中的扣分与实际得分一致。
+static float SpawnScore_ApplyPositionPenalties(float quality, bool fullRetry,
+                                              float &behind, float &low)
+{
+    float penalty = behind + low;
+    if (fullRetry && penalty > quality * 0.9)
+    {
+        float scale = quality * 0.9 / penalty;
+        behind *= scale;
+        low *= scale;
+        penalty = behind + low;
+    }
+    return ClampFloat(quality - penalty, 0.0, 100.0);
 }
 
 static float ComputeBehindFlowPenalty(int deltaFlow, int zc)
@@ -521,7 +533,8 @@ bool SpawnScore_BuildCandidate(int zc,
                                       float kernelProximity,
                                       SpawnScoreDbg dbg,
                                       bool hasLanding = false,
-                                      const float landingPos[3] = NULL_VECTOR)
+                                      const float landingPos[3] = NULL_VECTOR,
+                                      bool fullRetry = false)
 {
     // 评分只排序“已经通过硬过滤”的候选点，不负责可见性、卡壳、路径等安全判定。
     // 想让某类点完全不能刷，应放在 SpawnCore_EvaluateNavCandidate 的过滤阶段；
@@ -548,7 +561,6 @@ bool SpawnScore_BuildCandidate(int zc,
     float lowHeightPenalty = ComputeLowHeightPenalty(
         pos[2], targetFootZ, deltaFlow,
         lowHeightDrop, lowHeightSteps, lowHeightMultiplier);
-    float extraPenalty = behindPenalty + lowHeightPenalty;
     float highHeightRise;
     int highHeightSteps;
     float highHeightDropFactor;
@@ -564,11 +576,10 @@ bool SpawnScore_BuildCandidate(int zc,
     float tacticalBlend = Tactical_IsBreachWave()
         ? SPAWN_SCORE_TACTICAL_BLEND_BREACH
         : SPAWN_SCORE_TACTICAL_BLEND_NORMAL;
-    dbg.total = ClampFloat(
-        dbg.baseTotal * (1.0 - tacticalBlend)
-        + dbg.tacticalQuality * tacticalBlend
-        + highHeightBonus - extraPenalty,
-        0.0, 100.0);
+    float quality = dbg.baseTotal * (1.0 - tacticalBlend)
+        + dbg.tacticalQuality * tacticalBlend + highHeightBonus;
+    dbg.total = SpawnScore_ApplyPositionPenalties(
+        quality, fullRetry, behindPenalty, lowHeightPenalty);
     dbg.dist = scoreDist;
     dbg.hght = scoreHeight;
     dbg.flow = scoreFlow;
@@ -577,7 +588,7 @@ bool SpawnScore_BuildCandidate(int zc,
     dbg.dispScaled = dispScaled;
     dbg.dispKernel = kernelProximity;
     dbg.penK = penK;
-    dbg.extraPen = extraPenalty;
+    dbg.extraPen = behindPenalty + lowHeightPenalty;
     dbg.behindPen = behindPenalty;
     dbg.lowHeightPen = lowHeightPenalty;
     dbg.targetFootZ = targetFootZ;

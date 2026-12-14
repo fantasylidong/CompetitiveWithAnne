@@ -253,10 +253,72 @@ static int g_iTeleportSearchBand[SI_COUNT];
 // 海量后方候选把兜底拖到永远轮不上（如 c2m4_barns@90/95）。
 static float g_fNormalBandWalkStart[SI_COUNT];
 static float g_fTeleportBandWalkStart[SI_COUNT];
-static float g_fNormalRetryAfter[SI_COUNT];
-static float g_fTeleportRetryAfter[SI_COUNT];
-static int g_iNormalRetryTargetNav[SI_COUNT];
-static int g_iTeleportRetryTargetNav[SI_COUNT];
+
+// 普通队列独立计时，原地复用与 Kick 重刷共用传送进度。只有完整的
+// Nav + 两档 Director 都失败才增加 delay，跨帧等待、换档和轮转不算失败。
+enum struct SpawnRetryState
+{
+    float delay;
+    float retryAfter;
+    float nextNavCheck;
+    int targetNav;
+    int deferTick;
+
+    void Reset()
+    {
+        this.delay = 0.0;
+        this.retryAfter = 0.0;
+        this.nextNavCheck = 0.0;
+        this.targetNav = -1;
+        this.deferTick = -1;
+    }
+
+    void Schedule(float now, int navId)
+    {
+        this.delay = this.delay > 0.0
+            ? FloatMin(1.0, this.delay * 2.0) : gCV.fSpawnFailedCycleRetry;
+        this.retryAfter = now + this.delay;
+        this.nextNavCheck = now + 0.1;
+        this.targetNav = navId;
+    }
+
+    bool Deferred(int zc, bool teleportMode)
+    {
+        if (this.deferTick == GetGameTickCount())
+            return true;
+        if (this.retryAfter <= 0.0)
+            return false;
+
+        // 退避期间最多每 0.1 秒查一次脚下 Nav，避免每帧每次轮转都查询。
+        float now = GetGameTime();
+        if (now < this.retryAfter && now < this.nextNavCheck)
+            return true;
+
+        int navId = SpawnAttempts_GetCurrentTargetNavId(zc, teleportMode);
+        if (navId > 0 && this.targetNav > 0 && navId != this.targetNav)
+        {
+            this.Reset();
+            return false;
+        }
+        if (now < this.retryAfter)
+        {
+            this.nextNavCheck = now + 0.1;
+            return true;
+        }
+        this.retryAfter = 0.0;
+        return false;
+    }
+}
+
+static SpawnRetryState g_NormalRetry[SI_COUNT];
+static SpawnRetryState g_TeleportRetry[SI_COUNT];
+
+bool SpawnAttempts_IsFullRetry(int zc, bool teleportMode)
+{
+    return teleportMode ? g_TeleportRetry[zc - 1].delay > 0.0
+                        : g_NormalRetry[zc - 1].delay > 0.0;
+}
+
 static int g_iNormalDirectedTarget[SI_COUNT];
 static bool g_bNormalDirectedTargetTried[SI_COUNT][MAXPLAYERS + 1];
 static bool g_bDirectedTargetTried[MAXPLAYERS + 1];
@@ -379,6 +441,7 @@ static void SpawnAttempts_CommitSpawn(
     if (teleportMode)
     {
         gST.teleportFallbackCycles[zc - 1] = 0;
+        g_TeleportRetry[zc - 1].Reset();
         SpawnAttempts_ResetTeleportProgressFromKickQueue(zc);
     }
     else
@@ -452,10 +515,12 @@ void SpawnAttempts_ResetSearchProgress()
     {
         g_iNormalSearchBand[i] = 0;
         g_iTeleportSearchBand[i] = 0;
-        g_fNormalRetryAfter[i] = 0.0;
-        g_fTeleportRetryAfter[i] = 0.0;
-        g_iNormalRetryTargetNav[i] = -1;
-        g_iTeleportRetryTargetNav[i] = -1;
+        g_fNormalBandWalkStart[i] = 0.0;
+        g_fTeleportBandWalkStart[i] = 0.0;
+        gST.normalFallbackCycles[i] = 0;
+        gST.teleportFallbackCycles[i] = 0;
+        g_NormalRetry[i].Reset();
+        g_TeleportRetry[i].Reset();
     }
     g_fTeleportQueueBlockedUntil = 0.0;
     SpawnSearch_Reset();
@@ -493,10 +558,8 @@ void SpawnAttempts_OnTargetChanged(int target)
 
 static bool SpawnAttempts_TryAlternateDirectedTarget(int zc,
                                                      bool teleportMode,
-                                                     bool restartRound,
-                                                     bool &pending)
+                                                     bool restartRound)
 {
-    pending = false;
     int idx = zc - 1;
     if (idx < 0 || idx >= SI_COUNT)
         return false;
@@ -555,11 +618,7 @@ static bool SpawnAttempts_TryAlternateDirectedTarget(int zc,
 
         int prepareStatus = SpawnAccel_PrepareTargetCandidates(
             client, NAV_CANDIDATE_RESULT_TTL);
-        if (prepareStatus == ANNE_SPAWN_NAV_CANDIDATE_PENDING)
-        {
-            pending = true;
-            continue;
-        }
+        // 备用快照尚未就绪时让当前目标继续走 Director，不能无限等在兜底之前。
         if (prepareStatus <= 0)
             continue;
 
@@ -573,11 +632,6 @@ static bool SpawnAttempts_TryAlternateDirectedTarget(int zc,
             NAV_CANDIDATE_RESULT_TTL, 0,
             page, distances, sizeof(page),
             resultAgeMs, totalInRange);
-        if (count == ANNE_SPAWN_NAV_CANDIDATE_PENDING)
-        {
-            pending = true;
-            continue;
-        }
         if (count < 0 || totalInRange <= bestCoverage)
             continue;
 
@@ -587,7 +641,7 @@ static bool SpawnAttempts_TryAlternateDirectedTarget(int zc,
 
     // A full failed Nav + Director cycle means the current target is exhausted.
     // Even when alternate coverage is still empty/not ready, rotate to another
-    // eligible survivor so its directed candidate set can be rebuilt next frame.
+    // eligible survivor so its directed candidate set can be rebuilt on retry.
     if (bestTarget <= 0 && restartRound)
     {
         bestTarget = fallbackTarget;
@@ -607,7 +661,9 @@ static bool SpawnAttempts_TryAlternateDirectedTarget(int zc,
         g_iNormalDirectedTarget[idx] = bestTarget;
         g_bNormalDirectedTargetTried[idx][bestTarget] = true;
         g_iNormalDirectedRetargets[idx]++;
-        SpawnAttempts_ResetNormalProgress(zc);
+        // 完整周期换人后由 ScheduleFullRetry 统一重置距离档，保留累计退避。
+        if (!restartRound)
+            SpawnAttempts_ResetNormalProgress(zc);
     }
     Debug_Print("[TARGET] directed %s retarget class=%s old=%d new=%d candidates=%d mode=%s normalRetargets=%d/%d",
         restartRound ? "full-cycle" : "coverage",
@@ -625,8 +681,7 @@ static void SpawnAttempts_ResetNormalProgress(int zc)
 
     g_iNormalSearchBand[idx] = 0;
     g_fNormalBandWalkStart[idx] = 0.0;
-    g_fNormalRetryAfter[idx] = 0.0;
-    g_iNormalRetryTargetNav[idx] = -1;
+    g_NormalRetry[idx].Reset();
     SpawnSearch_ResetClass(zc, false);
 }
 
@@ -638,8 +693,7 @@ static void SpawnAttempts_ResetTeleportProgress(int zc)
 
     g_iTeleportSearchBand[idx] = 0;
     g_fTeleportBandWalkStart[idx] = 0.0;
-    g_fTeleportRetryAfter[idx] = 0.0;
-    g_iTeleportRetryTargetNav[idx] = -1;
+    g_TeleportRetry[idx].Reset();
     SpawnSearch_ResetClass(zc, true);
 }
 
@@ -745,86 +799,70 @@ static int SpawnAttempts_GetCurrentTargetNavId(int zc, bool teleportMode)
     return nav == Address_Null ? -1 : L4D_GetNavAreaID(nav);
 }
 
-static bool SpawnAttempts_RetryDeferred(int zc, bool teleportMode)
-{
-    int idx = zc - 1;
-    if (idx < 0 || idx >= SI_COUNT)
-        return false;
-
-    float retryAfter = teleportMode
-        ? g_fTeleportRetryAfter[idx] : g_fNormalRetryAfter[idx];
-    if (retryAfter <= 0.0)
-        return false;
-
-    int retryTargetNav = teleportMode
-        ? g_iTeleportRetryTargetNav[idx] : g_iNormalRetryTargetNav[idx];
-    int currentTargetNav = SpawnAttempts_GetCurrentTargetNavId(zc, teleportMode);
-    if (currentTargetNav > 0 && retryTargetNav > 0
-        && currentTargetNav != retryTargetNav)
-    {
-        if (teleportMode)
-            SpawnAttempts_ResetTeleportProgress(zc);
-        else
-            SpawnAttempts_ResetNormalProgress(zc);
-        return false;
-    }
-
-    return GetGameTime() < retryAfter;
-}
-
 static void SpawnAttempts_ScheduleFullRetry(int zc, bool teleportMode)
 {
     int idx = zc - 1;
-    if (idx < 0 || idx >= SI_COUNT)
-        return;
-
-    float retryAfter = GetGameTime() + gCV.fSpawnFailedCycleRetry;
+    float now = GetGameTime();
     int targetNavId = SpawnAttempts_GetCurrentTargetNavId(zc, teleportMode);
     if (teleportMode)
     {
         g_iTeleportSearchBand[idx] = 0;
         g_fTeleportBandWalkStart[idx] = 0.0;
-        g_fTeleportRetryAfter[idx] = retryAfter;
-        g_iTeleportRetryTargetNav[idx] = targetNavId;
-        SpawnSearch_ResetClass(zc, true);
+        g_TeleportRetry[idx].Schedule(now, targetNavId);
     }
     else
     {
         g_iNormalSearchBand[idx] = 0;
         g_fNormalBandWalkStart[idx] = 0.0;
-        g_fNormalRetryAfter[idx] = retryAfter;
-        g_iNormalRetryTargetNav[idx] = targetNavId;
-        SpawnSearch_ResetClass(zc, false);
+        g_NormalRetry[idx].Schedule(now, targetNavId);
     }
+    SpawnSearch_ResetClass(zc, teleportMode);
+    Debug_Print("[SPAWN RETRY] class=%s mode=%s nav=%d delay=%.2f",
+        g_sInfectedClassNames[zc], teleportMode ? "teleport" : "normal",
+        targetNavId, teleportMode ? g_TeleportRetry[idx].delay : g_NormalRetry[idx].delay);
 }
 
-static void SpawnAttempts_RotatePendingNormalClass(int zc)
+static int SpawnAttempts_RotatePendingNormalClass(int zc)
 {
-    int remaining = SpawnQueue_Length();
+    int length = SpawnQueue_Length();
+    if (length <= 1)
+        return length;
+
+    int moved = 0;
     int head;
-    while (remaining-- > 0 && SpawnQueue_Peek(head) && head == zc)
+    while (moved < length && SpawnQueue_Peek(head) && head == zc)
+    {
         SpawnQueue_RotateHead(head);
+        moved++;
+    }
+    return moved;
 }
 
-static void SpawnAttempts_RotatePendingTeleportClass(int zc)
+static int SpawnAttempts_RotatePendingTeleportClass(int zc)
 {
-    int remaining = TeleportQueue_Length();
+    int length = TeleportQueue_Length();
+    if (length <= 1)
+        return length;
+
+    int moved = 0;
     int head;
-    while (remaining-- > 0 && TeleportQueue_Peek(head) && head == zc)
+    while (moved < length && TeleportQueue_Peek(head) && head == zc)
     {
         TeleportQueue_DropHead(head);
         TeleportQueue_Push(head);
+        moved++;
     }
+    return moved;
 }
 
-bool TryNormalSpawnOnce()
+bool TryNormalSpawnOnce(int &deferred)
 {
-    if (SpawnQueue_Length() <= 0)
-        return false;
-
     int want = 0;
     if (!SelectTacticalNormalQueueHead(want))
+    {
+        deferred = SpawnQueue_Length();
         return false;
+    }
     int searchIdx = want - 1;
 
     if (SpawnAttempts_HasReachedAliveLimit(want))
@@ -846,20 +884,20 @@ bool TryNormalSpawnOnce()
 
     if (!PassDeathCooldown(want) && !ShouldRelaxDeathCD())
     {
-        SpawnQueue_RotateHead(want);
+        deferred += SpawnAttempts_RotatePendingNormalClass(want);
         SpawnAttempts_ResetNormalProgress(want);
         Debug_Print("[QUEUE ROTATE] %s under death-cooldown, rotate to tail", g_sInfectedClassNames[want]);
         return false;
     }
-    if (SpawnAttempts_RetryDeferred(want, false))
+    if (g_NormalRetry[searchIdx].Deferred(want, false))
     {
-        SpawnAttempts_RotatePendingNormalClass(want);
+        deferred += SpawnAttempts_RotatePendingNormalClass(want);
         return false;
     }
     int searchTarget = SpawnAttempts_GetSearchTarget(want, false);
     if (searchTarget <= 0)
     {
-        SpawnAttempts_RotatePendingNormalClass(want);
+        deferred += SpawnAttempts_RotatePendingNormalClass(want);
         return false;
     }
 
@@ -882,10 +920,12 @@ bool TryNormalSpawnOnce()
             graphScanMinRange, false, pos, areaIdx, bestDbg);
         if (searchResult == SpawnSearch_Pending)
         {
-            SpawnAttempts_RotatePendingNormalClass(want);
+            g_NormalRetry[searchIdx].deferTick = GetGameTickCount();
+            deferred += SpawnAttempts_RotatePendingNormalClass(want);
             return false;
         }
 
+        deferred = 0;
         bool ok = (searchResult == SpawnSearch_Found);
         if (!ok)
         {
@@ -927,14 +967,15 @@ bool TryNormalSpawnOnce()
     minRange = FloatMax(NAV_CANDIDATE_TEAM_EXCLUSION, gCV.fSpawnMin)
         + NAV_CANDIDATE_LANDING_MARGIN;
     maxRange = DIRECTOR_FALLBACK_MAX_TEAM_DISTANCE;
-    bool targetPending;
+    deferred = 0;
     if (!SpawnAccel_CanUseTeamCandidates()
-        && (SpawnAttempts_TryAlternateDirectedTarget(want, false, false, targetPending)
-            || targetPending))
+        && !SpawnAttempts_IsFullRetry(want, false)
+        && SpawnAttempts_TryAlternateDirectedTarget(want, false, false))
     {
         SpawnAttempts_RotatePendingNormalClass(want);
         return false;
     }
+    g_NormalRetry[searchIdx].deferTick = GetGameTickCount();
     float pt[3];
     bool usedExtendedSamples =
         (g_iNormalSearchBand[searchIdx] > TACTICAL_BAND_STAGES);
@@ -994,15 +1035,8 @@ bool TryNormalSpawnOnce()
 
     if (usedExtendedSamples)
     {
-        bool retryTargetPending;
-        if (!SpawnAccel_CanUseTeamCandidates()
-            && (SpawnAttempts_TryAlternateDirectedTarget(
-                    want, false, true, retryTargetPending)
-                || retryTargetPending))
-        {
-            SpawnAttempts_RotatePendingNormalClass(want);
-            return false;
-        }
+        if (!SpawnAccel_CanUseTeamCandidates())
+            SpawnAttempts_TryAlternateDirectedTarget(want, false, true);
         SpawnAttempts_ScheduleFullRetry(want, false);
     }
     SpawnAttempts_RotatePendingNormalClass(want);
@@ -1013,7 +1047,7 @@ bool TryNormalSpawnOnce()
     return false;
 }
 
-bool TryTeleportSpawnOnce()
+bool TryTeleportSpawnOnce(int &deferred)
 {
     int want = 0;
     if (!TeleportQueue_Peek(want))
@@ -1051,15 +1085,15 @@ bool TryTeleportSpawnOnce()
             return false;
         }
     }
-    if (SpawnAttempts_RetryDeferred(want, true))
+    if (g_TeleportRetry[searchIdx].Deferred(want, true))
     {
-        SpawnAttempts_RotatePendingTeleportClass(want);
+        deferred += SpawnAttempts_RotatePendingTeleportClass(want);
         return false;
     }
     int teleportTarget = SpawnAttempts_GetSearchTarget(want, true);
     if (teleportTarget <= 0)
     {
-        SpawnAttempts_RotatePendingTeleportClass(want);
+        deferred += SpawnAttempts_RotatePendingTeleportClass(want);
         return false;
     }
 
@@ -1082,10 +1116,12 @@ bool TryTeleportSpawnOnce()
             graphScanMinRange, true, pos, areaIdx, bestDbg);
         if (searchResult == SpawnSearch_Pending)
         {
-            SpawnAttempts_RotatePendingTeleportClass(want);
+            g_TeleportRetry[searchIdx].deferTick = GetGameTickCount();
+            deferred += SpawnAttempts_RotatePendingTeleportClass(want);
             return false;
         }
 
+        deferred = 0;
         bool ok = (searchResult == SpawnSearch_Found);
         if (!ok)
         {
@@ -1127,14 +1163,15 @@ bool TryTeleportSpawnOnce()
         FloatMax(gCV.fSpawnMin, gCV.fTeleportSpawnMin))
         + NAV_CANDIDATE_LANDING_MARGIN;
     maxRange = DIRECTOR_FALLBACK_MAX_TEAM_DISTANCE;
-    bool targetPending;
+    deferred = 0;
     if (!SpawnAccel_CanUseTeamCandidates()
-        && (SpawnAttempts_TryAlternateDirectedTarget(want, true, false, targetPending)
-            || targetPending))
+        && !SpawnAttempts_IsFullRetry(want, true)
+        && SpawnAttempts_TryAlternateDirectedTarget(want, true, false))
     {
         SpawnAttempts_RotatePendingTeleportClass(want);
         return false;
     }
+    g_TeleportRetry[searchIdx].deferTick = GetGameTickCount();
     float pt[3];
     bool usedExtendedSamples =
         (g_iTeleportSearchBand[searchIdx] > TACTICAL_BAND_STAGES);
@@ -1588,6 +1625,7 @@ static void SpawnAttempts_CommitTeleportReuse(
 
     // 原地复用不改变 gST.siAlive[] 和 gST.totalSI（实体始终存活，未增未减）。
     gST.teleportFallbackCycles[zc - 1] = 0;
+    g_TeleportRetry[zc - 1].Reset();
     SpawnAttempts_ResetTeleportProgressFromReuse(zc);
 
     TeleportReuse_RequestPathInvalidate(client);
@@ -1700,6 +1738,14 @@ bool TryTeleportReuseOnce(bool &deferred)
         return false;
     }
 
+    int searchIdx = want - 1;
+    if (g_TeleportRetry[searchIdx].Deferred(want, true))
+    {
+        TeleportReuseQueue_RotateHead(entry);
+        deferred = true;
+        return false;
+    }
+
     // 找点前先做轻量准入复检：等待期间若已进入视野/交战掉血/用技能，直接放弃并避免白跑找点。
     if (!CanReuseEntityForTeleport(client, want, now)
         || GetClosestSurvivorDistanceFromPos(curOrigin) < gCV.fSpawnMin)
@@ -1708,13 +1754,6 @@ bool TryTeleportReuseOnce(bool &deferred)
         return false;
     }
 
-    int searchIdx = want - 1;
-    if (SpawnAttempts_RetryDeferred(want, true))
-    {
-        TeleportReuseQueue_RotateHead(entry);
-        deferred = true;
-        return false;
-    }
     int teleportTarget = SpawnAttempts_GetSearchTarget(want, true);
     if (teleportTarget <= 0)
     {
@@ -1742,6 +1781,7 @@ bool TryTeleportReuseOnce(bool &deferred)
             graphScanMinRange, true, pos, areaIdx, bestDbg);
         if (searchResult == SpawnSearch_Pending)
         {
+            g_TeleportRetry[searchIdx].deferTick = GetGameTickCount();
             // 跨帧找点未完成：计为推迟，使 burst 在整队都处于 Pending 时提前让出本帧。
             SpawnAttempts_RotatePendingTeleportReuseClass(want);
             deferred = true;
@@ -1766,15 +1806,15 @@ bool TryTeleportReuseOnce(bool &deferred)
         FloatMax(gCV.fSpawnMin, gCV.fTeleportSpawnMin))
         + NAV_CANDIDATE_LANDING_MARGIN;
     maxRange = DIRECTOR_FALLBACK_MAX_TEAM_DISTANCE;
-    bool targetPending;
     if (!SpawnAccel_CanUseTeamCandidates()
-        && (SpawnAttempts_TryAlternateDirectedTarget(want, true, false, targetPending)
-            || targetPending))
+        && !SpawnAttempts_IsFullRetry(want, true)
+        && SpawnAttempts_TryAlternateDirectedTarget(want, true, false))
     {
         SpawnAttempts_RotatePendingTeleportReuseClass(want);
         return false;
     }
 
+    g_TeleportRetry[searchIdx].deferTick = GetGameTickCount();
     float pt[3];
     bool usedExtendedSamples =
         (g_iTeleportSearchBand[searchIdx] > TACTICAL_BAND_STAGES);

@@ -435,10 +435,10 @@ def run_static_checks() -> dict[str, str]:
     assert "if (gST.totalSI >= gCV.iSiLimit)" in on_game_frame
     assert "&& gST.totalSI < gCV.iSiLimit)" in on_game_frame
     assert on_game_frame.index("if (gST.totalSI >= gCV.iSiLimit)") < on_game_frame.index(
-        "TryNormalSpawnOnce();"
+        "TryNormalSpawnOnce(normalDeferred);"
     )
     assert on_game_frame.index("if (gST.totalSI >= gCV.iSiLimit)") < on_game_frame.index(
-        "TryTeleportSpawnOnce();"
+        "TryTeleportSpawnOnce(teleportDeferred);"
     )
 
     # Teleport-reuse burst must not starve normal spawning: pending searches count as
@@ -747,6 +747,18 @@ def build_cpp_source(cvars: dict[str, str]) -> str:
 
     # Extract SIClass enum from spawn_score_types.inc.
     si_enum = extract_block(score_types_src, r"^enum SIClass\b")
+    attempts_src = (IC_DIR / "spawn_attempts.inc").read_text(encoding="utf-8")
+    retry_state = extract_block(attempts_src, r"^enum struct SpawnRetryState\b")
+    score_src = (IC_DIR / "spawn_score.inc").read_text(encoding="utf-8")
+    position_scoring = "\n".join([
+        re.search(r"^#define SPAWN_SCORE_LOW_HEIGHT_STEP_UNITS\s+[\d.]+", score_src, re.M).group(),
+        *(extract_function(score_src, name) for name in (
+            "SpawnScore_IsCloseAssaultClass", "SpawnScore_GetBehindRejectGap",
+            "SpawnScore_IsBehindSoftened", "SpawnScore_IsBehindBeyondGap",
+            "SpawnScore_ShouldRejectBehindFlow", "ComputeBehindFlowPenalty",
+            "ComputeLowHeightPenalty", "SpawnScore_ApplyPositionPenalties",
+        )),
+    ])
 
     # Extract WaveSpawnMode, WaveSpawnReportState, g_WaveSpawnReport and timing/print functions from wave_spawn_report.inc.
     report_parts = [
@@ -941,6 +953,8 @@ struct Config {{
     float fScoreLowHeightCap;
     int iScoreBehindRejectGap;
     int iScoreBehindRejectGapHjc;
+    int iScoreBehindSoftPct;
+    float fSpawnFailedCycleRetry;
     float fScoreBehindPerFlow;
     float fScoreBehindHjcScale;
     float fScoreBehindCap;
@@ -1012,6 +1026,8 @@ struct Config {{
         fScoreLowHeightCap = {float(cvars["inf_score_low_height_cap"])}f;
         iScoreBehindRejectGap = {int(cvars["inf_score_behind_reject_gap"])};
         iScoreBehindRejectGapHjc = {int(cvars["inf_score_behind_reject_gap_hjc"])};
+        iScoreBehindSoftPct = {int(cvars["inf_score_behind_soft_pct"])};
+        fSpawnFailedCycleRetry = {float(cvars["inf_spawn_failed_cycle_retry"])}f;
         fScoreBehindPerFlow = {float(cvars["inf_score_behind_per_flow"])}f;
         fScoreBehindHjcScale = {float(cvars["inf_score_behind_hjc_scale"])}f;
         fScoreBehindCap = {float(cvars["inf_score_behind_cap"])}f;
@@ -1240,8 +1256,10 @@ void Traitor_ReturnClientToSpectator(int, bool = false) {{}}
 void RecalcSiCapFromAlive(bool) {{}}
 void Traitor_ActivateWaitingClients() {{}}
 bool SpawnAttempts_IsTeleportQueueBlocked(float) {{ return false; }}
-bool TryTeleportSpawnOnce() {{
+bool g_aiRetryDeferred = false;
+bool TryTeleportSpawnOnce(int& deferred) {{
     g_aiTeleportSpawnAttempts++;
+    if (g_aiRetryDeferred) {{ deferred++; return false; }}
     if (g_aiSpawnAttemptSucceeds) {{
         g_aiSpawnSuccesses++;
         if (g_teleportQueueLen > 0) g_teleportQueueLen--;
@@ -1250,8 +1268,9 @@ bool TryTeleportSpawnOnce() {{
     }}
     return false;
 }}
-bool TryNormalSpawnOnce() {{
+bool TryNormalSpawnOnce(int& deferred) {{
     g_aiNormalSpawnAttempts++;
+    if (g_aiRetryDeferred) {{ deferred++; return false; }}
     if (g_aiSpawnAttemptSucceeds) {{
         g_aiSpawnSuccesses++;
         if (g_spawnQueueLen > 0) g_spawnQueueLen--;
@@ -1291,6 +1310,12 @@ static void Traitor_ClearClient(int client, bool = false) { g_ITState[client] = 
 
     # Build AI cap check helper using the ACTUAL snippet from infected_control.sp::OnGameFrame
     ai_cap_wrapper = f"""
+int g_targetNav = 1;
+int GetGameTickCount() {{ return RoundToNearest(g_now * 100.0f); }}
+int SpawnAttempts_GetCurrentTargetNavId(int, bool) {{ return g_targetNav; }}
+{sp_to_cpp(retry_state)}
+{sp_to_cpp(position_scoring)}
+
 void RunOnGameFrameAISpawnCapGate(float now) {{
     // Extracted verbatim from infected_control.sp::OnGameFrame
     {ai_cap_snippet}
@@ -1356,6 +1381,7 @@ void ResetSimulation(float startTime = 100.0f) {
     g_aiNormalSpawnAttempts = 0;
     g_aiTeleportSpawnAttempts = 0;
     g_aiSpawnAttemptSucceeds = false;
+    g_aiRetryDeferred = false;
     g_aiSpawnSuccesses = 0;
     g_autoRestartWaveOnStartWave = true;
     WaveSpawnReport_Reset();
@@ -2051,6 +2077,60 @@ int main() {
     RunOnGameFrameAISpawnCapGate(g_now + 0.3f);
     assert(g_aiNormalSpawnAttempts == gCV.iMaxSpawnsPerFrame && g_aiSpawnSuccesses == 1 && gST.totalSI == 1);
     std::cout << "[PASS] (12) Traitor SpawnAllowed exempt from totalSI cap while AI spawn enforces cap & per-frame spawn throttle\n";
+
+    // A failed teleport yields even when there is only one attempt per frame.
+    ResetSimulation();
+    gST.siQueueCount = g_spawnQueueLen = g_teleportQueueLen = 1;
+    gCV.iSpawnAttemptsPerFrame = 1;
+    RunOnGameFrameAISpawnCapGate(g_now);
+    assert(g_aiTeleportSpawnAttempts == 1 && g_aiNormalSpawnAttempts == 0);
+    RunOnGameFrameAISpawnCapGate(g_now + 0.01f);
+    assert(g_aiNormalSpawnAttempts == 1);
+    gCV.iSpawnAttemptsPerFrame = 8;
+    g_aiRetryDeferred = true;
+    RunOnGameFrameAISpawnCapGate(g_now + 0.02f);
+    assert(g_aiTeleportSpawnAttempts == 2 && g_aiNormalSpawnAttempts == 2);
+    assert(gST.siQueueCount == 1 && gST.totalSI == 0);
+
+    SpawnRetryState retry{};
+    retry.Reset();
+    retry.deferTick = GetGameTickCount();
+    assert(retry.Deferred(SI_Hunter, false) && retry.delay == 0);
+    for (float delay : {0.1f, 0.2f, 0.4f, 0.8f, 1.0f, 1.0f}) {
+        retry.Schedule(g_now, g_targetNav);
+        assert(Approx(retry.delay, delay));
+        g_now += delay * 0.5f;
+        assert(retry.Deferred(SI_Hunter, false));
+        g_now = retry.retryAfter;
+        assert(!retry.Deferred(SI_Hunter, false) && retry.delay > 0);
+    }
+    retry.Schedule(g_now, g_targetNav++);
+    g_now += 0.11f;
+    assert(!retry.Deferred(SI_Hunter, false) && retry.delay == 0);
+
+    assert(SpawnScore_ShouldRejectBehindFlow(45, 50, SI_Hunter, false));
+    assert(!SpawnScore_ShouldRejectBehindFlow(45, 50, SI_Hunter, true));
+    assert(!SpawnScore_ShouldRejectBehindFlow(45, 50, SI_Smoker, false));
+    assert(!SpawnScore_ShouldRejectBehindFlow(80, 90, SI_Hunter, false));
+    gCV.iScoreBehindSoftPct = 101;
+    assert(SpawnScore_ShouldRejectBehindFlow(80, 90, SI_Hunter, true));
+    // At -4 Flow and 400u below the target, the two penalties add up to 100.
+    float drop, multiplier;
+    int steps;
+    float behind = ComputeBehindFlowPenalty(-4, SI_Hunter);
+    float low = ComputeLowHeightPenalty(0, 400, -4, drop, steps, multiplier);
+    assert(behind == 20 && low == 80);
+    assert(SpawnScore_ApplyPositionPenalties(60, false, behind, low) == 0);
+    assert(Approx(SpawnScore_ApplyPositionPenalties(60, true, behind, low), 6));
+    assert(Approx(behind + low, 54));
+    // Forward but far below, near the cutoff observed on c3m4_plantation.
+    behind = 0;
+    low = ComputeLowHeightPenalty(0, 633.7f, 16, drop, steps, multiplier);
+    assert(Approx(SpawnScore_ApplyPositionPenalties(60.03f, false, behind, low), 0.03f));
+    low = ComputeLowHeightPenalty(0, 650, 16, drop, steps, multiplier);
+    assert(SpawnScore_ApplyPositionPenalties(60.03f, false, behind, low) == 0);
+    assert(SpawnScore_ApplyPositionPenalties(60.03f, true, behind, low) > 0);
+    std::cout << "[PASS] (12b) Queue fairness, bounded retries and high-to-low spawn scoring\n";
 
     // ------------------------------------------------------------------
     // (13) & (14) Clearing WD_IntensiveCheck releases immediately (no extra 16s timer),

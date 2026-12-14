@@ -1366,3 +1366,8 @@
 
 - At a marked drop, Boomer, Charger and Spitter predict where they will land using the height difference and their horizontal speed after the usual hop boost and speed cap. They keep hopping if the target below is far enough away and the arc and landing are clear. If they would overshoot or the jump is blocked, they walk off with their existing momentum when safe. The game AI takes over if neither route is safe.
 - Each class keeps its usual first-hop and landing boosts. There is no extra boost for jumping from height, and hopping can resume on landing.
+
+### December 13, 2026 — Special infected spawn retries
+
+- When a teleport respawn fails to find a spot, the normal spawn queue gets the next attempt. A queue that is entirely waiting stops retrying for the rest of the frame.
+- If both Nav search and Director fallback fail for a class, its retries consider a limited number of spots behind the target and cap the combined penalty for low ground and trailing map progress. Repeated failures double the retry delay from the default 0.1 seconds up to 1 second. Visibility, distance, landing safety and path checks are unchanged.

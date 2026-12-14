@@ -1518,25 +1518,30 @@ public void OnGameFrame()
     int burstAttempts = 0;
     int frameSpawns = 0;
     bool budgetStop = false;
+    // 重刷找不到点或正在等重试时，下一次机会先给普通队列。
+    // 保留到下一帧，单帧只剩一次尝试或一个切片就用完预算时也能让位。
+    static bool yieldToNormal = false;
+    int normalDeferred = 0;
+    int teleportDeferred = 0;
     while (burstAttempts < gCV.iSpawnAttemptsPerFrame
         && frameSpawns < gCV.iMaxSpawnsPerFrame
         && gST.totalSI < gCV.iSiLimit)
     {
-        bool attempted = false;
-        bool spawned = false;
-        if (TeleportQueue_Length() > 0
+        // 连续推迟一整队后，本帧不再重复出队、查 Nav 和入队。
+        bool normalWork = gST.siQueueCount > 0 && normalDeferred < SpawnQueue_Length();
+        bool spawned;
+        if ((!yieldToNormal || !normalWork) && teleportDeferred < TeleportQueue_Length()
             && !SpawnAttempts_IsTeleportQueueBlocked(now))
         {
-            spawned = TryTeleportSpawnOnce();
-            attempted = true;
+            spawned = TryTeleportSpawnOnce(teleportDeferred);
+            yieldToNormal = normalWork && !spawned;
         }
-        else if (gST.siQueueCount > 0 && SpawnQueue_Length() > 0)
+        else if (normalWork)
         {
-            spawned = TryNormalSpawnOnce();
-            attempted = true;
+            yieldToNormal = false;
+            spawned = TryNormalSpawnOnce(normalDeferred);
         }
-
-        if (!attempted)
+        else
             break;
 
         burstAttempts++;
