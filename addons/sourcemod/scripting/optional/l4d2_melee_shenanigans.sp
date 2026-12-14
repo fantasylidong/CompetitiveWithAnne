@@ -7,6 +7,7 @@
 
 ConVar hDropMethod;
 int iDropMethod;
+Handle g_hSDK_WeaponSwitch = null;
 
 public Plugin myinfo =
 {
@@ -23,6 +24,20 @@ public void OnPluginStart()
     hDropMethod = CreateConVar("l4d2_melee_drop_method", "2", "What to do when a Tank punches a Survivor that's holding out a melee weapon? 0: Nothing. 1: Drop Melee Weapon. 2: Force Switch to Primary Weapon.");
     iDropMethod = GetConVarInt(hDropMethod);
     hDropMethod.AddChangeHook(ConVarChange);
+
+    Handle hGameData = LoadGameConfigFile("sdkhooks.games");
+    if (hGameData != null)
+    {
+        StartPrepSDKCall(SDKCall_Player);
+        if (PrepSDKCall_SetFromConf(hGameData, SDKConf_Virtual, "Weapon_Switch"))
+        {
+            PrepSDKCall_AddParameter(SDKType_CBaseEntity, SDKPass_Pointer);
+            PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
+            PrepSDKCall_SetReturnInfo(SDKType_Bool, SDKPass_Plain);
+            g_hSDK_WeaponSwitch = EndPrepSDKCall();
+        }
+        delete hGameData;
+    }
 }
 
 Action PlayerHit(Handle event, char[] event_name, bool dontBroadcast)
@@ -30,7 +45,7 @@ Action PlayerHit(Handle event, char[] event_name, bool dontBroadcast)
     int Player = GetClientOfUserId(GetEventInt(event, "userid"));
     char Weapon[256];  
     GetEventString(event, "weapon", Weapon, sizeof(Weapon));
-    if (IsSurvivor(Player) && StrEqual(Weapon, "tank_claw"))
+    if (IsSurvivor(Player) && IsPlayerAlive(Player) && !L4D_IsPlayerIncapacitated(Player) && StrEqual(Weapon, "tank_claw"))
     {
         int activeweapon = GetEntPropEnt(Player, Prop_Send, "m_hActiveWeapon");
         if (IsValidEdict(activeweapon))
@@ -49,8 +64,23 @@ Action PlayerHit(Handle event, char[] event_name, bool dontBroadcast)
                     {
                         // Note: If a player's primary weapon is empty, it will still switch to the primary weapon, but then instantly switch back to the melee weapon.
                         int PrimaryWeapon = GetPlayerWeaponSlot(Player, 0);
-                        SetEntPropEnt(Player, Prop_Send, "m_hActiveWeapon", PrimaryWeapon); 
-                        SetEntPropFloat(PrimaryWeapon, Prop_Send, "m_flNextPrimaryAttack", GetGameTime() + 0.1); // Prevent players instantly firing their Primary Weapon when they're holding down M1 with their melee.
+                        if (PrimaryWeapon > MaxClients && IsValidEntity(PrimaryWeapon))
+                        {
+                            bool switched = false;
+                            if (g_hSDK_WeaponSwitch != null)
+                            {
+                                switched = SDKCall(g_hSDK_WeaponSwitch, Player, PrimaryWeapon, 0);
+                            }
+                            if (!switched || GetEntPropEnt(Player, Prop_Send, "m_hActiveWeapon") != PrimaryWeapon)
+                            {
+                                SetEntPropEnt(Player, Prop_Send, "m_hActiveWeapon", PrimaryWeapon);
+                            }
+                            float minAttack = GetGameTime() + 0.1;
+                            if (GetEntPropFloat(PrimaryWeapon, Prop_Send, "m_flNextPrimaryAttack") < minAttack)
+                            {
+                                SetEntPropFloat(PrimaryWeapon, Prop_Send, "m_flNextPrimaryAttack", minAttack); // Prevent players instantly firing their Primary Weapon when they're holding down M1 with their melee.
+                            }
+                        }
                     }
                 }
             }

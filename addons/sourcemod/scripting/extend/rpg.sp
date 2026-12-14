@@ -1315,8 +1315,10 @@ public void Event_PlayerDisconnectOrAFK( Event hEvent, const char[] sName, bool 
 
 	int team = hEvent.GetInt( "team" );
 	bool disconnect = hEvent.GetBool( "disconnect" );
-	if(IsValidClient(client) && (team == 3 || disconnect)){
+	if (IsValidClient(client) && (team != 2 || disconnect))
+	{
 		DisableGlow(client);
+		DisableSkin(client);
 	}
 	if (disconnect)
 		ResetRpgClient(client);
@@ -1325,7 +1327,12 @@ public void Event_PlayerDisconnectOrAFK( Event hEvent, const char[] sName, bool 
 
 public void Event_PlayerAFK( Event hEvent, const char[] sName, bool bDontBroadcast )
 {
-	DisableGlow( GetClientOfUserId( hEvent.GetInt("userid")) );
+	int client = GetClientOfUserId( hEvent.GetInt("player") );
+	if (IsValidClient(client))
+	{
+		DisableGlow(client);
+		DisableSkin(client);
+	}
 }
 
 public void Event_Player_Spawn(Event hEvent, const char[] name, bool dontBroadcast)
@@ -1349,20 +1356,23 @@ stock bool IsPlayerGhost( int client )
 public Action PlayerSpawnTimer( Handle hTimer, any UserID )
 {
 	int client = GetClientOfUserId( UserID );
-	if( client <= 0 || IsClientConnected( client ) != true )
-		return Plugin_Handled;
+	if (client <= 0 || client > MaxClients)
+		return Plugin_Stop;
+
+	player[client].Check = false;
+	if (!IsValidClient(client))
+		return Plugin_Stop;
 	
-	if( GetClientTeam( client ) == 2 && IsPlayerGhost( client ) != true )
+	if( GetClientTeam( client ) == 2 && IsPlayerAlive( client ) && !IsPlayerGhost( client ) )
 	{
 		ApplyClientCosmetics(client);
 	}
-	else if( GetClientTeam( client ) == 3 )
+	else
 	{
 		DisableGlow( client );
 		DisableSkin( client );
 	}
-	player[client].Check = false;
-	return Plugin_Continue;
+	return Plugin_Stop;
 }
 
 public void Event_PlayerTeam(Event hEvent, const char[] name, bool dontBroadcast)
@@ -1666,6 +1676,11 @@ public void OnClientPostAdminCheck(int client)
 
 public void OnClientDisconnect(int client)
 {
+	if (IsValidClient(client))
+	{
+		DisableGlow(client);
+		DisableSkin(client);
+	}
 	ResetRpgClient(client);
 }
 
@@ -2865,9 +2880,26 @@ public int VIPAuraMenuHandler(Menu menu, MenuAction action, int param1, int para
 
 void GetAura(int client, int id, bool validate = true, bool announce = true) 
 {
+	if (!IsValidClient(client))
+		return;
+
 	if (validate && id != 0 && !CanClientUseGlow(client, id))
 	{
 		ClearClientGlow(client, true, true);
+		return;
+	}
+
+	if (id == 0)
+	{
+		DisableGlow(client);
+		player[client].GlowType = 0;
+		return;
+	}
+
+	if (GetClientTeam(client) != 2 || !IsPlayerAlive(client))
+	{
+		player[client].GlowType = id;
+		DisableGlow(client);
 		return;
 	}
 
@@ -2999,6 +3031,8 @@ void DisableGlow( int client )
 	{		
 		SetEntProp(client, Prop_Send, "m_glowColorOverride", 0);
 		SetEntProp(client, Prop_Send, "m_iGlowType", 0);
+		SetEntProp(client, Prop_Send, "m_nGlowRange", 0);
+		SetEntProp(client, Prop_Send, "m_nGlowRangeMin", 0);
 		SDKUnhook(client, SDKHook_PreThink, RainbowPlayer);
 	}
 }
@@ -3011,16 +3045,9 @@ public Action RainbowPlayer(int client)
 		return Plugin_Handled;
 	}
 
-	if( IsPlayerAlive(client) != true || GetClientTeam( client ) == 3 )
+	if( !IsPlayerAlive(client) || GetClientTeam( client ) != 2 )
 	{
-		SDKUnhook(client, SDKHook_PreThink, RainbowPlayer);
-
-		if( GetClientTeam( client ) == 3 )
-		{
-			SetEntProp(client, Prop_Send, "m_glowColorOverride", 0);
-			SetEntProp(client, Prop_Send, "m_iGlowType", 0);
-		}
-
+		DisableGlow(client);
 		return Plugin_Handled;
 	}
 
@@ -3116,6 +3143,25 @@ public int VIPSkinMenuHandler(Menu menu, MenuAction action, int param1, int para
 
 void GetSkin(int client, int id, bool broadcast = true) 
 {
+	if (!IsValidClient(client))
+		return;
+
+	if (id == 0)
+	{
+		DisableSkin(client);
+		player[client].SkinType = 0;
+		if (broadcast)
+			CPrintToChat(client, "%t", "RPG_ClosedSurvivorProfile");
+		return;
+	}
+
+	if (GetClientTeam(client) != 2 || !IsPlayerAlive(client))
+	{
+		player[client].SkinType = id;
+		DisableSkin(client);
+		return;
+	}
+
     switch (id) 
     {
         case 0: 

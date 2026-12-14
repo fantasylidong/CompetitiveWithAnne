@@ -454,6 +454,8 @@ public void OnClientPutInServer(int client)
 public void OnClientDisconnect(int client)
 {
 	SetClientWeaponEquipHook(client, false);
+	RemoveEntityModelGlow(client);
+	delete g_iModelTimer[client];
 	Clear(client);
 }
 
@@ -529,7 +531,12 @@ public void Event_SpawnerGiveItem(Event event, const char[] name, bool dontBroad
 
 public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)
 { 
-	RemoveEntityModelGlow(GetClientOfUserId(event.GetInt("userid")));
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client < 1 || client > MaxClients)
+		return;
+
+	RemoveEntityModelGlow(client);
+	delete g_iModelTimer[client];
 }
 
 public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast) 
@@ -539,6 +546,7 @@ public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
 		return;
 
 	RemoveEntityModelGlow(client);
+	delete g_iModelTimer[client];
 
 	bool disconnect = event.GetBool("disconnect");
 	int team = event.GetInt("team");
@@ -547,12 +555,22 @@ public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
 
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
 {
-	RemoveEntityModelGlow(GetClientOfUserId(event.GetInt("userid")));
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client < 1 || client > MaxClients)
+		return;
+
+	RemoveEntityModelGlow(client);
+	delete g_iModelTimer[client];
 }
 
 public void Event_WitchKilled(Event event, const char[] name, bool dontBroadcast)
 {
-	RemoveEntityModelGlow(event.GetInt("witchid"));
+	int witch = event.GetInt("witchid");
+	if (witch < 1 || witch >= sizeof(g_iModelIndex))
+		return;
+
+	RemoveEntityModelGlow(witch);
+	delete g_iModelTimer[witch];
 }		
 
 public Action Vocalize_Listener(int client, const char[] command, int argc)
@@ -694,6 +712,9 @@ public Action Timer_ItemGlow(Handle timer, int iEntity)
 
 void RemoveEntityModelGlow(int iEntity)
 {
+	if (iEntity < 1 || iEntity >= sizeof(g_iModelIndex))
+		return;
+
 	int glowentity = g_iModelIndex[iEntity];
 	g_iModelIndex[iEntity] = 0;
 

@@ -130,23 +130,74 @@ bool CanChangeSurvivorModel(int client)
 		&& (!HasEntProp(active, Prop_Data, "m_bInReload") || !GetEntProp(active, Prop_Data, "m_bInReload")));
 }
 
+void ResetJoinSurvivorAnimState(int client)
+{
+	if(!IsValidAliveClient(client) || GetClientTeam(client) != TEAM_SURVIVOR_ID)
+		return;
+	if(GetFeatureStatus(FeatureType_Native, "PlayerAnimState.FromPlayer") != FeatureStatus_Available
+		|| GetFeatureStatus(FeatureType_Native, "PlayerAnimState.ResetMainActivity") != FeatureStatus_Available)
+		return;
+
+	PlayerAnimState anim = PlayerAnimState.FromPlayer(client);
+	if(anim != view_as<PlayerAnimState>(Address_Null))
+		anim.ResetMainActivity();
+}
+
+bool IsValidJoinSurvivorModelPath(const char[] model)
+{
+	return model[0] != '\0' && StrContains(model, "models/infected/", false) == -1;
+}
+
 void RestoreSurvivorSwapIdentity(int client, int character, const char[] model)
 {
+	if(client < 1 || client > MaxClients || !IsClientInGame(client) || GetClientTeam(client) != TEAM_SURVIVOR_ID)
+		return;
+
 	// The character manager can select a different model inside either takeover event.
 	char current[PLATFORM_MAX_PATH];
 	GetClientModel(client, current, sizeof(current));
-	bool restoreModel = model[0] != '\0' && !StrEqual(current, model, false);
-	if(restoreModel)
-		SetEntityModel(client, model);
 
-	if(GetEntProp(client, Prop_Send, "m_survivorCharacter") != character)
+	char targetModel[PLATFORM_MAX_PATH];
+	if(IsValidJoinSurvivorModelPath(model))
+	{
+		strcopy(targetModel, sizeof(targetModel), model);
+	}
+	else if(!IsValidJoinSurvivorModelPath(current))
+	{
+		int fallback = (character >= 0 && character < sizeof(g_SurvivorModels)) ? character : 0;
+		if(fallback <= 3
+			&& GetFeatureStatus(FeatureType_Native, "L4D2_GetSurvivorSetMod") == FeatureStatus_Available
+			&& L4D2_GetSurvivorSetMod() == 1)
+		{
+			switch(fallback)
+			{
+				case 0: fallback = 4; // Bill
+				case 1: fallback = 5; // Zoey
+				case 2: fallback = 7; // Louis
+				case 3: fallback = 6; // Francis
+			}
+		}
+		strcopy(targetModel, sizeof(targetModel), g_SurvivorModels[fallback]);
+	}
+
+	bool restoreModel = targetModel[0] != '\0' && !StrEqual(current, targetModel, false);
+	if(restoreModel)
+	{
+		if(!IsModelPrecached(targetModel))
+			PrecacheModel(targetModel, true);
+		SetEntityModel(client, targetModel);
+		ResetJoinSurvivorAnimState(client);
+	}
+
+	if(character >= 0 && character < sizeof(g_SurvivorModels)
+		&& GetEntProp(client, Prop_Send, "m_survivorCharacter") != character)
 		SetEntProp(client, Prop_Send, "m_survivorCharacter", character);
 
 	if(!restoreModel || !IsFakeClient(client))
 		return;
 	for(int i = 0; i < sizeof(g_SurvivorModels); i++)
 	{
-		if(StrEqual(model, g_SurvivorModels[i], false))
+		if(StrEqual(targetModel, g_SurvivorModels[i], false))
 		{
 			SetClientInfo(client, "name", g_ModelNames[i]);
 			break;
@@ -172,6 +223,7 @@ void ApplySurvivorModel(int client, int model, bool refreshEquipment = true)
 	SetEntityModel(client, g_SurvivorModels[model]);
 	if(GetEntProp(client, Prop_Send, "m_survivorCharacter") != character)
 		SetEntProp(client, Prop_Send, "m_survivorCharacter", character);
+	ResetJoinSurvivorAnimState(client);
 	RefreshJoinClientHat(client);
 
 	if(refreshEquipment)

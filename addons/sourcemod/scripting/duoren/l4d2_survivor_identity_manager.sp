@@ -1786,7 +1786,47 @@ public MRESReturn Hook_TakeOverBot_Post(int pThis, DHookReturn hReturn, DHookPar
         return MRES_Ignored;
 
     PopCtx();
+    RepairInfectedModelOnSurvivor(pThis, "TakeOverBot_Post");
     return MRES_Ignored;
+}
+
+void RepairInfectedModelOnSurvivor(int client, const char[] reason)
+{
+    if (!Enabled() || g_bInModelSet || client < 1 || client > MaxClients || !IsClientInGame(client))
+        return;
+    if (GetClientTeam(client) != 2 || !IsPlayerAlive(client))
+        return;
+
+    char current[128];
+    GetClientModel(client, current, sizeof(current));
+    if (current[0] != '\0' && StrContains(current, "models/infected/", false) == -1)
+        return;
+
+    int character = GetEntProp(client, Prop_Send, "m_survivorCharacter");
+    if (character < 0 || character >= CHAR_COUNT)
+        character = 0;
+
+    char wantModel[128];
+    DefaultModelForIndex(character, wantModel, sizeof(wantModel));
+    if (wantModel[0] == '\0')
+        return;
+
+    g_bInModelSet = true;
+    PrecacheModel(wantModel, true);
+    SetEntityModel(client, wantModel);
+    g_bInModelSet = false;
+
+    if (GetFeatureStatus(FeatureType_Native, "PlayerAnimState.FromPlayer") == FeatureStatus_Available
+        && GetFeatureStatus(FeatureType_Native, "PlayerAnimState.ResetMainActivity") == FeatureStatus_Available)
+    {
+        PlayerAnimState anim = PlayerAnimState.FromPlayer(client);
+        if (anim != view_as<PlayerAnimState>(Address_Null))
+            anim.ResetMainActivity();
+    }
+
+    if (DebugOn())
+        DebugPrint("[IdentityFix] Repaired infected/empty model (%s): ent=%d char=%d %s -> %s",
+                      reason, client, character, current, wantModel);
 }
 
 // ============================================================================
@@ -1806,10 +1846,10 @@ public MRESReturn Hook_TakeOverBot_Post(int pThis, DHookReturn hReturn, DHookPar
  *   Env 3  L4D1 map (character pool set to L4D2) -> 0,1,2,3,4,5,6,7
  *   l4d1_home=1 and the map is originally L4D1   -> 4,5,6,7,0,1,2,3
  */
-void DecideNewSurvivor(int client, DHookParam hParams)
+bool DecideNewSurvivor(int client, DHookParam hParams)
 {
     if (g_cvSetLeast == null || !g_cvSetLeast.BoolValue)
-        return;
+        return false;
 
     // First clean up timed-out/stale bindings so a failed spawn doesn't permanently occupy a character
     CleanupNewCharBindings();
@@ -1831,10 +1871,11 @@ void DecideNewSurvivor(int client, DHookParam hParams)
 
     int displayChar = g_iNewChar[client];
     if (displayChar < 0 || displayChar >= CHAR_COUNT)
-        return;
+        return false;
 
-    int engineChar = ToEngineChar(displayChar);
-    int current    = hParams.Get(1);
+    int  engineChar = ToEngineChar(displayChar);
+    int  current    = hParams.Get(1);
+    bool changed    = false;
 
     // ★ The engine calls SetCharacter several times during one spawn (each call resets the character),
     //   so as long as it hasn't been released, set it back to our decided identity every time.
@@ -1842,6 +1883,7 @@ void DecideNewSurvivor(int client, DHookParam hParams)
     {
         DHookSetParam(hParams, 1, engineChar);
         g_iInjectTotal++;
+        changed = true;
 
         if (DebugOn())
         {
@@ -1855,6 +1897,7 @@ void DecideNewSurvivor(int client, DHookParam hParams)
     // No longer pre-seed the default model: SetCharacter Post completes it via DefaultModelForIndex.
     // Pre-seeding would leave an unconsumed pending entry on the newborn path.
     g_bNeedModel[client] = true;
+    return changed;
 }
 
 /**
@@ -1971,7 +2014,12 @@ void CleanupNewCharBindings()
 public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)
 {
     int client = GetClientOfUserId(event.GetInt("userid"));
-    if (client <= 0 || !g_bReviveSkip[client])
+    if (client <= 0)
+        return;
+
+    RepairInfectedModelOnSurvivor(client, "Event_PlayerSpawn");
+
+    if (!g_bReviveSkip[client])
         return;
 
     // Clear on the next frame after the revive spawn event completes; no timer window is used.
@@ -2003,6 +2051,7 @@ public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
 
     if (event.GetInt("team") != 2)
     {
+        g_bDirectJoinPending[client] = false;
         g_bEngineIdentitySet[client] = false;
         ReleaseNewChar(client);
     }
@@ -2307,16 +2356,14 @@ public MRESReturn Hook_SetCharacter_Pre(int pThis, DHookParam hParams)
     if (g_iCtxDepth <= 0)
     {
         // Not in any "handoff/jointeam3" scope → this is a brand-new survivor spawn
-        DecideNewSurvivor(pThis, hParams);
-        return MRES_Ignored;
+        return DecideNewSurvivor(pThis, hParams) ? MRES_ChangedOverride : MRES_Ignored;
     }
 
     // ★ Entity already determined to be a "new survivor": even if other handoff contexts
     //   exist at this moment, keep reasserting the identity until spawning completes (otherwise the engine's later calls will set it back).
     if (g_iNewChar[pThis] >= 0)
     {
-        DecideNewSurvivor(pThis, hParams);
-        return MRES_Ignored;
+        return DecideNewSurvivor(pThis, hParams) ? MRES_ChangedOverride : MRES_Ignored;
     }
 
     if (pThis < 1 || pThis > MaxClients || !IsClientInGame(pThis))
@@ -2399,6 +2446,7 @@ public MRESReturn Hook_SetCharacter_Post(int pThis, DHookParam hParams)
     // The engine entered SetCharacter: this survivor already went through the
     // normal identity spawn path. The CCS collision fallback must not overwrite it.
     g_bEngineIdentitySet[pThis] = true;
+    g_bDirectJoinPending[pThis] = false;
 
     // During ptr restore: the engine writes character/model from the save data, so Post cannot fall back to g_iNewChar either.
     if (g_bSaveDataRestore[pThis] && !g_bPtrHandoff[pThis])
@@ -2507,9 +2555,13 @@ public MRESReturn Hook_SetCharacter_Post(int pThis, DHookParam hParams)
         }
     }
 
+    char current[128];
+    GetClientModel(pThis, current, sizeof(current));
+    bool hasInvalidModel = (current[0] == '\0' || StrContains(current, "models/infected/", false) != -1);
+
     if (!fromPending)
     {
-        if (!injected)
+        if (!injected && !hasInvalidModel)
         {
             SyncBotNameToCharacter(pThis, character);
             return MRES_Ignored;
@@ -2519,8 +2571,6 @@ public MRESReturn Hook_SetCharacter_Post(int pThis, DHookParam hParams)
     }
 
     // When the model already is the target model, write nothing (but still log, to help diagnose)
-    char current[128];
-    GetClientModel(pThis, current, sizeof(current));
     if (strcmp(current, wantModel, false) == 0)
     {
         if (DebugOn() && g_iLoggedNoChange[pThis] != 100 + character)
@@ -2605,6 +2655,8 @@ public MRESReturn Hook_HandleJoinTeam_Pre(int pThis, DHookReturn hReturn, DHookP
             && !IsFakeClient(pThis) && GetClientTeam(pThis) != 2)
         {
             g_bDirectJoinPending[pThis] = true;
+            if (!ServerIsWindows())
+                RequestFrame(Frame_ClearDirectJoinPending, GetClientUserId(pThis));
             if (DebugOn())
                 DebugPrint("[IdentityFix] direct survivor join: ent=%d (pre-SetCharacter registration)", pThis);
         }
@@ -2651,6 +2703,13 @@ public MRESReturn Hook_HandleJoinTeam_Pre(int pThis, DHookReturn hReturn, DHookP
     }
 
     return MRES_Ignored;
+}
+
+public void Frame_ClearDirectJoinPending(int userid)
+{
+    int client = GetClientOfUserId(userid);
+    if (client >= 1 && client <= MaxClients)
+        g_bDirectJoinPending[client] = false;
 }
 
 // Clear the record after the spawn sequence finishes (one spawn calls SetCharacter several times in a row)

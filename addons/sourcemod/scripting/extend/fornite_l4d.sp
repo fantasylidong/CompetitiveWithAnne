@@ -31,6 +31,7 @@
 #define EF_BONEMERGE_FASTCULL       (1 << 7)
 #define EF_NORECEIVESHADOW          (1 << 6)
 #define EF_PARENT_ANIMATES          (1 << 9)
+#define EMOTE_EFFECT_MASK           (EF_BONEMERGE | EF_NOSHADOW | EF_NORECEIVESHADOW | EF_BONEMERGE_FASTCULL | EF_PARENT_ANIMATES)
 #define HIDEHUD_ALL                 (1 << 2)
 #define HIDEHUD_CROSSHAIR           (1 << 8)
 #define CVAR_FLAGS			FCVAR_NONE
@@ -60,6 +61,9 @@ char g_sEmoteSound[MAXPLAYERS+1][PLATFORM_MAX_PATH];
 bool g_bClientDancing[MAXPLAYERS+1];
 // 我们改过该玩家的移动方式/武器/视角，尚未恢复
 bool g_bEmoteStateDirty[MAXPLAYERS+1];
+int g_iSavedEffects[MAXPLAYERS+1];
+bool g_bHasSavedEffects[MAXPLAYERS+1];
+Handle g_hSDK_WeaponSwitch = null;
 
 
 Handle CooldownTimers[MAXPLAYERS+1];
@@ -101,7 +105,7 @@ public void OnPluginStart() {
 	
 //	HookEvent("player_afk", Event_PAfkQ);
 	HookEvent("player_bot_replace", Event_PAfk);
-//	HookEvent("player_team", Event_PAfkQ);
+	HookEvent("player_team", Event_PlayerTeam);
 	HookEvent("player_death", OnPlayerDeath, EventHookMode_Pre);
 
 	HookEvent("player_hurt", Event_PlayerHurt, EventHookMode_Pre);
@@ -143,10 +147,31 @@ public void OnPluginStart() {
 	{
 		g_iWeaponHandEnt[i] = INVALID_ENT_REFERENCE;
 		g_iWeaponHandSlot[i] = -1;
+		g_iSavedEffects[i] = 0;
+		g_bHasSavedEffects[i] = false;
 	}
+
+	InitWeaponSwitchCall();
 
 	g_EmoteForward = CreateGlobalForward("fnemotes_OnEmote", ET_Ignore, Param_Cell);
 	g_EmoteForward_Pre = CreateGlobalForward("fnemotes_OnEmote_Pre", ET_Event, Param_Cell);
+}
+
+void InitWeaponSwitchCall()
+{
+	Handle hGameData = LoadGameConfigFile("sdkhooks.games");
+	if (hGameData == null)
+		return;
+
+	StartPrepSDKCall(SDKCall_Player);
+	if (PrepSDKCall_SetFromConf(hGameData, SDKConf_Virtual, "Weapon_Switch"))
+	{
+		PrepSDKCall_AddParameter(SDKType_CBaseEntity, SDKPass_Pointer);
+		PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
+		PrepSDKCall_SetReturnInfo(SDKType_Bool, SDKPass_Plain);
+		g_hSDK_WeaponSwitch = EndPrepSDKCall();
+	}
+	delete hGameData;
 }
 
 public void OnPluginEnd()
@@ -356,18 +381,20 @@ void StopAllEmotes()
 public Action Event_PAfk(Handle event, const char[] name, bool dontBroadcast) {
 	int client = GetClientOfUserId(GetEventInt(event, "player"));
 	int target = GetClientOfUserId(GetEventInt(event, "bot"));
-	if(IsFakeClient(client))
-		return Plugin_Handled;
-		/*
-	if (IsClientInGame(client)) {
-		ResetCam(client);
+	if (client > 0 && client <= MaxClients && !IsFakeClient(client) && (g_bClientDancing[client] || g_bEmoteStateDirty[client])) {
 		TerminateEmote(client);
-		WeaponUnblock(client);
-		g_bClientDancing[client] = false;
 	}
-	*/
-	SetEntityMoveType(target, MOVETYPE_WALK);
+	if (target > 0 && target <= MaxClients && IsClientInGame(target)) {
+		SetEntityMoveType(target, MOVETYPE_WALK);
+	}
 	return Plugin_Continue;
+}
+
+public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast) {
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client > 0 && client <= MaxClients && !IsFakeClient(client) && (g_bClientDancing[client] || g_bEmoteStateDirty[client])) {
+		TerminateEmote(client);
+	}
 }
 /*
 public Action Event_PAfkQ(Handle event, const char[] name, bool dontBroadcast) {
@@ -393,6 +420,8 @@ public void OnClientPutInServer(int client)
 		g_iWeaponHandEnt[client] = INVALID_ENT_REFERENCE;
 		g_iWeaponHandSlot[client] = -1;
 		g_bEmoteStateDirty[client] = false;
+		g_iSavedEffects[client] = 0;
+		g_bHasSavedEffects[client] = false;
 
 		if (CooldownTimers[client] != null)
 		{
@@ -417,6 +446,8 @@ public void OnClientDisconnect(int client)
 	}
 	g_bHooked[client] = false;
 	g_bEmoteStateDirty[client] = false;
+	g_iSavedEffects[client] = 0;
+	g_bHasSavedEffects[client] = false;
 }
 
 public Action OnPlayerDeath(Handle event, const char[] name, bool dontBroadcast)
@@ -576,7 +607,9 @@ Action CreateEmote(int client, const char[] anim1, const char[] anim2, const cha
 
 		g_iEmoteEnt[client] = EntIndexToEntRef(EmoteEnt);
 
-		SetEntProp(client, Prop_Send, "m_fEffects", EF_BONEMERGE | EF_NOSHADOW | EF_NORECEIVESHADOW | EF_BONEMERGE_FASTCULL | EF_PARENT_ANIMATES);
+		g_iSavedEffects[client] = GetEntProp(client, Prop_Send, "m_fEffects") & ~EMOTE_EFFECT_MASK;
+		g_bHasSavedEffects[client] = true;
+		SetEntProp(client, Prop_Send, "m_fEffects", g_iSavedEffects[client] | EMOTE_EFFECT_MASK);
 
 		//Sound
 
@@ -912,11 +945,19 @@ int FindCarriedWeapon(int client)
 	return -1;
 }
 
-// 直接写 m_hActiveWeapon 不会走正常的拿出武器流程，
-// 顺手把开火/换弹计时清干净，避免恢复后还是打不出子弹
+// 优先走引擎 Weapon_Switch 触发 Deploy / 视图模型与动画状态机刷新；失败时再兜底写 m_hActiveWeapon
 void RestoreActiveWeapon(int client, int weapon)
 {
-	SetEntPropEnt(client, Prop_Send, "m_hActiveWeapon", weapon);
+	bool switched = false;
+	if (g_hSDK_WeaponSwitch != null && IsValidEntity(weapon))
+	{
+		switched = SDKCall(g_hSDK_WeaponSwitch, client, weapon, 0);
+	}
+
+	if (!switched || GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon") != weapon)
+	{
+		SetEntPropEnt(client, Prop_Send, "m_hActiveWeapon", weapon);
+	}
 
 	float time = GetGameTime();
 
@@ -933,16 +974,35 @@ void RestoreActiveWeapon(int client, int weapon)
 		SetEntProp(weapon, Prop_Data, "m_bInReload", 0);
 }
 
-// 把跳舞改掉的玩家状态（父实体 / 视角 / 武器 / 移动方式）一次性还原
+// 把跳舞改掉的玩家状态（父实体 / 特效标志 / 视角 / 武器 / 移动方式）一次性还原
 void RestoreEmoteState(int client)
 {
 	g_bEmoteStateDirty[client] = false;
 
 	if (client < 1 || client > MaxClients || !IsClientInGame(client))
+	{
+		if (client >= 1 && client <= MaxClients)
+		{
+			g_iSavedEffects[client] = 0;
+			g_bHasSavedEffects[client] = false;
+		}
 		return;
+	}
 
 	if (HasEntProp(client, Prop_Data, "m_pParent") && GetEntPropEnt(client, Prop_Data, "m_pParent") > 0)
 		AcceptEntityInput(client, "ClearParent");
+
+	if (HasEntProp(client, Prop_Send, "m_fEffects"))
+	{
+		int effects = GetEntProp(client, Prop_Send, "m_fEffects") & ~EMOTE_EFFECT_MASK;
+		if (g_bHasSavedEffects[client])
+		{
+			effects |= g_iSavedEffects[client];
+		}
+		SetEntProp(client, Prop_Send, "m_fEffects", effects);
+	}
+	g_iSavedEffects[client] = 0;
+	g_bHasSavedEffects[client] = false;
 
 	ResetCam(client);
 	WeaponUnblock(client);

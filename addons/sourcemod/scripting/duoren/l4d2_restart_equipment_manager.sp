@@ -177,6 +177,11 @@ void GetCvars()
     g_bDebugLog          = g_cvDebug.BoolValue;
 }
 
+bool TRF_IsValidSurvivorModel(const char[] model)
+{
+    return model[0] != '\0' && StrContains(model, "models/infected/", false) == -1;
+}
+
 // ====================================================================================================
 // Restart Equipment Manager module (integrated from transition_restore_fix by sorallll v1.2.5)
 // Purpose: on a wipe restart, take over survivor equipment and character data restoration by UserId / character
@@ -417,7 +422,8 @@ MRESReturn TRF_PlayerSaveData_Restore_Pre(Address pThis, DHookParam hParams)
     if (!saveOverridden && !engineMatchedCorrectly && (IsFakeClient(player) || !pOwnData))
     {
         GetClientModel(player, ModelName, sizeof ModelName);
-        pData = !g_bTRF_ChooseBotData ? TRF_FindBotDataByModelName(ModelName) : TRF_FindBotDataByCharacter(m_survivorCharacter);
+        bool validModel = (GetClientTeam(player) == 2 && TRF_IsValidSurvivorModel(ModelName));
+        pData = (!g_bTRF_ChooseBotData && validModel) ? TRF_FindBotDataByModelName(ModelName) : TRF_FindBotDataByCharacter(m_survivorCharacter);
         if (pData)
         {
             g_pTRF_This = pThis;
@@ -458,11 +464,21 @@ MRESReturn TRF_PlayerSaveData_Restore_Pre(Address pThis, DHookParam hParams)
     strcopy(g_eTRF_SavedData.ModelName, sizeof TRF_PlayerSaveData::ModelName, ModelName);
     strcopy(g_eTRF_SavedData.character, sizeof TRF_PlayerSaveData::character, character);
 
-    // Replace with the current player's model and character
-    GetClientModel(player, ModelName, sizeof ModelName);
-    SDKCall(g_hTRF_KeyValues_SetString, pData, "ModelName", ModelName);
-    IntToString(m_survivorCharacter, character, sizeof character);
-    SDKCall(g_hSDK_KeyValues_SetInt, pData, "character", m_survivorCharacter);
+    // Replace with the current survivor's model and character only when valid;
+    // spectators/non-survivors often carry the engine fallback models/infected/hunter.mdl.
+    if (GetClientTeam(player) == 2)
+    {
+        char liveModel[128];
+        GetClientModel(player, liveModel, sizeof liveModel);
+        if (TRF_IsValidSurvivorModel(liveModel))
+            SDKCall(g_hTRF_KeyValues_SetString, pData, "ModelName", liveModel);
+
+        if (m_survivorCharacter >= 0 && m_survivorCharacter <= 7)
+        {
+            IntToString(m_survivorCharacter, character, sizeof character);
+            SDKCall(g_hSDK_KeyValues_SetInt, pData, "character", m_survivorCharacter);
+        }
+    }
 
     // Fire the global forward
     Call_StartForward(g_hTRF_PlayerSaveDataRestorePre);

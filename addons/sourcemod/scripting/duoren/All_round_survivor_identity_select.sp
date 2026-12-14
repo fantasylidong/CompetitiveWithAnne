@@ -347,8 +347,10 @@ char[] GetModelName(int client)
 int GetModelIndex(int client)
 {
     int  idx = -1;
-    char model[31];
+    char model[64];
     GetClientModel(client, model, sizeof model);
+    if (strncmp(model, "models/survivors/survivor_", 26, false) != 0 || strlen(model) <= 29)
+        return -1;
     switch (model[29])
     {
         case 'b': idx = 0;    // gambler -> Nick
@@ -883,8 +885,10 @@ void SetCharacter(int client, int victim, bool back, bool type, int character, i
  */
 bool IsGettingUp(int client)
 {
-    char model[31];
+    char model[64];
     GetClientModel(client, model, sizeof model);
+    if (strncmp(model, "models/survivors/survivor_", 26, false) != 0 || strlen(model) <= 29)
+        return false;
     switch (model[29])
     {
         case 'b':    // Nick
@@ -1290,6 +1294,7 @@ void SetCharacterInfo(int client, int character, int modelIndex, bool reEquipWea
                 if (IsPlayerAlive(iBot))
                 {
                     SetEntityModel(iBot, g_sSurModels[modelIndex]);
+                    ResetSurvivorAnimState(iBot);
                     RefreshClientHat(iBot);
                 }
                 g_bBlockUserMsg = true;
@@ -1305,6 +1310,7 @@ void SetCharacterInfo(int client, int character, int modelIndex, bool reEquipWea
             if (IsPlayerAlive(client))
             {
                 SetEntityModel(client, g_sSurModels[modelIndex]);
+                ResetSurvivorAnimState(client);
                 RefreshClientHat(client);
             }
 
@@ -1318,6 +1324,19 @@ void SetCharacterInfo(int client, int character, int modelIndex, bool reEquipWea
                 ReEquipWeapons(client);
         }
     }
+}
+
+void ResetSurvivorAnimState(int client)
+{
+    if (client < 1 || client > MaxClients || !IsClientInGame(client) || GetClientTeam(client) != 2 || !IsPlayerAlive(client))
+        return;
+    if (GetFeatureStatus(FeatureType_Native, "PlayerAnimState.FromPlayer") != FeatureStatus_Available
+        || GetFeatureStatus(FeatureType_Native, "PlayerAnimState.ResetMainActivity") != FeatureStatus_Available)
+        return;
+
+    PlayerAnimState anim = PlayerAnimState.FromPlayer(client);
+    if (anim != view_as<PlayerAnimState>(Address_Null))
+        anim.ResetMainActivity();
 }
 
 void RefreshClientHat(int client)
@@ -1423,6 +1442,8 @@ void ReEquipWeapons(int client)
 
     if (GetEntPropFloat(client, Prop_Send, "m_flNextAttack") < nextAttack)
         SetEntPropFloat(client, Prop_Send, "m_flNextAttack", nextAttack);
+
+    ResetSurvivorAnimState(client);
 }
 
 void ReEquipExistingItem(int client, int weapon)
