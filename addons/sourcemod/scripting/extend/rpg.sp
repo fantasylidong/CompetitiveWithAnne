@@ -22,6 +22,7 @@
 #define RPG_AUTH_LOAD_RETRY_DELAY 1.0
 #define RPG_AUTH_LOAD_RETRY_MAX 10
 #define RPG_HAT_FIRST -2
+#define RPG_SURVIVOR_PREF_LEN 32
 
 // 进行 MySQL 连接相关变量
 Handle db = INVALID_HANDLE;
@@ -33,6 +34,7 @@ bool g_bAuthLoadRetryPending[MAXPLAYERS + 1];
 bool g_bLateLoad = false;
 bool g_bGuidePreferenceColumnAvailable = false;
 bool g_bHatPrefColumnAvailable = false;
+bool g_bSurvivorPrefColumnAvailable = false;
 enum struct PlayerStruct{
 	int ClientPoints;
 	int ClientBlood;
@@ -43,6 +45,8 @@ enum struct PlayerStruct{
 	int SkinType;
 	int AnneGuidePrompt;
 	int HatPrefs;
+	char SurvivorPref[RPG_SURVIVOR_PREF_LEN];
+	int SurvivorPrefForce;
 	bool ClientFirstBuy;
 	bool Check;
 	bool CanBuy;
@@ -58,6 +62,7 @@ bool  g_bAllowUseB = true;
 bool g_bPendingGlowRetry[MAXPLAYERS + 1];
 bool g_bHatDirty[MAXPLAYERS + 1];
 bool g_bHatPrefDirty[MAXPLAYERS + 1];
+bool g_bSurvivorPrefDirty[MAXPLAYERS + 1];
 bool g_bApplyingHatPrefs[MAXPLAYERS + 1];
 bool g_bHatPrefsReady[MAXPLAYERS + 1];
 bool g_bHatPrefMigrationPending[MAXPLAYERS + 1];
@@ -134,7 +139,7 @@ public Plugin myinfo =
 	url = "http://sb.trygek.com"
 }
 
-Handle IsValid, IsUseBuy;
+Handle IsValid, IsUseBuy, g_hOnClientDataLoaded;
 //Startup
 // rpg.sp —— 在 AskPluginLoad2 里注册 Native（和你现有的三个一起）
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
@@ -143,6 +148,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
     RegPluginLibrary("rpg");
     IsValid = CreateGlobalForward("OnValidValveChange", ET_Ignore, Param_Cell);
     IsUseBuy = CreateGlobalForward("OnBuyValveChange", ET_Ignore, Param_Cell);
+	g_hOnClientDataLoaded = CreateGlobalForward("L4D_RPG_OnClientDataLoaded", ET_Ignore, Param_Cell);
 
     CreateNative("L4D_RPG_GetValue",        Native_GetValue);
     CreateNative("L4D_RPG_GetGlobalValue",  Native_GetGlobalValue);
@@ -150,6 +156,8 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
     CreateNative("L4D_RPG_SetValue",        Native_SetValue); // ★ 新增
 	CreateNative("L4D_RPG_GetAnneGuidePrompt", Native_GetAnneGuidePrompt);
 	CreateNative("L4D_RPG_SetAnneGuidePrompt", Native_SetAnneGuidePrompt);
+	CreateNative("L4D_RPG_GetSurvivorPref", Native_GetSurvivorPref);
+	CreateNative("L4D_RPG_SetSurvivorPref", Native_SetSurvivorPref);
     return APLRes_Success;
 }
 
@@ -250,6 +258,94 @@ bool SetAnneGuidePromptPreference(int client, bool enabled)
 
 	player[client].AnneGuidePrompt = enabled ? 1 : 0;
 	ClientSaveToFileSave(client);
+	return true;
+}
+
+static void NormalizeSurvivorPrefCsv(const char[] input, char[] output, int maxlen)
+{
+	output[0] = '\0';
+	bool seen[8];
+	int len = strlen(input);
+	int pos = 0;
+	int written = 0;
+
+	while (pos < len && written < 8)
+	{
+		while (pos < len && (input[pos] == ',' || input[pos] == ' ' || input[pos] == '\t'))
+			pos++;
+		if (pos >= len)
+			break;
+
+		int start = pos;
+		while (pos < len && input[pos] != ',' && input[pos] != ' ' && input[pos] != '\t')
+			pos++;
+
+		if (pos - start == 1 && input[start] >= '0' && input[start] <= '7')
+		{
+			int idx = input[start] - '0';
+			if (!seen[idx])
+			{
+				seen[idx] = true;
+				if (written > 0)
+					Format(output, maxlen, "%s,%d", output, idx);
+				else
+					Format(output, maxlen, "%d", idx);
+				written++;
+			}
+		}
+	}
+}
+
+static void NotifyRpgClientDataLoaded(int client)
+{
+	if (g_hOnClientDataLoaded == null || !IsValidClient(client) || IsFakeClient(client))
+		return;
+
+	Call_StartForward(g_hOnClientDataLoaded);
+	Call_PushCell(client);
+	Call_Finish();
+}
+
+public any Native_GetSurvivorPref(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	int maxlen = GetNativeCell(3);
+	if (client < 1 || client > MaxClients || !IsClientConnected(client) || IsFakeClient(client) || !player[client].DataLoaded)
+	{
+		if (maxlen > 0)
+			SetNativeString(2, "", maxlen);
+		SetNativeCellRef(4, 1);
+		return false;
+	}
+
+	if (maxlen > 0)
+		SetNativeString(2, player[client].SurvivorPref, maxlen);
+	SetNativeCellRef(4, player[client].SurvivorPrefForce ? 1 : 0);
+	return true;
+}
+
+public any Native_SetSurvivorPref(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	if (!IsValidClient(client) || IsFakeClient(client)
+		|| !g_bMysqlSystemAvailable || !g_bSurvivorPrefColumnAvailable
+		|| !player[client].DataLoaded)
+	{
+		return false;
+	}
+
+	char raw[RPG_SURVIVOR_PREF_LEN];
+	char normalized[RPG_SURVIVOR_PREF_LEN];
+	GetNativeString(2, raw, sizeof(raw));
+	NormalizeSurvivorPrefCsv(raw, normalized, sizeof(normalized));
+
+	strcopy(player[client].SurvivorPref, sizeof(player[].SurvivorPref), normalized);
+	player[client].SurvivorPrefForce = GetNativeCell(3) != 0 ? 1 : 0;
+
+	if (g_bHatRowCreatePending[client])
+		g_bSurvivorPrefDirty[client] = true;
+	else
+		ClientSurvivorPrefSaveToFile(client);
 	return true;
 }
 
@@ -397,6 +493,8 @@ static void ResetRpgClient(int client)
 	player[client].SkinType = 0;
 	player[client].AnneGuidePrompt = 1;
 	player[client].HatPrefs = HATS_PREF_DEFAULT;
+	player[client].SurvivorPref[0] = '\0';
+	player[client].SurvivorPrefForce = 1;
 	player[client].ClientFirstBuy = !IsStart;
 	player[client].Check = false;
 	player[client].CanBuy = true;
@@ -411,6 +509,7 @@ static void ResetRpgClient(int client)
 	g_bPendingGlowRetry[client] = false;
 	g_bHatDirty[client] = false;
 	g_bHatPrefDirty[client] = false;
+	g_bSurvivorPrefDirty[client] = false;
 	g_bApplyingHatPrefs[client] = false;
 	g_bHatPrefsReady[client] = false;
 	g_bHatPrefMigrationPending[client] = false;
@@ -444,23 +543,17 @@ static bool BeginRpgClientLoad(int client)
 	if (db == INVALID_HANDLE && !ConnectDB(false))
 		return false;
 
+	char columns[256];
+	strcopy(columns, sizeof(columns), "MELEE_DATA,BLOOD_DATA,HAT,GLOW,SKIN,RECOIL,CHATTAG");
+	if (g_bGuidePreferenceColumnAvailable)
+		StrCat(columns, sizeof(columns), ",ANNE_GUIDE_PROMPT");
+	if (g_bHatPrefColumnAvailable)
+		StrCat(columns, sizeof(columns), ",HAT_ENABLED,HAT_VIEW_FIRST,HAT_VIEW_THIRD,HAT_SHOW_OTHERS");
+	if (g_bSurvivorPrefColumnAvailable)
+		StrCat(columns, sizeof(columns), ",SURVIVOR_PREF,SURVIVOR_PREF_FORCE");
+
 	char query[768];
-	if (g_bGuidePreferenceColumnAvailable && g_bHatPrefColumnAvailable)
-	{
-		SQL_FormatQuery(db, query, sizeof(query), "SELECT MELEE_DATA,BLOOD_DATA,HAT,GLOW,SKIN,RECOIL,CHATTAG,ANNE_GUIDE_PROMPT,HAT_ENABLED,HAT_VIEW_FIRST,HAT_VIEW_THIRD,HAT_SHOW_OTHERS FROM RPG WHERE steamid = '%s'", steamid);
-	}
-	else if (g_bGuidePreferenceColumnAvailable)
-	{
-		SQL_FormatQuery(db, query, sizeof(query), "SELECT MELEE_DATA,BLOOD_DATA,HAT,GLOW,SKIN,RECOIL,CHATTAG,ANNE_GUIDE_PROMPT FROM RPG WHERE steamid = '%s'", steamid);
-	}
-	else if (g_bHatPrefColumnAvailable)
-	{
-		SQL_FormatQuery(db, query, sizeof(query), "SELECT MELEE_DATA,BLOOD_DATA,HAT,GLOW,SKIN,RECOIL,CHATTAG,HAT_ENABLED,HAT_VIEW_FIRST,HAT_VIEW_THIRD,HAT_SHOW_OTHERS FROM RPG WHERE steamid = '%s'", steamid);
-	}
-	else
-	{
-		SQL_FormatQuery(db, query, sizeof(query), "SELECT MELEE_DATA,BLOOD_DATA,HAT,GLOW,SKIN,RECOIL,CHATTAG FROM RPG WHERE steamid = '%s'", steamid);
-	}
+	SQL_FormatQuery(db, query, sizeof(query), "SELECT %s FROM RPG WHERE steamid = '%s'", columns, steamid);
 
 	g_bDbLoadInFlight[client] = true;
 	g_iDbLoadUserId[client] = userid;
@@ -495,6 +588,7 @@ static void RpgStartHumanClient(int client)
 	if (!g_bMysqlSystemAvailable)
 	{
 		player[client].DataLoaded = true;
+		NotifyRpgClientDataLoaded(client);
 		return;
 	}
 
@@ -1392,6 +1486,12 @@ bool ConnectDB(bool allowBlock = true)
 		{
 			LogError("[RPG] Hat preference columns are unavailable; wear/view/visibility stay on clientprefs.");
 		}
+
+		g_bSurvivorPrefColumnAvailable = EnsureSurvivorPrefColumns();
+		if (!g_bSurvivorPrefColumnAvailable)
+		{
+			LogError("[RPG] Survivor preference columns are unavailable; admin character preferences cannot be persisted.");
+		}
 	}
 	else
 	{
@@ -1485,6 +1585,22 @@ bool EnsureHatPreferenceColumns()
 	return ok;
 }
 
+bool EnsureSurvivorPrefColumns()
+{
+	if (db == INVALID_HANDLE)
+	{
+		return false;
+	}
+
+	bool ok = true;
+	if (g_bGuidePreferenceColumnAvailable)
+		ok = EnsureRpgNullableTinyintColumn("SURVIVOR_PREF", "ALTER TABLE `RPG` ADD COLUMN `SURVIVOR_PREF` VARCHAR(32) NOT NULL DEFAULT '' AFTER `ANNE_GUIDE_PROMPT`") && ok;
+	else
+		ok = EnsureRpgNullableTinyintColumn("SURVIVOR_PREF", "ALTER TABLE `RPG` ADD COLUMN `SURVIVOR_PREF` VARCHAR(32) NOT NULL DEFAULT ''") && ok;
+	ok = EnsureRpgNullableTinyintColumn("SURVIVOR_PREF_FORCE", "ALTER TABLE `RPG` ADD COLUMN `SURVIVOR_PREF_FORCE` TINYINT NOT NULL DEFAULT 1 AFTER `SURVIVOR_PREF`") && ok;
+	return ok;
+}
+
 bool IsDbConnectionLostError(const char[] error)
 {
 	return StrContains(error, "Lost connection", false) != -1
@@ -1501,6 +1617,7 @@ void CloseDbConnection()
 	}
 	g_bGuidePreferenceColumnAvailable = false;
 	g_bHatPrefColumnAvailable = false;
+	g_bSurvivorPrefColumnAvailable = false;
 }
 
 public void SendSQLUpdate(char []query)
@@ -1813,6 +1930,11 @@ public void ClientSaveCreateCallback(Handle owner, Handle hndl, const char[] err
 		ClientHatTypeSaveToFile(client);
 	if (g_bHatPrefsReady[client])
 		ClientHatPrefsSaveToFile(client);
+	if (g_bSurvivorPrefDirty[client])
+	{
+		g_bSurvivorPrefDirty[client] = false;
+		ClientSurvivorPrefSaveToFile(client);
+	}
 	if (!g_bHatTypeCookieMigrationPending[client])
 		ApplyClientHat(client);
 }
@@ -1873,6 +1995,27 @@ void ClientHatPrefsSaveToFile(int client)
 	HatsUnpackPrefs(player[client].HatPrefs, enabled, viewFirst, viewThird, showOthers);
 	char query[256];
 	SQL_FormatQuery(db, query, sizeof(query), "UPDATE RPG SET HAT_ENABLED=%d,HAT_VIEW_FIRST=%d,HAT_VIEW_THIRD=%d,HAT_SHOW_OTHERS=%d WHERE steamid = '%s'", enabled, viewFirst, viewThird, showOthers, steamId);
+	SendSQLUpdate(query);
+}
+
+void ClientSurvivorPrefSaveToFile(int client)
+{
+	if (!IsValidClient(client) || IsFakeClient(client) || !g_bMysqlSystemAvailable
+		|| !player[client].DataLoaded || !g_bSurvivorPrefColumnAvailable)
+	{
+		return;
+	}
+	if (db == INVALID_HANDLE && !ConnectDB(false))
+		return;
+
+	char steamId[64];
+	if (!TryGetRpgSteamId(client, steamId, sizeof(steamId)))
+		return;
+
+	char query[320];
+	SQL_FormatQuery(db, query, sizeof(query),
+		"INSERT INTO RPG (steamid,SURVIVOR_PREF,SURVIVOR_PREF_FORCE) VALUES ('%s','%s',%d) ON DUPLICATE KEY UPDATE SURVIVOR_PREF=VALUES(SURVIVOR_PREF),SURVIVOR_PREF_FORCE=VALUES(SURVIVOR_PREF_FORCE)",
+		steamId, player[client].SurvivorPref, player[client].SurvivorPrefForce ? 1 : 0);
 	SendSQLUpdate(query);
 }
 
@@ -2366,6 +2509,7 @@ public void ShowMelee(Handle owner, Handle hndl, const char []error, any data)
 			ClientHatPrefsSaveToFile(client);
 			g_bHatPrefDirty[client] = false;
 		}
+		NotifyRpgClientDataLoaded(client);
 		return;
 	}
 
@@ -2428,13 +2572,42 @@ public void ShowMelee(Handle owner, Handle hndl, const char []error, any data)
 			}
 		}
 
+		if (g_bSurvivorPrefColumnAvailable && !g_bSurvivorPrefDirty[client])
+		{
+			int survPrefCol = -1;
+			if (SQL_FieldNameToNum(hndl, "SURVIVOR_PREF", survPrefCol))
+			{
+				if (!SQL_IsFieldNull(hndl, survPrefCol))
+				{
+					char rawPref[RPG_SURVIVOR_PREF_LEN];
+					SQL_FetchString(hndl, survPrefCol, rawPref, sizeof(rawPref));
+					NormalizeSurvivorPrefCsv(rawPref, player[client].SurvivorPref, sizeof(player[].SurvivorPref));
+				}
+				else
+				{
+					player[client].SurvivorPref[0] = '\0';
+				}
+			}
+			int survForceCol = -1;
+			if (SQL_FieldNameToNum(hndl, "SURVIVOR_PREF_FORCE", survForceCol))
+			{
+				player[client].SurvivorPrefForce = SQL_IsFieldNull(hndl, survForceCol) ? 1 : (SQL_FetchInt(hndl, survForceCol) != 0 ? 1 : 0);
+			}
+		}
+
 		player[client].DataLoaded = true;
 		if (g_bHatDirty[client] || g_bHatPrefDirty[client] || needPrefSave)
 			ClientSaveToFileSave(client);
+		if (g_bSurvivorPrefDirty[client])
+		{
+			g_bSurvivorPrefDirty[client] = false;
+			ClientSurvivorPrefSaveToFile(client);
+		}
 		g_bHatDirty[client] = false;
 		g_bHatPrefDirty[client] = false;
 		ApplyCustomTagIfReady(client);
 		ApplyClientCosmetics(client);
+		NotifyRpgClientDataLoaded(client);
 	}
 	else
 	{
@@ -2465,6 +2638,7 @@ public void ShowMelee(Handle owner, Handle hndl, const char []error, any data)
 		g_bHatDirty[client] = false;
 		g_bHatPrefDirty[client] = false;
 		ApplyClientCosmetics(client);
+		NotifyRpgClientDataLoaded(client);
 	}
 }
 

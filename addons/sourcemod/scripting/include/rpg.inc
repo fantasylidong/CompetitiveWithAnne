@@ -43,6 +43,8 @@ public void __pl_rpg_SetNTVOptional()
 	MarkNativeAsOptional("L4D_RPG_SetValue");
 	MarkNativeAsOptional("L4D_RPG_GetAnneGuidePrompt");
 	MarkNativeAsOptional("L4D_RPG_SetAnneGuidePrompt");
+	MarkNativeAsOptional("L4D_RPG_GetSurvivorPref");
+	MarkNativeAsOptional("L4D_RPG_SetSurvivorPref");
 }
 #endif
 
@@ -143,3 +145,35 @@ native int L4D_RPG_GetAnneGuidePrompt(int client);
 * @return true 表示已接受并提交保存；false 表示当前无法持久化
 */
 native bool L4D_RPG_SetAnneGuidePrompt(int client, bool enabled);
+
+/**
+* @brief 当玩家 RPG 数据库资料加载完成时触发
+*
+* @param client   目标玩家
+*
+* @return void
+*/
+forward void L4D_RPG_OnClientDataLoaded(int client);
+
+/**
+* @brief 获取玩家的多优先级生还者角色喜好配置
+*
+* @param client     目标玩家
+* @param buffer     输出逗号分隔的角色索引串（如 "5,1,0"；空串表示未设置）
+* @param maxlen     缓冲区长度
+* @param forceSwap  输出是否允许强制顶替非管理员/低免疫等级管理员（0=关闭，1=开启）
+*
+* @return true 表示玩家数据已就绪；false 表示数据尚未加载完成
+*/
+native bool L4D_RPG_GetSurvivorPref(int client, char[] buffer, int maxlen, int &forceSwap);
+
+/**
+* @brief 设置并持久化玩家的多优先级生还者角色喜好配置
+*
+* @param client     目标玩家
+* @param prefList   逗号分隔的角色索引串（0-7，自动去重与校验；空串表示清空）
+* @param forceSwap  是否允许强制顶替非管理员/低免疫等级管理员（0=关闭，1=开启）
+*
+* @return true 表示已接受并提交保存；false 表示当前无法持久化
+*/
+native bool L4D_RPG_SetSurvivorPref(int client, const char[] prefList, int forceSwap);
