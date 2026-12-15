@@ -31,7 +31,7 @@
 #include <dhooks>
 #include <l4d2_survivor_set>
 
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "1.0.1"
 #define LOG_TAG        "[SurvivorSet]"
 
 ConVar g_cvEnable;
@@ -44,6 +44,7 @@ Handle g_hSDK_GetMissionInfo;
 Handle g_hSDK_KeyValues_GetInt;
 
 
+bool   g_bLateLoad;
 bool   g_bMapReady;    // Only enforced after OnMapStart, so that resource precaching is correct
 bool   g_bEnable = true;
 int    g_iMissionSet = 2;
@@ -72,6 +73,8 @@ public void OnPluginStart()
 
     LoadEngineCalls();
     g_iMissionSet = ReadMissionSet();
+    if (g_bLateLoad)
+        g_bMapReady = true;
     LoadHooks();
 }
 
@@ -82,6 +85,11 @@ public void OnPluginEnd()
 
     if (g_hDH_FastGetSurvivorSet != null)
         DHookDisableDetour(g_hDH_FastGetSurvivorSet, true, Detour_FastGetSurvivorSet);
+}
+
+public void OnMapEnd()
+{
+    g_bMapReady = false;
 }
 
 public void OnMapStart()
@@ -157,16 +165,22 @@ void LoadEngineCalls()
     delete gd;
 }
 
-int ReadMissionSet()
+int ReadMissionSetOrZero()
 {
     if (g_hSDK_GetMissionInfo == null || g_hSDK_KeyValues_GetInt == null)
-        return 2;
+        return 0;
 
     Address pMission = SDKCall(g_hSDK_GetMissionInfo);
     if (pMission == Address_Null)
-        return 2;
+        return 0;
 
     return SDKCall(g_hSDK_KeyValues_GetInt, pMission, "survivor_set", 2);
+}
+
+int ReadMissionSet()
+{
+    int set = ReadMissionSetOrZero();
+    return (set == 1 || set == 2) ? set : 2;
 }
 
 // ============================================================================
@@ -178,7 +192,7 @@ void LoadHooks()
     if (gd == null)
         return;
 
-    g_hDH_GetSurvivorSet = DHookCreateDetour(Address_Null, CallConv_THISCALL,
+    g_hDH_GetSurvivorSet = DHookCreateDetour(Address_Null, CallConv_CDECL,
                                              ReturnType_Int, ThisPointer_Ignore);
     if (g_hDH_GetSurvivorSet != null
         && DHookSetFromConf(g_hDH_GetSurvivorSet, gd, SDKConf_Signature,
@@ -194,7 +208,7 @@ void LoadHooks()
         g_hDH_GetSurvivorSet = null;
     }
 
-    g_hDH_FastGetSurvivorSet = DHookCreateDetour(Address_Null, CallConv_THISCALL,
+    g_hDH_FastGetSurvivorSet = DHookCreateDetour(Address_Null, CallConv_CDECL,
                                                  ReturnType_Int, ThisPointer_Ignore);
     if (g_hDH_FastGetSurvivorSet != null
         && DHookSetFromConf(g_hDH_FastGetSurvivorSet, gd, SDKConf_Signature,
@@ -215,11 +229,31 @@ void LoadHooks()
 
 public MRESReturn Detour_GetSurvivorSet(Handle hReturn)
 {
+    if (!g_bMapReady)
+    {
+        int liveSet = DHookGetReturn(hReturn);
+        if (liveSet == 1 || liveSet == 2)
+            g_iMissionSet = liveSet;
+        return MRES_Ignored;
+    }
+
     return HandleSurvivorSet(hReturn);
 }
 
 public MRESReturn Detour_FastGetSurvivorSet(Handle hReturn)
 {
+    if (!g_bMapReady)
+    {
+        int liveSet = ReadMissionSetOrZero();
+        if (liveSet == 1 || liveSet == 2)
+        {
+            g_iMissionSet = liveSet;
+            DHookSetReturn(hReturn, liveSet);
+            return MRES_Supercede;
+        }
+        return MRES_Ignored;
+    }
+
     return HandleSurvivorSet(hReturn);
 }
 
@@ -299,6 +333,7 @@ Handle GetForwardHandle()
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
 {
+    g_bLateLoad = late;
     CreateNative("L4D2_SurvivorSet_GetEffective", Native_GetEffective);
     // Allow sequential `sm plugins load` (Confogl) before l4d2_survivor_identity_setleast loads.
     MarkNativeAsOptional("L4D2_SetLeast_Run");

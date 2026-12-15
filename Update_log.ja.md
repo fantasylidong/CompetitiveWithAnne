@@ -1475,3 +1475,4 @@
 
 - `anne_spawn_accel.ext`（`1.7.1`）：`IServerGameDLL::LevelShutdown` と `LevelInit` フックを追加し、マップ破棄前および新マップ読み込み前にワーカースレッドを停止して `CNavArea*` メタデータ・ナビグラフ・距離場・経路キャッシュを一括クリアするようにした。あわせて `IsNavMetadataLive` に先頭／中央／末尾の `CNavArea*` ポインタ照合を追加し、`RefreshBlockedSnapshot` 入口でも検証を必須化して、同一マップ再読み込みやモード切替時の `infected_control` アンロードに伴うダングリングポインタ参照を防いだ。
 - `anne_nextbot.ext`（`1.4.1`）：`IServerGameDLL::LevelShutdown` フックを追加し、`LevelShutdown` と `LevelInit` の双方で `g_BotCache`・`g_PathSnapshots` およびアクティブ経路／再入状態をクリアして、マップをまたいだ古い `INextBot*` ポインタ残留を防いだ。
+- `duoren/l4d2_survivor_set_manager.smx`（`1.0.1`）：`OnMapEnd` を追加して `g_bMapReady` をリセット（途中読み込みにも対応）し、`OnMapStart` 前のプリキャッシュ段階で `GetSurvivorSet`/`FastGetSurvivorSet` が旧マップ値や強制 `2` を返さないように修正。あわせて静的関数 2 件の Detour 呼び出し規約を `THISCALL` から `CDECL` に改めた。

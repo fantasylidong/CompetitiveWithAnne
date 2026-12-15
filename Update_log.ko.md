@@ -1475,3 +1475,4 @@
 
 - `anne_spawn_accel.ext`(`1.7.1`): `IServerGameDLL::LevelShutdown`과 `LevelInit` 훅을 추가해 맵 해제 직전과 새 맵 로드 직전에 워커 스레드를 중지하고 `CNavArea*` 메타데이터·내비 그래프·거리장·경로 캐시를 일괄 초기화하도록 수정했다. 또한 `IsNavMetadataLive`에 첫/중간/마지막 `CNavArea*` 포인터 검증을 추가하고 `RefreshBlockedSnapshot` 진입 시 검사를 강제해, 동일 맵 재로드나 모드 전환 중 `infected_control` 언로드 시 발생하던 댕글링 포인터 크래시를 차단했다.
 - `anne_nextbot.ext`(`1.4.1`): `IServerGameDLL::LevelShutdown` 훅을 추가하고 `LevelShutdown`과 `LevelInit` 모두에서 `g_BotCache`, `g_PathSnapshots`, 활성 경로 및 재진입 상태를 초기화해 맵 전환 후 오래된 `INextBot*` 포인터가 남지 않도록 했다.
+- `duoren/l4d2_survivor_set_manager.smx`(`1.0.1`): `OnMapEnd`를 추가해 `g_bMapReady`를 초기화(중간 로드도 지원)하고, `OnMapStart` 이전 프리캐시 단계에서 `GetSurvivorSet`/`FastGetSurvivorSet`가 이전 맵 값이나 강제 `2`를 반환하지 않도록 수정했으며, 두 정적 함수 Detour의 호출 규약을 `THISCALL`에서 `CDECL`로 바로잡았다.
