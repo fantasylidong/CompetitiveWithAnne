@@ -9,6 +9,11 @@
 #include <string>
 #include <vector>
 
+#if !defined(_WIN32)
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
+
 #include <basehandle.h>
 #include <datamap.h>
 #include <dt_send.h>
@@ -112,6 +117,8 @@ struct AnneFixesStats
     std::uint64_t reliableStopCalls = 0;
     std::uint64_t reliableSoundSkipped = 0;
 
+    std::uint64_t pickerNullBlocked = 0;
+
     std::uint64_t errors = 0;
 };
 
@@ -154,6 +161,14 @@ CDetour *g_TestHitboxesDetour = nullptr;
 CDetour *g_VomitSolidMaskDetour = nullptr;
 CDetour *g_VomitParticleSolidMaskDetour = nullptr;
 void *g_VomitSolidMaskAddr = nullptr;
+
+// Engine-level crash & parser fixes
+void *g_ComParseLineAddr = nullptr;
+bool g_ComParseLineVerified = false;
+bool g_ComParseLinePatched = false;
+CDetour *g_FindPickerEntityClassDetour = nullptr;
+CDetour *g_FindPickerEntityDetour = nullptr;
+CDetour *g_FindEntityClassForwardDetour = nullptr;
 
 // Vtable offsets (for Teleport + Windows lazy detour fallback)
 int g_TeleportVtableIndex = -1;
@@ -202,6 +217,8 @@ bool g_FireBulletsCvar = true;
 bool g_LadderBlockCvar = true;
 bool g_VomitHitboxesCvar = true;
 bool g_ReliableSoundCvar = true;
+bool g_CfgUtf8FixCvar = true;
+bool g_PickerNullGuardCvar = true;
 
 // Plugin ownership tracking (auto-cleared on unload/pause)
 std::array<IPlugin *, kPassRuleCount> g_PassRulePlugins{};
@@ -1222,12 +1239,166 @@ DETOUR_DECL_MEMBER3(Anne_TestHitboxes, bool, const void *, ray, unsigned int, fC
     return false;
 }
 
+// Engine defense-in-depth: FindPickerEntityClass / FindPickerEntity / FindEntityClassForward
+// dereference pPlayer unconditionally (CBasePlayer::EyeVectors). Console cheat commands such as
+// `jockey` and `jockeyme` pass UTIL_GetCommandClient() without a null check, crashing SRCDS when
+// invoked from server console / cfg / RCON with sv_cheats 1.
+DETOUR_DECL_STATIC2(Anne_FindPickerEntityClass, void *, void *, pPlayer, char *, classname)
+{
+    if (g_PickerNullGuardCvar && !pPlayer)
+    {
+        ++g_Stats.pickerNullBlocked;
+        return nullptr;
+    }
+    return DETOUR_STATIC_CALL(Anne_FindPickerEntityClass)(pPlayer, classname);
+}
+
+DETOUR_DECL_STATIC1(Anne_FindPickerEntity, void *, void *, pPlayer)
+{
+    if (g_PickerNullGuardCvar && !pPlayer)
+    {
+        ++g_Stats.pickerNullBlocked;
+        return nullptr;
+    }
+    return DETOUR_STATIC_CALL(Anne_FindPickerEntity)(pPlayer);
+}
+
+DETOUR_DECL_STATIC2(Anne_FindEntityClassForward, void *, void *, pPlayer, char *, classname)
+{
+    if (g_PickerNullGuardCvar && !pPlayer)
+    {
+        ++g_Stats.pickerNullBlocked;
+        return nullptr;
+    }
+    return DETOUR_STATIC_CALL(Anne_FindEntityClassForward)(pPlayer, classname);
+}
+
 // ---------------------------------------------------------------------------
 // Detour management & ConVars
 // ---------------------------------------------------------------------------
 
 namespace
 {
+#if !defined(_WIN32)
+// Linux engine_srv.so!COM_ParseLine(const char *data) sign-extends each char into int via
+// movsbl (0F BE). UTF-8 non-ASCII bytes (0x80..0xFF) become negative (< ' '), causing
+// COM_ParseLine to split lines mid-comment and drop UTF-8 runs as "whitespace", turning
+// trailing ASCII tokens inside `//` comments into standalone console commands.
+// Patching the 4 movsbl opcodes (0F BE -> 0F B6, movzbl) makes byte loads unsigned (0..255)
+// so only control characters (<= 0x1F) terminate lines and get skipped between lines.
+constexpr std::size_t kComParseLineSpan = 0x7b;
+constexpr std::size_t kComParseLinePatchOffsets[4] = {0x12, 0x24, 0x5c, 0x6c};
+
+bool VerifyComParseLineBytes(const std::uint8_t *base)
+{
+    static constexpr std::uint8_t kAnchor00[] = {0x55, 0x89, 0xE5};
+    static constexpr std::uint8_t kAnchor11[] = {0x0F, 0xBE, 0x08, 0x31, 0xD2};
+    static constexpr std::uint8_t kAnchor23[] = {0x0F, 0xBE, 0x08, 0x83, 0xF9, 0x09};
+    static constexpr std::uint8_t kAnchor4B[] = {0x83, 0xF9, 0x1F, 0x7F, 0xDB};
+    static constexpr std::uint8_t kAnchor5B[] = {0x0F, 0xBE, 0x10, 0x83, 0xFA, 0x1F, 0x7E, 0x10};
+    static constexpr std::uint8_t kAnchor6B[] = {0x0F, 0xBE, 0x10, 0x83, 0xFA, 0x1F, 0x7F, 0xD6};
+
+    return std::memcmp(base + 0x00, kAnchor00, sizeof(kAnchor00)) == 0
+        && std::memcmp(base + 0x11, kAnchor11, sizeof(kAnchor11)) == 0
+        && std::memcmp(base + 0x23, kAnchor23, sizeof(kAnchor23)) == 0
+        && std::memcmp(base + 0x4b, kAnchor4B, sizeof(kAnchor4B)) == 0
+        && std::memcmp(base + 0x5b, kAnchor5B, sizeof(kAnchor5B)) == 0
+        && std::memcmp(base + 0x6b, kAnchor6B, sizeof(kAnchor6B)) == 0;
+}
+
+bool SetComParseLinePatched(bool enable)
+{
+    if (!g_ComParseLineAddr || !g_ComParseLineVerified)
+        return false;
+    if (g_ComParseLinePatched == enable)
+        return true;
+
+    long pageSize = ::sysconf(_SC_PAGESIZE);
+    if (pageSize <= 0)
+        pageSize = 4096;
+
+    std::uintptr_t startAddr = reinterpret_cast<std::uintptr_t>(g_ComParseLineAddr);
+    std::uintptr_t endAddr = startAddr + kComParseLineSpan;
+    std::uintptr_t pageMask = static_cast<std::uintptr_t>(pageSize - 1);
+    std::uintptr_t pageStart = startAddr & ~pageMask;
+    std::size_t pageLen = static_cast<std::size_t>(((endAddr + pageMask) & ~pageMask) - pageStart);
+
+    if (::mprotect(reinterpret_cast<void *>(pageStart), pageLen, PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
+    {
+        ++g_Stats.errors;
+        smutils->LogError(myself, "mprotect(RWX) failed for COM_ParseLine patch");
+        return false;
+    }
+
+    auto *base = static_cast<std::uint8_t *>(g_ComParseLineAddr);
+    std::uint8_t opcode = enable ? 0xB6u : 0xBEu;
+    for (std::size_t off : kComParseLinePatchOffsets)
+        base[off] = opcode;
+
+    __builtin___clear_cache(
+        reinterpret_cast<char *>(base + 0x11),
+        reinterpret_cast<char *>(base + 0x70));
+
+    if (::mprotect(reinterpret_cast<void *>(pageStart), pageLen, PROT_READ | PROT_EXEC) != 0)
+    {
+        ++g_Stats.errors;
+        smutils->LogError(myself, "mprotect(RX) restore failed for COM_ParseLine patch");
+    }
+
+    g_ComParseLinePatched = enable;
+    return true;
+}
+
+void InitComParseLinePatch()
+{
+    g_ComParseLineAddr = nullptr;
+    g_ComParseLineVerified = false;
+    g_ComParseLinePatched = false;
+
+    void *addr = nullptr;
+    if (!g_GameConfig || !g_GameConfig->GetMemSig("COM_ParseLine", &addr) || !addr)
+    {
+        ++g_Stats.errors;
+        smutils->LogError(myself, "Failed to resolve engine COM_ParseLine signature; cfg UTF-8 patch disabled");
+        return;
+    }
+
+    if (!VerifyComParseLineBytes(static_cast<const std::uint8_t *>(addr)))
+    {
+        ++g_Stats.errors;
+        smutils->LogError(myself, "COM_ParseLine bytes did not match expected Linux x86 layout; cfg UTF-8 patch disabled");
+        return;
+    }
+
+    g_ComParseLineAddr = addr;
+    g_ComParseLineVerified = true;
+    if (g_CfgUtf8FixCvar)
+        SetComParseLinePatched(true);
+}
+
+void ShutdownComParseLinePatch()
+{
+    if (g_ComParseLinePatched)
+        SetComParseLinePatched(false);
+    g_ComParseLineAddr = nullptr;
+    g_ComParseLineVerified = false;
+    g_ComParseLinePatched = false;
+}
+#else
+bool SetComParseLinePatched(bool)
+{
+    return false;
+}
+
+void InitComParseLinePatch()
+{
+}
+
+void ShutdownComParseLinePatch()
+{
+}
+#endif
+
 void DestroyDetour(CDetour *&detour)
 {
     if (!detour)
@@ -1462,6 +1633,24 @@ void OnReliableSoundCvarChanged(IConVar *var, const char *, float)
     g_ReliableSoundCvar = ref.GetInt() != 0;
 }
 
+void OnCfgUtf8FixCvarChanged(IConVar *var, const char *, float)
+{
+    if (g_Unloading)
+        return;
+    ConVarRef ref(var);
+    bool next = ref.GetInt() != 0;
+    g_CfgUtf8FixCvar = next;
+    SetComParseLinePatched(next);
+}
+
+void OnPickerNullGuardCvarChanged(IConVar *var, const char *, float)
+{
+    if (g_Unloading)
+        return;
+    ConVarRef ref(var);
+    g_PickerNullGuardCvar = ref.GetInt() != 0;
+}
+
 ConVar g_CvPassFilter(
     "anne_fixes_passfilter", "1", FCVAR_NONE,
     "Enable native M1 PassServerEntityFilter aggregation (0 = fallback to SP CH_PassFilter).",
@@ -1492,6 +1681,16 @@ ConVar g_CvReliableSound(
     "Enable native reliable unicast EmitSound/StopSound helpers (0 = plugins fall back to SDKTools).",
     true, 0.0f, true, 1.0f, OnReliableSoundCvarChanged);
 
+ConVar g_CvCfgUtf8Fix(
+    "anne_fixes_cfg_utf8_fix", "1", FCVAR_NONE,
+    "Patch Linux engine COM_ParseLine to load bytes unsigned so UTF-8 cfg comments are not split into commands.",
+    true, 0.0f, true, 1.0f, OnCfgUtf8FixCvarChanged);
+
+ConVar g_CvPickerNullGuard(
+    "anne_fixes_picker_null_guard", "1", FCVAR_NONE,
+    "Guard FindPickerEntityClass/FindPickerEntity/FindEntityClassForward against NULL CBasePlayer* (prevents console jockey crash).",
+    true, 0.0f, true, 1.0f, OnPickerNullGuardCvarChanged);
+
 ConVar *const g_AllConVars[] = {
     &g_CvPassFilter,
     &g_CvRocketJump,
@@ -1499,6 +1698,8 @@ ConVar *const g_AllConVars[] = {
     &g_CvLadderBlock,
     &g_CvVomitHitboxes,
     &g_CvReliableSound,
+    &g_CvCfgUtf8Fix,
+    &g_CvPickerNullGuard,
 };
 
 int CountTaggedEntities(std::uint16_t mask)
@@ -1595,6 +1796,17 @@ void Command_FixesStatus(const CCommand &)
         static_cast<unsigned long long>(g_Stats.reliableSoundCalls),
         static_cast<unsigned long long>(g_Stats.reliableStopCalls),
         static_cast<unsigned long long>(g_Stats.reliableSoundSkipped));
+
+    g_SMAPI->ConPrintf(
+        "[Anne Fixes] Engine cfg_utf8_fix(cvar=%d verified=%d patched=%d) picker_null_guard(cvar=%d detours=%d/%d/%d blocked=%llu)\n",
+        g_CfgUtf8FixCvar ? 1 : 0,
+        g_ComParseLineVerified ? 1 : 0,
+        g_ComParseLinePatched ? 1 : 0,
+        g_PickerNullGuardCvar ? 1 : 0,
+        g_FindPickerEntityClassDetour ? 1 : 0,
+        g_FindPickerEntityDetour ? 1 : 0,
+        g_FindEntityClassForwardDetour ? 1 : 0,
+        static_cast<unsigned long long>(g_Stats.pickerNullBlocked));
 }
 
 ConCommand g_FixesStatusCommand(
@@ -2351,6 +2563,37 @@ bool CreateStartupDetours(char *error, size_t maxlength)
     }
 #endif
 
+    // Engine/server crash guards (Linux symbols; optional/non-fatal if binary layout changes).
+    addr = nullptr;
+    if (g_GameConfig->GetMemSig("FindPickerEntityClass", &addr) && addr)
+    {
+        g_FindPickerEntityClassDetour = DETOUR_CREATE_STATIC(Anne_FindPickerEntityClass, addr);
+        if (g_FindPickerEntityClassDetour)
+            g_FindPickerEntityClassDetour->EnableDetour();
+        else
+            ++g_Stats.errors;
+    }
+    addr = nullptr;
+    if (g_GameConfig->GetMemSig("FindPickerEntity", &addr) && addr)
+    {
+        g_FindPickerEntityDetour = DETOUR_CREATE_STATIC(Anne_FindPickerEntity, addr);
+        if (g_FindPickerEntityDetour)
+            g_FindPickerEntityDetour->EnableDetour();
+        else
+            ++g_Stats.errors;
+    }
+    addr = nullptr;
+    if (g_GameConfig->GetMemSig("FindEntityClassForward", &addr) && addr)
+    {
+        g_FindEntityClassForwardDetour = DETOUR_CREATE_STATIC(Anne_FindEntityClassForward, addr);
+        if (g_FindEntityClassForwardDetour)
+            g_FindEntityClassForwardDetour->EnableDetour();
+        else
+            ++g_Stats.errors;
+    }
+
+    InitComParseLinePatch();
+
     return true;
 }
 } // namespace
@@ -2476,6 +2719,9 @@ bool AnneFixesExtension::SDK_OnLoad(char *error, size_t maxlength, bool late)
         ++g_RegisteredConVarCount;
     }
     g_ReliableSoundCvar = g_CvReliableSound.GetInt() != 0;
+    g_CfgUtf8FixCvar = g_CvCfgUtf8Fix.GetInt() != 0;
+    g_PickerNullGuardCvar = g_CvPickerNullGuard.GetInt() != 0;
+    SetComParseLinePatched(g_CfgUtf8FixCvar);
 
     if (!g_SMAPI->RegisterConCommandBase(g_PLAPI, &g_FixesStatusCommand))
     {
@@ -2557,6 +2803,9 @@ void AnneFixesExtension::SDK_OnUnload()
 
     // Destroy PassServerEntityFilter detour first so LIFO restores collisionhook's E9 cleanly.
     DestroyDetour(g_PassFilterDetour);
+    DestroyDetour(g_FindEntityClassForwardDetour);
+    DestroyDetour(g_FindPickerEntityDetour);
+    DestroyDetour(g_FindPickerEntityClassDetour);
     DestroyDetour(g_VomitParticleSolidMaskDetour);
     DestroyDetour(g_VomitSolidMaskDetour);
     DestroyDetour(g_TestHitboxesDetour);
@@ -2565,6 +2814,7 @@ void AnneFixesExtension::SDK_OnUnload()
     DestroyDetour(g_PlayerRunCmdDetour);
     DestroyDetour(g_SetGroundEntityDetour);
     DestroyDetour(g_UpdateTongueTargetDetour);
+    ShutdownComParseLinePatch();
     g_VomitSolidMaskAddr = nullptr;
     g_PassFilterAddr = nullptr;
 

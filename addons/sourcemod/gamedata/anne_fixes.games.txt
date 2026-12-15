@@ -52,6 +52,26 @@
                 "library"   "server"
                 "linux"     "@_ZNK14CVomitParticle25PhysicsSolidMaskForEntityEv"
             }
+            "COM_ParseLine"
+            {
+                "library"   "engine"
+                "linux"     "@_Z13COM_ParseLinePKc"
+            }
+            "FindPickerEntityClass"
+            {
+                "library"   "server"
+                "linux"     "@_Z21FindPickerEntityClassP11CBasePlayerPc"
+            }
+            "FindPickerEntity"
+            {
+                "library"   "server"
+                "linux"     "@_Z16FindPickerEntityP11CBasePlayer"
+            }
+            "FindEntityClassForward"
+            {
+                "library"   "server"
+                "linux"     "@_Z22FindEntityClassForwardP11CBasePlayerPc"
+            }
         }
         "Offsets"
         {

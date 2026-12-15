@@ -75,6 +75,17 @@
 * 常规要加载的拓展插件放到 `plugins/extend` 文件夹，测试插件放到 `plugins/disabled/test` 文件夹，投票加载卸载和通用模式插件放到 `plugins/optional` 文件夹，Anne 专属定制插件放到 `plugins/optional/AnneHappy` 文件夹
 ---
 
+## **原生扩展（Extensions）文档**
+
+仓库集成的 C++ 原生扩展总览（含第三方引擎修复扩展与基础设施扩展依赖表）见 [`docs/extensions.md`](docs/extensions.md)，Anne 自研与定制扩展专文如下：
+
+* **`anne_fixes`（`1.2.0`）** — [`docs/anne_fixes.md`](docs/anne_fixes.md)：Linux `COM_ParseLine` UTF-8 中文注释防截断与 `FindPicker*` 空指针防护，以及 10 个核心修复插件的热路径原生聚合与可靠单播音效通道。
+* **`anne_nextbot`（`1.4.0`）** — [`docs/anne_nextbot.md`](docs/anne_nextbot.md)：`SurvivorBot::IsReachable` 空指针防崩（Linux 可独立替代 `IsReachable_Detour.smx`）、Steam 服务器详情节流、Bot 冗余 `PostClientActive` 跳过、NextBot 分兵种调度、`PathFollower` 唯一 Detour 与路径安全射线。
+* **`anne_spawn_accel`（`1.7.0`）** — [`docs/anne_spawn_accel.md`](docs/anne_spawn_accel.md)：后台 2 线程有向 Nav 路网图、刷点候选快照、单次 DropToGround 落点安全与 O(1) 可见性快筛、0.2s 双缓冲反向路网距离场与零射线战术选点/A*。
+* **`actions` 定制补丁（`3.7.6-anne.2`）** — [`extensions/actions/README.md`](extensions/actions/README.md)：相对上游 `3.7.6` 修复 `ClearUserData` 残留、重复释放与嵌套回调重入迭代器失效崩溃，并开启 `INCLUDE_ACTIONS_CONSTRUCTOR`。
+
+---
+
 ## **已知问题:**
 * 小刀为TLS更新前的原版小刀，正常对抗模式将不再刷新小刀，只有药役模式才会刷新小刀
 * AnneHappy模式过关统计会把这一章节所有统计信息全部记录，因为对抗模式每回合不会清除统计信息（原来的方式不能正确载入对抗地图和对抗的梯子和nav）【我觉得这是Feature不是Bug，笑，反正普通信息mvp插件能够正常记录了，所以也不准备修改了】

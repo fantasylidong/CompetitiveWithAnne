@@ -384,22 +384,26 @@ def main():
                 failed.append((map_name, reason))
                 print(f"[batch] FAIL {map_name}: {reason}", flush=True)
     finally:
-        try:
-            rcon.command("sm_navmatrix_clear")
-            rcon.command("sm plugins unload disabled/test/anne_nav_wave_matrix")
-            rcon.command("sm plugins unload optional/AnneHappy/l4d_CreateSurvivorBot")
-            rcon.command(f"stripper_cfg_path {initial_stripper}")
-            rcon.command("sb_stop 0")
-            rcon.command("sb_all_bot_game 0")
-            rcon.command("sv_cheats 0")
-            rcon.command("sm plugins unload anne_navgraph_export")
-            rcon.command("sm plugins load_lock")
-            if original_mode and not is_annehappy(original_mode):
-                print(f"[batch] restore mode via sm_fchmatch {original_mode}", flush=True)
-                rcon.command(f"sm_fchmatch {original_mode}")
-            rcon.command(f"changelevel {initial_map}")
-        except RuntimeError as error:
-            print(f"[batch] RESTORE WARNING: {error}", flush=True)
+        cleanup_commands = [
+            "sm_cvar sv_cheats 0",
+            "sm_cvar sb_stop 0",
+            "sm_navmatrix_clear",
+            "sm plugins load_unlock",
+            "sm plugins unload disabled/test/anne_nav_wave_matrix",
+            "sm plugins unload optional/AnneHappy/l4d_CreateSurvivorBot",
+            "sm plugins unload anne_navgraph_export",
+            "sm plugins load_lock",
+            f"stripper_cfg_path {initial_stripper}",
+        ]
+        if original_mode and not is_annehappy(original_mode):
+            print(f"[batch] restore mode via sm_fchmatch {original_mode}", flush=True)
+            cleanup_commands.append(f"sm_fchmatch {original_mode}")
+        cleanup_commands.append(f"changelevel {initial_map}")
+        for cmd in cleanup_commands:
+            try:
+                rcon.command(cmd)
+            except RuntimeError as error:
+                print(f"[batch] RESTORE WARNING ({cmd}): {error}", flush=True)
 
     print(f"[batch] DONE ok={len(ok)} failed={len(failed)}", flush=True)
     for map_name, reason in failed:

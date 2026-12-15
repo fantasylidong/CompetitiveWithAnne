@@ -124,6 +124,12 @@ TEST_CVARS.update(SI_CAP_CVARS)
 # Restore Anne production policy even when a previous aborted matrix run left
 # its isolation or legacy scoring values behind before capture_state() ran.
 PRODUCTION_RESTORE_CVARS = {
+    "sv_cheats": "0",
+    "sb_stop": "0",
+    "nb_stop": "0",
+    "director_no_bosses": "0",
+    "inf_DebugMode": "0",
+    "inf_spawn_perf_stats": "0",
     "inf_support_unlock_killers": "-1",
     "inf_support_unlock_ratio": "0.4",
     "inf_support_unlock_grace": "1.0",
@@ -1020,8 +1026,16 @@ class MatrixRunner:
     def restore(self) -> None:
         if not self.state_captured:
             return
-        # Revert script table overrides even if changelevel fails or a human joins.
-        for command in ("sm_stopspawn", "sm_navmatrix_clear", "sm_navmatrix_caps_restore"):
+        # Always drop cheats/freeze and revert script table overrides BEFORE
+        # changelevel so map-load configs never execute under sv_cheats 1.
+        for command in (
+            "sm_cvar sv_cheats 0",
+            "sm_cvar sb_stop 0",
+            "sm_cvar nb_stop 0",
+            "sm_stopspawn",
+            "sm_navmatrix_clear",
+            "sm_navmatrix_caps_restore",
+        ):
             try:
                 self.rcon.command(command)
             except Exception as error:
@@ -1044,8 +1058,13 @@ class MatrixRunner:
         # The matrix runs against the production spawn plugin. Never unload it
         # during cleanup when an earlier RCON state probe was truncated or lost;
         # only restore the two temporary harness plugins to their initial state.
-        for path in reversed(PLUGIN_PATHS[:-1]):
-            if not self.initial_plugins.get(path, False):
+        unload_targets = [
+            path for path in reversed(PLUGIN_PATHS[:-1])
+            if not self.initial_plugins.get(path, False)
+        ]
+        if unload_targets:
+            commands.append("sm plugins load_unlock")
+            for path in unload_targets:
                 commands.append(f"sm plugins unload {path}")
         commands.append("sm plugins load_lock")
         for command in commands:
