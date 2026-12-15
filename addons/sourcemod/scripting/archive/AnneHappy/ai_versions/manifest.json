@@ -21,12 +21,16 @@
         "optional/AnneHappy/l4d2_asiai.smx",
         "optional/AnneHappy/l4d2_tank_throw.smx"
       ],
-      "adaptations": [],
+      "adaptations": [
+        "早期 21-7-7 ~ 22-2 刷特二进制不维护 z_max_player_zombies 及其上界；由 compat/settings.smx 跟随 l4d_infected_limit 同步并在卸载时恢复原值与原上界。"
+      ],
       "plugins": [],
       "settings": {
         "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/compat/settings.sp",
         "smx": "optional/AnneHappy/ai_versions/compat/settings.smx",
-        "parameters": {}
+        "parameters": {
+          "l4d2_disable_si_friendly_staggers": "7"
+        }
       }
     },
     "22-06": {
@@ -742,7 +746,8 @@
           "z_tank_throw_interval": "8",
           "tank_attack_range": "75",
           "tank_swing_range": "75",
-          "z_tank_speed_vs": "225"
+          "z_tank_speed_vs": "225",
+          "l4d2_disable_si_friendly_staggers": "7"
         }
       }
     },
@@ -1380,7 +1385,8 @@
           "z_tank_throw_interval": "8",
           "tank_attack_range": "75",
           "tank_swing_range": "75",
-          "z_tank_speed_vs": "225"
+          "z_tank_speed_vs": "225",
+          "l4d2_disable_si_friendly_staggers": "7"
         }
       }
     },
@@ -2138,7 +2144,8 @@
           "tongue_hit_delay": "13",
           "tongue_miss_delay": "3",
           "tongue_dropping_to_ground_time": "0.5",
-          "tongue_los_forgiveness_time": "1.5"
+          "tongue_los_forgiveness_time": "1.5",
+          "l4d2_disable_si_friendly_staggers": "7"
         }
       }
     },
@@ -2924,7 +2931,8 @@
           "tongue_hit_delay": "13",
           "tongue_miss_delay": "3",
           "tongue_dropping_to_ground_time": "0.5",
-          "tongue_los_forgiveness_time": "1.5"
+          "tongue_los_forgiveness_time": "1.5",
+          "l4d2_disable_si_friendly_staggers": "7"
         }
       }
     },
@@ -3770,7 +3778,8 @@
           "tongue_hit_delay": "15",
           "tongue_dropping_to_ground_time": "0.5",
           "tongue_los_forgiveness_time": "1.5",
-          "tongue_vertical_choke_height": "99999.9"
+          "tongue_vertical_choke_height": "99999.9",
+          "l4d2_disable_si_friendly_staggers": "7"
         }
       }
     },
@@ -4614,7 +4623,8 @@
           "tongue_hit_delay": "15",
           "tongue_dropping_to_ground_time": "0.5",
           "tongue_los_forgiveness_time": "1.5",
-          "tongue_vertical_choke_height": "99999.9"
+          "tongue_vertical_choke_height": "99999.9",
+          "l4d2_disable_si_friendly_staggers": "7"
         }
       }
     },
@@ -5600,7 +5610,8 @@
           "tongue_vertical_choke_height": "99999.9",
           "tongue_miss_delay": "7",
           "tongue_dropping_to_ground_time": "0.5",
-          "tongue_los_forgiveness_time": "1.5"
+          "tongue_los_forgiveness_time": "1.5",
+          "l4d2_disable_si_friendly_staggers": "7"
         }
       }
     },
@@ -6694,7 +6705,8 @@
           "tongue_vertical_choke_height": "99999.9",
           "tongue_miss_delay": "7",
           "tongue_dropping_to_ground_time": "0.5",
-          "tongue_los_forgiveness_time": "1.5"
+          "tongue_los_forgiveness_time": "1.5",
+          "l4d2_disable_si_friendly_staggers": "7"
         }
       }
     },
@@ -8134,7 +8146,8 @@
           "tongue_dropping_to_ground_time": "0.5",
           "tongue_los_forgiveness_time": "1.5",
           "inf_ai_difficulty_link": "0",
-          "inf_ai_difficulty_fallback_level": "3"
+          "inf_ai_difficulty_fallback_level": "3",
+          "l4d2_disable_si_friendly_staggers": "7"
         }
       }
     },
@@ -9904,7 +9917,8 @@
           "tongue_dropping_to_ground_time": "0.5",
           "tongue_los_forgiveness_time": "1.0",
           "inf_ai_difficulty_link": "0",
-          "inf_ai_difficulty_fallback_level": "3"
+          "inf_ai_difficulty_fallback_level": "3",
+          "l4d2_disable_si_friendly_staggers": "7"
         }
       }
     }

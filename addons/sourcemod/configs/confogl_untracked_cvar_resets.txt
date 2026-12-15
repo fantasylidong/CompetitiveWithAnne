@@ -106,6 +106,7 @@ l4d2_addons_eclipse
 l4d2_chainsaw_refuel_enable
 l4d2_chainsaw_refuel_time
 l4d2_chainsaw_switchspeed
+l4d2_disable_si_friendly_staggers
 l4d2_hunter_patch_convert_leap
 l4d2_hunter_patch_crouch_pounce
 l4d2_m2_boomer_only

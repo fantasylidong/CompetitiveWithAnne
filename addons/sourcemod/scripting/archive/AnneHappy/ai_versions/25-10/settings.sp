@@ -18,6 +18,7 @@ static const char g_Settings[][][64] = {
     {"hunter_pounce_max_loft_angle", ""},
     {"hunter_pounce_ready_range", ""},
     {"jockey_pounce_air_speed", "700"},
+    {"l4d2_disable_si_friendly_staggers", "7"},
     {"smoker_tongue_delay", "0.0"},
     {"tank_attack_range", "75"},
     {"tank_swing_interval", "1.2"},

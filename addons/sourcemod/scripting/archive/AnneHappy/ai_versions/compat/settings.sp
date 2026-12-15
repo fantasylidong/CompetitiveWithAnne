@@ -15,6 +15,7 @@ static const char g_Settings[][][64] = {
     {"hunter_leap_away_give_up_range", ""},
     {"hunter_pounce_max_loft_angle", ""},
     {"hunter_pounce_ready_range", ""},
+    {"l4d2_disable_si_friendly_staggers", "7"},
     {"tank_throw_min_interval", ""},
     {"z_pounce_crouch_delay", ""},
     {"z_pounce_silence_range", ""},
@@ -23,6 +24,12 @@ static const char g_Settings[][][64] = {
 };
 ConVar g_Handles[sizeof(g_Settings)];
 char g_Previous[sizeof(g_Settings)][128];
+ConVar g_hMaxPlayerZombies = null;
+ConVar g_hSiLimit = null;
+bool g_bSavedMaxZombies = false;
+int g_iOrigMaxZombies = 4;
+bool g_bOrigMaxZombiesHasUpper = false;
+float g_fOrigMaxZombiesUpper = 4.0;
 
 public void OnPluginStart()
 {
@@ -33,7 +40,46 @@ public void OnPluginStart()
         if (g_Handles[i] != null)
             g_Handles[i].GetString(g_Previous[i], sizeof(g_Previous[]));
     }
+    g_hMaxPlayerZombies = FindConVar("z_max_player_zombies");
+    if (g_hMaxPlayerZombies != null)
+    {
+        g_iOrigMaxZombies = g_hMaxPlayerZombies.IntValue;
+        g_bOrigMaxZombiesHasUpper = g_hMaxPlayerZombies.GetBounds(ConVarBound_Upper, g_fOrigMaxZombiesUpper);
+        g_bSavedMaxZombies = true;
+    }
+    HookSiLimitConVar();
     ApplySettings();
+    SyncMaxPlayerZombies();
+}
+
+void HookSiLimitConVar()
+{
+    if (g_hSiLimit != null)
+        return;
+    g_hSiLimit = FindConVar("l4d_infected_limit");
+    if (g_hSiLimit != null)
+        g_hSiLimit.AddChangeHook(OnSiLimitChanged);
+}
+
+public void OnSiLimitChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+    SyncMaxPlayerZombies();
+}
+
+void SyncMaxPlayerZombies()
+{
+    HookSiLimitConVar();
+    if (g_hMaxPlayerZombies == null || g_hSiLimit == null)
+        return;
+
+    int limit = g_hSiLimit.IntValue;
+    if (limit < 1)
+        return;
+    if (limit > 31)
+        limit = 31;
+
+    SetConVarBounds(g_hMaxPlayerZombies, ConVarBound_Upper, true, float(limit));
+    g_hMaxPlayerZombies.IntValue = limit;
 }
 
 public void OnConfigsExecuted()
@@ -45,6 +91,7 @@ public void OnConfigsExecuted()
 public void ApplyAfterConfigs(any data)
 {
     ApplySettings();
+    SyncMaxPlayerZombies();
 }
 
 void ApplySettings()
@@ -56,6 +103,17 @@ void ApplySettings()
 
 public void OnPluginEnd()
 {
+    if (g_hSiLimit != null)
+    {
+        g_hSiLimit.RemoveChangeHook(OnSiLimitChanged);
+        g_hSiLimit = null;
+    }
+    if (g_bSavedMaxZombies && g_hMaxPlayerZombies != null)
+    {
+        SetConVarBounds(g_hMaxPlayerZombies, ConVarBound_Upper, g_bOrigMaxZombiesHasUpper, g_fOrigMaxZombiesUpper);
+        g_hMaxPlayerZombies.IntValue = g_iOrigMaxZombies;
+        g_bSavedMaxZombies = false;
+    }
     for (int i = 0; i < sizeof(g_Settings); i++)
         if (g_Handles[i] != null)
             g_Handles[i].SetString(g_Previous[i]);

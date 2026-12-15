@@ -31,15 +31,24 @@
       "sources": [],
       "parameters": {},
       "parameter_sources": {},
-      "engine_parameters": {},
-      "engine_parameter_sources": {},
+      "engine_parameters": {
+        "l4d2_disable_si_friendly_staggers": "7"
+      },
+      "engine_parameter_sources": {
+        "l4d2_disable_si_friendly_staggers": {
+          "policy": "早期历史版本保持 Anne 既有特感友军硬直屏蔽行为（l4d2_disable_si_friendly_staggers 7）"
+        }
+      },
       "load_order": [
         "optional/AnneHappy/ai_versions/compat/settings.smx",
         "optional/AnneHappy/ai_charger_boomer.smx",
         "optional/AnneHappy/l4d2_asiai.smx",
         "optional/AnneHappy/l4d2_tank_throw.smx"
       ],
-      "adaptations": []
+      "sync_max_player_zombies": true,
+      "adaptations": [
+        "早期 21-7-7 ~ 22-2 刷特二进制不维护 z_max_player_zombies 及其上界；由 compat/settings.smx 跟随 l4d_infected_limit 同步并在卸载时恢复原值与原上界。"
+      ]
     },
     "22-06": {
       "commit": "dd6b12c6d5567dfbb1a6b236adbc26e326281c86",
@@ -501,7 +510,8 @@
         "z_tank_throw_interval": "8",
         "tank_attack_range": "75",
         "tank_swing_range": "75",
-        "z_tank_speed_vs": "225"
+        "z_tank_speed_vs": "225",
+        "l4d2_disable_si_friendly_staggers": "7"
       },
       "engine_parameter_sources": {
         "z_acquire_far_time": {
@@ -844,6 +854,14 @@
           "value": "225",
           "layer": "config_write",
           "is_config_write": true
+        },
+        "l4d2_disable_si_friendly_staggers": {
+          "file": "cfg/cfgogl/annehappy/shared_settings.cfg",
+          "line": 308,
+          "raw": "confogl_addcvar l4d2_disable_si_friendly_staggers 7",
+          "command": "confogl_addcvar",
+          "name": "l4d2_disable_si_friendly_staggers",
+          "value": "7"
         }
       },
       "load_order": [
@@ -1433,7 +1451,8 @@
         "z_tank_throw_interval": "8",
         "tank_attack_range": "75",
         "tank_swing_range": "75",
-        "z_tank_speed_vs": "225"
+        "z_tank_speed_vs": "225",
+        "l4d2_disable_si_friendly_staggers": "7"
       },
       "engine_parameter_sources": {
         "z_acquire_far_time": {
@@ -1776,6 +1795,14 @@
           "value": "225",
           "layer": "config_write",
           "is_config_write": true
+        },
+        "l4d2_disable_si_friendly_staggers": {
+          "file": "cfg/cfgogl/annehappy/shared_settings.cfg",
+          "line": 308,
+          "raw": "confogl_addcvar l4d2_disable_si_friendly_staggers 7",
+          "command": "confogl_addcvar",
+          "name": "l4d2_disable_si_friendly_staggers",
+          "value": "7"
         }
       },
       "load_order": [
@@ -2355,7 +2382,8 @@
         "tongue_hit_delay": "13",
         "tongue_miss_delay": "3",
         "tongue_dropping_to_ground_time": "0.5",
-        "tongue_los_forgiveness_time": "1.5"
+        "tongue_los_forgiveness_time": "1.5",
+        "l4d2_disable_si_friendly_staggers": "7"
       },
       "engine_parameter_sources": {
         "z_acquire_far_time": {
@@ -2636,6 +2664,14 @@
           "command": "confogl_addcvar",
           "name": "tongue_los_forgiveness_time",
           "value": "1.5"
+        },
+        "l4d2_disable_si_friendly_staggers": {
+          "file": "cfg/cfgogl/annehappy/shared_settings.cfg",
+          "line": 308,
+          "raw": "confogl_addcvar l4d2_disable_si_friendly_staggers 7",
+          "command": "confogl_addcvar",
+          "name": "l4d2_disable_si_friendly_staggers",
+          "value": "7"
         }
       },
       "load_order": [
@@ -3235,7 +3271,8 @@
         "tongue_hit_delay": "13",
         "tongue_miss_delay": "3",
         "tongue_dropping_to_ground_time": "0.5",
-        "tongue_los_forgiveness_time": "1.5"
+        "tongue_los_forgiveness_time": "1.5",
+        "l4d2_disable_si_friendly_staggers": "7"
       },
       "engine_parameter_sources": {
         "z_acquire_far_time": {
@@ -3516,6 +3553,14 @@
           "command": "confogl_addcvar",
           "name": "tongue_los_forgiveness_time",
           "value": "1.5"
+        },
+        "l4d2_disable_si_friendly_staggers": {
+          "file": "cfg/cfgogl/annehappy/shared_settings.cfg",
+          "line": 318,
+          "raw": "confogl_addcvar l4d2_disable_si_friendly_staggers 7",
+          "command": "confogl_addcvar",
+          "name": "l4d2_disable_si_friendly_staggers",
+          "value": "7"
         }
       },
       "load_order": [
@@ -4096,7 +4141,8 @@
         "tongue_hit_delay": "15",
         "tongue_dropping_to_ground_time": "0.5",
         "tongue_los_forgiveness_time": "1.5",
-        "tongue_vertical_choke_height": "99999.9"
+        "tongue_vertical_choke_height": "99999.9",
+        "l4d2_disable_si_friendly_staggers": "7"
       },
       "engine_parameter_sources": {
         "z_acquire_far_time": {
@@ -4386,6 +4432,14 @@
           "command": "confogl_addcvar",
           "name": "tongue_vertical_choke_height",
           "value": "99999.9"
+        },
+        "l4d2_disable_si_friendly_staggers": {
+          "file": "cfg/cfgogl/annehappy/shared_settings.cfg",
+          "line": 340,
+          "raw": "confogl_addcvar l4d2_disable_si_friendly_staggers 7",
+          "command": "confogl_addcvar",
+          "name": "l4d2_disable_si_friendly_staggers",
+          "value": "7"
         }
       },
       "load_order": [
@@ -4968,7 +5022,8 @@
         "tongue_hit_delay": "15",
         "tongue_dropping_to_ground_time": "0.5",
         "tongue_los_forgiveness_time": "1.5",
-        "tongue_vertical_choke_height": "99999.9"
+        "tongue_vertical_choke_height": "99999.9",
+        "l4d2_disable_si_friendly_staggers": "7"
       },
       "engine_parameter_sources": {
         "z_acquire_far_time": {
@@ -5258,6 +5313,14 @@
           "command": "confogl_addcvar",
           "name": "tongue_vertical_choke_height",
           "value": "99999.9"
+        },
+        "l4d2_disable_si_friendly_staggers": {
+          "file": "cfg/cfgogl/annehappy/shared_settings.cfg",
+          "line": 341,
+          "raw": "confogl_addcvar l4d2_disable_si_friendly_staggers 7",
+          "command": "confogl_addcvar",
+          "name": "l4d2_disable_si_friendly_staggers",
+          "value": "7"
         }
       },
       "load_order": [
@@ -5700,7 +5763,8 @@
         "tongue_vertical_choke_height": "99999.9",
         "tongue_miss_delay": "7",
         "tongue_dropping_to_ground_time": "0.5",
-        "tongue_los_forgiveness_time": "1.5"
+        "tongue_los_forgiveness_time": "1.5",
+        "l4d2_disable_si_friendly_staggers": "7"
       },
       "engine_parameter_sources": {
         "z_acquire_far_time": {
@@ -5990,6 +6054,14 @@
           "command": "confogl_addcvar",
           "name": "tongue_los_forgiveness_time",
           "value": "1.5"
+        },
+        "l4d2_disable_si_friendly_staggers": {
+          "file": "cfg/cfgogl/annehappy/shared_settings.cfg",
+          "line": 351,
+          "raw": "confogl_addcvar l4d2_disable_si_friendly_staggers 7",
+          "command": "confogl_addcvar",
+          "name": "l4d2_disable_si_friendly_staggers",
+          "value": "7"
         }
       },
       "load_order": [
@@ -6434,7 +6506,8 @@
         "tongue_vertical_choke_height": "99999.9",
         "tongue_miss_delay": "7",
         "tongue_dropping_to_ground_time": "0.5",
-        "tongue_los_forgiveness_time": "1.5"
+        "tongue_los_forgiveness_time": "1.5",
+        "l4d2_disable_si_friendly_staggers": "7"
       },
       "engine_parameter_sources": {
         "z_acquire_far_time": {
@@ -6724,6 +6797,14 @@
           "command": "confogl_addcvar",
           "name": "tongue_los_forgiveness_time",
           "value": "1.5"
+        },
+        "l4d2_disable_si_friendly_staggers": {
+          "file": "cfg/cfgogl/annehappy/shared_settings.cfg",
+          "line": 351,
+          "raw": "confogl_addcvar l4d2_disable_si_friendly_staggers 7",
+          "command": "confogl_addcvar",
+          "name": "l4d2_disable_si_friendly_staggers",
+          "value": "7"
         }
       },
       "load_order": [
@@ -7232,7 +7313,8 @@
         "tongue_dropping_to_ground_time": "0.5",
         "tongue_los_forgiveness_time": "1.5",
         "inf_ai_difficulty_link": "0",
-        "inf_ai_difficulty_fallback_level": "3"
+        "inf_ai_difficulty_fallback_level": "3",
+        "l4d2_disable_si_friendly_staggers": "7"
       },
       "engine_parameter_sources": {
         "z_acquire_far_time": {
@@ -7528,6 +7610,14 @@
         },
         "inf_ai_difficulty_fallback_level": {
           "policy": "历史AI归档停用动态难度，刷特使用原有fallback等级3"
+        },
+        "l4d2_disable_si_friendly_staggers": {
+          "file": "cfg/cfgogl/annehappy/shared_settings.cfg",
+          "line": 359,
+          "raw": "confogl_addcvar l4d2_disable_si_friendly_staggers 7",
+          "command": "confogl_addcvar",
+          "name": "l4d2_disable_si_friendly_staggers",
+          "value": "7"
         }
       },
       "load_order": [
@@ -8161,7 +8251,8 @@
         "tongue_dropping_to_ground_time": "0.5",
         "tongue_los_forgiveness_time": "1.0",
         "inf_ai_difficulty_link": "0",
-        "inf_ai_difficulty_fallback_level": "3"
+        "inf_ai_difficulty_fallback_level": "3",
+        "l4d2_disable_si_friendly_staggers": "7"
       },
       "engine_parameter_sources": {
         "z_acquire_far_time": {
@@ -8457,6 +8548,14 @@
         },
         "inf_ai_difficulty_fallback_level": {
           "policy": "历史AI归档停用动态难度，刷特使用原有fallback等级3"
+        },
+        "l4d2_disable_si_friendly_staggers": {
+          "file": "cfg/cfgogl/annehappy/shared_settings.cfg",
+          "line": 337,
+          "raw": "confogl_addcvar l4d2_disable_si_friendly_staggers 7",
+          "command": "confogl_addcvar",
+          "name": "l4d2_disable_si_friendly_staggers",
+          "value": "7"
         }
       },
       "load_order": [

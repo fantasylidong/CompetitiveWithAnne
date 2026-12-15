@@ -20,6 +20,7 @@ static const char g_Settings[][][64] = {
     {"inf_ai_difficulty_fallback_level", "3"},
     {"inf_ai_difficulty_link", "0"},
     {"jockey_pounce_air_speed", "700"},
+    {"l4d2_disable_si_friendly_staggers", "7"},
     {"smoker_tongue_delay", "1.0"},
     {"tank_attack_range", "75"},
     {"tank_swing_interval", "1.2"},
