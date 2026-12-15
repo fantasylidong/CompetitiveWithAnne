@@ -1455,3 +1455,8 @@
 - Base damage for the Uzi, Silenced SMG and MP5 increased from 24, 29 and 30 to 25, 30 and 31 respectively. Reload times dropped to 1.70, 1.82 and 2.60 seconds. Lower Tank damage multipliers keep damage per hit at the same distance nearly unchanged.
 - The MP5 now fires every 0.073 seconds and has a minimum crouched spread of 0.27. Spread recovery increased to 6.0 for the MP5 and 5.5 for the Silenced SMG.
 - Reload time multipliers dropped to 0.75 for the Pump Shotgun and 0.84 for the Chrome Shotgun. Damage per shell is unchanged. Anne+ weapons are unchanged.
+
+### December 15, 2026 — Fix plugin loss during mode switches
+
+- Updated `plugin_manager.smx` to `1.2.1`: fixed a race during match loads and mode switches where multi-tick catchup bursts piled queued unload/load commands into the 8 KB command buffer, triggering `command_buffer`'s `ServerExecute()` and forcing SourceMod to defer unloads to the next frame so `generalfixes.cfg` plugins (including `l4d2_ai_damagefix`, `l4d_skip_intro`, `l4d2_melee_damage_control`, `l4d2lib`, and dependents) were skipped as already loaded and then unloaded.
+- Reduced unload and staged-load batches to 16 commands paced by a `Cbuf_Execute` ack sentinel plus `RequestFrame` so each batch runs in its own host frame; unload completion now waits until all queued and deferred unloads actually finish before loading or refreshing, with a watchdog timeout and single reissue safeguard.
