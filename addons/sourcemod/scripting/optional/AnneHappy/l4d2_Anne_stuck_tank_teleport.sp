@@ -21,7 +21,7 @@
 // ───────────────────────────────────────────────────────────────────────────────
 // 常量 / 宏
 // ───────────────────────────────────────────────────────────────────────────────
-#define PLUGIN_VERSION          "2.4.1-door-threshold-fixed"
+#define PLUGIN_VERSION          "2.4.2-door-threshold-fixed"
 #define TEAM_SURVIVOR           2
 #define TEAM_INFECTED           3
 #define CVAR_FLAGS              FCVAR_NONE
@@ -868,7 +868,8 @@ static void CompleteTeleportSearch(int tank, const float spawn[3])
     if (!g_bEnabled || !IsAliveTank(tank))
         return;
 
-    TeleportEntity(tank, spawn, NULL_VECTOR, NULL_VECTOR);
+    static const float zeroVel[3] = { 0.0, 0.0, 0.0 };
+    TeleportEntity(tank, spawn, NULL_VECTOR, zeroVel);
 
     #if defined COMMANDABOT_RESET
         int newtarget = GetClosestMobileSurvivorTo(tank);
@@ -1051,13 +1052,11 @@ static void StepSearchNearRandom(int tank, int &budget)
         tryPos[2] = GetRandomFloat(minZ, maxZ);
 
         TR_TraceRay(tryPos, down, MASK_SOLID, RayType_Infinite);
-        if (TR_DidHit())
-        {
-            TR_GetEndPosition(endPos);
-            tryPos[0] = endPos[0];
-            tryPos[1] = endPos[1];
-            tryPos[2] = endPos[2] + NAV_MESH_HEIGHT;
-        }
+        if (!TR_DidHit() || TR_StartSolid() || TR_AllSolid())
+            continue;
+        TR_GetEndPosition(endPos);
+        tryPos = endPos;
+        tryPos[2] += NAV_MESH_HEIGHT;
 
         float finalPos[3];
         if (EvaluateTeleportCandidate(tryPos, TP_BOX_RADIUS * 1.73, finalPos))
@@ -1147,20 +1146,15 @@ static bool EvaluateTeleportCandidate(const float candidatePos[3], float maxPath
     if (g_bBlockCheckpoint && (L4D_GetNavArea_SpawnAttributes(candArea) & CHECKPOINT))
         return false;
 
-    // 先用本帧生还者快照做 O(N) 纯距离预剪枝（零 native 调用），尽早淘汰过近点
-    int nearSlot = -1;
-    float nearDistSq = 1.0e20;
+    // 高台不能凭垂直落差满足最小间距。贴地后还要复核下方候选的实际距离。
     for (int s = 0; s < g_SnapSurCount; s++)
     {
-        float dSq = GetVectorDistance(candidatePos, g_SnapSurEye[s], true);
-        if (dSq < nearDistSq)
-        {
-            nearDistSq = dSq;
-            nearSlot = s;
-        }
+        float dx = candidatePos[0] - g_SnapSurEye[s][0];
+        float dy = candidatePos[1] - g_SnapSurEye[s][1];
+        float dz = candidatePos[2] - g_SnapSurEye[s][2];
+        if (dx * dx + dy * dy + (dz < 0.0 ? dz * dz : 0.0) < TP_MINDIST_SEP_SQ)
+            return false;
     }
-    if (nearSlot < 0 || nearDistSq < TP_MINDIST_SEP_SQ)
-        return false;
 
     // 扩展可用时，O(1) 区域级完全可见预剪枝（雾效安全）
     if (g_bAccelHasCompleteVis && AnneSpawn_IsAreaCompletelyVisible(candArea))
@@ -1176,30 +1170,49 @@ static bool EvaluateTeleportCandidate(const float candidatePos[3], float maxPath
         if (AnneSpawn_TestPointSafetyEx(candidatePos, candArea, true, false, 0, finalPos) != AnneSpawnSafety_Safe)
             return false;
     }
-    else if (g_bAccelHasSafety)
-    {
-        if (AnneSpawn_TestPointSafety(candidatePos, true, false, 0) != AnneSpawnSafety_Safe)
-            return false;
-    }
     else
     {
-        if (IsHullStuck(candidatePos))
+        if (g_bAccelHasSafety && AnneSpawn_TestPointSafety(candidatePos, true, false, 0) != AnneSpawnSafety_Safe)
             return false;
-        if (IsPointVisibleToAnySurvivorSnapshot(candidatePos))
+        if (!ResolveTankLanding(candidatePos, finalPos) || IsPointVisibleToAnySurvivorSnapshot(finalPos))
             return false;
     }
 
-    // 若贴地落差超过同层阈值，重新核验落地处 NavArea 非 CHECKPOINT
-    Address pathCandArea = candArea;
-    if (candidatePos[2] - finalPos[2] > 24.0)
+    // Hull 可能只挂住窄檐。脚下中心必须有实体支撑和同层可走的 Nav。
+    queryPos = finalPos;
+    queryPos[2] += 2.0;
+    float down[3], normal[3];
+    down = finalPos;
+    down[2] -= 18.0;
+    TR_TraceRayFilter(queryPos, down, MASK_SOLID, RayType_EndPoint, TR_FilterForHull, 0);
+    if (!TR_DidHit() || TR_StartSolid() || TR_AllSolid())
+        return false;
+    TR_GetPlaneNormal(INVALID_HANDLE, normal);
+    if (normal[2] < 0.7)
+        return false;
+
+    Address pathCandArea = L4D2Direct_GetTerrorNavArea(queryPos, 48.0);
+    if (pathCandArea == Address_Null)
+        pathCandArea = L4D_GetNearestNavArea(queryPos, 48.0, false, true, true, TEAM_INFECTED);
+    if (pathCandArea == Address_Null
+        || FloatAbs(L4D_NavArea_GetZ(pathCandArea, queryPos) - finalPos[2]) > 24.0
+        || L4D_NavArea_IsBlocked(pathCandArea, TEAM_INFECTED, false)
+        || (g_bBlockCheckpoint && (L4D_GetNavArea_SpawnAttributes(pathCandArea) & CHECKPOINT)))
+        return false;
+
+    int nearSlot = -1;
+    float nearDistSq = 1.0e20;
+    for (int s = 0; s < g_SnapSurCount; s++)
     {
-        Address landArea = L4D2Direct_GetTerrorNavArea(finalPos);
-        if (landArea == Address_Null)
-            return false;
-        if (g_bBlockCheckpoint && (L4D_GetNavArea_SpawnAttributes(landArea) & CHECKPOINT))
-            return false;
-        pathCandArea = landArea;
+        float dSq = GetVectorDistance(finalPos, g_SnapSurEye[s], true);
+        if (dSq < nearDistSq)
+        {
+            nearDistSq = dSq;
+            nearSlot = s;
+        }
     }
+    if (nearSlot < 0 || nearDistSq < TP_MINDIST_SEP_SQ)
+        return false;
 
     Address surArea = g_SnapSurNavArea[nearSlot];
     if (surArea == Address_Null)
@@ -1273,10 +1286,18 @@ public bool TR_FilterSkipPlayers(int entity, int contentsMask, any data)
     return true;
 }
 
-static bool IsHullStuck(const float at[3])
+static bool ResolveTankLanding(const float at[3], float landing[3])
 {
-    TR_TraceHullFilter(at, at, HULL_MIN, HULL_MAX, MASK_PLAYERSOLID, TR_FilterForHull, 0);
-    return TR_DidHit();
+    float end[3];
+    end = at;
+    end[2] -= 36.0;
+    TR_TraceHullFilter(at, end, HULL_MIN, HULL_MAX, MASK_PLAYERSOLID, TR_FilterForHull, 0);
+    if (TR_StartSolid() || TR_AllSolid() || TR_GetFraction() >= 1.0)
+        return false;
+    TR_GetEndPosition(landing);
+    end = landing;
+    end[2] += 62.0;
+    return !(TR_GetPointContents(end) & (CONTENTS_WATER | CONTENTS_SLIME));
 }
 
 public bool TR_FilterForHull(int entity, int contentsMask, any data)
@@ -1288,7 +1309,9 @@ public bool TR_FilterForHull(int entity, int contentsMask, any data)
     GetEntityClassname(entity, cls, sizeof cls);
 
     // 忽略仅拦 AI 的 blocker（避免把“反AI区块”当实体撞上）
-    if (StrEqual(cls, "env_physics_blocker"))
+    if (StrEqual(cls, "infected") || StrEqual(cls, "witch"))
+        return false;
+    if (StrEqual(cls, "env_physics_blocker") || StrEqual(cls, "env_player_blocker"))
     {
         int t = GetEntProp(entity, Prop_Data, "m_nBlockType");
         if (t == 1 || t == 2) // block infected / infected+physics

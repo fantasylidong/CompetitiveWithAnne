@@ -123,20 +123,24 @@ static bool PathCache_PathExists(Address navGoal, Address navStart, float limitC
 // 距离无法证明满足下限时启用，形成有向路径的 [min,max] 布尔区间判定。
 stock float PathPenalty_NoBuildFromStart(const float candPos[3], Address navStart,
                                          float ring, float spawnmax,
+                                         bool finaleArea,
                                          float minRing = 0.0)
 {
     if (navStart == Address_Null)
         return PATH_NO_BUILD_PENALTY;
 
-    // 优先用直接网格查询解析真实落点所在 NavArea，命中时免跑 120u 搜索。
+    // 贴地后只能匹配脚下同层的 Nav，避免隔墙或隔层借到另一条路径。
     float queryPos[3];
     queryPos[0] = candPos[0];
     queryPos[1] = candPos[1];
-    queryPos[2] = candPos[2];
-    Address navGoal = L4D2Direct_GetTerrorNavArea(queryPos);
+    queryPos[2] = candPos[2] + 2.0;
+    Address navGoal = L4D2Direct_GetTerrorNavArea(queryPos, 48.0);
     if (navGoal == Address_Null)
-        navGoal = L4D_GetNearestNavArea(candPos, 120.0, false, false, false, TEAM_INFECTED);
-    if (navGoal == Address_Null)
+        navGoal = L4D_GetNearestNavArea(queryPos, 48.0, false, true, true, TEAM_INFECTED);
+    if (navGoal == Address_Null
+        || FloatAbs(L4D_NavArea_GetZ(navGoal, queryPos) - candPos[2]) > MAX_SAME_AREA_DROP_Z
+        || L4D_NavArea_IsBlocked(navGoal, TEAM_INFECTED, false)
+        || !IsValidFlags(L4D_GetNavArea_SpawnAttributes(navGoal), finaleArea))
         return PATH_NO_BUILD_PENALTY;
 
     // ring 已经是有向 Nav 距离上限，只留少量边界余量给最终随机点反查 Nav。
@@ -175,11 +179,13 @@ stock float PathPenalty_NoBuild(const float candPos[3], int targetSur, float rin
 
     // 生还者位置（与你 SpawnInfected 的口径一致）
     float survPos[3];
-    GetClientEyePosition(surv, survPos);
-    survPos[2] -= 60.0;
+    GetClientAbsOrigin(surv, survPos);
 
     // 必须用最终随机坐标重新找最近 NavArea。
     // 只信任扫描中的 areaAddr 会放过边缘/重叠/断层上的坏落点。
-    Address navStart = L4D_GetNearestNavArea(survPos, 120.0, false, false, false, TEAM_INFECTED);
-    return PathPenalty_NoBuildFromStart(candPos, navStart, ring, spawnmax);
+    Address navStart = L4D2Direct_GetTerrorNavArea(survPos);
+    if (navStart == Address_Null)
+        navStart = L4D_GetNearestNavArea(survPos, 120.0, false, false, false, TEAM_INFECTED);
+    bool finaleArea = L4D_IsMissionFinalMap() && L4D2_GetCurrentFinaleStage() < FINALE_STAGE_ESCAPE;
+    return PathPenalty_NoBuildFromStart(candPos, navStart, ring, spawnmax, finaleArea);
 }

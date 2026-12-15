@@ -61,7 +61,7 @@ public Plugin myinfo =
 		name 			= "Ai Spitter 3.0",
 	author 			= "夜羽真白",
 		description 	= "Ai Spitter 增强 3.0（anne_nextbot Path Follow）",
-		version 		= "3.0.13",
+		version 		= "3.0.14",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -81,6 +81,7 @@ ConVar
 	g_hHoldForControl,
 	g_hBallisticArc,
 	g_hSpitRange,
+	g_hSpitLatency,
 	g_hGravity,
 	g_hSpitVelocity;
 DynamicDetour
@@ -92,6 +93,7 @@ int
 	g_iArcTraceTarget = 0;
 float
 	clientDelay[MAXPLAYERS + 1][8],
+	spitWindupUntil[MAXPLAYERS + 1],
 	// 空中被吃掉的那一口吐痰登记的时间, 0.0 = 没有欠着的
 	spitOweTime[MAXPLAYERS + 1],
 	// 有界等待控手的状态
@@ -150,6 +152,7 @@ public void OnPluginStart()
 	HookEvent("player_ledge_grab", survivorStateChangedHandler);
 	// AddChangeHook
 	g_hSpitRange = FindConVar("z_spit_range");
+	g_hSpitLatency = FindConVar("z_spit_latency");
 	g_hGravity = FindConVar("sv_gravity");
 	g_hSpitVelocity = FindConVar("z_spit_velocity");
 	g_hPinnedPriority.AddChangeHook(pinnedPriorityCvarChangedHandler);
@@ -208,6 +211,7 @@ void resetSpitterClientState(int client)
 	spitHoldReset(client);
 	spitArcTargetUserId[client] = 0;
 	spitLastHurtTime[client] = 0.0;
+	spitWindupUntil[client] = 0.0;
 	for (int k = 0; k < sizeof(clientDelay[]); k++)
 		clientDelay[client][k] = 0.0;
 }
@@ -233,6 +237,7 @@ public void abilityUseHandler(Event event, const char[] name, bool dontBroadcast
 	if (!StrEqual(ability, "ability_spit")) { return; }
 
 	// ability_use 在前摇开始时触发。只锁定引擎本次攻击的实际目标。
+	spitWindupUntil[client] = GetGameTime() + g_hSpitLatency.FloatValue + GetTickInterval();
 	int target = getSpitTarget(client);
 	spitArcTargetUserId[client] = (target > 0 && g_hBallisticArc.BoolValue) ? GetClientUserId(target) : 0;
 	spitOweClear(client);
@@ -270,6 +275,21 @@ int GetClosestSurvivorDistFast(int spitter, int &closest)
 	return closest > 0 ? RoundToNearest(SquareRoot(minDistSq)) : -1;
 }
 
+// RunCmd 之后仍可能离地或被其他插件补按攻击。只拦本次起手，不碰已发出的酸液和死亡酸。
+public Action L4D2_ActivateAbility_Spitter(int client, int ability)
+{
+	if (client < 1 || client > MaxClients || !IsClientInGame(client) || !isAiSpitter(client))
+		return Plugin_Continue;
+	if (GetEntityMoveType(client) == MOVETYPE_LADDER)
+		return Plugin_Handled;
+	if (!g_hAirSpit.BoolValue && !(GetEntityFlags(client) & FL_ONGROUND))
+	{
+		spitOweMark(client);
+		return Plugin_Handled;
+	}
+	return Plugin_Continue;
+}
+
 public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[3], float angles[3], int& weapon, int& subtype, int& cmdnum, int& tickcount, int& seed, int mouse[2])
 {
 	if (!isAiSpitter(spitter) || !IsPlayerAlive(spitter)) { return Plugin_Continue; }
@@ -290,13 +310,14 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 	if (onLadder)
 	{
 		AIPathMovement_Reset(spitter);
+		buttons &= ~(IN_JUMP | IN_DUCK | IN_ATTACK);
+		spitOweClear(spitter);
+		return Plugin_Changed;
+	}
+	// 出弹前不让连跳把这一口带到空中。出弹后正常移动，取消攻击由前摇时限兜底。
+	if (onGround && !g_hAirSpit.BoolValue && GetGameTime() < spitWindupUntil[spitter])
+	{
 		buttons &= ~IN_JUMP;
-		buttons &= ~IN_DUCK;
-		if (!g_hAirSpit.BoolValue && !onGround && (buttons & IN_ATTACK))
-		{
-			buttons &= ~IN_ATTACK;
-			spitOweMark(spitter);
-		}
 		return Plugin_Changed;
 	}
 	if (buttons & IN_ATTACK2)
@@ -349,7 +370,7 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 			}
 			else if (checkedSpitReady ? spitReady : spitReadyToFire(spitter))
 			{
-				// 只有痰还没放出去时才压住起跳。已经吐出去了 (前摇 / 冷却中) 就别再因为 AI 还按着键黏在地上, 照常连跳
+				// 就绪时按地面攻击处理，出弹后冷却期间照常连跳。
 				AIPathMovement_Reset(spitter);
 				buttons &= ~(IN_JUMP | IN_DUCK);
 				return Plugin_Changed;
@@ -444,13 +465,6 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 			pathGuided = true;
 		}
 	}
-	if (pathGuided)
-	{
-		buttons &= ~(IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_LEFT | IN_RIGHT);
-		buttons |= IN_FORWARD;
-	}
-	buttons |= IN_JUMP;
-	buttons |= IN_DUCK;
 	float proposedVelocity[3], pushVelocity[3];
 	GetAngleVectors(eyeAngle, pushVelocity, NULL_VECTOR, NULL_VECTOR);
 	BuildSpitterBhopVelocity(spitter, pushVelocity, proposedVelocity);
@@ -466,9 +480,15 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 		AIPathMovement_MarkRouteCheckFailure(spitter);
 		return Plugin_Continue;
 	}
+	if (pathGuided)
+	{
+		buttons &= ~(IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_LEFT | IN_RIGHT);
+		buttons |= IN_FORWARD;
+	}
 	bool hopped = spitterDoBhop(spitter, buttons, proposedVelocity);
 	if (hopped)
 	{
+		buttons |= IN_JUMP | IN_DUCK;
 		// 消费掉本次落地推力授权, 引擎拒跳时下一帧不会重复领取
 		AIPathMovement_MarkHopStart(spitter);
 		if (pathGuided)
@@ -533,6 +553,7 @@ public void playerSpawnHandler(Event event, const char[] name, bool dontBroadcas
 	spitHoldReset(client);
 	spitArcTargetUserId[client] = 0;
 	spitLastHurtTime[client] = 0.0;
+	spitWindupUntil[client] = 0.0;
 }
 
 public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
@@ -1281,6 +1302,7 @@ MRESReturn OnSpitterProjectileCreatePre(DHookReturn hReturn, DHookParam hParams)
 	if (owner < 1 || owner > MaxClients || !IsClientInGame(owner) || !IsPlayerAlive(owner) || !isAiSpitter(owner))
 		return MRES_Ignored;
 
+	spitWindupUntil[owner] = 0.0;
 	float startPos[3], origVel[3];
 	hParams.GetVector(1, startPos);
 	hParams.GetVector(3, origVel);

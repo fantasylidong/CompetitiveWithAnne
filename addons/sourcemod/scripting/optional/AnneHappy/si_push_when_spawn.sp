@@ -21,7 +21,7 @@ public Plugin myinfo =
 	name 			= "L4d2-Si-Push-When-Spawn",
 	author 			= "夜羽真白",
 	description 	= "感染者生成时进行推动",
-	version 		= "1.1.0.0",
+	version 		= "1.1.0.1",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -159,7 +159,11 @@ public void nextFramePushToSurvivorHandler(DataPack pack)
 	int client = GetClientOfUserId(pack.ReadCell());
 	int target = GetClientOfUserId(pack.ReadCell());
 	delete pack;
+	if (!g_hAllowPushWhenSpawn.BoolValue) { return; }
 	if (!IsValidInfected(client) || !IsPlayerAlive(client) || GetEntProp(client, Prop_Send, "m_isGhost") == 1) { return; }
+	if (!g_hAllowPlayer.BoolValue && !IsFakeClient(client)) { return; }
+	int zc = GetInfectedClass(client);
+	if (zc < 1 || zc >= sizeof(g_bAllowInfected) || !g_bAllowInfected[zc]) { return; }
 
 	// 下一帧优先复查账本目标，确保与 l4d_target_override 分配一致，失效时回退最近生还者
 	int ledgerTarget = AnneTarget_GetVictimOrDefault(client, 0);
@@ -173,6 +177,18 @@ public void nextFramePushToSurvivorHandler(DataPack pack)
 	float selfPos[3], targetPos[3], eyeAngle[3], resultPos[3];
 	GetClientAbsOrigin(client, selfPos);
 	GetClientAbsOrigin(target, targetPos);
+	// 下一帧目标可能已换层，出生或传送后的地面标志也可能还没同步。以脚下实际支撑为准。
+	if (g_hOnlyHighPush.BoolValue && selfPos[2] - targetPos[2] <= g_hPosHeight.FloatValue) { return; }
+	if (GetEntityMoveType(client) != MOVETYPE_WALK) { return; }
+	float top[3], bottom[3], normal[3];
+	top = selfPos;
+	bottom = selfPos;
+	top[2] += 2.0;
+	bottom[2] -= 18.0;
+	TR_TraceRayFilter(top, bottom, MASK_SOLID, RayType_EndPoint, AIPathMovement_TraceFilter, client);
+	if (!TR_DidHit() || TR_StartSolid() || TR_AllSolid()) { return; }
+	TR_GetPlaneNormal(INVALID_HANDLE, normal);
+	if (normal[2] < 0.7) { return; }
 	SubtractVectors(targetPos, selfPos, resultPos);
 	// 获取 eyeAngle（保留 3D 朝向视角）
 	GetVectorAngles(resultPos, eyeAngle);

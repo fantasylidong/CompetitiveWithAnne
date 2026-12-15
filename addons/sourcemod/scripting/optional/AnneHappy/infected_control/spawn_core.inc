@@ -319,24 +319,33 @@ static bool SpawnCore_EvaluateNavCandidate(int zc,
     AnneSpawnSafetyResult safety = Visibility_TestPointSafetyEx(
         pos, areaAddr, teleportMode, visibilityRayMode, landingPos);
 
-    if (safety == AnneSpawnSafety_Stuck)
-    {
-        stats.stuck++;
-        SpawnPerf_RecordFilterByStuck();
-        return false;
-    }
     if (safety == AnneSpawnSafety_Visible)
     {
         stats.visibility++;
         SpawnPerf_RecordFilterByVisibility();
         return false;
     }
-    if (pos[2] - landingPos[2] > MAX_SAME_AREA_DROP_Z
-        && (GetMinEyeDistSquaredToAnySurvivor(landingPos) < directExclusionSq
-            || !PassMinSeparation(landingPos)))
+    if (safety != AnneSpawnSafety_Safe || !Visibility_HasLandingSupport(landingPos))
+    {
+        stats.stuck++;
+        SpawnPerf_RecordFilterByStuck();
+        return false;
+    }
+    float landingMin = pos[2] - landingPos[2] > MAX_SAME_AREA_DROP_Z
+        ? requestExclusion : directExclusion;
+    navHighGroundComp = Tactical_GetHighGroundNavCompensation(zc, landingPos[2], targetEye[2]);
+    if (navDistance >= 0.0)
+        navDistanceEffective = FloatMax(minRange, navDistance - navHighGroundComp);
+    if (!Visibility_PassesLandingDistance(landingPos, landingMin) || navDistanceEffective > ringEff)
     {
         stats.distance++;
         SpawnPerf_RecordFilterByDist();
+        return false;
+    }
+    if (!PassMinSeparation(landingPos))
+    {
+        stats.separation++;
+        SpawnPerf_RecordFilterBySeparation();
         return false;
     }
     if (IsSpawnPointInHurtTrigger(landingPos))
@@ -345,11 +354,14 @@ static bool SpawnCore_EvaluateNavCandidate(int zc,
         SpawnPerf_RecordFilterByPosition();
         return false;
     }
+    // 评分、生成和原地复用都使用安全检查确认的同一个坐标。
+    SpawnCore_CopyPos(pos, landingPos);
+    dTargetEye = GetVectorDistance(pos, targetEye);
     float minPathRange = navDistance < 0.0 && dTargetEye < minRange
         ? minRange : 0.0;
     if (PathPenalty_NoBuildFromStart(
             landingPos, navStart, searchRange + navHighGroundComp,
-            gCV.fSpawnMax, minPathRange) != 0.0)
+            gCV.fSpawnMax, finaleArea, minPathRange) != 0.0)
     {
         stats.path++;
         SpawnPerf_RecordFilterByPath();

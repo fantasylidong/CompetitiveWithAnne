@@ -36,6 +36,12 @@ public void OnPluginStart()
 		LogMessage("Failed to detour \"CTongue::IsAbilityReadyToFire\". Smokers can still fire from ladders.");
 	delete data;
 
+	data = new GameData("l4d_tongue_bend_fix");
+	DynamicDetour bend = DynamicDetour.FromConf(data, "CTongue::UpdateBend");
+	delete data;
+	if (!bend || !bend.Enable(Hook_Post, DTR_TongueUpdateBend_Post))
+		SetFailState("Failed to detour CTongue::UpdateBend");
+
 	SetNeriPatches(gCvarNeriPatches.BoolValue);
 }
 
@@ -170,6 +176,88 @@ MRESReturn DTR_TongueIsAbilityReadyToFire_Post(int pThis, DHookReturn hReturn)
 		return MRES_Ignored;
 
 	hReturn.Value = false;
+	return MRES_Supercede;
+}
+
+// At activation the bot may have left the ledge since RunCmd. Never cancel an
+// attack already in progress, or treat an explosion as a new vomit.
+Action CheckAirStart(int client, const char[] option)
+{
+	if (client < 1 || client > MaxClients || !IsClientInGame(client) || !IsFakeClient(client))
+		return Plugin_Continue;
+	if (GetEntityMoveType(client) == MOVETYPE_LADDER)
+		return Plugin_Handled;
+	if (GetEntityFlags(client) & FL_ONGROUND)
+		return Plugin_Continue;
+	if (!gNeriPatchesEnabled)
+		return Plugin_Handled;
+	ConVar enabled = FindConVar(option);
+	return enabled != null && enabled.BoolValue ? Plugin_Continue : Plugin_Handled;
+}
+
+public Action L4D_ActivateAbility_Smoker(int client, int ability)
+{
+	return CheckAirStart(client, "ai_smoker3_jump_pull");
+}
+
+public Action L4D_ActivateAbility_Boomer(int client, int ability)
+{
+	return CheckAirStart(client, "ai_BoomerJumpVomit");
+}
+
+public Action L4D2_ActivateAbility_Charger(int client, int ability)
+{
+	return CheckAirStart(client, "ai_charger3_air_charge");
+}
+
+bool TongueObstacle(int entity, int mask)
+{
+	if (entity <= MaxClients)
+		return entity == 0;
+	char classname[32];
+	GetEntityClassname(entity, classname, sizeof(classname));
+	return !StrEqual(classname, "infected") && !StrEqual(classname, "witch");
+}
+
+// Test the actual victim, independent of cached AI sight and aim target.
+// A low railing must not break a tongue with an open line to the head.
+bool TongueBlocked(int smoker, int victim)
+{
+	float mouth[3], target[3];
+	GetClientEyePosition(smoker, mouth);
+	GetClientEyePosition(victim, target);
+	TR_TraceRayFilter(mouth, target, MASK_SOLID, RayType_EndPoint, TongueObstacle);
+	if (!TR_DidHit())
+		return false;
+
+	float origin[3];
+	GetClientAbsOrigin(victim, origin);
+	target[2] = origin[2] + (target[2] - origin[2]) * 0.6;
+	TR_TraceRayFilter(mouth, target, MASK_SOLID, RayType_EndPoint, TongueObstacle);
+	return TR_DidHit();
+}
+
+public Action L4D_OnGrabWithTongue(int victim, int attacker)
+{
+	if (attacker < 1 || attacker > MaxClients || !IsClientInGame(attacker)
+		|| victim < 1 || victim > MaxClients || !IsClientInGame(victim))
+		return Plugin_Continue;
+	return TongueBlocked(attacker, victim) ? Plugin_Handled : Plugin_Continue;
+}
+
+// Let the engine transition out of the attached state and issue a single release.
+MRESReturn DTR_TongueUpdateBend_Post(int ability, DHookReturn result)
+{
+	int owner = GetEntPropEnt(ability, Prop_Send, "m_owner");
+	if (owner < 1 || owner > MaxClients || !IsClientInGame(owner))
+		return MRES_Ignored;
+	int victim = GetEntPropEnt(owner, Prop_Send, "m_tongueVictim");
+	if (victim < 1 || victim > MaxClients || !IsClientInGame(victim)
+		|| GetEntPropEnt(victim, Prop_Send, "m_tongueOwner") != owner
+		|| !TongueBlocked(owner, victim))
+		return MRES_Ignored;
+
+	result.Value = 1;
 	return MRES_Supercede;
 }
 

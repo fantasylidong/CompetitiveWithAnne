@@ -50,7 +50,7 @@ public Plugin myinfo =
 		name 			= "Ai Boomer 3.0",
 	author 			= "夜羽真白",
 		description 	= "Ai Boomer 增强 3.0（anne_nextbot Path Follow）",
-		version 		= "3.0.14",
+		version 		= "3.0.15",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -97,7 +97,8 @@ bool
 
 // 被推后的短暂抑制截止时间（独立于引擎 z_vomit_interval 冷却，不覆盖自然冷却）
 float
-	g_fShoveSuppressUntil[MAXPLAYERS + 1] = { 0.0, ... };
+	g_fShoveSuppressUntil[MAXPLAYERS + 1] = { 0.0, ... },
+	g_fVomitRetryAt[MAXPLAYERS + 1];
 
 // 喷吐期间插件自己维护的视角（不读 bot 每帧被 AI 改写的眼角），以及当前目标已转向/停留的时间（秒）
 float
@@ -288,6 +289,7 @@ void ResetBoomerState(int client)
 	ResetSprayQueue(client);
 	wasSpraying[client] = false;
 	g_fShoveSuppressUntil[client] = 0.0;
+	g_fVomitRetryAt[client] = 0.0;
 	cachedClosestTarget[client] = 0;
 	nextClosestTargetRefresh[client] = 0.0;
 	g_iVomitSightTarget[client] = 0;
@@ -580,7 +582,7 @@ Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 	bool validVomitTarget = IsValidSurvivor(target) && has_sight;
 	bool canUseVomitHere = !onLadder && (onGround || g_hJumpVomit.BoolValue);
 	float vomitRange = (g_hVomitRange != null) ? g_hVomitRange.FloatValue : 300.0;
-	if (!sprayingNow && !onGround && !g_hJumpVomit.BoolValue && (buttons & IN_ATTACK))
+	if (!sprayingNow && (!canUseVomitHere || staggering || shoveSuppressed))
 	{
 		buttons &= ~IN_ATTACK;
 	}
@@ -589,8 +591,20 @@ Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 		&& CanSeeVomitTarget(client, target, self_eye_pos, target_eye_pos))
 	{
 		buttons |= IN_FORWARD;
+		// 提前一直按住攻击时，引擎可能收不到新的按下事件。仅在仍就绪且未起喷时松开一帧。
+		float now = GetGameTime();
+		if (g_fVomitRetryAt[client] == 0.0)
+			g_fVomitRetryAt[client] = now + 0.5;
+		else if (now >= g_fVomitRetryAt[client])
+		{
+			g_fVomitRetryAt[client] = 0.0;
+			buttons &= ~(IN_ATTACK | IN_ATTACK2 | IN_JUMP);
+			return Plugin_Changed;
+		}
 		buttons |= IN_ATTACK;
 	}
+	else
+		g_fVomitRetryAt[client] = 0.0;
 
 	// === 倒地/被控近战：有条件触发；若正在喷吐或本帧喷吐则清掉右键（修正 A） =========
 	// 只有喷吐不可用（在引擎 CD/被推）或当前没视线时，才允许右键；先判廉价布尔条件再做视线检测
