@@ -2015,3 +2015,21 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `anne_fixes.ext`（1.2.0）+ `gamedata/anne_fixes.games.txt`：新增 Linux `engine_srv.so!COM_ParseLine` 4 字节原地补丁（`anne_fixes_cfg_utf8_fix`，默认 `1`，支持热开关并在卸载时完整还原），将 4 处有符号字节加载 `movsbl`（`0F BE`）修正为无符号 `movzbl`（`0F B6`），彻底解决 `.cfg` 中的 UTF-8 中文注释被误截断并把注释后的英文词（如 `Jockey`、`kick`）当成独立命令执行的问题。
 - `anne_fixes.ext`（1.2.0）：新增 `FindPickerEntityClass`、`FindPickerEntity`、`FindEntityClassForward` 空玩家指针（`pPlayer == NULL`）防护 Detour（`anne_fixes_picker_null_guard`，默认 `1`，统计输出至 `sm_anne_fixes_status`），即使在 `sv_cheats 1` 下由服务端控制台/RCON 执行 `jockey` / `jockeyme` 等调试命令也不再触发 `CBasePlayer::EyeVectors` 空指针段错误。
 - 加固 `scripts/run_nav_wave_matrix.py` 与 `scripts/export_navgraph_batch.py` 退出清理逻辑：在 `changelevel` 之前优先恢复 `sv_cheats 0` / `sb_stop 0`，在 `PRODUCTION_RESTORE_CVARS` 中兜底生产安全 cvar，卸载测试插件前先执行 `sm plugins load_unlock`，并逐条隔离 `finally` 清理命令异常。
+- 补充 `docs/extensions.md`、`docs/anne_fixes.md`、`docs/anne_nextbot.md`、`docs/anne_spawn_accel.md`、`extensions/{anne_fixes,anne_nextbot,anne_spawn_accel,actions}/README.md` 及 `README-AnneHappy-zh-cn.md` 原生扩展文档，完整列出全部自研/定制/第三方扩展的修复项、可替代范围、仍须保留的伴生 `.smx` 边界、ConVar 开关与诊断方式。
+
+### 2026年12月14日 Anne 最新版特感友军硬直设置对齐药抗（ZoneMod）
+
+- 将全部 7 个 Anne 模式（`annehappy`、`annehappy_hardcore`、`annehappy_shotgun`、`alone`、`allcharger`、`hunters`、`witchparty`）的 `shared_settings.cfg` 中 `l4d2_disable_si_friendly_staggers` 由 `7` 改为 `2`，与药抗（ZoneMod）保持一致：仅保留屏蔽 Charger 撞击（`BLOCK_CHARGER = 2`）对友军特感的硬直，移除 `BLOCK_BOOMER`（`1`）与 `BLOCK_WITCH`（`4`），在最新版（`2026-12测试版`）恢复胖子被打炸（含打断控人）及 Witch 奔跑冲撞对周围特感的原版硬直效果。
+- 通过 `scripts/anne_ai_profiles.json` 与 `scripts/build_anne_ai_archive.py` 为全部 11 个历史归档预设（`compat` 与 `22-06`–`26-08`，覆盖 16 个旧版本）的 `settings.smx` 固定写入 `l4d2_disable_si_friendly_staggers "7"`（卸载时恢复原值），确保投票回退至历史版本时仍保持旧版全屏蔽（Boomer/Charger/Witch 均不硬直友军特感）的行为；同步将 `l4d2_disable_si_friendly_staggers` 加入 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt` 复位清单，并在 `scripts/check_anne_ai_archive.py` 增加对应校验。
+
+### 2026年12月14日 普通药役武器投票与旧版 Anne+ 积分调整
+
+- 从 2026 年 12 月测试版起，普通药役固定使用标准 Anne 武器，取消武器配置投票。旧版保留武器投票，10 特及以上可选 Anne+。其他模式不变。
+- 旧版普通药役出门后只要用过 Anne+，本回合安全屋过关、最终救援和无商店额外奖励均按原分的 60% 结算，切回标准武器也一样。六种普通特感的击杀分（含爆头）仅在击杀时启用 Anne+ 才按 80% 结算。折扣在原有加成和减免后计算，向下取整。其他加分与扣分不变。
+
+### 2026年12月14日 特感落点、空中技能和舌头遮挡
+
+- 普通刷特、导演兜底、卡位重刷和原地传送统一使用检查通过的贴地坐标。脚下须有实体支撑、同层可走的导航区和通往生还者的路线。高于生还者眼位时，最小间距按水平距离计算。Tank 脱困传送也检查落点并清除旧速度。允许高台推力的模式会在施力前复查脚下和目标高差。
+- AI 口水、胖子、牛和舌头在技能起手时复核难度与梯子状态。专家及以下禁止空中起手，5 档仅允许口水，6 档允许四种。口水地面起手后在出弹前暂停连跳，仍可落地补吐。保留合法高台下落和已发动的冲锋。
+- 舌头命中和持续拉人时检查实际受害者。实体同时挡住头部和胸部时无法抓住，已经抓住的会松开。露头的低掩体不会仅因挡胸而断舌。
+- 修复 AI 胖子近身时一直按住攻击却不喷的问题。目标仍可见、在近距离内且技能就绪时，若半秒仍未起喷，松开一帧再试。被推保护期、硬直和正常冷却期间不会补喷。

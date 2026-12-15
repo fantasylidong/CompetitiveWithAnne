@@ -1431,3 +1431,21 @@
 - `anne_fixes.ext`（1.2.0）+ `gamedata/anne_fixes.games.txt`：Linux 版 `engine_srv.so!COM_ParseLine` に対し検証済み 4 バイトパッチ（`anne_fixes_cfg_utf8_fix`、既定 `1`、実行時切替・アンロード時復元対応）を追加し、4 箇所の符号付き `movsbl`（`0F BE`）を符号なし `movzbl`（`0F B6`）に修正。`.cfg` 内の UTF-8 コメントで行が分断され、後ろの英単語（`Jockey` や `kick` など）が独立コマンドとして実行される問題を根本解消した。
 - `anne_fixes.ext`（1.2.0）：`FindPickerEntityClass`・`FindPickerEntity`・`FindEntityClassForward` に `CBasePlayer* == NULL` ガード Detour（`anne_fixes_picker_null_guard`、既定 `1`、`sm_anne_fixes_status` に統計出力）を追加し、`sv_cheats 1` 中にサーバーコンソール／RCON から `jockey` や `jockeyme` 等のコマンドが呼ばれても `CBasePlayer::EyeVectors` でクラッシュしないようにした。
 - `scripts/run_nav_wave_matrix.py` と `scripts/export_navgraph_batch.py` の終了時クリーンアップを強化：`changelevel` 前に `sv_cheats 0` / `sb_stop 0` を復元し、`PRODUCTION_RESTORE_CVARS` に安全な既定値を追加、テストプラグイン解除前に `sm plugins load_unlock` を実行し、`finally` 内の各コマンドを個別に例外保護した。
+- ネイティブ拡張のドキュメント一式（`docs/extensions.md`・`docs/anne_fixes.md`・`docs/anne_nextbot.md`・`docs/anne_spawn_accel.md`・`extensions/{anne_fixes,anne_nextbot,anne_spawn_accel,actions}/README.md` および `README-AnneHappy-zh-cn.md` 案内）を追加し、独自・カスタムパッチ・同梱サードパーティ拡張の全修正項目、置き換え可能範囲、保持が必要な伴生 `.smx` の境界、ConVar と診断手順を網羅した。
+
+### 2026年12月14日 Anne 最新版の特感味方怯み設定を ZoneMod に統一
+
+- Anne 系 7 モード（`annehappy`・`annehappy_hardcore`・`annehappy_shotgun`・`alone`・`allcharger`・`hunters`・`witchparty`）の `shared_settings.cfg` にある `l4d2_disable_si_friendly_staggers` を `7` から `2` に変更し、ZoneMod と完全に統一した：`BLOCK_CHARGER`（`2`）のみ維持して `BLOCK_BOOMER`（`1`）と `BLOCK_WITCH`（`4`）を外すことで、最新版（`2026-12测试版`）では Boomer の撃破爆発（拘束解除を含む）および走行中の Witch による周囲の特殊感染者へのバニラ怯み挙動を復元し、Charger 突進衝撃による味方特感への怯み無効のみ維持する。
+- `scripts/anne_ai_profiles.json` と `scripts/build_anne_ai_archive.py` を更新し、全 11 件の歴史アーカイブプロファイル（`compat` および `22-06`–`26-08`、全 16 旧バージョン対象）の `settings.smx` に `l4d2_disable_si_friendly_staggers "7"` を固定（アンロード時に元の値を復元）することで、旧バージョンへ切り替えた際は従来どおり全項目無効（Boomer・Charger・Witch いずれも味方特感を怯ませない）挙動を維持した。あわせて `l4d2_disable_si_friendly_staggers` を `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt` に追加し、`scripts/check_anne_ai_archive.py` に検証アサーションを追加した。
+
+### 2026年12月14日 通常の Anne の武器投票と旧バージョンの Anne+ の得点調整
+
+- 2026年12月のテスト版から、通常の Anne では武器を標準の Anne に固定し、武器設定の投票を廃止した。旧バージョンでは引き続き武器投票が可能で、特殊感染者が10体以上の設定で Anne+ を選択できる。他のモードに変更はない。
+- 旧バージョンの通常の Anne では、セーフルームを出た後に一度でも Anne+ を使用すると、標準に戻してもそのラウンドのセーフルーム到達報酬、フィナーレ救出報酬、ショップ未使用ボーナスは通常の60%になる。通常の特殊感染者6種の撃破得点（ヘッドショット加点を含む）は、撃破時に Anne+ が有効な場合のみ80%になる。いずれも従来の加算・減算を適用した後に計算し、小数点以下を切り捨てる。その他の加点・減点に変更はない。
+
+### 2026年12月14日 特殊感染者の着地点、空中での能力発動とスモーカーの舌
+
+- 通常出現、ディレクターによる代替出現、スタック時の再出現と既存個体の転送では、検証済みの接地座標を使用する。足元に実体のある床があり、同じ高さに通行可能なナビ領域があり、生存者までの経路が通っていることを確認する。生存者の目線より上では最小間隔を水平距離で判定する。スタックしたタンクの転送でも着地点を確認し、転送前の速度をリセットする。高所からの加速が有効なモードでは加速直前に足場と対象との高低差を再確認する。
+- AI のスピッター、ブーマー、チャージャー、スモーカーは能力発動時に難易度の設定とはしごの使用状態を再確認する。エキスパート以下では4種とも空中発動不可。レベル5ではスピッターのみ、レベル6では4種とも空中発動できる。スピッターは地上で発動すると酸を吐き出すまで連続ジャンプを止め、着地時の再試行は維持する。通常の高所からの飛び降りや開始済みの突進には影響しない。
+- スモーカーの舌が当たった時と引き寄せ中に、実際の対象への射線を確認する。障害物で頭と胸の両方が隠れると捕獲できず、捕獲中なら解放する。頭が見える低い遮蔽物で胸だけが隠れても舌は切れない。
+- AI ブーマーが近距離で攻撃を押し続けても胆汁を吐けない問題を修正した。近くの対象が見えていて能力が使用可能なまま0.5秒間吐けなければ、攻撃を1フレーム離して再試行する。突き飛ばし後の保護時間、よろけ中、通常のクールダウン中は再試行しない。

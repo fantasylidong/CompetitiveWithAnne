@@ -1431,3 +1431,21 @@
 - `anne_fixes.ext`(1.2.0) + `gamedata/anne_fixes.games.txt`: Linux `engine_srv.so!COM_ParseLine`의 부호 확장 `movsbl`(`0F BE`) 4곳을 무부호 `movzbl`(`0F B6`)로 패치(`anne_fixes_cfg_utf8_fix`, 기본값 `1`, 런타임 토글 및 언로드 시 원복 지원)해 `.cfg`의 UTF-8 주석이 줄 중간에서 잘리며 뒤따르는 영문 토큰(`Jockey`, `kick` 등)이 독립 명령으로 실행되는 엔진 버그를 근본적으로 해결했다.
 - `anne_fixes.ext`(1.2.0): `FindPickerEntityClass`·`FindPickerEntity`·`FindEntityClassForward`에 `CBasePlayer* == NULL` 방어 Detour(`anne_fixes_picker_null_guard`, 기본값 `1`, `sm_anne_fixes_status` 통계 출력)를 추가해 `sv_cheats 1` 상태에서 서버 콘솔/RCON으로 `jockey`·`jockeyme` 등을 실행해도 `CBasePlayer::EyeVectors` 널 포인터 크래시가 발생하지 않도록 보호했다.
 - `scripts/run_nav_wave_matrix.py`와 `scripts/export_navgraph_batch.py`의 종료 정리 로직을 보강했다: `changelevel` 이전에 `sv_cheats 0` / `sb_stop 0`을 먼저 복원하고 `PRODUCTION_RESTORE_CVARS`에 안전 기본값을 추가했으며, 테스트 플러그인 언로드 전 `sm plugins load_unlock`을 실행하고 `finally`의 각 정리 명령을 개별 예외 처리하도록 수정했다.
+- 네이티브 확장 문서 일체(`docs/extensions.md`·`docs/anne_fixes.md`·`docs/anne_nextbot.md`·`docs/anne_spawn_accel.md`·`extensions/{anne_fixes,anne_nextbot,anne_spawn_accel,actions}/README.md` 및 `README-AnneHappy-zh-cn.md` 안내 섹션)를 추가해 자체 개발·커스텀 패치·기본 포함 서드파티 확장의 전체 수정 항목, 대체 가능 범위, 유지가 필요한 동반 `.smx` 경계, ConVar 스위치와 진단 방법을 정리했다.
+
+### 2026년 12월 14일 Anne 최신 버전의 특감 아군 경직 설정을 ZoneMod 기준으로 통일
+
+- 전체 7개 Anne 모드(`annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `alone`, `allcharger`, `hunters`, `witchparty`)의 `shared_settings.cfg`에서 `l4d2_disable_si_friendly_staggers` 값을 `7`에서 `2`로 변경해 ZoneMod와 완전히 통일했다. `BLOCK_CHARGER`(`2`)만 유지하고 `BLOCK_BOOMER`(`1`)와 `BLOCK_WITCH`(`4`) 비트를 해제하여, 최신 버전(`2026-12测试版`)에서 Boomer 폭발(생존자 제압 해제 포함)과 질주하는 Witch 충돌이 주변 특수 감염자를 바닐라와 동일하게 경직시키도록 복원하면서 Charger 돌진 충격의 아군 특감 경직 차단만 유지했다.
+- `scripts/anne_ai_profiles.json`과 `scripts/build_anne_ai_archive.py`를 통해 전체 11개 구버전 아카이브 프로필(`compat` 및 `22-06`–`26-08`, 총 16개 구버전)의 `settings.smx`에 `l4d2_disable_si_friendly_staggers "7"`을 고정하고 언로드 시 기존 값을 복원하도록 갱신해 구버전으로 투표 전환 시 기존의 전체 차단(`7`, Boomer/Charger/Witch 모두 아군 특감 경직 차단) 동작을 유지했다. 아울러 `l4d2_disable_si_friendly_staggers`를 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt` 초기화 목록에 추가하고 `scripts/check_anne_ai_archive.py`에 회귀 검증을 보강했다.
+
+### 2026년 12월 14일 일반 Anne 무기 투표 및 구버전 Anne+ 점수 조정
+
+- 2026년 12월 테스트 버전부터 일반 Anne은 표준 Anne 무기로 고정되며 무기 설정 투표가 사라진다. 구버전에서는 무기 투표를 유지하며 특수 감염자가 10마리 이상일 때 Anne+를 선택할 수 있다. 다른 모드는 그대로 유지된다.
+- 구버전 일반 Anne에서 안전실을 나간 뒤 한 번이라도 Anne+를 사용하면 표준 무기로 돌아가더라도 해당 라운드의 안전실 도착 보상, 피날레 구조 보상, 상점 미사용 추가 보상은 기존 점수의 60%로 지급된다. 일반 특수 감염자 6종의 처치 점수(헤드샷 보너스 포함)는 처치 시점에 Anne+가 활성화된 경우에만 80%로 지급된다. 두 할인율 모두 기존 보너스와 감점을 적용한 뒤 계산하고 소수점 이하는 버린다. 그 외 가점과 감점은 그대로 유지된다.
+
+### 2026년 12월 14일 특수 감염자의 착지 지점, 공중 능력 발동 및 스모커 혀 차단
+
+- 일반 생성, 디렉터 대체 생성, 끼임 해소를 위한 재생성 및 기존 개체 순간이동에는 검증된 지면 좌표를 사용한다. 발밑에 단단한 지지면이 있고 같은 높이에 이동 가능한 내비게이션 영역과 생존자까지 이어지는 경로가 있어야 한다. 생존자의 눈높이보다 높은 곳에서는 최소 간격을 수평 거리로 판단한다. 끼인 탱크를 순간이동할 때도 착지 지점을 확인하고 기존 속도를 초기화한다. 높은 곳에서 가속하는 모드는 가속 직전에 발밑과 대상과의 높이 차를 다시 확인한다.
+- AI 스피터, 부머, 차저, 스모커는 능력을 발동할 때 난이도 설정과 사다리 사용 여부를 다시 확인한다. 전문가 이하에서는 네 종류 모두 공중 발동이 금지된다. 5단계에서는 스피터만, 6단계에서는 네 종류 모두 공중 발동이 가능하다. 지상에서 발동한 스피터는 산성액을 뱉을 때까지 연속 점프를 멈추며 착지 시 다시 뱉을 수 있다. 정상적인 고지대 낙하와 이미 시작한 돌진은 유지된다.
+- 스모커의 혀가 닿을 때와 생존자를 끌어당기는 동안 실제 대상의 머리와 가슴이 모두 장애물에 가려지면 붙잡을 수 없으며, 이미 붙잡았다면 놓아준다. 머리가 보이는 낮은 엄폐물이 가슴만 가릴 때는 혀가 끊어지지 않는다.
+- AI 부머가 가까이에서 공격 버튼을 계속 누르고도 토하지 못하는 문제를 수정했다. 가까운 대상이 보이고 능력을 사용할 수 있는데도 0.5초 동안 토하지 못하면 한 프레임 동안 버튼을 놓았다가 다시 시도한다. 밀치기 후 보호 시간, 경직 및 정상 재사용 대기시간에는 다시 시도하지 않는다.
