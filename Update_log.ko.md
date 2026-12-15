@@ -1402,3 +1402,32 @@
 - 맵에 Hunter 외곽선이 고정 잔류하던 외곽선·스킨 잔존 문제를 수정했다: `extend/rpg.smx`에서 `player_afk` 이벤트의 잘못된 필드(`userid` → `player`)를 바로잡고, 생존자 팀 이탈(관전/AFK 포함)·사망·접속 종료 및 `RainbowPlayer` 검사 시 `m_iGlowType`/`m_glowColorOverride`/`m_nGlowRange`/`m_nGlowRangeMin`과 스킨 렌더링 색상을 일괄 해제하며, 사망 또는 비생존자 상태에서 `!rpg` 메뉴로 선택한 경우 설정만 저장하고 생존자로 부활한 뒤에 적용하도록 보호했다. `extend/l4d2_item_hint.smx`도 접속 종료·부활·팀 변경·사망·Witch 처치 시 외곽선 엔티티와 타이머를 정리하고 엔티티 인덱스 범위 검사를 추가했다.
 - 팀 변경 및 재시작 시 생존자가 Hunter 모델로 바뀌는 오염 경로를 차단하고 자동 복구하도록 보강했다: `duoren/l4d2_restart_equipment_manager.smx`는 비생존자나 `models/infected/` 모델이 `PlayerSaveData`의 `ModelName`/`character`를 덮어쓰거나 감염자 모델로 봇 세이브를 조회하지 못하게 차단했고, `duoren/l4d2_survivor_identity_manager.smx`는 `DecideNewSurvivor`가 인자를 변경했을 때 `Hook_SetCharacter_Pre`가 `MRES_ChangedOverride`를 반환하도록 수정하고 Linux의 `g_bDirectJoinPending` 잔류를 정리하며 `SetCharacter_Post`·`TakeOverBot_Post`·`Event_PlayerSpawn`에서 생존자의 빈 모델 또는 `models/infected/` 모델을 복구한 뒤 `PlayerAnimState`를 초기화한다. `extend/join.smx`(`join_character_select.inc`) 역시 `RestoreSurvivorSwapIdentity`에서 감염자 모델 전파를 막고 L4D1 매핑을 포함한 정상 생존자 모델로 복구 후 `PlayerAnimState`를 초기화한다.
 - 모델 교체·이모트·강제 무기 전환으로 인한 자세 경직 및 애니메이션 이상을 수정했다: `duoren/All_round_survivor_identity_select.smx`의 `GetModelIndex`/`IsGettingUp`에 `models/survivors/survivor_` 접두사와 길이 검증을 추가하고 모델 교체 및 무기 재장착 후 `PlayerAnimState`를 초기화한다. `extend/fornite_l4d.smx`는 이모트 종료 시 `m_fEffects` 플래그를 원복하고 AFK(`player_bot_replace`) 및 `player_team`에서도 이모트를 정상 종료하며 무기 복구 시 엔진 `Weapon_Switch`를 우선 호출한다. `optional/l4d2_melee_shenanigans.smx`는 Tank 타격 시 주무기 강제 전환 대상을 생존 및 비무력화 생존자로 제한하고 `m_hActiveWeapon` 직접 대입 대신 엔진 `Weapon_Switch`를 사용하면서 무기 꺼내기 타이밍을 유지한다.
+
+### 2026년 12월 14일 플러그인 자동 업데이트 임시 중단
+
+- 전체 9개 모드 설정(`annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `alone`, `allcharger`, `coop`, `hunters`, `mutation4`, `witchparty`)의 `join_autoupdate`를 임시로 `0`으로 비활성화하고, 서버 측 업데이트 매니페스트도 빈 응답을 반환하도록 전환해 의도치 않은 자동 덮어쓰기 및 롤백을 방지했다.
+
+### 2026년 12월 14일 관리자의 아군 피해 비활성화 및 탄약 팩 라운드 한도 개방
+
+- `extend/rygive.smx`(1.2.5)에 관리자가 팀원에게 가하는 아군 피해를 끌 수 있는 기능을 추가했다. `ADMFLAG_GENERIC` 권한을 가진 정식 관리자(`c` 권한만 있는 `ServerGuest` 제외)는 PVE/협동/Anne 모드에서 `!noff`(`on`/`off` 지원) 또는 `!rygive` → 기타 메뉴를 통해 전환할 수 있다.
+- 활성화 시에만 `SDKHook_TraceAttack`과 `SDKHook_OnTakeDamage`를 동적으로 후킹(무적 또는 아군 피해 비활성화 사용자가 없으면 해제)해 해당 관리자가 다른 생존자 팀원에게 가하는 총기·산탄총·근접·화염·폭발 아군 피해를 차단하며(피격 시야 흔들림 방지 및 `l4d2_godframes_control_merge`의 T1 산탄총 FF 집계 이전 차단), 자해 피해는 유지되고 대전/스캐빈지 모드에서는 차단된다. 현재 세션에서만 유지되며 전환 안내는 관리자 본인에게만 표시되고 라운드 점수 및 기록 유효 판정(`INDEX_VALID`)에는 영향을 주지 않는다.
+- 일반 관리자(면역 레벨 `<= 90`)에게 `!rygive` 아이템 메뉴의 화염/폭발 업그레이드 탄약 팩을 개방했다(라운드당 합산 최대 3개, SteamID 기준으로 재접속 간에도 집계하며 라운드 총 20회 한도에도 포함, '전체' 대상 숨김 및 서버 측 단일 대상 제한 적용). 화염탄/폭발탄(`incendiary_ammo` / `explosive_ammo`) 직접 지급은 기존대로 면역 레벨 `> 90` 전용으로 유지되며 일반 탄약(`ammo`)은 계속 사용할 수 있다.
+
+### 2026년 12월 14일 Anne 버전 복귀 실패·모드 전환 워치독 재시작·초기 호환 버전 특수 감염자 슬롯 상한 수정
+
+- Linux 환경에서 투표로 최신 Anne 버전으로 되돌아가지 못하던 문제를 수정했다: `addons/sourcemod/configs/annehappy.txt`와 `multiplayermode.txt`의 `sm_fchmatch AnneHappy`를 `cfg/cfgogl/annehappy` 디렉터리명과 일치하는 소문자 `sm_fchmatch annehappy`로 수정하고, `confoglcompmod.smx`(`includes/configs.sp`)에 `cfg/cfgogl/` 대소문자 무시 폴백 조회를 추가했으며, `scripts/check_infected_version_wiring.py`에 대소문자 일치 검증을 추가했다.
+- `sm_fchmatch` / `sm_fm` 실행 시 다수의 플러그인 언로드와 재로드가 단일 프레임에 몰려 Linux SRCDS 5초 `Alarm clock` 워치독으로 강제 재시작되던 문제를 수정했다: `plugin_manager.smx`(1.2.0)가 언로드 배치 사이에 `RequestFrame`으로 프레임을 양보하도록 바꾸고 `PM_ClearStagedCfgs` / `PM_QueueStagedCfg` / `PM_IsStagedExecPending`을 추가해 `generalfixes.cfg`·`confogl_plugins.cfg`·`sharedplugins.cfg` 및 중첩 `exec`를 펼쳐 프레임 단위로 나누어 실행하도록 변경했다. `confoglcompmod.smx`(`ReqMatch.sp`)도 `sm_fchmatch` 직후 1프레임 뒤에 새 모드를 시작하고 단계별 로드가 모두 끝난 뒤 `confogl.cfg`를 실행하도록 수정했다.
+- 26-12(6특 이상)에서 초기 호환 버전(`Anne7-7` / `Anne10-10` / `Anne11-28` / `Anne22-2`)으로 바로 전환할 때 `z_max_player_zombies`와 상한이 4로 되돌아가는 문제를 수정했다: `scripts/build_anne_ai_archive.py`와 `scripts/anne_ai_profiles.json`을 보강해 `optional/AnneHappy/ai_versions/compat/settings.smx`가 `l4d_infected_limit`에 맞춰 `z_max_player_zombies`와 상한을 동기화하고 언로드 시 원래 값과 상한을 복원하도록 했다.
+
+### 2026년 12월 14일 관리자 캐릭터 선호 설정, 교환 및 전멸 후 복원 수정
+
+- 모든 선호 설정 경로에서 `sm_cpref` 권한을 확인한다. 읽기에 실패해도 저장된 순위를 빈 목록으로 덮어쓰지 않는다. 신규 플레이어의 설정도 SteamID 기준으로 즉시 저장 요청을 보내며 쓰기에 실패하면 본인에게 알린다. 라운드 시작 시 면역 등급이 높은 순으로, 동급이면 먼저 접속한 순으로 적용한다. 일반 모드에서는 자리 비움 중 캐릭터를 양보한 관리자가 첫 생존자가 시작 안전 구역을 떠나기 전에 복귀하면 선호 순위를 다시 적용한다.
+- PvE에서 여러 쌍이 동시에 교환을 신청할 수 있으며 신청별로 응답 시간이 만료된다. 교환 시 양쪽의 세대 간 캐릭터 선택 권한과 봇의 소유자를 다시 확인하고 자리 비움 중인 관리자의 면역을 유지한다. 사망자의 캐릭터는 예약되며 강제 교체 시 상대에게 배정할 수 있는 캐릭터가 없으면 다음 순위를 시도한다.
+- 전멸 후 재시작할 때 유효한 캐릭터 번호와 모델만 저장 데이터에 기록하고 비정상 모델을 복구한 뒤 애니메이션을 초기화한다. 춤이 끝나면 춤으로 변경한 효과 플래그만 복원한다. 봇 인계가 실패하면 Witch가 기존 대상을 계속 추격한다.
+- 1편 맵에서는 0.75초 안에 서로 다른 살아 있는 생존자 두 명 이상에게 위치 지정 명령이 내려진 경우에만 짝을 이룬 캐릭터의 순간이동과 나머지 팀원의 재배치를 실행한다.
+
+### 2026년 12월 14일 `anne_fixes`(1.2.0) 엔진 레벨 CFG UTF-8 주석 분할 및 콘솔 `jockey` 널 포인터 크래시 근본 수정
+
+- `anne_fixes.ext`(1.2.0) + `gamedata/anne_fixes.games.txt`: Linux `engine_srv.so!COM_ParseLine`의 부호 확장 `movsbl`(`0F BE`) 4곳을 무부호 `movzbl`(`0F B6`)로 패치(`anne_fixes_cfg_utf8_fix`, 기본값 `1`, 런타임 토글 및 언로드 시 원복 지원)해 `.cfg`의 UTF-8 주석이 줄 중간에서 잘리며 뒤따르는 영문 토큰(`Jockey`, `kick` 등)이 독립 명령으로 실행되는 엔진 버그를 근본적으로 해결했다.
+- `anne_fixes.ext`(1.2.0): `FindPickerEntityClass`·`FindPickerEntity`·`FindEntityClassForward`에 `CBasePlayer* == NULL` 방어 Detour(`anne_fixes_picker_null_guard`, 기본값 `1`, `sm_anne_fixes_status` 통계 출력)를 추가해 `sv_cheats 1` 상태에서 서버 콘솔/RCON으로 `jockey`·`jockeyme` 등을 실행해도 `CBasePlayer::EyeVectors` 널 포인터 크래시가 발생하지 않도록 보호했다.
+- `scripts/run_nav_wave_matrix.py`와 `scripts/export_navgraph_batch.py`의 종료 정리 로직을 보강했다: `changelevel` 이전에 `sv_cheats 0` / `sb_stop 0`을 먼저 복원하고 `PRODUCTION_RESTORE_CVARS`에 안전 기본값을 추가했으며, 테스트 플러그인 언로드 전 `sm plugins load_unlock`을 실행하고 `finally`의 각 정리 명령을 개별 예외 처리하도록 수정했다.

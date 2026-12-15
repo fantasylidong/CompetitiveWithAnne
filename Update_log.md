@@ -1986,3 +1986,32 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - 修复轮廓与皮肤残留导致地图滞留 Hunter 轮廓的问题：`extend/rpg.smx` 修正 `player_afk` 误读 `userid` 字段（改为 `player`），在换队离开生还者（含切旁观/闲置）、死亡、断线与 `RainbowPlayer` 钩子中统一清除 `m_iGlowType`/`m_glowColorOverride`/`m_nGlowRange`/`m_nGlowRangeMin` 及皮肤渲染色，并阻止非生还者或死亡状态下通过 `!rpg` 菜单直接写入实体轮廓/皮肤（仅保存偏好待重生生效）；`extend/l4d2_item_hint.smx` 在断线、重生、换队、死亡及 Witch 击杀时同步清理高亮实体与计时器，并补充实体索引越界保护。
 - 修复生还者变成 Hunter 模型及换队/重开模型污染：`duoren/l4d2_restart_equipment_manager.smx` 禁止非生还者或持有 `models/infected/` 模型的实体覆盖 `PlayerSaveData` 的 `ModelName`/`character` 或按感染者模型匹配 Bot 存档；`duoren/l4d2_survivor_identity_manager.smx` 修正 `Hook_SetCharacter_Pre` 中 `DecideNewSurvivor` 修改参数后未返回 `MRES_ChangedOverride` 的问题，清理 Linux 下的 `g_bDirectJoinPending` 残留标志，并在 `SetCharacter_Post`、`TakeOverBot_Post` 与 `Event_PlayerSpawn` 检测修复存活生还者的空模型或 `models/infected/` 模型并重置 `PlayerAnimState`；`extend/join.smx`（`join_character_select.inc`）阻止 `RestoreSurvivorSwapIdentity` 传播感染者模型并按角色组（含 L4D1 映射）兜底修复后重置 `PlayerAnimState`。
 - 修复换模与强制切枪引起的姿势僵直/动作状态异常：`duoren/All_round_survivor_identity_select.smx` 在 `GetModelIndex` 与 `IsGettingUp` 中增加 `models/survivors/survivor_` 前缀与长度校验，并在换模与重装备武器后重置 `PlayerAnimState`；`extend/fornite_l4d.smx` 在结束动作时还原被修改的 `m_fEffects` 标志位，补全闲置（`player_bot_replace`）和换队（`player_team`）中断动作清理，恢复武器时优先调用引擎 `Weapon_Switch`；`optional/l4d2_melee_shenanigans.smx` 仅对存活且未倒地的生还者触发 Tank 拍飞切主武器，并改用引擎 `Weapon_Switch` 替代直接覆写 `m_hActiveWeapon` 且保留掏枪间隔。
+
+### 2026年12月14日 暂时关闭插件自动更新
+
+- 将全部 9 个模式配置（`annehappy`、`annehappy_hardcore`、`annehappy_shotgun`、`alone`、`allcharger`、`coop`、`hunters`、`mutation4`、`witchparty`）中的 `join_autoupdate` 暂时关闭（改为 `0`），配套服务端自动更新清单统一返回空响应，避免插件自动覆盖或回滚。
+
+### 2026年12月14日 管理员关闭自身友伤与弹药包限额开放
+
+- `extend/rygive.smx`（1.2.5）新增管理员关闭自身友伤功能：具备 `ADMFLAG_GENERIC` 权限的真管理员（排除仅拥有 `c` 权限的 `ServerGuest`）在 PVE/合作/Anne 模式下可通过独立命令 `!noff`（支持 `on`/`off`）或 `!rygive` → 杂项 → `自身友伤` 开关自身对队友造成的友伤。
+- 开启后按需动态挂载 `SDKHook_TraceAttack` 与 `SDKHook_OnTakeDamage`（无人开启无敌或关闭友伤时不挂载），双重拦截管理员对其他生还者队友的枪械、霰弹、近战、火焰及爆炸友伤（消除受击抖屏并早于 `l4d2_godframes_control_merge` 的 T1 霰弹友伤聚合），同时保留管理员自伤与对抗/清道夫模式禁用保护。开关仅当前会话有效，切换仅私聊提示管理员本人，不影响本局积分与速通有效判定（`INDEX_VALID`）。
+- 开放普通管理员（免疫等级 `<= 90`）在 `!rygive` 物品菜单中刷出燃烧弹药包与高爆弹药包（合计单回合上限 3 个，按 SteamID 跨重连计数并同步计入单回合总刷物 20 次上限，隐藏“所有”目标并做服务端拦截防绕过）；仍禁止普通管理员直接刷燃烧/高爆子弹（`incendiary_ammo` / `explosive_ammo` 仅限免疫等级 `> 90`），普通弹药（`ammo`）维持可用。
+
+### 2026年12月14日 修复 Anne 版本切回最新版失败、模式切换看门狗重启与早期版本高特槽位受限
+
+- 修复 Linux 端投票切回当前 Anne 版本失败：`addons/sourcemod/configs/annehappy.txt` 与 `multiplayermode.txt` 中的「26-12月测试版」命令由 `sm_fchmatch AnneHappy` 统一改为与 `cfg/cfgogl/annehappy` 目录一致的小写 `sm_fchmatch annehappy`，并在 `confoglcompmod.smx`（`includes/configs.sp`）增加 `cfg/cfgogl/` 大小写无关目录解析兜底；`scripts/check_infected_version_wiring.py` 同步加入大小写敏感校验。
+- 修复 `sm_fchmatch` / `sm_fm` 单帧卸载并重载大量插件超时触发 Linux SRCDS 5 秒 `Alarm clock` 看门狗重启：`plugin_manager.smx`（1.2.0）改为通过 `RequestFrame` 按批拆帧卸载插件，并新增 `PM_ClearStagedCfgs` / `PM_QueueStagedCfg` / `PM_IsStagedExecPending` 将 `generalfixes.cfg`、`confogl_plugins.cfg`、`sharedplugins.cfg` 及其嵌套 `exec` 展开后分批跨帧执行；`confoglcompmod.smx`（`ReqMatch.sp`）在 `sm_fchmatch` 刷新后延迟一帧加载新模式，并等待分段加载全部完成后再执行 `confogl.cfg`。
+- 修复从 26-12（≥6 特）直接切换至早期兼容版（`Anne7-7` / `Anne10-10` / `Anne11-28` / `Anne22-2`）时 `z_max_player_zombies` 与其上界被卸载清理还原回 4 导致高特槽位受限的问题：通过 `scripts/build_anne_ai_archive.py` 与 `scripts/anne_ai_profiles.json` 为 `optional/AnneHappy/ai_versions/compat/settings.smx` 增加 `l4d_infected_limit` 监听与 `z_max_player_zombies` 上界同步，并在卸载时恢复原值与原上界。
+
+### 2026年12月14日 修复管理员角色喜好、互换与重开恢复
+
+- 角色喜好统一检查 `sm_cpref` 权限。读取失败时禁止用空顺位覆盖存档，新用户按 SteamID 立即提交保存，写入失败时提示本人。开局按免疫等级排序，同级先连接者优先。通用模式下，暂离时被顶替的管理员在离开起始安全区前接管回来会重新匹配喜好。
+- PVE 互换申请可分组并行，独立超时。互换时复核双方跨代权限和 Bot 归属，暂离管理员保留免疫保护。死亡角色保留占位，强制顶替找不到合规的替代角色时尝试下一顺位。
+- 团灭重开时仅用有效角色编号和模型改写存档，修复异常模型后重置动画。跳舞结束只还原舞蹈改动的特效位。接管 Bot 失败时保留 Witch 原追击目标。
+- 一代地图在 0.75 秒内对至少两名不同的存活生还者发出站位指令时，才触发配对镜像和全队补位。
+
+### 2026年12月14日 `anne_fixes`（1.2.0）从引擎层根治 CFG 中文注释截断与控制台 `jockey` 空指针崩溃
+
+- `anne_fixes.ext`（1.2.0）+ `gamedata/anne_fixes.games.txt`：新增 Linux `engine_srv.so!COM_ParseLine` 4 字节原地补丁（`anne_fixes_cfg_utf8_fix`，默认 `1`，支持热开关并在卸载时完整还原），将 4 处有符号字节加载 `movsbl`（`0F BE`）修正为无符号 `movzbl`（`0F B6`），彻底解决 `.cfg` 中的 UTF-8 中文注释被误截断并把注释后的英文词（如 `Jockey`、`kick`）当成独立命令执行的问题。
+- `anne_fixes.ext`（1.2.0）：新增 `FindPickerEntityClass`、`FindPickerEntity`、`FindEntityClassForward` 空玩家指针（`pPlayer == NULL`）防护 Detour（`anne_fixes_picker_null_guard`，默认 `1`，统计输出至 `sm_anne_fixes_status`），即使在 `sv_cheats 1` 下由服务端控制台/RCON 执行 `jockey` / `jockeyme` 等调试命令也不再触发 `CBasePlayer::EyeVectors` 空指针段错误。
+- 加固 `scripts/run_nav_wave_matrix.py` 与 `scripts/export_navgraph_batch.py` 退出清理逻辑：在 `changelevel` 之前优先恢复 `sv_cheats 0` / `sb_stop 0`，在 `PRODUCTION_RESTORE_CVARS` 中兜底生产安全 cvar，卸载测试插件前先执行 `sm plugins load_unlock`，并逐条隔离 `finally` 清理命令异常。
