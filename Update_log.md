@@ -2049,3 +2049,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `optional/AnneHappy/spawn_vote_menu.smx` 升级至 `1.0.8`：将 `anne_cvar_shield` 声明改为可选依赖并补充 `LibraryExists` 校验，修复未加载 `anne_cvar_shield.smx` 的战役类模式（如 `coop`、`mutation4`）加载刷特投票菜单时因缺少必选依赖报错失败的问题。
 - `plugin_manager.smx` 升级至 `1.2.2`：提前在 `AskPluginLoad2` 初始化分批队列并为 `PM_PrepareMatchRestore`、`PM_ClearStagedCfgs`、`PM_QueueStagedCfg`、`PM_IsStagedExecPending` 补充空句柄防护，避免同步刷新或启动期间 `confoglcompmod.smx` 早于 `plugin_manager.smx` 执行 `OnPluginStart` 时触发 `Invalid Handle 0` 导致启动失败。
+
+### 2026年12月14日 刷特矩阵夹具视线校验与脚本同步
+
+- `disabled/test/anne_nav_wave_matrix.smx` 升级至 `1.4.1`：射线可见性校验与引擎、`infected_control` 及 `anne_spawn_accel` 对齐，改为使用 `MASK_L4D_VISION`、过滤普通感染者与 Witch，并按生还者 `m_fog.end` / `env_fog_controller` 雾距截断；`L4D2_IsVisibleToPlayer` 修正为传入 `VIS_MODIFIERS=7` 并同时校验头部与胸部，消除重雾官图上 `engineMask=0` 的假阳性违例。
+- `scripts/run_nav_wave_matrix.py`：`TEST_CVARS` 同步固定生产开关 `inf_spawn_accel_native_safety "1"`（对无该 ConVar 的旧版插件自动跳过），确保默认压测与看守狗重启恢复后均走原生安全校验路径。

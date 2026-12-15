@@ -1465,3 +1465,8 @@
 
 - `optional/AnneHappy/spawn_vote_menu.smx` を `1.0.8` に更新：`anne_cvar_shield` を任意依存へ変更し `LibraryExists` チェックを追加。`anne_cvar_shield.smx` を読み込まないキャンペーン系モード（`coop`、`mutation4` など）で必須依存エラーにより起動失敗していた問題を修正した。
 - `plugin_manager.smx` を `1.2.2` に更新：段階実行キューを `AskPluginLoad2` で初期化し、`PM_PrepareMatchRestore`・`PM_ClearStagedCfgs`・`PM_QueueStagedCfg`・`PM_IsStagedExecPending` に空ハンドル保護を追加。同時リフレッシュや起動時に `confoglcompmod.smx` が `plugin_manager.smx` より先に `OnPluginStart` を実行しても `Invalid Handle 0` で起動失敗しないようにした。
+
+### 2026年12月14日 スポーン行列フィクスチャの可視性判定と実行スクリプトを同期
+
+- `disabled/test/anne_nav_wave_matrix.smx` を `1.4.1` に更新：レイ可視性判定を L4D2 エンジン・`infected_control`・`anne_spawn_accel` と揃え、`MASK_L4D_VISION` の使用、通常感染者と Witch のフィルタ除外、各生存者の `m_fog.end` / `env_fog_controller` 霧距離での打ち切りを導入した。あわせて `L4D2_IsVisibleToPlayer` に `VIS_MODIFIERS=7` を渡して頭と胸の双方を判定するように修正し、濃霧の公式マップで発生していた `engineMask=0` の誤検出を解消した。
+- `scripts/run_nav_wave_matrix.py`：`TEST_CVARS` に本番設定 `inf_spawn_accel_native_safety "1"` を追加（同 ConVar がない旧版プラグインでは自動スキップ）し、通常実行時とウォッチドッグ再起動復旧後の双方でネイティブ安全判定経路が有効になるようにした。

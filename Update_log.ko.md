@@ -1465,3 +1465,8 @@
 
 - `optional/AnneHappy/spawn_vote_menu.smx`를 `1.0.8`로 업데이트: `anne_cvar_shield`를 선택 의존성으로 전환하고 `LibraryExists` 검사를 보강해, `anne_cvar_shield.smx`를 로드하지 않는 캠페인 계열 모드(`coop`, `mutation4` 등)에서 필수 플러그인 누락으로 로드가 실패하던 문제를 수정했다.
 - `plugin_manager.smx`를 `1.2.2`로 업데이트: 단계적 실행 큐를 `AskPluginLoad2`에서 초기화하고 `PM_PrepareMatchRestore`, `PM_ClearStagedCfgs`, `PM_QueueStagedCfg`, `PM_IsStagedExecPending`에 빈 핸들 검사를 추가해, 동시 새로고침이나 초기 기동 중 `confoglcompmod.smx`가 `plugin_manager.smx`보다 먼저 `OnPluginStart`를 실행할 때 `Invalid Handle 0` 오류로 로드에 실패하지 않도록 했다.
+
+### 2026년 12월 14일 스폰 행렬 픽스처 가시성 판정 및 실행 스크립트 동기화
+
+- `disabled/test/anne_nav_wave_matrix.smx`를 `1.4.1`로 업데이트했다. 레이 가시성 검사를 L4D2 엔진·`infected_control`·`anne_spawn_accel`과 일치시켜 `MASK_L4D_VISION`을 사용하고, 트레이스 필터에서 일반 감염자와 Witch를 제외하며, 각 생존자의 `m_fog.end` / `env_fog_controller` 안개 거리 밖은 차단하도록 변경했다. 또한 `L4D2_IsVisibleToPlayer`에 `VIS_MODIFIERS=7`을 전달해 머리와 가슴을 모두 검사하도록 바로잡아 짙은 안개 공식 맵에서 발생하던 `engineMask=0` 오탐을 없앴다.
+- `scripts/run_nav_wave_matrix.py`: `TEST_CVARS`에 운영 설정 `inf_spawn_accel_native_safety "1"`을 고정(해당 ConVar가 없는 구버전 플러그인에서는 자동 건너뜀)해 기본 실행과 워치독 재시작 복구 후 모두 네이티브 안전 검사 경로를 타도록 맞췄다.

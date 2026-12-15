@@ -1465,3 +1465,8 @@
 
 - Updated `optional/AnneHappy/spawn_vote_menu.smx` to `1.0.8`: marked `anne_cvar_shield` as an optional dependency and added a `LibraryExists` check, fixing startup failures in campaign modes (such as `coop` and `mutation4`) that do not load `anne_cvar_shield.smx`.
 - Updated `plugin_manager.smx` to `1.2.2`: initialized the staged-command queue in `AskPluginLoad2` and added null-handle guards across `PM_PrepareMatchRestore`, `PM_ClearStagedCfgs`, `PM_QueueStagedCfg`, and `PM_IsStagedExecPending`, preventing `Invalid Handle 0` startup failures when `confoglcompmod.smx` runs `OnPluginStart` before `plugin_manager.smx` during simultaneous refreshes or cold starts.
+
+### December 14, 2026 — Sync Nav wave matrix probe visibility checks and runner
+
+- Updated `disabled/test/anne_nav_wave_matrix.smx` to `1.4.1`: aligned ray visibility checks with the L4D2 engine, `infected_control`, and `anne_spawn_accel` by switching to `MASK_L4D_VISION`, excluding common infected and Witches in the trace filter, and cutting off rays beyond each Survivor’s `m_fog.end` / `env_fog_controller` fog distance; updated `L4D2_IsVisibleToPlayer` to pass `VIS_MODIFIERS=7` and check both head and chest, eliminating false-positive `engineMask=0` violations on heavy-fog official maps.
+- Updated `scripts/run_nav_wave_matrix.py`: pinned the production `inf_spawn_accel_native_safety "1"` ConVar in `TEST_CVARS` (skipped automatically on older plugin builds that do not register it) so default matrix runs and watchdog-restart recoveries both exercise the native safety path.
