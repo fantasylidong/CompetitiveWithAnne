@@ -64,4 +64,37 @@
 	{
 		"en"		"{olive}%N The weapon maneuverability of {default} has been set to {green}%.1fx"
 	}
+	"RYGive_SelfNoFFEnabled"
+	{
+		"en"		"{default}[{green}RYGive{default}] Friendly fire dealt by you is now {green}disabled{default} (self-damage still applies, current session only)."
+	}
+	"RYGive_SelfNoFFDisabled"
+	{
+		"en"		"{default}[{green}RYGive{default}] Friendly fire dealt by you is now {olive}restored{default}."
+	}
+	"RYGive_SelfNoFFModeRestricted"
+	{
+		"en"		"{default}[{green}RYGive{default}] Disabling self friendly fire is only available in PVE/Coop/Anne modes (disabled in Versus/Scavenge)."
+	}
+	"RYGive_SelfNoFFNoAccess"
+	{
+		"en"		"{default}[{green}RYGive{default}] You do not have permission to toggle self friendly fire."
+	}
+	"RYGive_SelfNoFFUsage"
+	{
+		"en"		"{default}[{green}RYGive{default}] Usage: {olive}!noff [on|off]{default}"
+	}
+	"RYGive_UpgradePackRoundLimitReached"
+	{
+		"#format"	"{1:d}"
+		"en"		"{default}[{green}RYGive{default}] You have reached the round limit of {olive}{1}{default} upgrade ammo packs."
+	}
+	"RYGive_UpgradePackSingleTargetOnly"
+	{
+		"en"		"{default}[{green}RYGive{default}] Upgrade ammo packs can only be given to one survivor at a time."
+	}
+	"RYGive_SpecialAmmoRestricted"
+	{
+		"en"		"{default}[{green}RYGive{default}] Regular admins cannot grant incendiary/explosive ammo directly; please use upgrade ammo packs instead."
+	}
 }

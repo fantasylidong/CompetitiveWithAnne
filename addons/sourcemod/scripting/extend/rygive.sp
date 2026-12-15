@@ -11,7 +11,7 @@
 #define PLUGIN_NAME				"Give Item Menu"
 #define PLUGIN_AUTHOR			"sorallll"
 #define PLUGIN_DESCRIPTION		"多功能插件"
-#define PLUGIN_VERSION			"1.2.4"
+#define PLUGIN_VERSION			"1.2.5"
 #define PLUGIN_URL				""
 
 #define GAMEDATA				"rygive"
@@ -24,12 +24,14 @@
 #define NAME_CreateTank			"NextBotCreatePlayerBot<Tank>"
 #define RYGIVE_LIMIT_IMMUNITY	90
 #define RYGIVE_ROUND_LIMIT		20
+#define RYGIVE_UPGRADEPACK_ROUND_LIMIT 3
 #define RYGIVE_ENTITY_RESERVE	64
 #define RYGIVE_INFECTED_ENTITY_COST 4
 
 StringMap
 	g_smSteamIDs,
-	g_smMeleeTrans;
+	g_smMeleeTrans,
+	g_smRoundUpgradePackCount;
 
 ArrayList
 	g_aMeleeScripts;
@@ -53,6 +55,8 @@ int
 	g_iFunction[MAXPLAYERS + 1],
 	g_iSelection[MAXPLAYERS + 1],
 	g_iRoundUseCount[MAXPLAYERS + 1],
+	g_iRoundUpgradePackCount[MAXPLAYERS + 1],
+	g_iSelfNoFFCount,
 	g_iOff_m_nFallenSurvivors,
 	g_iOff_m_FallenSurvivorTimer;
 
@@ -72,8 +76,11 @@ bool
 	g_bDebugMode,
 	g_bWeaponHandling,
 	g_bRPG,
+	g_bVersusCoopMode,
+	g_bInfectedControl,
 	g_bGodMode[MAXPLAYERS + 1],
-	g_bGodModeHooked[MAXPLAYERS + 1],
+	g_bSelfNoFF[MAXPLAYERS + 1],
+	g_bDamageHooked[MAXPLAYERS + 1],
 	g_bIgnoreAbility[MAXPLAYERS + 1];
 
 char
@@ -210,15 +217,29 @@ enum L4D2WeaponType {
 public void OnLibraryAdded(const char[] name) {
 	if (strcmp(name, "WeaponHandling") == 0)
 		g_bWeaponHandling = true;
-	if (strcmp(name, "rpg") == 0)
+	else if (strcmp(name, "rpg") == 0)
 		g_bRPG = true;
+	else if (strcmp(name, "versus_coop_mode") == 0)
+		g_bVersusCoopMode = true;
+	else if (strcmp(name, "infected_control") == 0)
+		g_bInfectedControl = true;
 }
 
 public void OnLibraryRemoved(const char[] name) {
 	if (strcmp(name, "WeaponHandling") == 0)
 		g_bWeaponHandling = false;
-	if (strcmp(name, "rpg") == 0)
+	else if (strcmp(name, "rpg") == 0)
 		g_bRPG = false;
+	else if (strcmp(name, "versus_coop_mode") == 0) {
+		g_bVersusCoopMode = false;
+		if (!IsSelfNoFFAllowedMode())
+			ClearAllSelfNoFF();
+	}
+	else if (strcmp(name, "infected_control") == 0) {
+		g_bInfectedControl = false;
+		if (!IsSelfNoFFAllowedMode())
+			ClearAllSelfNoFF();
+	}
 }
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max) {
@@ -229,7 +250,11 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 public void OnAllPluginsLoaded() {
 	g_bWeaponHandling = LibraryExists("WeaponHandling");
 	g_bRPG = LibraryExists("rpg");
+	g_bVersusCoopMode = LibraryExists("versus_coop_mode");
+	g_bInfectedControl = LibraryExists("infected_control");
 	g_pZombieManager = L4D_GetPointer(POINTER_ZOMBIEMANAGER);
+	if (!IsSelfNoFFAllowedMode())
+		ClearAllSelfNoFF();
 }
 
 public Plugin myinfo = {
@@ -246,6 +271,7 @@ public void OnPluginStart() {
 
 	g_smSteamIDs = new StringMap();
 	g_smMeleeTrans = new StringMap();
+	g_smRoundUpgradePackCount = new StringMap();
 	g_aMeleeScripts = new ArrayList(ByteCountToCells(64));
 
 	CreateConVar("rygive_version", PLUGIN_VERSION, "Give Item Menu plugin version.", FCVAR_NONE|FCVAR_DONTRECORD);
@@ -253,6 +279,7 @@ public void OnPluginStart() {
 	HookEvent("player_disconnect", Event_PlayerDisconnect, EventHookMode_Pre);
 	HookEvent("round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 	RegAdminCmd("sm_rygive", cmdRygive, ADMFLAG_CHAT, "rygive");
+	RegAdminCmd("sm_noff", cmdToggleSelfNoFF, ADMFLAG_GENERIC, "开关自身对队友的友伤（仅 PVE/合作/Anne 模式）");
 
 	g_smMeleeTrans.SetString("fireaxe", "斧头");
 	g_smMeleeTrans.SetString("frying_pan", "平底锅");
@@ -279,59 +306,318 @@ public void OnPluginStart() {
 }
 
 public void OnPluginEnd() {
-	for (int i = 1; i <= MaxClients; i++)
-		SetClientGodModeHook(i, false);
+	for (int i = 1; i <= MaxClients; i++) {
+		g_bGodMode[i] = false;
+		g_bSelfNoFF[i] = false;
+		SetClientDamageHooks(i, false);
+	}
+	g_iSelfNoFFCount = 0;
 	StatsConditionPatch(false);
 }
 
 public void OnMapEnd() {
-	for (int i = 1; i <= MaxClients; i++)
-		SetClientGodModeHook(i, false);
+	for (int i = 1; i <= MaxClients; i++) {
+		SetClientDamageHooks(i, false);
+		g_iRoundUpgradePackCount[i] = 0;
+	}
+	if (g_smRoundUpgradePackCount != null)
+		g_smRoundUpgradePackCount.Clear();
+}
+
+public void OnConfigsExecuted() {
+	if (!IsSelfNoFFAllowedMode())
+		ClearAllSelfNoFF();
+}
+
+public void L4D_OnGameModeChange(int gamemode) {
+	if (!IsSelfNoFFAllowedMode())
+		ClearAllSelfNoFF();
+}
+
+public void OnClientConnected(int client) {
+	SetClientSelfNoFF(client, false);
+	g_iRoundUpgradePackCount[client] = 0;
 }
 
 public void OnClientDisconnect(int client) {
-	SetClientGodModeHook(client, false);
 	g_fSpeedUp[client] = 1.0;
 	g_bGodMode[client] = false;
 	g_bIgnoreAbility[client] = false;
 	g_iRoundUseCount[client] = 0;
+	g_iRoundUpgradePackCount[client] = 0;
+	SetClientDamageHooks(client, false);
+	SetClientSelfNoFF(client, false);
 }
 
 void Event_RoundStart(Event event, const char[] name, bool dontBroadcast) {
-	for (int i = 1; i <= MaxClients; i++)
+	for (int i = 1; i <= MaxClients; i++) {
 		g_iRoundUseCount[i] = 0;
+		g_iRoundUpgradePackCount[i] = 0;
+	}
+	if (g_smRoundUpgradePackCount != null)
+		g_smRoundUpgradePackCount.Clear();
+
+	if (!IsSelfNoFFAllowedMode())
+		ClearAllSelfNoFF();
 }
 
 public void OnClientPutInServer(int client) {
-	SetClientGodModeHook(client, g_bGodMode[client]);
+	SyncClientDamageHooks(client);
 }
 
-void SetClientGodModeHook(int client, bool shouldHook) {
+bool ShouldClientHookDamage(int client) {
+	return g_bGodMode[client] || g_iSelfNoFFCount > 0;
+}
+
+void SyncClientDamageHooks(int client) {
+	if (client < 1 || client > MaxClients)
+		return;
+
+	SetClientDamageHooks(client, ShouldClientHookDamage(client));
+}
+
+void SyncAllClientDamageHooks() {
+	for (int i = 1; i <= MaxClients; i++)
+		SyncClientDamageHooks(i);
+}
+
+void SetClientDamageHooks(int client, bool shouldHook) {
 	if (client < 1 || client > MaxClients)
 		return;
 
 	if (shouldHook) {
-		if (g_bGodModeHooked[client] || !IsClientInGame(client))
+		if (g_bDamageHooked[client] || !IsClientInGame(client))
 			return;
 
-		g_bGodModeHooked[client] = true;
+		g_bDamageHooked[client] = true;
+		SDKHook(client, SDKHook_TraceAttack, OnTraceAttack);
 		SDKHook(client, SDKHook_OnTakeDamage, OnTakeDamage);
 	}
 	else {
-		if (!g_bGodModeHooked[client])
+		if (!g_bDamageHooked[client])
 			return;
 
-		g_bGodModeHooked[client] = false;
-		if (IsClientInGame(client))
+		g_bDamageHooked[client] = false;
+		if (IsClientInGame(client)) {
+			SDKUnhook(client, SDKHook_TraceAttack, OnTraceAttack);
 			SDKUnhook(client, SDKHook_OnTakeDamage, OnTakeDamage);
+		}
 	}
 }
 
-Action OnTakeDamage(int victim) {
-	if (!g_bGodMode[victim])
-		return Plugin_Continue;
+void SetClientSelfNoFF(int client, bool enabled) {
+	if (client < 1 || client > MaxClients)
+		return;
+
+	if (g_bSelfNoFF[client] == enabled)
+		return;
+
+	int prevCount = g_iSelfNoFFCount;
+	g_bSelfNoFF[client] = enabled;
+	g_iSelfNoFFCount += enabled ? 1 : -1;
+	if (g_iSelfNoFFCount < 0)
+		g_iSelfNoFFCount = 0;
+
+	if ((prevCount == 0 && g_iSelfNoFFCount > 0) || (prevCount > 0 && g_iSelfNoFFCount == 0))
+		SyncAllClientDamageHooks();
+}
+
+void ClearAllSelfNoFF() {
+	bool hadActive = g_iSelfNoFFCount > 0;
+	for (int i = 1; i <= MaxClients; i++)
+		g_bSelfNoFF[i] = false;
+	g_iSelfNoFFCount = 0;
+	if (hadActive)
+		SyncAllClientDamageHooks();
+}
+
+bool IsRealAdminForNoFF(int client) {
+	if (client < 1 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return false;
+
+	AdminId adm = GetUserAdmin(client);
+	// 仅拥有 c (ADMFLAG_KICK / ServerGuest) 不算管理员。
+	if (adm == INVALID_ADMIN_ID || (GetAdminFlags(adm, Access_Effective) & ~ADMFLAG_KICK) == 0)
+		return false;
+
+	return CheckCommandAccess(client, "sm_noff", ADMFLAG_GENERIC);
+}
+
+bool IsAnnePveMode() {
+	if (g_bVersusCoopMode || g_bInfectedControl)
+		return true;
+
+	ConVar readyCfgName = FindConVar("l4d_ready_cfg_name");
+	if (readyCfgName == null)
+		return false;
+
+	char cfgName[128];
+	readyCfgName.GetString(cfgName, sizeof cfgName);
+	return StrContains(cfgName, "AnneHappy", false) != -1
+		|| StrContains(cfgName, "AnneCoop", false) != -1
+		|| StrContains(cfgName, "AnneRealism", false) != -1
+		|| StrContains(cfgName, "AnneMutation4", false) != -1
+		|| StrContains(cfgName, "AllCharger", false) != -1
+		|| StrContains(cfgName, "1vHunters", false) != -1
+		|| StrContains(cfgName, "WitchParty", false) != -1
+		|| StrContains(cfgName, "Alone", false) != -1;
+}
+
+bool IsSelfNoFFAllowedMode() {
+	if (IsAnnePveMode())
+		return true;
+
+	int gameModeType = L4D_GetGameModeType();
+	if (gameModeType == GAMEMODE_VERSUS || gameModeType == GAMEMODE_SCAVENGE)
+		return false;
+	if (gameModeType == GAMEMODE_COOP || gameModeType == GAMEMODE_SURVIVAL)
+		return true;
+
+	ConVar cvarMode = FindConVar("mp_gamemode");
+	if (cvarMode == null)
+		return false;
+
+	char mode[32];
+	cvarMode.GetString(mode, sizeof mode);
+	if (StrContains(mode, "versus", false) != -1
+		|| StrContains(mode, "scavenge", false) != -1
+		|| StrEqual(mode, "mutation11", false)
+		|| StrEqual(mode, "mutation12", false)
+		|| StrEqual(mode, "mutation13", false)
+		|| StrEqual(mode, "mutation15", false)
+		|| StrEqual(mode, "mutation18", false)
+		|| StrEqual(mode, "mutation19", false)
+		|| StrEqual(mode, "community3", false)
+		|| StrEqual(mode, "community6", false)) {
+		return false;
+	}
+
+	return true;
+}
+
+int ResolveSurvivorAttacker(int attacker, int inflictor) {
+	if (attacker >= 1 && attacker <= MaxClients)
+		return attacker;
+
+	if (inflictor > MaxClients && IsValidEntity(inflictor)) {
+		if (HasEntProp(inflictor, Prop_Send, "m_hOwnerEntity")) {
+			int owner = GetEntPropEnt(inflictor, Prop_Send, "m_hOwnerEntity");
+			if (owner >= 1 && owner <= MaxClients)
+				return owner;
+		}
+		if (HasEntProp(inflictor, Prop_Send, "m_hThrower")) {
+			int thrower = GetEntPropEnt(inflictor, Prop_Send, "m_hThrower");
+			if (thrower >= 1 && thrower <= MaxClients)
+				return thrower;
+		}
+	}
+
+	if (attacker > MaxClients && IsValidEntity(attacker)) {
+		if (HasEntProp(attacker, Prop_Send, "m_hOwnerEntity")) {
+			int owner = GetEntPropEnt(attacker, Prop_Send, "m_hOwnerEntity");
+			if (owner >= 1 && owner <= MaxClients)
+				return owner;
+		}
+		if (HasEntProp(attacker, Prop_Send, "m_hThrower")) {
+			int thrower = GetEntPropEnt(attacker, Prop_Send, "m_hThrower");
+			if (thrower >= 1 && thrower <= MaxClients)
+				return thrower;
+		}
+	}
+
+	return 0;
+}
+
+bool ShouldBlockSelfFriendlyFire(int victim, int attacker, int inflictor) {
+	if (g_iSelfNoFFCount <= 0)
+		return false;
+
+	if (victim < 1 || victim > MaxClients || !IsClientInGame(victim) || GetClientTeam(victim) != 2)
+		return false;
+
+	int realAttacker = ResolveSurvivorAttacker(attacker, inflictor);
+	if (realAttacker < 1 || realAttacker > MaxClients || realAttacker == victim)
+		return false;
+
+	if (!g_bSelfNoFF[realAttacker])
+		return false;
+
+	if (!IsClientInGame(realAttacker) || IsFakeClient(realAttacker) || GetClientTeam(realAttacker) != 2)
+		return false;
+
+	if (!IsSelfNoFFAllowedMode()) {
+		ClearAllSelfNoFF();
+		return false;
+	}
+
+	if (!IsRealAdminForNoFF(realAttacker)) {
+		SetClientSelfNoFF(realAttacker, false);
+		return false;
+	}
+
+	return true;
+}
+
+void ApplySelfNoFFToggle(int client, bool useExplicit, bool explicitState) {
+	if (!IsRealAdminForNoFF(client)) {
+		SetClientSelfNoFF(client, false);
+		CPrintToChat(client, "%t", "RYGive_SelfNoFFNoAccess");
+		return;
+	}
+
+	if (!IsSelfNoFFAllowedMode()) {
+		ClearAllSelfNoFF();
+		CPrintToChat(client, "%t", "RYGive_SelfNoFFModeRestricted");
+		return;
+	}
+
+	bool nextState = useExplicit ? explicitState : !g_bSelfNoFF[client];
+	SetClientSelfNoFF(client, nextState);
+	if (nextState) {
+		SyncAllClientDamageHooks();
+		CPrintToChat(client, "%t", "RYGive_SelfNoFFEnabled");
+	}
+	else
+		CPrintToChat(client, "%t", "RYGive_SelfNoFFDisabled");
+}
+
+Action cmdToggleSelfNoFF(int client, int args) {
+	if (client < 1 || !IsClientInGame(client) || IsFakeClient(client))
+		return Plugin_Handled;
+
+	if (args < 1) {
+		ApplySelfNoFFToggle(client, false, false);
+		return Plugin_Handled;
+	}
+
+	char arg[16];
+	GetCmdArg(1, arg, sizeof arg);
+	TrimString(arg);
+	if (StrEqual(arg, "1", false) || StrEqual(arg, "on", false) || StrEqual(arg, "true", false) || StrEqual(arg, "enable", false))
+		ApplySelfNoFFToggle(client, true, true);
+	else if (StrEqual(arg, "0", false) || StrEqual(arg, "off", false) || StrEqual(arg, "false", false) || StrEqual(arg, "disable", false))
+		ApplySelfNoFFToggle(client, true, false);
+	else
+		CPrintToChat(client, "%t", "RYGive_SelfNoFFUsage");
 
 	return Plugin_Handled;
+}
+
+Action OnTraceAttack(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &ammotype, int hitbox, int hitgroup) {
+	if (ShouldBlockSelfFriendlyFire(victim, attacker, inflictor))
+		return Plugin_Handled;
+
+	return Plugin_Continue;
+}
+
+Action OnTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype) {
+	if (g_bGodMode[victim])
+		return Plugin_Handled;
+
+	if (ShouldBlockSelfFriendlyFire(victim, attacker, inflictor))
+		return Plugin_Handled;
+
+	return Plugin_Continue;
 }
 
 public void OnClientPostAdminCheck(int client) {
@@ -349,6 +635,9 @@ public void OnClientPostAdminCheck(int client) {
 }
 
 public void OnMapStart() {
+	if (!IsSelfNoFFAllowedMode())
+		ClearAllSelfNoFF();
+
 	int i;
 	for (; i < sizeof g_sMeleeModels; i++) {
 		if (!IsModelPrecached(g_sMeleeModels[i]))
@@ -618,7 +907,17 @@ void Item(int client, int item) {
 	menu.AddItem("vomitjar", "胆汁瓶");
 	menu.AddItem("first_aid_kit", "医疗包");
 	menu.AddItem("defibrillator", "电击器");
-	if(GetClientImmunityLevel(client) > 90){
+	if (IsRygiveUpgradePackLimitedAdmin(client)) {
+		int remain = RYGIVE_UPGRADEPACK_ROUND_LIMIT - GetClientRoundUpgradePackCount(client);
+		if (remain < 0)
+			remain = 0;
+		char disp[64];
+		FormatEx(disp, sizeof disp, "燃烧弹药包 (剩%d/%d)", remain, RYGIVE_UPGRADEPACK_ROUND_LIMIT);
+		menu.AddItem("upgradepack_incendiary", disp);
+		FormatEx(disp, sizeof disp, "高爆弹药包 (剩%d/%d)", remain, RYGIVE_UPGRADEPACK_ROUND_LIMIT);
+		menu.AddItem("upgradepack_explosive", disp);
+	}
+	else {
 		menu.AddItem("upgradepack_incendiary", "燃烧弹药包");
 		menu.AddItem("upgradepack_explosive", "高爆弹药包");
 	}
@@ -631,7 +930,7 @@ void Item(int client, int item) {
 	menu.AddItem("cola_bottles", "可乐瓶");
 	menu.AddItem("gnome", "圣诞老人");
 	menu.AddItem("ammo", "普通弹药");
-	if(GetClientImmunityLevel(client) > 90){
+	if (GetClientImmunityLevel(client) > RYGIVE_LIMIT_IMMUNITY) {
 		menu.AddItem("incendiary_ammo", "燃烧弹药");
 		menu.AddItem("explosive_ammo", "高爆弹药");
 	}
@@ -647,6 +946,17 @@ int Item_MenuHandler(Menu menu, MenuAction action, int client, int param2) {
 			menu.GetItem(param2, item, sizeof item);
 			g_iFunction[client] = 3;
 			g_iSelection[client] = menu.Selection;
+
+			if (IsRygiveSpecialAmmoItem(item) && IsRygiveUpgradePackLimitedAdmin(client)) {
+				CPrintToChat(client, "%t", "RYGive_SpecialAmmoRestricted");
+				Item(client, menu.Selection);
+				return 0;
+			}
+
+			if (IsRygiveUpgradePackItem(item) && IsRygiveUpgradePackLimitReached(client, true)) {
+				Item(client, menu.Selection);
+				return 0;
+			}
 
 			if (strcmp(item, "incendiary_ammo") == 0 || strcmp(item, "explosive_ammo") == 0 || strcmp(item, "laser_sight") == 0)
 				FormatEx(g_sNamedItem[client], sizeof g_sNamedItem, "upgrade_add %s", item);
@@ -900,6 +1210,11 @@ void Miscell(int client, int item) {
 	menu.AddItem("d", "传送");
 	if(GetClientImmunityLevel(client) > RYGIVE_LIMIT_IMMUNITY)
 		menu.AddItem("e", "友伤");
+	if (IsRealAdminForNoFF(client) && IsSelfNoFFAllowedMode()) {
+		char noffDisp[64];
+		FormatEx(noffDisp, sizeof noffDisp, "自身友伤 [%s]", g_bSelfNoFF[client] ? "已关闭" : "已开启");
+		menu.AddItem("n", noffDisp);
+	}
 	if(GetClientImmunityLevel(client) > 90)
 		menu.AddItem("f", "伤害免疫");
 	menu.AddItem("g", "召唤尸潮");
@@ -935,6 +1250,10 @@ int Miscell_MenuHandler(Menu menu, MenuAction action, int client, int param2) {
 					TeleportPlayer(client, 0);
 				case 'e':
 					SetFriendlyFire(client);
+				case 'n': {
+					ApplySelfNoFFToggle(client, false, false);
+					Miscell(client, g_iSelection[client]);
+				}
 				case 'f':
 					GodMode(client, 0);
 				case 'g':
@@ -1649,7 +1968,7 @@ int GodMode_MenuHandler(Menu menu, MenuAction action, int client, int param2) {
 			int target = GetClientOfUserId(StringToInt(item));
 			if (target && IsClientInGame(target)) {
 				g_bGodMode[target] = !g_bGodMode[target];
-				SetClientGodModeHook(target, g_bGodMode[target]);
+				SyncClientDamageHooks(target);
 				CPrintToChat(client, "%t", "RYGive_ImmuneDamage", g_bGodMode[target] ? "启用" : "禁用", target);
 			}
 			else
@@ -2171,7 +2490,8 @@ void ShowAliveSur(int client) {
 	char disp[MAX_NAME_LENGTH];
 	Menu menu = new Menu(ShowAliveSur_MenuHandler);
 	menu.SetTitle("目标玩家");
-	menu.AddItem("a", "所有");
+	if (!IsRygiveUpgradePackRestricted(client, g_sNamedItem[client]))
+		menu.AddItem("a", "所有");
 	for (int i = 1; i <= MaxClients; i++) {
 		if (IsClientInGame(i) && GetClientTeam(i) == 2 && IsPlayerAlive(i)) {
 			FormatEx(info, sizeof info, "%d", GetClientUserId(i));
@@ -2188,8 +2508,20 @@ int ShowAliveSur_MenuHandler(Menu menu, MenuAction action, int client, int param
 		case MenuAction_Select: {
 			char item[12];
 			menu.GetItem(param2, item, sizeof item);
+			if (IsRygiveSpecialAmmoCommand(g_sNamedItem[client]) && IsRygiveUpgradePackLimitedAdmin(client)) {
+				CPrintToChat(client, "%t", "RYGive_SpecialAmmoRestricted");
+				PageExitBack(client, g_iFunction[client], g_iSelection[client]);
+				return 0;
+			}
+
+			bool isLimitedUpgradePack = IsRygiveUpgradePackRestricted(client, g_sNamedItem[client]);
 			bool executed = false;
 			if (item[0] == 'a') {
+				if (isLimitedUpgradePack) {
+					CPrintToChat(client, "%t", "RYGive_UpgradePackSingleTargetOnly");
+					ShowAliveSur(client);
+					return 0;
+				}
 				if (HasAliveSurvivorTarget() && TryConsumeRygiveRoundUse(client)) {
 					for (int i = 1; i <= MaxClients; i++) {
 						if (IsClientInGame(i) && GetClientTeam(i) == 2 && IsPlayerAlive(i))
@@ -2199,8 +2531,21 @@ int ShowAliveSur_MenuHandler(Menu menu, MenuAction action, int client, int param
 			}
 			else {
 				int target = GetClientOfUserId(StringToInt(item));
-				if (target && IsClientInGame(target) && GetClientTeam(target) == 2 && IsPlayerAlive(target) && TryConsumeRygiveRoundUse(client))
-					executed = CheatCommand(target, g_sNamedItem[client]);
+				if (target && IsClientInGame(target) && GetClientTeam(target) == 2 && IsPlayerAlive(target)) {
+					if (isLimitedUpgradePack) {
+						if (!IsRygiveUpgradePackLimitReached(client, true) && !IsRygiveRoundLimitReached(client)) {
+							executed = CheatCommand(target, g_sNamedItem[client]);
+							if (executed) {
+								IncrementClientRoundUpgradePackCount(client);
+								if (IsRygiveLimitedAdmin(client))
+									g_iRoundUseCount[client]++;
+							}
+						}
+					}
+					else if (TryConsumeRygiveRoundUse(client)) {
+						executed = CheatCommand(target, g_sNamedItem[client]);
+					}
+				}
 			}
 
 			if (executed)
@@ -2267,6 +2612,70 @@ bool IsRygiveLimitedAdmin(int client) {
 		return false;
 
 	return GetClientImmunityLevel(client) == RYGIVE_LIMIT_IMMUNITY;
+}
+
+bool IsRygiveUpgradePackLimitedAdmin(int client) {
+	if (client < 1 || client > MaxClients || !IsClientInGame(client))
+		return false;
+
+	return GetClientImmunityLevel(client) <= RYGIVE_LIMIT_IMMUNITY;
+}
+
+bool IsRygiveUpgradePackItem(const char[] item) {
+	return strcmp(item, "upgradepack_incendiary") == 0 || strcmp(item, "upgradepack_explosive") == 0;
+}
+
+bool IsRygiveUpgradePackCommand(const char[] command) {
+	return strcmp(command, "give upgradepack_incendiary") == 0 || strcmp(command, "give upgradepack_explosive") == 0;
+}
+
+bool IsRygiveSpecialAmmoItem(const char[] item) {
+	return strcmp(item, "incendiary_ammo") == 0 || strcmp(item, "explosive_ammo") == 0;
+}
+
+bool IsRygiveSpecialAmmoCommand(const char[] command) {
+	return strcmp(command, "upgrade_add incendiary_ammo") == 0 || strcmp(command, "upgrade_add explosive_ammo") == 0;
+}
+
+bool IsRygiveUpgradePackRestricted(int client, const char[] command) {
+	return IsRygiveUpgradePackCommand(command) && IsRygiveUpgradePackLimitedAdmin(client);
+}
+
+int GetClientRoundUpgradePackCount(int client) {
+	if (client < 1 || client > MaxClients || !IsClientInGame(client))
+		return 0;
+
+	char auth[32];
+	if (g_smRoundUpgradePackCount != null && GetClientAuthId(client, AuthId_Steam2, auth, sizeof auth)) {
+		int used = 0;
+		if (g_smRoundUpgradePackCount.GetValue(auth, used))
+			return used > g_iRoundUpgradePackCount[client] ? used : g_iRoundUpgradePackCount[client];
+	}
+
+	return g_iRoundUpgradePackCount[client];
+}
+
+void IncrementClientRoundUpgradePackCount(int client) {
+	if (client < 1 || client > MaxClients || !IsClientInGame(client))
+		return;
+
+	int nextCount = GetClientRoundUpgradePackCount(client) + 1;
+	g_iRoundUpgradePackCount[client] = nextCount;
+	char auth[32];
+	if (g_smRoundUpgradePackCount != null && GetClientAuthId(client, AuthId_Steam2, auth, sizeof auth))
+		g_smRoundUpgradePackCount.SetValue(auth, nextCount, true);
+}
+
+bool IsRygiveUpgradePackLimitReached(int client, bool notify = true) {
+	if (!IsRygiveUpgradePackLimitedAdmin(client))
+		return false;
+
+	if (GetClientRoundUpgradePackCount(client) < RYGIVE_UPGRADEPACK_ROUND_LIMIT)
+		return false;
+
+	if (notify)
+		CPrintToChat(client, "%t", "RYGive_UpgradePackRoundLimitReached", RYGIVE_UPGRADEPACK_ROUND_LIMIT);
+	return true;
 }
 
 bool HasRygiveEntityBudget(int client, const char[] context, int needed = 1) {

@@ -64,4 +64,36 @@
 	{
 		"chi"		"{olive}%N {default}的武器操纵性已被设置为 {green}%.1fx"
 	}
+	"RYGive_SelfNoFFEnabled"
+	{
+		"chi"		"{default}[{green}RYGive{default}] 已{green}关闭{default}你对队友的友伤（自伤保留，仅当前会话有效）。"
+	}
+	"RYGive_SelfNoFFDisabled"
+	{
+		"chi"		"{default}[{green}RYGive{default}] 已{olive}恢复{default}你对队友的友伤。"
+	}
+	"RYGive_SelfNoFFModeRestricted"
+	{
+		"chi"		"{default}[{green}RYGive{default}] 仅 PVE/合作/Anne 模式支持关闭自身友伤（对抗/清道夫模式已禁用）。"
+	}
+	"RYGive_SelfNoFFNoAccess"
+	{
+		"chi"		"{default}[{green}RYGive{default}] 你没有权限开关自身友伤。"
+	}
+	"RYGive_SelfNoFFUsage"
+	{
+		"chi"		"{default}[{green}RYGive{default}] 用法：{olive}!noff [on|off]{default}"
+	}
+	"RYGive_UpgradePackRoundLimitReached"
+	{
+		"chi"		"{default}[{green}RYGive{default}] 本回合刷弹药包次数已达上限 {olive}{1}{default} 次。"
+	}
+	"RYGive_UpgradePackSingleTargetOnly"
+	{
+		"chi"		"{default}[{green}RYGive{default}] 弹药包仅支持单人逐个发放。"
+	}
+	"RYGive_SpecialAmmoRestricted"
+	{
+		"chi"		"{default}[{green}RYGive{default}] 普通管理员不能直接刷燃烧/高爆子弹，请改用弹药包。"
+	}
 }

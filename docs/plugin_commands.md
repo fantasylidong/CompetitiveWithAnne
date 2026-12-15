@@ -15,8 +15,8 @@
 ## 统计
 
 - 当前模式配置引用插件：362 个。
-- 主表已抽取命令/监听入口：466 条。
-- 对抗通用：395 条。
+- 主表已抽取命令/监听入口：467 条。
+- 对抗通用：396 条。
 - Anne 模式专用：71 条。
 - 启用目录存在但当前模式配置未加载的插件命令：31 条。
 - 未找到源码的未加载启用目录插件：16 个。
@@ -25,7 +25,7 @@
 
 ## 对抗通用命令
 
-共 394 条命令/监听入口。
+共 395 条命令/监听入口。
 
 | 插件 | 命令 | 类型 | 权限 | 说明 | 出现模式 |
 | --- | --- | --- | --- | --- | --- |
@@ -199,7 +199,8 @@
 | `extend/rpg.smx` | `sm_smg` | 玩家/控制台 | - | 快速买smg | 34 个模式 |
 | `extend/rpg.smx` | `sm_unsetch` | 玩家/控制台 | - | 设置自定义称号 | 34 个模式 |
 | `extend/rpg.smx` | `sm_uzi` | 玩家/控制台 | - | 快速买uzi | 34 个模式 |
-| `extend/rygive.smx` | `sm_rygive` | 管理员 | ADMFLAG_CHAT | rygive | 34 个模式 |
+| `extend/rygive.smx` | `sm_noff` | 管理员 | ADMFLAG_GENERIC | 开关自身对队友的友伤（支持 `!noff [on\|off]`，排除仅 `c` 权限的 ServerGuest，仅 PVE/合作/Anne 模式生效且仅当前会话有效，自伤保留，不影响本局积分判定；亦可从 `!rygive` 杂项菜单切换） | 34 个模式 |
+| `extend/rygive.smx` | `sm_rygive` | 管理员 | ADMFLAG_CHAT | 多功能管理菜单（免疫 `<= 90` 的普通管理员单回合总刷物限 20 次、燃烧/高爆弹药包合计限 3 个且仅限单人发放，不可直接刷燃烧/高爆子弹） | 34 个模式 |
 | `extend/sbpp_checker.smx` | `sb_reload` | 管理员 | ADMFLAG_RCON | Reload sourcebans config and ban reason menu options | 34 个模式 |
 | `extend/sbpp_checker.smx` | `sm_listbans` | 管理员 | ADMFLAG_BAN | - | 34 个模式 |
 | `extend/sbpp_checker.smx` | `sm_listcomms` | 管理员 | ADMFLAG_BAN | - | 34 个模式 |

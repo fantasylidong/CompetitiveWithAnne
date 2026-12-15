@@ -64,4 +64,36 @@
 	{
 		"ko"		"{olive}%N {default}의 무기 기동성이 {green}%.1fx로 설정되었습니다."
 	}
+	"RYGive_SelfNoFFEnabled"
+	{
+		"ko"		"{default}[{green}RYGive{default}] 팀원에게 가하는 아군 피해를 {green}비활성화{default}했습니다(자해 피해는 유지, 현재 세션에서만 유효)."
+	}
+	"RYGive_SelfNoFFDisabled"
+	{
+		"ko"		"{default}[{green}RYGive{default}] 팀원에게 가하는 아군 피해를 {olive}복구{default}했습니다."
+	}
+	"RYGive_SelfNoFFModeRestricted"
+	{
+		"ko"		"{default}[{green}RYGive{default}] 자신의 아군 피해 비활성화는 PVE/협동/Anne 모드에서만 사용할 수 있습니다(대전/스캐빈지 비활성화)."
+	}
+	"RYGive_SelfNoFFNoAccess"
+	{
+		"ko"		"{default}[{green}RYGive{default}] 자신의 아군 피해를 전환할 권한이 없습니다."
+	}
+	"RYGive_SelfNoFFUsage"
+	{
+		"ko"		"{default}[{green}RYGive{default}] 사용법: {olive}!noff [on|off]{default}"
+	}
+	"RYGive_UpgradePackRoundLimitReached"
+	{
+		"ko"		"{default}[{green}RYGive{default}] 이번 라운드 탄약 팩 생성 한도({olive}{1}{default}회)에 도달했습니다."
+	}
+	"RYGive_UpgradePackSingleTargetOnly"
+	{
+		"ko"		"{default}[{green}RYGive{default}] 탄약 팩은 한 번에 한 명에게만 지급할 수 있습니다."
+	}
+	"RYGive_SpecialAmmoRestricted"
+	{
+		"ko"		"{default}[{green}RYGive{default}] 일반 관리자는 화염탄/폭발탄을 직접 지급할 수 없습니다. 탄약 팩을 사용해 주세요."
+	}
 }

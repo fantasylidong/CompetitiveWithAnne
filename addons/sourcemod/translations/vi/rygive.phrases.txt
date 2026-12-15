@@ -64,4 +64,36 @@
 	{
 		"vi"		"Khả năng cơ động của vũ khí {olive}%N {default} đã được đặt thành {green}%.1fx"
 	}
+	"RYGive_SelfNoFFEnabled"
+	{
+		"vi"		"{default}[{green}RYGive{default}] Đã {green}tắt{default} sát thương đồng đội do bạn gây ra (vẫn chịu sát thương tự gây, chỉ có hiệu lực trong phiên hiện tại)."
+	}
+	"RYGive_SelfNoFFDisabled"
+	{
+		"vi"		"{default}[{green}RYGive{default}] Đã {olive}khôi phục{default} sát thương đồng đội do bạn gây ra."
+	}
+	"RYGive_SelfNoFFModeRestricted"
+	{
+		"vi"		"{default}[{green}RYGive{default}] Tắt sát thương đồng đội của bản thân chỉ khả dụng ở chế độ PVE/Coop/Anne (bị tắt trong Đối kháng/Thu thập)."
+	}
+	"RYGive_SelfNoFFNoAccess"
+	{
+		"vi"		"{default}[{green}RYGive{default}] Bạn không có quyền bật/tắt sát thương đồng đội của bản thân."
+	}
+	"RYGive_SelfNoFFUsage"
+	{
+		"vi"		"{default}[{green}RYGive{default}] Cách dùng: {olive}!noff [on|off]{default}"
+	}
+	"RYGive_UpgradePackRoundLimitReached"
+	{
+		"vi"		"{default}[{green}RYGive{default}] Bạn đã đạt giới hạn {olive}{1}{default} gói đạn nâng cấp trong hiệp này."
+	}
+	"RYGive_UpgradePackSingleTargetOnly"
+	{
+		"vi"		"{default}[{green}RYGive{default}] Gói đạn nâng cấp chỉ có thể cấp cho từng người sống sót một."
+	}
+	"RYGive_SpecialAmmoRestricted"
+	{
+		"vi"		"{default}[{green}RYGive{default}] Quản trị viên thường không thể cấp trực tiếp đạn cháy/đạn nổ, vui lòng dùng gói đạn nâng cấp."
+	}
 }

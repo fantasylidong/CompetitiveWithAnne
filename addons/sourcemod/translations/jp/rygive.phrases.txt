@@ -64,4 +64,36 @@
 	{
 		"jp"		"{olive}%N {default} の武器操作性は {green}%.1fx に設定されました"
 	}
+	"RYGive_SelfNoFFEnabled"
+	{
+		"jp"		"{default}[{green}RYGive{default}] 味方へのフレンドリーファイアを{green}無効{default}にしました（自傷は有効、現在のセッションのみ）。"
+	}
+	"RYGive_SelfNoFFDisabled"
+	{
+		"jp"		"{default}[{green}RYGive{default}] 味方へのフレンドリーファイアを{olive}元に戻しました{default}。"
+	}
+	"RYGive_SelfNoFFModeRestricted"
+	{
+		"jp"		"{default}[{green}RYGive{default}] 自身の味方ダメージ無効化は PVE/Coop/Anne モードのみ使用できます（対戦・スカベンジでは無効）。"
+	}
+	"RYGive_SelfNoFFNoAccess"
+	{
+		"jp"		"{default}[{green}RYGive{default}] 自身の味方ダメージを切り替える権限がありません。"
+	}
+	"RYGive_SelfNoFFUsage"
+	{
+		"jp"		"{default}[{green}RYGive{default}] 使用法：{olive}!noff [on|off]{default}"
+	}
+	"RYGive_UpgradePackRoundLimitReached"
+	{
+		"jp"		"{default}[{green}RYGive{default}] このラウンドのアップグレード弾薬パック生成上限（{olive}{1}{default} 回）に達しました。"
+	}
+	"RYGive_UpgradePackSingleTargetOnly"
+	{
+		"jp"		"{default}[{green}RYGive{default}] アップグレード弾薬パックは 1 人ずつにのみ配布できます。"
+	}
+	"RYGive_SpecialAmmoRestricted"
+	{
+		"jp"		"{default}[{green}RYGive{default}] 一般管理者は火炎弾・炸裂弾を直接付与できません。弾薬パックを使用してください。"
+	}
 }

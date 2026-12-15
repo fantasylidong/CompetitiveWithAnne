@@ -64,4 +64,36 @@
 	{
 		"zho"		"{olive}%N {default}的武器操控性已設定為 {green}%.1fx"
 	}
+	"RYGive_SelfNoFFEnabled"
+	{
+		"zho"		"{default}[{green}RYGive{default}] 已{green}關閉{default}你對隊友的友傷（自傷保留，僅當前會話有效）。"
+	}
+	"RYGive_SelfNoFFDisabled"
+	{
+		"zho"		"{default}[{green}RYGive{default}] 已{olive}恢復{default}你對隊友的友傷。"
+	}
+	"RYGive_SelfNoFFModeRestricted"
+	{
+		"zho"		"{default}[{green}RYGive{default}] 僅 PVE/合作/Anne 模式支援關閉自身友傷（對抗/清道夫模式已停用）。"
+	}
+	"RYGive_SelfNoFFNoAccess"
+	{
+		"zho"		"{default}[{green}RYGive{default}] 你沒有權限開關自身友傷。"
+	}
+	"RYGive_SelfNoFFUsage"
+	{
+		"zho"		"{default}[{green}RYGive{default}] 用法：{olive}!noff [on|off]{default}"
+	}
+	"RYGive_UpgradePackRoundLimitReached"
+	{
+		"zho"		"{default}[{green}RYGive{default}] 本回合刷彈藥包次數已達上限 {olive}{1}{default} 次。"
+	}
+	"RYGive_UpgradePackSingleTargetOnly"
+	{
+		"zho"		"{default}[{green}RYGive{default}] 彈藥包僅支援單人逐個發放。"
+	}
+	"RYGive_SpecialAmmoRestricted"
+	{
+		"zho"		"{default}[{green}RYGive{default}] 普通管理員不能直接刷燃燒/高爆子彈，請改用彈藥包。"
+	}
 }
