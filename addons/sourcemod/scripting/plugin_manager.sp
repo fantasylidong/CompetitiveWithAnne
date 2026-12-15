@@ -7,8 +7,11 @@
 #define REQUIRE_PLUGIN
 #include "confoglcompmod/includes/untracked_cvars.inc"
 
-#define PLUGIN_VERSION "1.1.0"
+#define PLUGIN_VERSION "1.2.0"
 #define UNLOAD_BATCH 32
+#define STAGED_LOAD_BATCH 24
+#define STAGED_CMD_MAXLEN 512
+#define STAGED_EXEC_MAX_DEPTH 8
 #define CVAR_NAME_MAXLEN 128
 #define CVAR_VALUE_MAXLEN 256
 #define BOUND_EPSILON 0.0001
@@ -27,6 +30,7 @@ enum struct BaselineEntry
 ArrayList
 	g_aProtected,
 	g_aUnloadQueue,
+	g_aStagedCmds,
 	g_aBaseline;
 
 ConVar
@@ -40,10 +44,13 @@ int g_iLastSvPure = -1;
 int g_iMatchSvPure = -1;
 
 int g_iNextUnload;
+int g_iNextStaged;
 bool
+	g_bUnloading = false,
 	g_bFinalizing = false,
 	g_bRefresh = false,
-	g_bInMatch = false;
+	g_bInMatch = false,
+	g_bExecutingStaged = false;
 
 public Plugin myinfo =
 {
@@ -58,6 +65,9 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
 {
 	CreateNative("PM_GetMatchBaseline", Native_GetMatchBaseline);
 	CreateNative("PM_PrepareMatchRestore", Native_PrepareMatchRestore);
+	CreateNative("PM_ClearStagedCfgs", Native_ClearStagedCfgs);
+	CreateNative("PM_QueueStagedCfg", Native_QueueStagedCfg);
+	CreateNative("PM_IsStagedExecPending", Native_IsStagedExecPending);
 	return APLRes_Success;
 }
 
@@ -65,6 +75,7 @@ public void OnPluginStart()
 {
 	g_aProtected = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
 	g_aUnloadQueue = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
+	g_aStagedCmds = new ArrayList(ByteCountToCells(STAGED_CMD_MAXLEN));
 	AddCommandListener(OnSvPure, "sv_pure");
 
 	g_cvCvarRestoreEnable = CreateConVar(
@@ -106,7 +117,7 @@ public void OnPluginStart()
 
 bool IsMatchBusy()
 {
-	return g_bInMatch || g_bFinalizing || IsMatchModeLoadedSafe() || IsChangeMatchPending();
+	return g_bInMatch || g_bUnloading || g_bFinalizing || g_bExecutingStaged || IsMatchModeLoadedSafe() || IsChangeMatchPending();
 }
 
 Action OnSvPure(int client, const char[] command, int args)
@@ -154,19 +165,46 @@ int Native_PrepareMatchRestore(Handle plugin, int numParams)
 	return g_cvCvarRestoreEnable.BoolValue && g_aBaseline != null;
 }
 
+int Native_ClearStagedCfgs(Handle plugin, int numParams)
+{
+	if (g_bExecutingStaged)
+		return 0;
+
+	g_aStagedCmds.Clear();
+	g_iNextStaged = 0;
+	return 1;
+}
+
+int Native_QueueStagedCfg(Handle plugin, int numParams)
+{
+	char sCfg[PLATFORM_MAX_PATH];
+	GetNativeString(1, sCfg, sizeof(sCfg));
+	TrimString(sCfg);
+	if (!sCfg[0] || g_bExecutingStaged)
+		return 0;
+
+	ExpandCfgIntoStagedQueue(sCfg, 0);
+	return 1;
+}
+
+int Native_IsStagedExecPending(Handle plugin, int numParams)
+{
+	return (g_bUnloading || g_iNextUnload > 0 || g_bExecutingStaged || g_iNextStaged < g_aStagedCmds.Length) ? 1 : 0;
+}
+
 Action Cmd_UnloadPlugins(int args)
 {
 	char sArg[16];
 	GetCmdArg(1, sArg, sizeof(sArg));
 
-	// "continue" and "finalize" are our own queued continuations.
+	// "continue" and "finalize" are kept for backwards compatibility; normal flow uses RequestFrame.
 	if (StrEqual(sArg, "continue", false))
 		UnloadNextBatch();
 	else if (StrEqual(sArg, "finalize", false))
 		FinalizeUnload();
 	else
 	{
-		if (g_bFinalizing || g_iNextUnload > 0)
+		if (g_bFinalizing || g_bUnloading || g_bExecutingStaged || g_iNextUnload > 0)
 			return Plugin_Handled;
 
 		bool entering = StrEqual(sArg, "match", false);
@@ -259,6 +297,13 @@ Action Cmd_DiffBaseline(int args)
 void StartUnload(bool bRefresh, bool entering)
 {
 	g_aUnloadQueue.Clear();
+	if (!entering)
+	{
+		g_aStagedCmds.Clear();
+		g_iNextStaged = 0;
+		g_bExecutingStaged = false;
+	}
+	g_bUnloading = true;
 	g_bRefresh = bRefresh;
 	// A direct pm_unload_plugins during a match must also release the snapshot.
 	g_bFinalizing = bRefresh || (g_bInMatch && !entering);
@@ -283,6 +328,16 @@ void StartUnload(bool bRefresh, bool entering)
 	UnloadNextBatch();
 }
 
+void Frame_ContinueUnload(any data)
+{
+	UnloadNextBatch();
+}
+
+void Frame_FinalizeUnload(any data)
+{
+	FinalizeUnload(0);
+}
+
 void UnloadNextBatch()
 {
 	char sFilename[PLATFORM_MAX_PATH];
@@ -293,20 +348,18 @@ void UnloadNextBatch()
 		ServerCommand("sm plugins unload %s", sFilename);
 	}
 
+	// Yield a frame between batches so Linux SRCDS never hits its 5s SIGALRM watchdog.
 	if (g_iNextUnload > 0)
-		ServerCommand("pm_unload_plugins continue");
+		RequestFrame(Frame_ContinueUnload);
 	else if (g_bFinalizing)
-		ServerCommand("pm_unload_plugins finalize");
+		RequestFrame(Frame_FinalizeUnload);
 	else
-		g_aUnloadQueue.Clear();
+		RequestFrame(CompleteMatchUnload, 0);
 }
 
-void FinalizeUnload(any retry = 0)
+bool HasPendingUnloadedPlugins(bool logRemaining)
 {
-	if (!g_bFinalizing || g_iNextUnload > 0)
-		return;
-
-	// command_buffer may defer a long unload command to the next frame on overflow.
+	bool found = false;
 	Handle iterator = GetPluginIterator();
 	char filename[PLATFORM_MAX_PATH];
 	while (MorePlugins(iterator))
@@ -315,16 +368,206 @@ void FinalizeUnload(any retry = 0)
 		if (g_aUnloadQueue.FindString(filename) == -1)
 			continue;
 
-		if (!retry)
-		{
-			delete iterator;
-			RequestFrame(FinalizeUnload, 1);
-			return;
-		}
+		found = true;
+		if (!logRemaining)
+			break;
 		LogError("[Plugin Manager] Plugin still loaded after unload: %s", filename);
 	}
 	delete iterator;
+	return found;
+}
+
+void CompleteMatchUnload(any retry = 0)
+{
+	if (!g_bUnloading || g_bFinalizing || g_iNextUnload > 0)
+		return;
+
+	// command_buffer may defer a long unload command to the next frame on overflow.
+	if (HasPendingUnloadedPlugins(retry != 0))
+	{
+		if (!retry)
+		{
+			RequestFrame(CompleteMatchUnload, 1);
+			return;
+		}
+	}
+
 	g_aUnloadQueue.Clear();
+	g_bUnloading = false;
+
+	if (g_aStagedCmds.Length > 0)
+	{
+		g_iNextStaged = 0;
+		g_bExecutingStaged = true;
+		ExecNextStagedBatch();
+	}
+}
+
+void Frame_ExecNextStagedBatch(any data)
+{
+	ExecNextStagedBatch();
+}
+
+void ExecNextStagedBatch()
+{
+	if (!g_bExecutingStaged)
+		return;
+
+	if (g_iNextStaged >= g_aStagedCmds.Length)
+	{
+		g_aStagedCmds.Clear();
+		g_iNextStaged = 0;
+		g_bExecutingStaged = false;
+		return;
+	}
+
+	char sCmd[STAGED_CMD_MAXLEN];
+	for (int i = 0; i < STAGED_LOAD_BATCH && g_iNextStaged < g_aStagedCmds.Length; i++)
+	{
+		g_aStagedCmds.GetString(g_iNextStaged++, sCmd, sizeof(sCmd));
+		ServerCommand("%s", sCmd);
+	}
+
+	// Yield one frame even after the last batch so its queued ServerCommands finish
+	// before g_bExecutingStaged flips false and Confogl runs confogl.cfg.
+	RequestFrame(Frame_ExecNextStagedBatch);
+}
+
+void StripCfgComment(const char[] sRaw, char[] sOut, int iMaxLen)
+{
+	bool inQuotes = false;
+	int out = 0;
+	for (int i = 0; sRaw[i] != '\0' && out + 1 < iMaxLen; i++)
+	{
+		int ch = sRaw[i];
+		if (ch == '\r' || ch == '\n')
+			break;
+		if (ch == '\\' && inQuotes && (sRaw[i + 1] == '"' || sRaw[i + 1] == '\\'))
+		{
+			sOut[out++] = ch;
+			if (out + 1 < iMaxLen)
+				sOut[out++] = sRaw[++i];
+			continue;
+		}
+		if (ch == '"')
+		{
+			inQuotes = !inQuotes;
+		}
+		else if (!inQuotes && ch == '/' && sRaw[i + 1] == '/')
+		{
+			break;
+		}
+		sOut[out++] = ch;
+	}
+	sOut[out] = '\0';
+	TrimString(sOut);
+}
+
+bool TryExtractSingleExecTarget(const char[] sLine, char[] sTarget, int iMaxLen)
+{
+	// Skip lines with unquoted semicolons so compound commands execute verbatim.
+	bool inQuotes = false;
+	for (int i = 0; sLine[i] != '\0'; i++)
+	{
+		if (sLine[i] == '"')
+			inQuotes = !inQuotes;
+		else if (!inQuotes && sLine[i] == ';')
+			return false;
+	}
+
+	char sCmd[32];
+	int next = BreakString(sLine, sCmd, sizeof(sCmd));
+	if (next == -1 || !StrEqual(sCmd, "exec", false))
+		return false;
+
+	char sArg[PLATFORM_MAX_PATH];
+	int trailing = BreakString(sLine[next], sArg, sizeof(sArg));
+	if (!sArg[0])
+		return false;
+	if (trailing != -1)
+	{
+		char sExtra[16];
+		BreakString(sLine[next + trailing], sExtra, sizeof(sExtra));
+		if (sExtra[0] != '\0')
+			return false;
+	}
+
+	strcopy(sTarget, iMaxLen, sArg);
+	return true;
+}
+
+void ExpandCfgIntoStagedQueue(const char[] sCfgRel, int depth)
+{
+	char sNormalized[PLATFORM_MAX_PATH];
+	strcopy(sNormalized, sizeof(sNormalized), sCfgRel);
+	TrimString(sNormalized);
+	if (!sNormalized[0])
+		return;
+
+	int len = strlen(sNormalized);
+	if (len < 4 || !StrEqual(sNormalized[len - 4], ".cfg", false))
+		StrCat(sNormalized, sizeof(sNormalized), ".cfg");
+
+	char sAbsPath[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, sAbsPath, sizeof(sAbsPath), "../../cfg/%s", sNormalized);
+	if (depth >= STAGED_EXEC_MAX_DEPTH || !FileExists(sAbsPath))
+	{
+		char sFallback[STAGED_CMD_MAXLEN];
+		FormatEx(sFallback, sizeof(sFallback), "exec \"%s\"", sCfgRel);
+		g_aStagedCmds.PushString(sFallback);
+		return;
+	}
+
+	File hFile = OpenFile(sAbsPath, "r");
+	if (hFile == null)
+	{
+		char sFallback[STAGED_CMD_MAXLEN];
+		FormatEx(sFallback, sizeof(sFallback), "exec \"%s\"", sCfgRel);
+		g_aStagedCmds.PushString(sFallback);
+		return;
+	}
+
+	char sRaw[STAGED_CMD_MAXLEN];
+	char sClean[STAGED_CMD_MAXLEN];
+	char sSubCfg[PLATFORM_MAX_PATH];
+	bool firstLine = true;
+	while (!hFile.EndOfFile() && hFile.ReadLine(sRaw, sizeof(sRaw)))
+	{
+		int start = 0;
+		if (firstLine)
+		{
+			firstLine = false;
+			if ((sRaw[0] & 0xFF) == 0xEF && (sRaw[1] & 0xFF) == 0xBB && (sRaw[2] & 0xFF) == 0xBF)
+				start = 3;
+		}
+		StripCfgComment(sRaw[start], sClean, sizeof(sClean));
+		if (!sClean[0])
+			continue;
+
+		if (TryExtractSingleExecTarget(sClean, sSubCfg, sizeof(sSubCfg)))
+			ExpandCfgIntoStagedQueue(sSubCfg, depth + 1);
+		else
+			g_aStagedCmds.PushString(sClean);
+	}
+	delete hFile;
+}
+
+void FinalizeUnload(any retry = 0)
+{
+	if (!g_bFinalizing || g_iNextUnload > 0)
+		return;
+
+	// command_buffer may defer a long unload command to the next frame on overflow.
+	if (HasPendingUnloadedPlugins(retry != 0))
+	{
+		if (!retry)
+		{
+			RequestFrame(FinalizeUnload, 1);
+			return;
+		}
+	}
+	g_aUnloadQueue.Clear();
+	g_bUnloading = false;
 
 	if (g_bInMatch && g_cvCvarRestoreEnable.BoolValue)
 		RestoreCvarBaseline();

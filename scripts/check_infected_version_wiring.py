@@ -196,6 +196,8 @@ def check_active_release(violations: list[str]) -> tuple[str, int]:
     if not menu_configs:
         violations.append("missing addons/sourcemod/configs/annehappy*.txt and multiplayermode.txt")
 
+    cfgogl_dirs = {p.name for p in CFGOGL_ROOT.iterdir() if p.is_dir()}
+
     for menu_path in menu_configs:
         rel_menu = menu_path.relative_to(REPO_ROOT).as_posix()
         kv = parse_kv(menu_path)
@@ -212,7 +214,12 @@ def check_active_release(violations: list[str]) -> tuple[str, int]:
         if not latest_entries:
             violations.append(f"{rel_menu}: missing sm_fchmatch latest-version entry in Anne版本选择")
             continue
-        for _, latest_props in latest_entries:
+        for cmd_key, latest_props in latest_entries:
+            target_mode = cmd_key.split(None, 1)[1].strip() if len(cmd_key.split(None, 1)) > 1 else ""
+            if target_mode not in cfgogl_dirs:
+                violations.append(
+                    f"{rel_menu}: {cmd_key!r} target {target_mode!r} does not match an exact cfg/cfgogl/<dir> name (case-sensitive on Linux)"
+                )
             label = str(latest_props.get("message", ""))
             if not any(lbl in label for lbl in short_labels):
                 violations.append(

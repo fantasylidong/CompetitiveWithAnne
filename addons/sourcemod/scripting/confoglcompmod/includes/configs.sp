@@ -46,15 +46,51 @@ static void InitPaths()
 	DirSeparator = cfgPath[(strlen(cfgPath) - 1)];
 }
 
-bool ResolveCustomCfgDir(const char[] cfgname, char[] path, int maxlength)
+bool ResolveCustomCfgDir(const char[] cfgname, char[] path, int maxlength, char[] resolvedName = "", int resolvedMax = 0)
 {
-	int length = FormatEx(path, maxlength, "%s%s%c%s", cfgPath, customCfgDir, DirSeparator, cfgname);
-	if (!cfgname[0] || length + 1 >= maxlength || !DirExists(path))
+	if (!cfgname[0])
 		return false;
 
-	path[length] = DirSeparator;
-	path[length + 1] = 0;
-	return true;
+	int length = FormatEx(path, maxlength, "%s%s%c%s", cfgPath, customCfgDir, DirSeparator, cfgname);
+	if (length + 1 < maxlength && DirExists(path))
+	{
+		path[length] = DirSeparator;
+		path[length + 1] = 0;
+		if (resolvedMax > 0)
+			strcopy(resolvedName, resolvedMax, cfgname);
+		return true;
+	}
+
+	if (StrContains(cfgname, "/") != -1 || StrContains(cfgname, "\\") != -1 || StrEqual(cfgname, ".") || StrEqual(cfgname, ".."))
+		return false;
+
+	char baseDir[PLATFORM_MAX_PATH];
+	FormatEx(baseDir, sizeof(baseDir), "%s%s", cfgPath, customCfgDir);
+	DirectoryListing dir = OpenDirectory(baseDir);
+	if (dir == null)
+		return false;
+
+	char entry[PLATFORM_MAX_PATH];
+	FileType type;
+	bool found = false;
+	while (dir.GetNext(entry, sizeof(entry), type))
+	{
+		if (type != FileType_Directory || !StrEqual(entry, cfgname, false))
+			continue;
+
+		length = FormatEx(path, maxlength, "%s%s%c%s", cfgPath, customCfgDir, DirSeparator, entry);
+		if (length + 1 < maxlength && DirExists(path))
+		{
+			path[length] = DirSeparator;
+			path[length + 1] = 0;
+			if (resolvedMax > 0)
+				strcopy(resolvedName, resolvedMax, entry);
+			found = true;
+		}
+		break;
+	}
+	delete dir;
+	return found;
 }
 
 bool SetCustomCfg(const char[] cfgname)
@@ -71,14 +107,15 @@ bool SetCustomCfg(const char[] cfgname)
 	}
 
 	char path[PLATFORM_MAX_PATH];
-	if (!ResolveCustomCfgDir(cfgname, path, sizeof(path))) {
+	char resolved[PLATFORM_MAX_PATH];
+	if (!ResolveCustomCfgDir(cfgname, path, sizeof(path), resolved, sizeof(resolved))) {
 		Debug_LogError(CONFIGS_MODULE_NAME, "Invalid custom config directory: %s", cfgname);
 		return false;
 	}
 
 	strcopy(customCfgPath, sizeof(customCfgPath), path);
-	strcopy(customCfgName, sizeof(customCfgName), cfgname);
-	hCustomConfig.SetString(cfgname);
+	strcopy(customCfgName, sizeof(customCfgName), resolved);
+	hCustomConfig.SetString(resolved);
 
 	return true;
 }
@@ -107,10 +144,10 @@ void BuildConfigPath(char[] buffer, const int maxlength, const char[] sFileName)
 	}
 }
 
-void ExecuteCfg(const char[] sFileName)
+bool ResolveExecCfgArg(const char[] sFileName, char[] sOut, int iMaxLen)
 {
 	if (strlen(sFileName) == 0) {
-		return;
+		return false;
 	}
 
 	char sFilePath[PLATFORM_MAX_PATH];
@@ -123,9 +160,8 @@ void ExecuteCfg(const char[] sFileName)
 				LogMessage("[%s] Executing custom cfg file %s", CONFIGS_MODULE_NAME, sFilePath);
 			}
 
-			ServerCommand("exec %s%s", customCfgPath[strlen(cfgPath)], sFileName);
-
-			return;
+			FormatEx(sOut, iMaxLen, "%s%s", customCfgPath[strlen(cfgPath)], sFileName);
+			return true;
 		} else {
 			if (IsDebugEnabled()) {
 				LogMessage("[%s] Couldn't find custom cfg file %s, trying default", CONFIGS_MODULE_NAME, sFilePath);
@@ -140,10 +176,22 @@ void ExecuteCfg(const char[] sFileName)
 			LogMessage("[%s] Executing default config %s", CONFIGS_MODULE_NAME, sFilePath);
 		}
 
-		ServerCommand("exec %s", sFileName);
-	} else {
-		Debug_LogError(CONFIGS_MODULE_NAME, "Could not execute server config \"%s\", file not found", sFilePath);
+		strcopy(sOut, iMaxLen, sFileName);
+		return true;
 	}
+
+	Debug_LogError(CONFIGS_MODULE_NAME, "Could not execute server config \"%s\", file not found", sFilePath);
+	return false;
+}
+
+void ExecuteCfg(const char[] sFileName)
+{
+	char sExecArg[PLATFORM_MAX_PATH];
+	if (!ResolveExecCfgArg(sFileName, sExecArg, sizeof(sExecArg))) {
+		return;
+	}
+
+	ServerCommand("exec %s", sExecArg);
 }
 
 static int _native_BuildConfigPath(Handle plugin, int numParams)

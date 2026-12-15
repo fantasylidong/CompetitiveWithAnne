@@ -10,6 +10,9 @@
 // Keep a second handle to the pre-match snapshot across plugin_manager reloads.
 native ArrayList PM_GetMatchBaseline(int &svPure);
 native bool PM_PrepareMatchRestore(ArrayList baseline, int svPure);
+native bool PM_ClearStagedCfgs();
+native bool PM_QueueStagedCfg(const char[] cfgRelPath);
+native bool PM_IsStagedExecPending();
 static ArrayList RM_MatchBaseline;
 static int RM_BaselineSvPure = -1;
 
@@ -22,7 +25,8 @@ static bool
 	RM_bIsMatchModeLoaded = false,
 	RM_bIsAMatchActive	  = false,
 	RM_bIsPluginsLoaded	  = false,
-	RM_bIsMapRestarted	  = false;
+	RM_bIsMapRestarted	  = false,
+	RM_bStagedLoadPending = false;
 
 static Handle
 	RM_hFwdMatchLoad   = null,
@@ -48,6 +52,9 @@ void RM_APL()
 {
 	MarkNativeAsOptional("PM_GetMatchBaseline");
 	MarkNativeAsOptional("PM_PrepareMatchRestore");
+	MarkNativeAsOptional("PM_ClearStagedCfgs");
+	MarkNativeAsOptional("PM_QueueStagedCfg");
+	MarkNativeAsOptional("PM_IsStagedExecPending");
 	RM_hFwdMatchLoad   = CreateGlobalForward("LGO_OnMatchModeLoaded", ET_Ignore);
 	RM_hFwdMatchUnload = CreateGlobalForward("LGO_OnMatchModeUnloaded", ET_Ignore);
 	RM_hFwdResetMode   = CreateGlobalForward("ResetMode", ET_Ignore);
@@ -104,11 +111,20 @@ void RM_OnModuleStart()
 
 		RM_bIsPluginsLoaded = true;
 		RM_hReloaded.SetInt(0);
-		RM_Match_Load();
+		if (GetFeatureStatus(FeatureType_Native, "PM_IsStagedExecPending") == FeatureStatus_Available && PM_IsStagedExecPending())
+		{
+			RM_bStagedLoadPending = true;
+			RequestFrame(RM_Frame_FinishReloadedMatchLoad);
+		}
+		else
+		{
+			RM_Match_Load();
+		}
 		return;
 	}
 
-	// chmatch - unloading the old match mode reloaded us, now load the new one.
+	// chmatch - unloading the old match mode reloaded us, now load the new one on the next frame
+	// so sm plugins refresh and the incoming match unload/load do not share a single server tick.
 	char sConfig[128];
 	RM_hChangeMatch.GetString(sConfig, sizeof(sConfig));
 
@@ -121,8 +137,35 @@ void RM_OnModuleStart()
 
 		RM_hChangeMatch.SetString("");
 		if (RM_UpdateCfgOn(sConfig, false))
-			RM_Match_Load();
+		{
+			RM_bStagedLoadPending = true;
+			RequestFrame(RM_Frame_ChangeMatchLoad);
+		}
 	}
+}
+
+static void RM_Frame_ChangeMatchLoad(any data)
+{
+	RM_bStagedLoadPending = false;
+	if (RM_bIsMatchModeLoaded)
+		return;
+
+	RM_Match_Load();
+}
+
+static void RM_Frame_FinishReloadedMatchLoad(any data)
+{
+	if (GetFeatureStatus(FeatureType_Native, "PM_IsStagedExecPending") == FeatureStatus_Available && PM_IsStagedExecPending())
+	{
+		RequestFrame(RM_Frame_FinishReloadedMatchLoad);
+		return;
+	}
+
+	RM_bStagedLoadPending = false;
+	if (RM_bIsMatchModeLoaded)
+		return;
+
+	RM_Match_Load();
 }
 
 void RM_OnMapStart()
@@ -142,7 +185,7 @@ void RM_OnMapStart()
 
 void RM_OnClientPutInServer()
 {
-	if (!RM_hAutoLoad.BoolValue || RM_bIsAMatchActive)
+	if (!RM_hAutoLoad.BoolValue || RM_bIsAMatchActive || RM_bStagedLoadPending)
 	{
 		return;
 	}
@@ -189,13 +232,31 @@ static void RM_Match_Load()
 		char sPieces[32][256];
 		int	 iNumPieces = ExplodeString(sBuffer, ";", sPieces, sizeof(sPieces), sizeof(sPieces[]));
 
+		bool bStaged = GetFeatureStatus(FeatureType_Native, "PM_ClearStagedCfgs") == FeatureStatus_Available
+			&& GetFeatureStatus(FeatureType_Native, "PM_QueueStagedCfg") == FeatureStatus_Available;
+		if (bStaged)
+		{
+			PM_ClearStagedCfgs();
+		}
+
 		// Unlocking and Unloading Plugins (plugin_manager, last to first loaded, keeping protected plugins).
 		ServerCommand("pm_unload_plugins match");
 
-		// Loading Plugins.
+		// Loading Plugins (staged across frames via plugin_manager when available).
 		for (int i = 0; i < iNumPieces; i++)
 		{
-			ExecuteCfg(sPieces[i]);
+			if (bStaged)
+			{
+				char sExecArg[PLATFORM_MAX_PATH];
+				if (ResolveExecCfgArg(sPieces[i], sExecArg, sizeof(sExecArg)))
+				{
+					PM_QueueStagedCfg(sExecArg);
+				}
+			}
+			else
+			{
+				ExecuteCfg(sPieces[i]);
+			}
 		}
 		// rework end
 
@@ -445,7 +506,7 @@ static bool RM_UpdateCfgOn(const char[] cfgfile, bool bIsPrint = true)
 
 static Action RM_Cmd_ForceMatch(int client, int args)
 {
-	if (RM_bIsMatchModeLoaded)
+	if (RM_bIsMatchModeLoaded || RM_bStagedLoadPending)
 	{
 		return Plugin_Handled;
 	}
@@ -553,7 +614,7 @@ static Action RM_CMD_ChangeMatch(int client, int args)
 		return Plugin_Handled;
 	}
 
-	if (!RM_bIsMatchModeLoaded || !RM_HasPluginManager(client))
+	if (!RM_bIsMatchModeLoaded || RM_bStagedLoadPending || !RM_HasPluginManager(client))
 	{
 		return Plugin_Handled;
 	}
@@ -563,7 +624,8 @@ static Action RM_CMD_ChangeMatch(int client, int args)
 
 	// Validate the target without changing the old mode's confogl_off.cfg directory.
 	char targetDir[PLATFORM_MAX_PATH];
-	if (!ResolveCustomCfgDir(sBuffer, targetDir, sizeof(targetDir)))
+	char sResolved[128];
+	if (!ResolveCustomCfgDir(sBuffer, targetDir, sizeof(targetDir), sResolved, sizeof(sResolved)))
 	{
 		if (client == 0)
 		{
@@ -604,7 +666,7 @@ static Action RM_CMD_ChangeMatch(int client, int args)
 	}
 
 	// The unload reloads every plugin, us included. RM_OnModuleStart then loads the new config.
-	RM_hChangeMatch.SetString(sBuffer);
+	RM_hChangeMatch.SetString(sResolved);
 	RM_Match_Unload(true);
 
 	return Plugin_Handled;

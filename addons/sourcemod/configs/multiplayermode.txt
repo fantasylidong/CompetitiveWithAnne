@@ -20,7 +20,7 @@
 	}
 	"Anne版本选择"
 	{
-		"sm_fchmatch AnneHappy"
+		"sm_fchmatch annehappy"
 		{
 			"message" "26-12月测试版"
 		}
