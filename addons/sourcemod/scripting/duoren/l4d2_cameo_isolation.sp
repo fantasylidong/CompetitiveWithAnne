@@ -284,6 +284,14 @@ public void OnMapStart()
     RequestFrame(Frame_DetectCameoMap);
 }
 
+public void OnMapEnd()
+{
+    ToggleCameoSpawnTransientHooks(false);
+    g_bFilterGetPlayerByCharacter = false;
+    g_bInCameoSpawn = false;
+    g_bCameoMap = false;
+}
+
 public void OnConfigsExecuted()
 {
     Frame_DetectCameoMap();
@@ -399,12 +407,12 @@ Handle MakeHook(GameData hGd, const char[] sigName, DHookCallback cb, bool hasEn
 // ① Cameo spawn: set a transient flag (no interception → guardian characters spawn as usual, performance preserved)
 // ============================================================================
 /**
- * Static cdecl detour returning an int (GetPlayerByCharacter).
- * Kept separate from the thiscall/void MakeHook so the return type and parameters match.
+ * Static cdecl detour returning a CBaseEntity (GetPlayerByCharacter).
+ * Matches Defib_Fix and l4d2_survivor_slot_mirror so shared DHooks detour types agree.
  */
 Handle MakeReturnHook(GameData hGd, const char[] sigName, DHookCallback cb, bool enableNow = true)
 {
-    Handle h = DHookCreateDetour(Address_Null, CallConv_CDECL, ReturnType_Int,
+    Handle h = DHookCreateDetour(Address_Null, CallConv_CDECL, ReturnType_CBaseEntity,
                                  ThisPointer_Ignore);
     if (h == null || !DHookSetFromConf(h, hGd, SDKConf_Signature, sigName))
     {
@@ -436,12 +444,11 @@ public MRESReturn Hook_GetPlayerByCharacter(DHookReturn hReturn, DHookParam hPar
         return MRES_Ignored;
 
     int guardian = FindGuardianByCharacter(charType);
-    Address guardianAddr = (guardian > 0) ? GetEntityAddress(guardian) : Address_Null;
-    DHookSetReturn(hReturn, guardianAddr);
+    DHookSetReturn(hReturn, (guardian > 0) ? guardian : -1);
 
     if (g_cDebug.BoolValue)
-        PrintToServer("%s GetPlayerByCharacter(%d) -> idx=%d addr=%x",
-                      LOG_TAG, charType, guardian, guardianAddr);
+        PrintToServer("%s GetPlayerByCharacter(%d) -> idx=%d",
+                      LOG_TAG, charType, guardian);
 
     return MRES_Supercede;
 }

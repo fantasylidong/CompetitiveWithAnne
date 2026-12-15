@@ -56,6 +56,9 @@ bool
     g_bIsFinalMap,
     g_bFinaleStarted;
 
+int
+    g_iMapGen;
+
 char 
     g_sCurrentMap[64];
 
@@ -124,8 +127,22 @@ void GetCvars()
 
 public void OnMapStart()
 {
+    g_iMapGen++;
+    if (alNavAreasWithoutFinale != null)
+        alNavAreasWithoutFinale.Clear();
+    g_bFinaleStarted = false;
     g_bIsFinalMap = L4D_IsMissionFinalMap(true);
     GetCurrentMap(g_sCurrentMap, sizeof(g_sCurrentMap));
+}
+
+public void OnMapEnd()
+{
+    g_iMapGen++;
+    g_bIsFinalMap = false;
+    g_bFinaleStarted = false;
+    // Drop cached raw CNavArea* addresses before the map's nav mesh is freed.
+    if (alNavAreasWithoutFinale != null)
+        alNavAreasWithoutFinale.Clear();
 }
 
 // Some entities spawn before OnMapStart, so we need to wait for the next frame
@@ -176,7 +193,7 @@ MRESReturn Hook_AcceptInputPre_trigger_finale(int pThis, DHookReturn hReturn, DH
     if (StrEqual(inputName, "ForceFinaleStart"))
     {
         SetAllNavAreasFinale();
-        RequestFrame(Frame_RestoreNavAreas); // Just for safety in case another plugin blocks the input
+        RequestFrame(Frame_RestoreNavAreas, g_iMapGen); // Just for safety in case another plugin blocks the input
     }
 
     // Use: if the activator is not a player, it ignores the map's final nav and force-starts the rescue
@@ -285,8 +302,11 @@ void OnNextFrame_trigger_finale_dlc3(int entityRef)
     HookSingleEntityOutput(entity, "FinaleStart", EntityOutput_OnFinaleStart);
 }
 
-void Frame_RestoreNavAreas()
+void Frame_RestoreNavAreas(int mapGen)
 {
+    if (mapGen != g_iMapGen)
+        return;
+
     RestoreNavAreas();
 }
 
@@ -303,6 +323,8 @@ void SetAllNavAreasFinale()
     for (int i = 0; i < areas.Length; i++)
     {
         Address area = areas.Get(i);
+        if (area == Address_Null)
+            continue;
         int navSpawnAttributes = L4D_GetNavArea_SpawnAttributes(area);
         if (!(navSpawnAttributes & NAV_FINALE))
         {
@@ -316,12 +338,14 @@ void SetAllNavAreasFinale()
 
 void RestoreNavAreas()
 {
-    if (alNavAreasWithoutFinale.Length == 0)
+    if (alNavAreasWithoutFinale == null || alNavAreasWithoutFinale.Length == 0)
         return;
 
     for (int i = 0; i < alNavAreasWithoutFinale.Length; i++)
     {
         Address area = alNavAreasWithoutFinale.Get(i);
+        if (area == Address_Null)
+            continue;
         int navSpawnAttributes = L4D_GetNavArea_SpawnAttributes(area);
         navSpawnAttributes &= ~NAV_FINALE;
         L4D_SetNavArea_SpawnAttributes(area, navSpawnAttributes);

@@ -162,8 +162,8 @@ public void OnPluginStart()
     }
 
     // InputTeleportToSurvivorPosition(inputdata_t&) has 1 pointer parameter.
-    // Without registering the parameter DHooks cannot locate the original function's return address.
-    DHookAddParam(g_hDH_InputTeleport, HookParamType_Int);
+    // Match l4d2_cameo_isolation's HookParamType_ObjectPtr so shared DHooks detour types agree.
+    DHookAddParam(g_hDH_InputTeleport, HookParamType_ObjectPtr);
 
     if (!DHookEnableDetour(g_hDH_InputTeleport, true, Hook_InputTeleportPost))
         LogError("%s failed to enable Post", LOG_TAG);
@@ -225,6 +225,8 @@ public void OnMapEnd()
     g_hBatchTimer = null; // TIMER_FLAG_NO_MAPCHANGE
     g_iPendingCount = 0;
     g_bPendingScheduled = false;
+    g_bActiveMap = false;
+    ToggleGetPlayerByCharHook(false);
     ResetBatch();
 }
 
