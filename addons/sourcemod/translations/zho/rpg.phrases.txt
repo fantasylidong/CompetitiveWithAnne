@@ -108,6 +108,10 @@
 	{
 		"zho"		"{lightgreen}你自己心裡沒有點B數嗎?"
 	}
+	"RPG_SurvivorPrefSaveFailed"
+	{
+		"zho"		"{green}[RPG]{default} 角色喜好儲存失敗，請重試。"
+	}
 	"RPG_NewUserCreatingDatabase"
 	{
 		"zho"		"{green}新用戶，正在建立資料庫"

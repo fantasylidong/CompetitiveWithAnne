@@ -21,6 +21,7 @@ bool g_bJoinPrefMenuDirty[MAXPLAYERS + 1];
 bool g_bJoinPrefOpenedFromMenu[MAXPLAYERS + 1];
 int g_iJoinPrefEditChar[MAXPLAYERS + 1];
 int g_iJoinPrefRetryCount[MAXPLAYERS + 1];
+Handle g_hJoinPrefBatch;
 
 void InitSurvivorModelSelection()
 {
@@ -44,7 +45,7 @@ void InitSurvivorModelSelection()
 	HookEvent("bot_player_replace", Event_JoinPrefBotPlayerReplace);
 	HookEvent("round_start", Event_JoinPrefRoundStart, EventHookMode_PostNoCopy);
 	ResetAllJoinPrefState();
-	CreateTimer(0.8, Timer_JoinApplyAllPrefs, _, TIMER_FLAG_NO_MAPCHANGE);
+	g_hJoinPrefBatch = CreateTimer(0.8, Timer_JoinApplyAllPrefs, _, TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void OnMapStart()
@@ -564,7 +565,7 @@ void Event_JoinPrefRoundStart(Event event, const char[] name, bool dontBroadcast
 	}
 
 	if(IsJoinSurvivorPrefEnabled())
-		CreateTimer(0.6, Timer_JoinApplyAllPrefs, _, TIMER_FLAG_NO_MAPCHANGE);
+		g_hJoinPrefBatch = CreateTimer(0.6, Timer_JoinApplyAllPrefs, _, TIMER_FLAG_NO_MAPCHANGE);
 }
 
 void Event_JoinPrefBotPlayerReplace(Event event, const char[] name, bool dontBroadcast)
@@ -592,6 +593,10 @@ void ScheduleJoinPrefApply(int client, float delay)
 
 public Action Timer_JoinApplyAllPrefs(Handle timer)
 {
+	if(timer != g_hJoinPrefBatch)
+		return Plugin_Stop;
+	g_hJoinPrefBatch = null;
+
 	if(!IsJoinSurvivorPrefEnabled() || L4D_HasAnySurvivorLeftSafeArea() || !AnnePref_RpgReady())
 		return Plugin_Stop;
 
@@ -608,6 +613,9 @@ public Action Timer_JoinApplyAllPrefs(Handle timer)
 
 public Action Timer_JoinApplyClientPref(Handle timer, any userid)
 {
+	// Let the sorted round-start pass handle everyone who is already ready.
+	if(g_hJoinPrefBatch != null)
+		return Plugin_Stop;
 	int client = GetClientOfUserId(userid);
 	if(client <= 0 || !IsClientInGame(client) || IsFakeClient(client))
 		return Plugin_Stop;
@@ -773,8 +781,9 @@ int ApplyJoinPrefRecursive(int client, int depth, int lockedCharMask, bool visit
 		if(forceSwap == 0 || !AnnePref_CanDisplaceHuman(client, occHuman))
 			continue;
 
+		bool wasIdle = IsFakeClient(occupant);
 		bool swapped = false;
-		if(IsFakeClient(occupant))
+		if(wasIdle)
 			swapped = SwapSurvivorWithIdleHuman(client, occupant, occHuman);
 		else if(CanSwapCharacter(occHuman))
 			swapped = SwapSurvivorCharacters(client, occHuman);
@@ -783,10 +792,19 @@ int ApplyJoinPrefRecursive(int client, int depth, int lockedCharMask, bool visit
 			continue;
 
 		// Cascade displaced lower-immunity admin to their next available preference.
-		if(!IsFakeClient(occupant) && AnnePref_CanUsePref(occHuman) && !visited[occHuman])
+		if(AnnePref_CanUsePref(occHuman) && !visited[occHuman])
 		{
-			int dummyChar;
-			ApplyJoinPrefRecursive(occHuman, depth + 1, lockedCharMask | (1 << desired), visited, false, dummyChar);
+			if(wasIdle)
+			{
+				// The spectator can only choose again after taking back the assigned Bot.
+				g_bJoinPrefApplied[occHuman] = false;
+				g_iJoinPrefRetryCount[occHuman] = 0;
+			}
+			else
+			{
+				int dummyChar;
+				ApplyJoinPrefRecursive(occHuman, depth + 1, lockedCharMask | (1 << desired), visited, false, dummyChar);
+			}
 		}
 
 		int finalVictimChar = -1;

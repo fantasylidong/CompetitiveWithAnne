@@ -177,8 +177,12 @@ void GetCvars()
     g_bDebugLog          = g_cvDebug.BoolValue;
 }
 
-bool TRF_IsValidSurvivorModel(const char[] model)
+bool TRF_GetSurvivorModel(int client, int character, char[] model, int size)
 {
+    if (GetClientTeam(client) != 2 || character < 0 || character >= 8)
+        return false;
+
+    GetClientModel(client, model, size);
     return model[0] != '\0' && StrContains(model, "models/infected/", false) == -1;
 }
 
@@ -421,8 +425,7 @@ MRESReturn TRF_PlayerSaveData_Restore_Pre(Address pThis, DHookParam hParams)
     Address pOwnData = TRF_FindPlayerDataByUserId(GetClientUserId(player));
     if (!saveOverridden && !engineMatchedCorrectly && (IsFakeClient(player) || !pOwnData))
     {
-        GetClientModel(player, ModelName, sizeof ModelName);
-        bool validModel = (GetClientTeam(player) == 2 && TRF_IsValidSurvivorModel(ModelName));
+        bool validModel = TRF_GetSurvivorModel(player, m_survivorCharacter, ModelName, sizeof ModelName);
         pData = (!g_bTRF_ChooseBotData && validModel) ? TRF_FindBotDataByModelName(ModelName) : TRF_FindBotDataByCharacter(m_survivorCharacter);
         if (pData)
         {
@@ -466,18 +469,11 @@ MRESReturn TRF_PlayerSaveData_Restore_Pre(Address pThis, DHookParam hParams)
 
     // Replace with the current survivor's model and character only when valid;
     // spectators/non-survivors often carry the engine fallback models/infected/hunter.mdl.
-    if (GetClientTeam(player) == 2)
+    char liveModel[128];
+    if (TRF_GetSurvivorModel(player, m_survivorCharacter, liveModel, sizeof liveModel))
     {
-        char liveModel[128];
-        GetClientModel(player, liveModel, sizeof liveModel);
-        if (TRF_IsValidSurvivorModel(liveModel))
-            SDKCall(g_hTRF_KeyValues_SetString, pData, "ModelName", liveModel);
-
-        if (m_survivorCharacter >= 0 && m_survivorCharacter <= 7)
-        {
-            IntToString(m_survivorCharacter, character, sizeof character);
-            SDKCall(g_hSDK_KeyValues_SetInt, pData, "character", m_survivorCharacter);
-        }
+        SDKCall(g_hTRF_KeyValues_SetString, pData, "ModelName", liveModel);
+        SDKCall(g_hSDK_KeyValues_SetInt, pData, "character", m_survivorCharacter);
     }
 
     // Fire the global forward
@@ -1067,15 +1063,17 @@ void TRF_FillMissingBotEquipment()
         if (g_iRewrittenCount >= TRF_MAX_SAVED_ENTRIES)
             break;
 
+        char tmp[128];
+        if (!TRF_GetSurvivorModel(cl, g_iEntChar[cl], tmp, sizeof tmp))
+            continue;
+
         SDKCall(g_hTRF_KeyValues_GetString, g_pPtr[k], g_sRewrittenChar[g_iRewrittenCount],
                 sizeof g_sRewrittenChar[], "character", "8");
         SDKCall(g_hTRF_KeyValues_GetString, g_pPtr[k], g_sRewrittenModel[g_iRewrittenCount],
                 sizeof g_sRewrittenModel[], "ModelName", "");
         g_pRewrittenSave[g_iRewrittenCount] = g_pPtr[k];
 
-        char tmp[128];
         SDKCall(g_hSDK_KeyValues_SetInt, g_pPtr[k], "character", g_iEntChar[cl]);
-        GetClientModel(cl, tmp, sizeof tmp);
         SDKCall(g_hTRF_KeyValues_SetString, g_pPtr[k], "ModelName", tmp);
 
         g_iRewrittenCount++;

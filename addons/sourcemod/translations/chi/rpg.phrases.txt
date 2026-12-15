@@ -108,6 +108,10 @@
 	{
 		"chi"		"{lightgreen}你自己心里没有点B数吗?"
 	}
+	"RPG_SurvivorPrefSaveFailed"
+	{
+		"chi"		"{green}[RPG]{default} 角色喜好保存失败，请重试。"
+	}
 	"RPG_NewUserCreatingDatabase"
 	{
 		"chi"		"{green}新用户，正在创建数据库"

@@ -1815,7 +1815,15 @@ void RepairInfectedModelOnSurvivor(int client, const char[] reason)
     PrecacheModel(wantModel, true);
     SetEntityModel(client, wantModel);
     g_bInModelSet = false;
+    ResetRepairedModelActivity(client);
 
+    if (DebugOn())
+        DebugPrint("[IdentityFix] Repaired infected/empty model (%s): ent=%d char=%d %s -> %s",
+                      reason, client, character, current, wantModel);
+}
+
+void ResetRepairedModelActivity(int client)
+{
     if (GetFeatureStatus(FeatureType_Native, "PlayerAnimState.FromPlayer") == FeatureStatus_Available
         && GetFeatureStatus(FeatureType_Native, "PlayerAnimState.ResetMainActivity") == FeatureStatus_Available)
     {
@@ -1823,10 +1831,6 @@ void RepairInfectedModelOnSurvivor(int client, const char[] reason)
         if (anim != view_as<PlayerAnimState>(Address_Null))
             anim.ResetMainActivity();
     }
-
-    if (DebugOn())
-        DebugPrint("[IdentityFix] Repaired infected/empty model (%s): ent=%d char=%d %s -> %s",
-                      reason, client, character, current, wantModel);
 }
 
 // ============================================================================
@@ -2596,6 +2600,8 @@ public MRESReturn Hook_SetCharacter_Post(int pThis, DHookParam hParams)
     SetEntityModel(pThis, wantModel);
 
     g_bInModelSet = false;
+    if (hasInvalidModel && IsPlayerAlive(pThis))
+        ResetRepairedModelActivity(pThis);
 
     if (DebugOn())
     {

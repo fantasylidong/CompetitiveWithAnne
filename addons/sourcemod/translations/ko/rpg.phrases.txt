@@ -108,6 +108,10 @@
 	{
 		"ko"		"{lightgreen}아무 생각이 없나요?"
 	}
+	"RPG_SurvivorPrefSaveFailed"
+	{
+		"ko"		"{green}[RPG]{default} 캐릭터 선호 설정을 저장하지 못했습니다. 다시 시도해 주세요."
+	}
 	"RPG_NewUserCreatingDatabase"
 	{
 		"ko"		"{green} 새 사용자, 데이터베이스 생성"

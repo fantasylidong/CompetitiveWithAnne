@@ -290,7 +290,7 @@
 	}
 	"Join_PrefSaved"
 	{
-		"ko"		"{green}[Join]{default} 캐릭터 선호 설정이 저장되었습니다: {olive}{1}{default} (강제 교체: {olive}{2}{default})."
+		"ko"		"{green}[Join]{default} 캐릭터 선호 설정을 전송했습니다: {olive}{1}{default} (강제 교체: {olive}{2}{default})."
 	}
 	"Join_PrefCleared"
 	{

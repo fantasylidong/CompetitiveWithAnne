@@ -108,6 +108,10 @@
 	{
 		"en"		"{lightgreen}Do you even know how many B points you have?"
 	}
+	"RPG_SurvivorPrefSaveFailed"
+	{
+		"en"		"{green}[RPG]{default} Could not save your character preferences. Please try again."
+	}
 	"RPG_NewUserCreatingDatabase"
 	{
 		"en"		"{green}New user, creating database record."

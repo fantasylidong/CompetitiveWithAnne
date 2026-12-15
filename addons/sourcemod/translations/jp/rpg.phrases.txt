@@ -108,6 +108,10 @@
 	{
 		"jp"		"{lightgreen}何かアイデアはありませんか?"
 	}
+	"RPG_SurvivorPrefSaveFailed"
+	{
+		"jp"		"{green}[RPG]{default} キャラクター優先設定を保存できませんでした。もう一度お試しください。"
+	}
 	"RPG_NewUserCreatingDatabase"
 	{
 		"jp"		"{green} 新しいユーザー、データベースを作成しています"

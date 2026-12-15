@@ -43,7 +43,7 @@
 // XI. Character swap system (StartSwapFlow, Swap_FindOccupant, Swap_GetEffectiveClient, Swap_Perform,
 //     Swap_ShowBotConfirmMenu, Swap_ShowPlayerRequestMenu, Swap_ShowTargetResponseMenu,
 //     Swap_BotConfirmHandler, Swap_PlayerRequestHandler, Swap_TargetResponseHandler,
-//     Timer_SwapTimeout, Swap_CancelIfTargetLeft, Swap_IsInCooldown, Swap_SetCooldown)
+//     Swap_CancelIfParticipantLeft, Swap_IsInCooldown, Swap_SetCooldown)
 // XII. (Split out) Defibrillator fix → l4d2_defibrillator_fix
 // XIII. (Split out) Transition Bot early recovery → l4d2_transition_wrest_fix
 //       (Split out) Wipe-restart equipment takeover → l4d2_restart_equipment_manager
@@ -88,11 +88,8 @@ StringMap     g_smSwapCooldown;    // Swap request cooldown table: key="requeste
 // Global integer variables
 // ====================================================================================================
 int           g_iCanUseState;                // Permission check return state (0 = usable, 1 = temporarily unusable, 2 = completely unusable, 3 = character directly duplicated - go through swap flow)
-int           g_iSwapRequesterUserId;        // UserID of the initiator of the current pending swap request
-int           g_iSwapTargetUserId;           // UserID of the target of the current pending swap request
-int           g_iSwapMenuTargetUserId[MAXPLAYERS + 1]; // Per-client UserID associated with swap confirmation menu (Bot or player)
-bool          g_bInSwap[MAXPLAYERS + 1];     // Marks whether a player is currently in a swap transaction (requesting or being requested)
-Handle        g_hSwapTimeoutTimer = null;    // 15-second swap request timeout timer
+int           g_iSwapMenuTargetUserId[MAXPLAYERS + 1]; // Target in the initiator's confirmation menu
+Menu          g_mPendingSwap[MAXPLAYERS + 1];          // Both participants reference the same response menu
 int           g_iAdminFlags;                 // Parsed admin flags
 int           g_iCrossGenFlags;              // Parsed admin flags for cross-generation selection
 int           g_iOrignalSet;                 // Original survivor_set value of the current map (1 = L4D1, 2 = L4D2)
@@ -101,6 +98,7 @@ bool          g_bManualCharThisMap[MAXPLAYERS + 1];
 bool          g_bPrefMenuDirty[MAXPLAYERS + 1];
 bool          g_bPrefOpenedFromCsm[MAXPLAYERS + 1];
 int           g_iPrefRetryCount[MAXPLAYERS + 1];
+Handle        g_hPrefBatch;
 int           g_iPrefEditChar[MAXPLAYERS + 1];
 
 // ====================================================================================================
@@ -221,7 +219,7 @@ public void OnPluginStart()
     GetCvars();
     GetSurvivorSetMap();
     ResetAllPrefMapState();
-    CreateTimer(0.8, Timer_ApplyAllPrefs, _, TIMER_FLAG_NO_MAPCHANGE);
+    g_hPrefBatch = CreateTimer(0.8, Timer_ApplyAllPrefs, _, TIMER_FLAG_NO_MAPCHANGE);
 }
 
 // ====================================================================================================
@@ -238,13 +236,6 @@ public void OnPluginEnd()
         g_TopMenuItem = INVALID_TOPMENUOBJECT;
     }
 
-    if (g_hSwapTimeoutTimer != null)
-    {
-        delete g_hSwapTimeoutTimer;
-        g_hSwapTimeoutTimer = null;
-    }
-
-    // Clean up the swap request cooldown table
     delete g_smSwapCooldown;
 }
 
@@ -446,7 +437,8 @@ int ShowMenuAdmin_MenuHandler(Menu menu, MenuAction action, int client, int para
                     return 0;
                 }
 
-                if (target != client && !CanAdminTargetSurvivor(client, target))
+                int owner = IsFakeClient(target) ? IsClientIdle(target) : target;
+                if (owner && (!IsClientInGame(owner) || !CanAdminTargetSurvivor(client, owner)))
                 {
                     TChat(client, "PrefixHint", "TargetNoImmunity");
                     return 0;
@@ -454,8 +446,8 @@ int ShowMenuAdmin_MenuHandler(Menu menu, MenuAction action, int client, int para
 
                 // ★ Admin operations are unrestricted: skip team/alive/safe-area and other validations
                 SetCharacter(client, target, true, true, param2, param2, true);
-                if (target > 0 && target <= MaxClients)
-                    g_bManualCharThisMap[target] = true;
+                if (owner)
+                    g_bManualCharThisMap[owner] = true;
 
                 // If duplicates are forbidden, broadcast an admin force-change warning
                 if (g_bIdentityRepeat && target > 0 && IsClientInGame(target))
@@ -491,7 +483,7 @@ void OnPluginEnableChanged(ConVar convar, const char[] oldValue, const char[] ne
 
 bool CanAdminTargetSurvivor(int adminClient, int target)
 {
-    if (adminClient == target || IsFakeClient(target))
+    if (adminClient == target)
         return true;
 
     AdminId admin = GetUserAdmin(adminClient);
@@ -1022,6 +1014,11 @@ public void OnMapStart()
         PrecacheModel(g_sSurModels[i], true);
 }
 
+public void OnMapEnd()
+{
+    g_hPrefBatch = null;
+}
+
 /**
  * Get the original survivor_set value of the current map
  */
@@ -1104,7 +1101,7 @@ void Toggle(bool enable)
         HookEvent("round_start", Event_RoundStart, EventHookMode_PostNoCopy);
         HookEvent("player_team", Event_PlayerTeam, EventHookMode_Pre);
         HookEvent("bot_player_replace", Event_BotPlayerReplace, EventHookMode_Post);
-        HookEvent("player_death", Event_PlayerDeath, EventHookMode_PostNoCopy);
+        HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
         HookEvent("player_left_start_area", Event_PlayerLeftStartArea, EventHookMode_PostNoCopy);
 
     }
@@ -1115,7 +1112,7 @@ void Toggle(bool enable)
         UnhookEvent("round_start", Event_RoundStart, EventHookMode_PostNoCopy);
         UnhookEvent("player_team", Event_PlayerTeam, EventHookMode_Pre);
         UnhookEvent("bot_player_replace", Event_BotPlayerReplace, EventHookMode_Post);
-        UnhookEvent("player_death", Event_PlayerDeath, EventHookMode_PostNoCopy);
+        UnhookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
         UnhookEvent("player_left_start_area", Event_PlayerLeftStartArea, EventHookMode_PostNoCopy);
 
     }
@@ -1130,19 +1127,14 @@ void Toggle(bool enable)
  */
 void Event_RoundStart(Event event, char[] name, bool dontBroadcast)
 {
-    for (int i; i <= MaxClients; i++)
+    for (int i = 1; i <= MaxClients; i++)
     {
-        g_bInSwap[i] = false;
+        if (g_mPendingSwap[i] != null)
+            g_mPendingSwap[i].Cancel();
         g_iPrefRetryCount[i] = 0;
     }
-    // Clear any leftover swap timeout timer
-    if (g_hSwapTimeoutTimer != null)
-    {
-        KillTimer(g_hSwapTimeoutTimer);
-        g_hSwapTimeoutTimer = null;
-    }
 
-    CreateTimer(0.6, Timer_ApplyAllPrefs, _, TIMER_FLAG_NO_MAPCHANGE);
+    g_hPrefBatch = CreateTimer(0.6, Timer_ApplyAllPrefs, _, TIMER_FLAG_NO_MAPCHANGE);
 }
 
 void Event_BotPlayerReplace(Event event, const char[] name, bool dontBroadcast)
@@ -1175,7 +1167,7 @@ void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
     // If this player is the target of the current swap request and is leaving the survivor team, close their menu immediately
     if (event.GetInt("oldteam") == 2 && event.GetInt("team") != 2)
     {
-        Swap_CancelIfTargetLeft(client);
+        Swap_CancelIfParticipantLeft(client);
     }
 
     if (event.GetInt("team") != 2) return;
@@ -1194,7 +1186,7 @@ void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
     if (!victim || !IsClientInGame(victim)) return;
 
     // Case 1: the victim is the swap target themself
-    Swap_CancelIfTargetLeft(victim);
+    Swap_CancelIfParticipantLeft(victim);
 
     // Case 2: the victim is a Bot, and the idle player controlling that Bot is the swap target
     if (IsFakeClient(victim) && GetClientTeam(victim) == 2)
@@ -1202,44 +1194,29 @@ void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
         int idlePlayer = IsClientIdle(victim);
         if (idlePlayer != 0 && IsClientInGame(idlePlayer))
         {
-            Swap_CancelIfTargetLeft(idlePlayer);
+            Swap_CancelIfParticipantLeft(idlePlayer);
         }
     }
 }
 
-/**
- * If the specified player is the target of the current swap request, close their menu and clear the swap state
- */
-void Swap_CancelIfTargetLeft(int client)
+int Swap_GetParticipant(Menu menu, int item)
 {
-    Swap_CancelIfParticipantLeft(client);
+    char userid[12];
+    menu.GetItem(item, userid, sizeof userid);
+    return GetClientOfUserId(StringToInt(userid));
 }
 
 void Swap_CancelIfParticipantLeft(int client)
 {
-    int target    = GetClientOfUserId(g_iSwapTargetUserId);
-    int requester = GetClientOfUserId(g_iSwapRequesterUserId);
-    if (!target && !requester)
-        return;
-    if (client != target && client != requester)
+    Menu menu = g_mPendingSwap[client];
+    if (menu == null)
         return;
 
-    if (target && IsClientInGame(target) && !IsFakeClient(target))
-        CancelClientMenu(target);
-
-    if (g_hSwapTimeoutTimer != null)
-    {
-        delete g_hSwapTimeoutTimer;
-        g_hSwapTimeoutTimer = null;
-    }
-
-    if (requester && IsClientInGame(requester))
-        g_bInSwap[requester] = false;
-    if (target && IsClientInGame(target))
-        g_bInSwap[target] = false;
-
-    g_iSwapRequesterUserId = 0;
-    g_iSwapTargetUserId    = 0;
+    int requester = Swap_GetParticipant(menu, 0);
+    int target = Swap_GetParticipant(menu, 1);
+    if (requester)
+        g_mPendingSwap[requester] = null; // This path sends its own cancellation message.
+    menu.Cancel();
 
     if (client == target)
     {
@@ -1270,6 +1247,11 @@ void SetCharacterInfo(int client, int character, int modelIndex, bool reEquipWea
     // ★ Fallback: return immediately if any caller passes an invalid index, to avoid GetClientTeam(0) throwing an exception
     if (client <= 0 || client > MaxClients || !IsClientInGame(client))
         return;
+
+    // Changing either offered character invalidates a pending request.
+    int owner = IsFakeClient(client) ? IsClientIdle(client) : client;
+    if (owner && g_mPendingSwap[owner] != null)
+        g_mPendingSwap[owner].Cancel();
 
     // If the engine currently uses the L4D1 index pool, convert the L4D2 index to the internal L4D1 index
     if (L4D2_SurvivorSet_GetEffective() == 1)
@@ -1596,19 +1578,39 @@ void Swap_SetCooldown(int requesterUserId, int targetUserId, int seconds = 60)
 // Perform a character identity swap between two players
 // Both sides are resolved to their effective client (idle player -> their Bot) before swapping
 // ----------------------------------------------------------------------------------------------------
-void Swap_Perform(int clientA, int clientB)
+bool Swap_Perform(int clientA, int clientB)
 {
     int effA = Swap_GetEffectiveClient(clientA);
     int effB = Swap_GetEffectiveClient(clientB);
-    if (!effA || !effB) return;
+    if (!effA || !effB || effA == effB || GetClientTeam(effA) != 2 || GetClientTeam(effB) != 2
+        || !IsPlayerAlive(effA) || !IsPlayerAlive(effB) || (IsFakeClient(clientB) && IsClientIdle(clientB)))
+    {
+        TChat(clientA, "PrefixHint", "SwapExpired");
+        return false;
+    }
 
     int idxA = GetModelIndex(effA);
     int idxB = GetModelIndex(effB);
-    if (idxA == -1 || idxB == -1) return;
+    if (idxA == -1 || idxB == -1)
+    {
+        TChat(clientA, "PrefixHint", "SwapExpired");
+        return false;
+    }
+
+    // Both identities and permissions can change while the response menu is open.
+    if ((IsCrossGenCharacter(idxB) && !CanUseCrossGen(clientA))
+        || (!IsFakeClient(clientB) && IsCrossGenCharacter(idxA) && !CanUseCrossGen(clientB)))
+    {
+        TChat(clientA, "PrefixHint", g_cBlockCrossGen.IntValue == 2 ? "CrossGenerationAdminOnly" : "CrossGenerationDisabled");
+        if (!IsFakeClient(clientB))
+            TChat(clientB, "PrefixHint", g_cBlockCrossGen.IntValue == 2 ? "CrossGenerationAdminOnly" : "CrossGenerationDisabled");
+        return false;
+    }
 
     // First set A to B's character, then set B to A's character
     SetCharacterInfo(effA, idxB, idxB);
     SetCharacterInfo(effB, idxA, idxA);
+    return true;
 }
 
 // ----------------------------------------------------------------------------------------------------
@@ -1629,6 +1631,12 @@ void StartSwapFlow(int client, int targetIndex)
         return;
     }
 
+    if (!IsPlayerAlive(occupant))
+    {
+        TChat(client, "PrefixHint", "SwapExpired");
+        return;
+    }
+
     if (IsFakeClient(occupant))
     {
         // Check whether the Bot has an attached idle player
@@ -1637,7 +1645,7 @@ void StartSwapFlow(int client, int targetIndex)
         {
             // The Bot has an idle player attached: treat it as a player and send a swap request to the idle player
             // Mutual exclusion check: deny if the target or the requester is already swapping
-            if (g_bInSwap[client] || g_bInSwap[idlePlayer])
+            if (g_mPendingSwap[client] != null || g_mPendingSwap[idlePlayer] != null)
             {
                 TChat(client, "PrefixHint", "SwapBusy");
                 cmdCsm(client, 0);
@@ -1662,7 +1670,7 @@ void StartSwapFlow(int client, int targetIndex)
     {
         // Occupier is a player: check the cooldown, then pop up the request confirmation menu
         // Mutual-exclusion check: reject if the target or the initiator is already swapping
-        if (g_bInSwap[client] || g_bInSwap[occupant])
+        if (g_mPendingSwap[client] != null || g_mPendingSwap[occupant] != null)
         {
             TChat(client, "PrefixHint", "SwapBusy");
             cmdCsm(client, 0);
@@ -1724,13 +1732,8 @@ int Swap_BotConfirmHandler(Menu menu, MenuAction action, int client, int param2)
                 }
                 if (!CanUse(client, false))
                     return 0;
-                int botChar = GetModelIndex(bot);
-                if (botChar != -1 && IsCrossGenCharacter(botChar) && !CanUseCrossGen(client))
-                {
-                    TChat(client, "PrefixHint", g_cBlockCrossGen.IntValue == 2 ? "CrossGenerationAdminOnly" : "CrossGenerationDisabled");
+                if (!Swap_Perform(client, bot))
                     return 0;
-                }
-                Swap_Perform(client, bot);
                 g_bManualCharThisMap[client] = true;
                 TChat(client, "PrefixSwapSuccess", "SwapBotSuccess");
             }
@@ -1792,36 +1795,29 @@ int Swap_PlayerRequestHandler(Menu menu, MenuAction action, int client, int para
                 if (!CanUse(client, false))
                     return 0;
                 int effTarget = Swap_GetEffectiveClient(target);
-                int targetChar = effTarget ? GetModelIndex(effTarget) : -1;
-                if (targetChar != -1 && IsCrossGenCharacter(targetChar) && !CanUseCrossGen(client))
+                if (!effTarget || !IsPlayerAlive(effTarget))
+                {
+                    TChat(client, "PrefixHint", "SwapExpired");
+                    return 0;
+                }
+                int targetChar = GetModelIndex(effTarget);
+                if ((IsCrossGenCharacter(targetChar) && !CanUseCrossGen(client))
+                    || (IsCrossGenCharacter(GetModelIndex(effClient)) && !CanUseCrossGen(target)))
                 {
                     TChat(client, "PrefixHint", g_cBlockCrossGen.IntValue == 2 ? "CrossGenerationAdminOnly" : "CrossGenerationDisabled");
                     return 0;
                 }
-                // The target may be a regular survivor (team 2) or an idle player attached to a bot (team 1 with a bot)
-                if (!target || !IsClientInGame(target) || IsFakeClient(target) || (GetClientTeam(target) != 2 && iGetBotOfIdlePlayer(target) == 0))
+                // Other requests may have been accepted since the confirmation menu opened.
+                if (g_mPendingSwap[client] != null || g_mPendingSwap[target] != null)
                 {
-                    TChat(client, "PrefixHint", "TargetGone");
-                    cmdCsm(client, 0);
+                    TChat(client, "PrefixHint", "SwapBusy");
                     return 0;
                 }
 
-                // Record the current pending request (global, used by the target player's callback)
-                g_iSwapRequesterUserId = GetClientUserId(client);
-                g_iSwapTargetUserId    = targetUserId;
-
-                // Mark both parties as swapping so that other players cannot send them requests
-                g_bInSwap[client]      = true;
-                g_bInSwap[target]      = true;
-
-                // Start a 15-second timeout timer: no reply from the target counts as a rejection (does not trigger the 5-minute cooldown)
-                if (g_hSwapTimeoutTimer != null)
-                    KillTimer(g_hSwapTimeoutTimer);
-                g_hSwapTimeoutTimer = CreateTimer(15.0, Timer_SwapTimeout, _, TIMER_FLAG_NO_MAPCHANGE);
-
-                // Show the "Agree/Reject" menu to the target player
-                Swap_ShowTargetResponseMenu(target, client);
-                TChat(client, "PrefixHint", "SwapSent", target);
+                if (Swap_ShowTargetResponseMenu(target, client))
+                    TChat(client, "PrefixHint", "SwapSent", target);
+                else
+                    TChat(client, "PrefixHint", "SwapExpired");
             }
             else if (param2 == 1)    // Cancel: return to the parent menu
             {
@@ -1837,14 +1833,22 @@ int Swap_PlayerRequestHandler(Menu menu, MenuAction action, int client, int para
 // ----------------------------------------------------------------------------------------------------
 // The "Agree/Reject" menu that the target player receives
 // ----------------------------------------------------------------------------------------------------
-void Swap_ShowTargetResponseMenu(int target, int requester)
+bool Swap_ShowTargetResponseMenu(int target, int requester)
 {
     Menu menu = new Menu(Swap_TargetResponseHandler);
     TMenuTitle(menu, target, "SwapRequestTitle", requester);
-    TMenuAddItem(menu, target, "1", "Agree");
-    TMenuAddItem(menu, target, "2", "Reject");
+    char userid[12];
+    IntToString(GetClientUserId(requester), userid, sizeof userid);
+    TMenuAddItem(menu, target, userid, "Agree");
+    IntToString(GetClientUserId(target), userid, sizeof userid);
+    TMenuAddItem(menu, target, userid, "Reject");
     menu.ExitBackButton = false;
-    menu.Display(target, MENU_TIME_FOREVER);
+    if (!menu.Display(target, 15))
+        return false;
+
+    g_mPendingSwap[requester] = menu;
+    g_mPendingSwap[target] = menu;
+    return true;
 }
 
 // ----------------------------------------------------------------------------------------------------
@@ -1856,16 +1860,15 @@ int Swap_TargetResponseHandler(Menu menu, MenuAction action, int client, int par
     {
         case MenuAction_Select:
         {
-            // client = target player (the one being requested)
-            int requester = GetClientOfUserId(g_iSwapRequesterUserId);
-            int target    = GetClientOfUserId(g_iSwapTargetUserId);
-
-            // Validate: the client being handled must be exactly the target of the pending request
-            if (client != target || !target || !IsClientInGame(target))
+            int requester = Swap_GetParticipant(menu, 0);
+            int target = Swap_GetParticipant(menu, 1);
+            if (client != target || !requester || g_mPendingSwap[target] != menu || g_mPendingSwap[requester] != menu)
             {
                 TChat(client, "PrefixHint", "SwapExpired");
                 return 0;
             }
+            g_mPendingSwap[requester] = null;
+            g_mPendingSwap[target] = null;
 
             // Check that both parties are still survivors
             bool reqValid = (requester && IsClientInGame(requester) && (GetClientTeam(requester) == 2 || iGetBotOfIdlePlayer(requester) != 0));
@@ -1873,29 +1876,8 @@ int Swap_TargetResponseHandler(Menu menu, MenuAction action, int client, int par
             if (!reqValid || !tgtValid)
             {
                 TChat(client, "PrefixHint", "SwapAbort");
-                // Clean up the swap state
-                if (g_hSwapTimeoutTimer != null)
-                {
-                    KillTimer(g_hSwapTimeoutTimer);
-                    g_hSwapTimeoutTimer = null;
-                }
-                g_bInSwap[requester]   = false;
-                g_bInSwap[target]      = false;
-                g_iSwapRequesterUserId = 0;
-                g_iSwapTargetUserId    = 0;
                 return 0;
             }
-
-            // Target responded: kill the timeout timer, clear both parties' in-swap flags, clear both request userids
-            if (g_hSwapTimeoutTimer != null)
-            {
-                KillTimer(g_hSwapTimeoutTimer);
-                g_hSwapTimeoutTimer = null;
-            }
-            g_bInSwap[requester]   = false;
-            g_bInSwap[target]      = false;
-            g_iSwapRequesterUserId = 0;
-            g_iSwapTargetUserId    = 0;
 
             if (param2 == 0)    // Agree
             {
@@ -1909,8 +1891,8 @@ int Swap_TargetResponseHandler(Menu menu, MenuAction action, int client, int par
                 if (!CanUse(requester, false) || !CanUse(target, false))
                     return 0;
 
-                // Both parties were already validated as survivors/idlers above, so perform the swap directly
-                Swap_Perform(requester, target);
+                if (!Swap_Perform(requester, target))
+                    return 0;
                 g_bManualCharThisMap[requester] = true;
                 g_bManualCharThisMap[target]    = true;
                 TChat(target, "PrefixSwapSuccess", "SwapAgreed");
@@ -1927,44 +1909,32 @@ int Swap_TargetResponseHandler(Menu menu, MenuAction action, int client, int par
                 }
             }
         }
+        case MenuAction_Cancel:
+        {
+            int requester = Swap_GetParticipant(menu, 0);
+            if (!requester || !IsClientInGame(requester) || g_mPendingSwap[requester] != menu)
+                return 0;
+            if (param2 == MenuCancel_Timeout)
+            {
+                if (client > 0 && IsClientInGame(client))
+                {
+                    TChat(client, "PrefixHint", "SwapTimeout");
+                    TChat(requester, "PrefixHint", "SwapNoReply", client);
+                }
+            }
+            else
+                TChat(requester, "PrefixHint", "SwapExpired");
+        }
         case MenuAction_End:
+        {
+            // End runs on selection, timeout, interruption and explicit cancellation.
+            for (int i = 1; i <= MaxClients; i++)
+                if (g_mPendingSwap[i] == menu)
+                    g_mPendingSwap[i] = null;
             delete menu;
+        }
     }
     return 0;
-}
-
-// ----------------------------------------------------------------------------------------------------
-// 15-second timeout timer for swap requests
-// If the target player does not reply within 15 seconds it counts as a rejection, but no 5-minute cooldown is applied
-// ----------------------------------------------------------------------------------------------------
-public Action Timer_SwapTimeout(Handle timer)
-{
-    g_hSwapTimeoutTimer = null;
-
-    int requester       = GetClientOfUserId(g_iSwapRequesterUserId);
-    int target          = GetClientOfUserId(g_iSwapTargetUserId);
-
-    // Clear both parties' in-swap flags
-    if (requester && IsClientInGame(requester))
-        g_bInSwap[requester] = false;
-    if (target && IsClientInGame(target))
-        g_bInSwap[target] = false;
-
-    // Clear both request userids so that later events do not mistakenly trigger the cancel logic
-    g_iSwapRequesterUserId = 0;
-    g_iSwapTargetUserId    = 0;
-
-    // Close the target player's "Agree/Reject" menu
-    if (target && IsClientInGame(target) && !IsFakeClient(target))
-        CancelClientMenu(target);
-
-    // Notify both parties (a timeout counts as a rejection, but no 5-minute cooldown is set)
-    if (target && IsClientInGame(target))
-        TChat(target, "PrefixHint", "SwapTimeout");
-    if (requester && IsClientInGame(requester))
-        TChat(requester, "PrefixHint", "SwapNoReply", target);
-
-    return Plugin_Stop;
 }
 
 void BuildPrefix(const char[] prefix, char[] out, int maxlen)
@@ -2107,6 +2077,10 @@ void ScheduleClientPrefApply(int client, float delay)
 
 public Action Timer_ApplyAllPrefs(Handle timer)
 {
+    if (timer != g_hPrefBatch)
+        return Plugin_Stop;
+    g_hPrefBatch = null;
+
     if (!g_cPrefEnable.BoolValue || !AnnePref_RpgReady())
         return Plugin_Stop;
 
@@ -2123,6 +2097,9 @@ public Action Timer_ApplyAllPrefs(Handle timer)
 
 public Action Timer_ApplyClientPref(Handle timer, any userid)
 {
+    // Let the sorted round-start pass handle everyone who is already ready.
+    if (g_hPrefBatch != null)
+        return Plugin_Stop;
     int client = GetClientOfUserId(userid);
     if (client <= 0 || !IsClientInGame(client) || IsFakeClient(client))
         return Plugin_Stop;
@@ -2220,7 +2197,7 @@ int FindPureBotWithNativeChar(int excludeChar, int excludeClient)
     {
         if (i == excludeClient || !IsClientInGame(i) || !IsFakeClient(i) || GetClientTeam(i) != 2)
             continue;
-        if (IsClientIdle(i) != 0)
+        if (!IsPlayerAlive(i) || IsClientIdle(i) != 0)
             continue;
         int idx = GetModelIndex(i);
         if (idx >= 0 && idx != excludeChar && !IsCrossGenCharacter(idx))
@@ -2305,6 +2282,10 @@ int ApplyPrefRecursive(int client, int depth, int lockedCharMask, bool visited[M
             return 2;
         }
 
+        // Dead survivors keep their identity for revival. Never exchange half an identity.
+        if (!IsPlayerAlive(occupant) || curIdx < 0)
+            continue;
+
         int occHuman = IsFakeClient(occupant) ? IsClientIdle(occupant) : occupant;
         if (occHuman == client)
         {
@@ -2314,11 +2295,10 @@ int ApplyPrefRecursive(int client, int depth, int lockedCharMask, bool visited[M
         }
 
         // Pure Bot (no attached idle human): swap directly even when forceSwap == 0.
-        if (occHuman <= 0 || !IsClientInGame(occHuman) || IsFakeClient(occHuman))
+        if (occHuman <= 0)
         {
             SetCharacterInfo(effClient, desired, desired, refreshAdmin);
-            if (curIdx >= 0 && curIdx < ANNE_PREF_CHAR_COUNT)
-                SetCharacterInfo(occupant, curIdx, curIdx, refreshBot);
+            SetCharacterInfo(occupant, curIdx, curIdx, refreshBot);
             outChar = desired;
             g_bPrefAppliedThisMap[client] = true;
             if (depth == 0)
@@ -2327,39 +2307,32 @@ int ApplyPrefRecursive(int client, int depth, int lockedCharMask, bool visited[M
         }
 
         // Occupied by another human (or their idle Bot).
-        if (forceSwap == 0 || !AnnePref_CanDisplaceHuman(client, occHuman))
+        if (forceSwap == 0 || !IsClientInGame(occHuman) || IsFakeClient(occHuman)
+            || !AnnePref_CanDisplaceHuman(client, occHuman))
             continue;
-
-        Swap_CancelIfParticipantLeft(client);
-        Swap_CancelIfParticipantLeft(occHuman);
 
         // Plan 4A: outside safe area never re-equips the displaced player's weapons so reload/heal/fire/aim stay uninterrupted.
         bool refreshVictim = !leftSafeArea && CanRefreshWeaponsSafely(occupant);
         int  fallbackChar  = curIdx;
 
         // Prevent handing a forbidden cross-gen character to a non-admin.
-        if (fallbackChar >= 0 && IsCrossGenCharacter(fallbackChar) && !CanUseCrossGen(occHuman))
+        int botNative = 0;
+        if (IsCrossGenCharacter(fallbackChar) && !CanUseCrossGen(occHuman))
         {
-            int freeNative = FindUnoccupiedNativeChar(desired);
-            if (freeNative != -1)
+            fallbackChar = FindUnoccupiedNativeChar(desired);
+            if (fallbackChar == -1)
             {
-                fallbackChar = freeNative;
-            }
-            else
-            {
-                int botNative = FindPureBotWithNativeChar(desired, effClient);
-                if (botNative > 0)
-                {
-                    int botNativeChar = GetModelIndex(botNative);
-                    SetCharacterInfo(botNative, curIdx, curIdx, refreshBot);
-                    fallbackChar = botNativeChar;
-                }
+                botNative = FindPureBotWithNativeChar(desired, effClient);
+                if (!botNative)
+                    continue;
+                fallbackChar = GetModelIndex(botNative);
             }
         }
 
+        if (botNative)
+            SetCharacterInfo(botNative, curIdx, curIdx, refreshBot);
         SetCharacterInfo(effClient, desired, desired, refreshAdmin);
-        if (fallbackChar >= 0 && fallbackChar < ANNE_PREF_CHAR_COUNT)
-            SetCharacterInfo(occupant, fallbackChar, fallbackChar, refreshVictim);
+        SetCharacterInfo(occupant, fallbackChar, fallbackChar, refreshVictim);
 
         // If the displaced player is a lower-immunity admin with preferences, cascade to their next available priority.
         if (AnnePref_CanUsePref(occHuman) && !visited[occHuman])
@@ -2370,7 +2343,7 @@ int ApplyPrefRecursive(int client, int depth, int lockedCharMask, bool visited[M
 
         int finalVictimChar = GetModelIndex(occupant);
         if (finalVictimChar < 0 || finalVictimChar >= ANNE_PREF_CHAR_COUNT)
-            finalVictimChar = fallbackChar >= 0 ? fallbackChar : 0;
+            finalVictimChar = fallbackChar;
 
         outChar      = desired;
         outDisplaced = occHuman;
@@ -2552,7 +2525,7 @@ Action HandlePrefSubcommand(int client, int args, int firstArg)
     AnnePref_FormatSummary(newPrefs, newCount, summary, sizeof summary);
     SetGlobalTransTarget(client);
     FormatEx(stateText, sizeof stateText, "%t", forceSwap ? "PrefStateOn" : "PrefStateOff");
-    TChatSS(client, "PrefixSwapSuccess", "PrefSaved", summary, stateText);
+    TChatSS(client, "PrefixHint", "PrefSaved", summary, stateText);
 
     g_bManualCharThisMap[client]  = false;
     g_bPrefAppliedThisMap[client] = false;

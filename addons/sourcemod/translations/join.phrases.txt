@@ -433,7 +433,7 @@
 	"Join_PrefSaved"
 	{
 		"#format"	"{1:s},{2:s}"
-		"en"		"{green}[Join]{default} Character preferences saved: {olive}{1}{default} (Force displace: {olive}{2}{default})."
+		"en"		"{green}[Join]{default} Character preferences submitted: {olive}{1}{default} (Force displace: {olive}{2}{default})."
 	}
 	"Join_PrefCleared"
 	{

@@ -682,6 +682,7 @@ bool CancelAwayTimer(int client)
 
 public void OnMapEnd()
 {
+	g_hJoinPrefBatch = null;
 	for(int client = 1; client <= MaxClients; client++)
 	{
 		CancelAwayTimer(client);

@@ -290,7 +290,7 @@
 	}
 	"Join_PrefSaved"
 	{
-		"zho"		"{green}[Join]{default} 角色喜好已儲存：{olive}{1}{default}（強制頂替：{olive}{2}{default}）。"
+		"zho"		"{green}[Join]{default} 角色喜好已提交：{olive}{1}{default}（強制頂替：{olive}{2}{default}）。"
 	}
 	"Join_PrefCleared"
 	{

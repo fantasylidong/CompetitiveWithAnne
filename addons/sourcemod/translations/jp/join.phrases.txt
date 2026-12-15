@@ -290,7 +290,7 @@
 	}
 	"Join_PrefSaved"
 	{
-		"jp"		"{green}[Join]{default} キャラクター優先設定を保存しました：{olive}{1}{default}（強制交代：{olive}{2}{default}）。"
+		"jp"		"{green}[Join]{default} キャラクター優先設定を送信しました：{olive}{1}{default}（強制交代：{olive}{2}{default}）。"
 	}
 	"Join_PrefCleared"
 	{

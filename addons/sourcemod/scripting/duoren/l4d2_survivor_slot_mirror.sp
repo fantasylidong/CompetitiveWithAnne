@@ -36,7 +36,8 @@
  *  Listens for "a survivor was teleported by TeleportToSurvivorPosition" (Post), then:
  *
  *    1) Use the **landing position** to look up the nearest info_survivor_position and get the station name the map originally used;
- *    2) Following the 0↔4 / 1↔5 / 2↔6 / 3↔7 pairing, take the survivor in the **other slot**
+ *    2) Once the map has moved two distinct survivors, follow the 0↔4 / 1↔5 / 2↔6 / 3↔7 pairing
+ *       to take the survivor in the **other slot**
  *       and teleport them the same way with **the same input** (the same station), so pose/locking match native exactly;
  *    3) If the paired slot does not exist (e.g. the team is a Bill+Zoey+Ellis+Coach mix), then
  *       **after this batch of teleports ends** (0.75 s with no new teleport), move every survivor not teleported in this batch
@@ -90,6 +91,8 @@ bool   g_bGetPlayerHooked;
 bool   g_bFiring;       // Currently firing input from this plugin (recursion guard)
 
 bool   g_bBatchActive;
+int    g_iFirstBatchUserId;
+bool   g_bTeamBatch;
 float  g_fBatchEnd;
 char   g_sBatchStation[64];
 bool   g_bHasBatchStation;
@@ -98,7 +101,7 @@ bool   g_bMoved[MAXPLAYERS + 1];
 
 // Pending mirror teleports: must be deferred to the next frame,
 // otherwise the same function is entered again inside the hooked function's Post callback (nested detour → DHooks crash)
-int    g_iPendingClient[PENDING_MAX];
+int    g_iPendingUserId[PENDING_MAX];
 char   g_sPendingStation[PENDING_MAX][64];
 int    g_iPendingCount;
 bool   g_bPendingScheduled;
@@ -217,6 +220,14 @@ public void OnMapStart()
     RequestFrame(Frame_DetectMap);
 }
 
+public void OnMapEnd()
+{
+    g_hBatchTimer = null; // TIMER_FLAG_NO_MAPCHANGE
+    g_iPendingCount = 0;
+    g_bPendingScheduled = false;
+    ResetBatch();
+}
+
 /**
  * Judges whether the current map suits this plugin
  *
@@ -240,7 +251,7 @@ public void Frame_DetectMap()
 // ============================================================================
 public MRESReturn Hook_InputTeleportPost(int pThis, DHookParam hParams)
 {
-    if (!IsActive() || g_bFiring || !IsSurvivorClient(pThis))
+    if (!IsActive() || g_bFiring || !IsSurvivorClient(pThis) || !IsPlayerAlive(pThis))
         return MRES_Ignored;
 
     float origin[3];
@@ -255,21 +266,23 @@ public MRESReturn Hook_InputTeleportPost(int pThis, DHookParam hParams)
                       hasStation ? station : "(no station matched)");
 
     TrackBatch(pThis, origin, hasStation, station);
-
-    int mate = FindSlotMate(pThis);
-    if (mate > 0)
-        FireTeleport(mate, hasStation, station, origin);
-
     return MRES_Ignored;
 }
 
 void TrackBatch(int client, const float origin[3], bool hasStation, const char[] station)
 {
+    int userid = GetClientUserId(client);
+    // A map input takes precedence over an earlier mirror queued for the same frame.
+    for (int i = 0; i < g_iPendingCount; i++)
+        if (g_iPendingUserId[i] == userid)
+            g_iPendingUserId[i] = 0;
+
+    if (g_bBatchActive && GetGameTime() >= g_fBatchEnd)
+        ResetBatch();
+
     if (!g_bBatchActive)
     {
-        for (int i = 0; i <= MaxClients; i++)
-            g_bMoved[i] = false;
-
+        g_iFirstBatchUserId = userid;
         g_bBatchActive = true;
         if (g_hBatchTimer == null)
             g_hBatchTimer = CreateTimer(0.25, Timer_BatchCheck, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
@@ -277,6 +290,28 @@ void TrackBatch(int client, const float origin[3], bool hasStation, const char[]
 
     g_bMoved[client]   = true;
     g_fBatchEnd        = GetGameTime() + BATCH_IDLE_TIME;
+
+    // A single scripted teleport (including retries) must never move anyone else.
+    if (!g_bTeamBatch && userid != g_iFirstBatchUserId)
+    {
+        int first = GetClientOfUserId(g_iFirstBatchUserId);
+        if (IsSurvivorClient(first) && IsPlayerAlive(first))
+        {
+            g_bTeamBatch = true;
+            int mate = FindSlotMate(first);
+            if (mate && !g_bMoved[mate])
+                FireTeleport(mate, g_bHasBatchStation, g_sBatchStation, g_vBatchOrigin);
+        }
+        else
+            g_iFirstBatchUserId = userid;
+    }
+
+    if (g_bTeamBatch)
+    {
+        int mate = FindSlotMate(client);
+        if (mate && !g_bMoved[mate])
+            FireTeleport(mate, hasStation, station, origin);
+    }
 
     g_bHasBatchStation = hasStation;
     if (hasStation)
@@ -346,7 +381,7 @@ void FireTeleport(int client, bool hasStation, const char[] station, const float
         return;
     }
 
-    g_iPendingClient[g_iPendingCount] = client;
+    g_iPendingUserId[g_iPendingCount] = GetClientUserId(client);
     strcopy(g_sPendingStation[g_iPendingCount], 64, station);
     g_iPendingCount++;
     g_bMoved[client] = true;
@@ -377,8 +412,7 @@ public void Frame_FlushMirror()
 
     for (int i = 0; i < g_iPendingCount; i++)
     {
-        int client          = g_iPendingClient[i];
-        g_iPendingClient[i] = 0;
+        int client = GetClientOfUserId(g_iPendingUserId[i]);
 
         if (!IsSurvivorClient(client) || !IsPlayerAlive(client))
             continue;
@@ -403,13 +437,14 @@ public Action Timer_BatchCheck(Handle timer)
     if (!g_bBatchActive || !IsActive())
     {
         g_hBatchTimer = null;
+        ResetBatch();
         return Plugin_Stop;
     }
 
     if (GetGameTime() < g_fBatchEnd)
         return Plugin_Continue;
 
-    for (int i = 1; i <= MaxClients; i++)
+    for (int i = 1; g_bTeamBatch && i <= MaxClients; i++)
     {
         if (!IsSurvivorClient(i) || g_bMoved[i] || !IsPlayerAlive(i))
             continue;
@@ -435,6 +470,8 @@ void ResetBatch()
     }
 
     g_bBatchActive     = false;
+    g_bTeamBatch       = false;
+    g_iFirstBatchUserId = 0;
     g_fBatchEnd        = 0.0;
     g_bHasBatchStation = false;
     g_sBatchStation[0] = '\0';

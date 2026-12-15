@@ -62,7 +62,7 @@ bool  g_bAllowUseB = true;
 bool g_bPendingGlowRetry[MAXPLAYERS + 1];
 bool g_bHatDirty[MAXPLAYERS + 1];
 bool g_bHatPrefDirty[MAXPLAYERS + 1];
-bool g_bSurvivorPrefDirty[MAXPLAYERS + 1];
+bool g_bSurvivorPrefReady[MAXPLAYERS + 1];
 bool g_bApplyingHatPrefs[MAXPLAYERS + 1];
 bool g_bHatPrefsReady[MAXPLAYERS + 1];
 bool g_bHatPrefMigrationPending[MAXPLAYERS + 1];
@@ -310,7 +310,8 @@ public any Native_GetSurvivorPref(Handle plugin, int numParams)
 {
 	int client = GetNativeCell(1);
 	int maxlen = GetNativeCell(3);
-	if (client < 1 || client > MaxClients || !IsClientConnected(client) || IsFakeClient(client) || !player[client].DataLoaded)
+	if (client < 1 || client > MaxClients || !IsClientConnected(client) || IsFakeClient(client)
+		|| !player[client].DataLoaded || !g_bSurvivorPrefReady[client])
 	{
 		if (maxlen > 0)
 			SetNativeString(2, "", maxlen);
@@ -329,7 +330,7 @@ public any Native_SetSurvivorPref(Handle plugin, int numParams)
 	int client = GetNativeCell(1);
 	if (!IsValidClient(client) || IsFakeClient(client)
 		|| !g_bMysqlSystemAvailable || !g_bSurvivorPrefColumnAvailable
-		|| !player[client].DataLoaded)
+		|| !player[client].DataLoaded || !g_bSurvivorPrefReady[client])
 	{
 		return false;
 	}
@@ -339,13 +340,12 @@ public any Native_SetSurvivorPref(Handle plugin, int numParams)
 	GetNativeString(2, raw, sizeof(raw));
 	NormalizeSurvivorPrefCsv(raw, normalized, sizeof(normalized));
 
-	strcopy(player[client].SurvivorPref, sizeof(player[].SurvivorPref), normalized);
-	player[client].SurvivorPrefForce = GetNativeCell(3) != 0 ? 1 : 0;
+	int forceSwap = GetNativeCell(3) != 0 ? 1 : 0;
+	if (!ClientSurvivorPrefSaveToFile(client, normalized, forceSwap))
+		return false;
 
-	if (g_bHatRowCreatePending[client])
-		g_bSurvivorPrefDirty[client] = true;
-	else
-		ClientSurvivorPrefSaveToFile(client);
+	strcopy(player[client].SurvivorPref, sizeof(player[].SurvivorPref), normalized);
+	player[client].SurvivorPrefForce = forceSwap;
 	return true;
 }
 
@@ -509,7 +509,7 @@ static void ResetRpgClient(int client)
 	g_bPendingGlowRetry[client] = false;
 	g_bHatDirty[client] = false;
 	g_bHatPrefDirty[client] = false;
-	g_bSurvivorPrefDirty[client] = false;
+	g_bSurvivorPrefReady[client] = false;
 	g_bApplyingHatPrefs[client] = false;
 	g_bHatPrefsReady[client] = false;
 	g_bHatPrefMigrationPending[client] = false;
@@ -585,6 +585,7 @@ static void RpgStartHumanClient(int client)
 		return;
 
 	player[client].ClientFirstBuy = !IsStart;
+	g_bSurvivorPrefReady[client] = false;
 	if (!g_bMysqlSystemAvailable)
 	{
 		player[client].DataLoaded = true;
@@ -1887,6 +1888,23 @@ public void ClientSaveToFileLoad(int Client)
 	BeginRpgClientLoad(Client);
 }
 
+void BuildRpgRowInsert(int client, const char[] steamId, char[] query, int size)
+{
+	SQL_FormatQuery(db, query, size,
+		"INSERT INTO RPG SET steamid='%s',MELEE_DATA=%d,BLOOD_DATA=%d,HAT=%d,GLOW=%d,SKIN=%d,RECOIL=%d",
+		steamId, player[client].ClientMelee, player[client].ClientBlood, player[client].ClientHat,
+		player[client].GlowType, player[client].SkinType, player[client].ClientRecoil);
+	if (g_bGuidePreferenceColumnAvailable)
+		Format(query, size, "%s,ANNE_GUIDE_PROMPT=%d", query, player[client].AnneGuidePrompt);
+	if (g_bHatPrefColumnAvailable && g_bHatPrefsReady[client])
+	{
+		int enabled, first, third, others;
+		HatsUnpackPrefs(player[client].HatPrefs, enabled, first, third, others);
+		Format(query, size, "%s,HAT_ENABLED=%d,HAT_VIEW_FIRST=%d,HAT_VIEW_THIRD=%d,HAT_SHOW_OTHERS=%d",
+			query, enabled, first, third, others);
+	}
+}
+
 public void ClientSaveToFileCreate(int Client)
 {
 	if(!IsValidClient(Client) || IsFakeClient(Client) || !g_bMysqlSystemAvailable || !player[Client].DataLoaded)
@@ -1899,25 +1917,7 @@ public void ClientSaveToFileCreate(int Client)
 	if (!TryGetRpgSteamId(Client, SteamID, sizeof(SteamID)))
 		return;
 	g_bHatRowCreatePending[Client] = true;
-	bool includeHatPrefs = g_bHatPrefColumnAvailable && g_bHatPrefsReady[Client];
-	int hatEnabled, hatViewFirst, hatViewThird, hatShowOthers;
-	HatsUnpackPrefs(player[Client].HatPrefs, hatEnabled, hatViewFirst, hatViewThird, hatShowOthers);
-	if (g_bGuidePreferenceColumnAvailable && includeHatPrefs)
-	{
-		SQL_FormatQuery(db, query, sizeof(query), "INSERT INTO RPG (steamid,MELEE_DATA,BLOOD_DATA,HAT,GLOW,SKIN,RECOIL,ANNE_GUIDE_PROMPT,HAT_ENABLED,HAT_VIEW_FIRST,HAT_VIEW_THIRD,HAT_SHOW_OTHERS) VALUES ('%s',%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d)", SteamID, player[Client].ClientMelee, player[Client].ClientBlood, player[Client].ClientHat, player[Client].GlowType, player[Client].SkinType, player[Client].ClientRecoil, player[Client].AnneGuidePrompt, hatEnabled, hatViewFirst, hatViewThird, hatShowOthers);
-	}
-	else if (g_bGuidePreferenceColumnAvailable)
-	{
-		SQL_FormatQuery(db, query, sizeof(query), "INSERT INTO RPG (steamid,MELEE_DATA,BLOOD_DATA,HAT,GLOW,SKIN,RECOIL,ANNE_GUIDE_PROMPT) VALUES ('%s',%d,%d,%d,%d,%d,%d,%d)", SteamID, player[Client].ClientMelee, player[Client].ClientBlood, player[Client].ClientHat, player[Client].GlowType, player[Client].SkinType, player[Client].ClientRecoil, player[Client].AnneGuidePrompt);
-	}
-	else if (includeHatPrefs)
-	{
-		SQL_FormatQuery(db, query, sizeof(query), "INSERT INTO RPG (steamid,MELEE_DATA,BLOOD_DATA,HAT,GLOW,SKIN,RECOIL,HAT_ENABLED,HAT_VIEW_FIRST,HAT_VIEW_THIRD,HAT_SHOW_OTHERS) VALUES ('%s',%d,%d,%d,%d,%d,%d,%d,%d,%d,%d)", SteamID, player[Client].ClientMelee, player[Client].ClientBlood, player[Client].ClientHat, player[Client].GlowType, player[Client].SkinType, player[Client].ClientRecoil, hatEnabled, hatViewFirst, hatViewThird, hatShowOthers);
-	}
-	else
-	{
-		SQL_FormatQuery(db, query, sizeof(query), "INSERT INTO RPG (steamid,MELEE_DATA,BLOOD_DATA,HAT,GLOW,SKIN,RECOIL) VALUES ('%s',%d,%d,%d,%d,%d,%d)", SteamID, player[Client].ClientMelee, player[Client].ClientBlood, player[Client].ClientHat, player[Client].GlowType, player[Client].SkinType, player[Client].ClientRecoil);
-	}
+	BuildRpgRowInsert(Client, SteamID, query, sizeof(query));
 	SQL_TQuery(db, ClientSaveCreateCallback, query, GetClientUserId(Client));
 	return;
 }
@@ -1926,6 +1926,9 @@ public void ClientSaveCreateCallback(Handle owner, Handle hndl, const char[] err
 {
 	if (hndl == INVALID_HANDLE || hndl == null || error[0] != '\0')
 	{
+		int pendingClient = GetClientOfUserId(userid);
+		if (pendingClient)
+			g_bHatRowCreatePending[pendingClient] = false;
 		LogError("[RPG] Failed to create player row: %s", error);
 		return;
 	}
@@ -1945,11 +1948,6 @@ public void ClientSaveCreateCallback(Handle owner, Handle hndl, const char[] err
 		ClientHatTypeSaveToFile(client);
 	if (g_bHatPrefsReady[client])
 		ClientHatPrefsSaveToFile(client);
-	if (g_bSurvivorPrefDirty[client])
-	{
-		g_bSurvivorPrefDirty[client] = false;
-		ClientSurvivorPrefSaveToFile(client);
-	}
 	if (!g_bHatTypeCookieMigrationPending[client])
 		ApplyClientHat(client);
 }
@@ -2013,25 +2011,35 @@ void ClientHatPrefsSaveToFile(int client)
 	SendSQLUpdate(query);
 }
 
-void ClientSurvivorPrefSaveToFile(int client)
+bool ClientSurvivorPrefSaveToFile(int client, const char[] prefs, int forceSwap)
 {
-	if (!IsValidClient(client) || IsFakeClient(client) || !g_bMysqlSystemAvailable
-		|| !player[client].DataLoaded || !g_bSurvivorPrefColumnAvailable)
-	{
-		return;
-	}
 	if (db == INVALID_HANDLE && !ConnectDB(false))
-		return;
+		return false;
 
 	char steamId[64];
-	if (!TryGetRpgSteamId(client, steamId, sizeof(steamId)))
+	if (!g_bSurvivorPrefColumnAvailable || !TryGetRpgSteamId(client, steamId, sizeof(steamId)))
+		return false;
+
+	// Queue the complete write now, even if creation is pending and the client disconnects.
+	char query[768], suffix[256];
+	BuildRpgRowInsert(client, steamId, query, sizeof(query));
+	SQL_FormatQuery(db, suffix, sizeof(suffix),
+		",SURVIVOR_PREF='%s',SURVIVOR_PREF_FORCE=%d ON DUPLICATE KEY UPDATE SURVIVOR_PREF=VALUES(SURVIVOR_PREF),SURVIVOR_PREF_FORCE=VALUES(SURVIVOR_PREF_FORCE)",
+		prefs, forceSwap);
+	StrCat(query, sizeof(query), suffix);
+	SQL_TQuery(db, ClientSurvivorPrefSaved, query, GetClientUserId(client));
+	return true;
+}
+
+public void ClientSurvivorPrefSaved(Handle owner, Handle hndl, const char[] error, any userid)
+{
+	if (hndl != null && error[0] == '\0')
 		return;
 
-	char query[320];
-	SQL_FormatQuery(db, query, sizeof(query),
-		"INSERT INTO RPG (steamid,SURVIVOR_PREF,SURVIVOR_PREF_FORCE) VALUES ('%s','%s',%d) ON DUPLICATE KEY UPDATE SURVIVOR_PREF=VALUES(SURVIVOR_PREF),SURVIVOR_PREF_FORCE=VALUES(SURVIVOR_PREF_FORCE)",
-		steamId, player[client].SurvivorPref, player[client].SurvivorPrefForce ? 1 : 0);
-	SendSQLUpdate(query);
+	LogError("[RPG] Failed to save survivor preferences: %s", error);
+	int client = GetClientOfUserId(userid);
+	if (IsValidClient(client))
+		CPrintToChat(client, "%t", "RPG_SurvivorPrefSaveFailed");
 }
 
 public void ClientSaveToFileSave(int Client)
@@ -2530,8 +2538,13 @@ public void ShowMelee(Handle owner, Handle hndl, const char []error, any data)
 
 	g_iDbLoadRetryCount[client] = 0;
 
-	    if (SQL_FetchRow(hndl))
-	    {
+	// A failed or partial SELECT must never make the default empty list writable.
+	int survPrefCol, survForceCol;
+	g_bSurvivorPrefReady[client] = SQL_FieldNameToNum(hndl, "SURVIVOR_PREF", survPrefCol)
+		&& SQL_FieldNameToNum(hndl, "SURVIVOR_PREF_FORCE", survForceCol);
+
+	if (SQL_FetchRow(hndl))
+	{
 		g_bHatTypeMysqlReady[client] = true;
  		player[client].ClientMelee = SQL_FetchInt(hndl, 0);
  		player[client].ClientBlood = SQL_FetchInt(hndl, 1);
@@ -2587,37 +2600,18 @@ public void ShowMelee(Handle owner, Handle hndl, const char []error, any data)
 			}
 		}
 
-		if (g_bSurvivorPrefColumnAvailable && !g_bSurvivorPrefDirty[client])
+		if (g_bSurvivorPrefReady[client])
 		{
-			int survPrefCol = -1;
-			if (SQL_FieldNameToNum(hndl, "SURVIVOR_PREF", survPrefCol))
-			{
-				if (!SQL_IsFieldNull(hndl, survPrefCol))
-				{
-					char rawPref[RPG_SURVIVOR_PREF_LEN];
-					SQL_FetchString(hndl, survPrefCol, rawPref, sizeof(rawPref));
-					NormalizeSurvivorPrefCsv(rawPref, player[client].SurvivorPref, sizeof(player[].SurvivorPref));
-				}
-				else
-				{
-					player[client].SurvivorPref[0] = '\0';
-				}
-			}
-			int survForceCol = -1;
-			if (SQL_FieldNameToNum(hndl, "SURVIVOR_PREF_FORCE", survForceCol))
-			{
-				player[client].SurvivorPrefForce = SQL_IsFieldNull(hndl, survForceCol) ? 1 : (SQL_FetchInt(hndl, survForceCol) != 0 ? 1 : 0);
-			}
+			char rawPref[RPG_SURVIVOR_PREF_LEN];
+			if (!SQL_IsFieldNull(hndl, survPrefCol))
+				SQL_FetchString(hndl, survPrefCol, rawPref, sizeof(rawPref));
+			NormalizeSurvivorPrefCsv(rawPref, player[client].SurvivorPref, sizeof(player[].SurvivorPref));
+			player[client].SurvivorPrefForce = SQL_IsFieldNull(hndl, survForceCol) ? 1 : (SQL_FetchInt(hndl, survForceCol) != 0 ? 1 : 0);
 		}
 
 		player[client].DataLoaded = true;
 		if (g_bHatDirty[client] || g_bHatPrefDirty[client] || needPrefSave)
 			ClientSaveToFileSave(client);
-		if (g_bSurvivorPrefDirty[client])
-		{
-			g_bSurvivorPrefDirty[client] = false;
-			ClientSurvivorPrefSaveToFile(client);
-		}
 		g_bHatDirty[client] = false;
 		g_bHatPrefDirty[client] = false;
 		ApplyCustomTagIfReady(client);

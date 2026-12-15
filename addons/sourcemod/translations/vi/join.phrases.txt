@@ -290,7 +290,7 @@
 	}
 	"Join_PrefSaved"
 	{
-		"vi"		"{green}[Join]{default} Đã lưu nhân vật ưa thích: {olive}{1}{default} (Cưỡng chế đổi: {olive}{2}{default})."
+		"vi"		"{green}[Join]{default} Đã gửi tùy chọn nhân vật: {olive}{1}{default} (Cưỡng chế đổi: {olive}{2}{default})."
 	}
 	"Join_PrefCleared"
 	{

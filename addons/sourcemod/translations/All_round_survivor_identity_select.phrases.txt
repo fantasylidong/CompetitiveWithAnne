@@ -512,11 +512,11 @@
 	"PrefSaved"
 	{
 		"#format"	"{1:s},{2:s}"
-		"chi"	"角色喜好已保存：{green}{1}{olive}（强制顶替：{green}{2}{olive}）。"
-		"zho"	"角色喜好已儲存：{green}{1}{olive}（強制頂替：{green}{2}{olive}）。"
-		"en"	"Character preferences saved: {green}{1}{olive} (Force displace: {green}{2}{olive})."
-		"jp"	"キャラクター優先設定を保存しました：{green}{1}{olive}（強制交代：{green}{2}{olive}）。"
-		"ko"	"캐릭터 선호 설정이 저장되었습니다: {green}{1}{olive} (강제 교체: {green}{2}{olive})."
+		"chi"	"角色喜好已提交：{green}{1}{olive}（强制顶替：{green}{2}{olive}）。"
+		"zho"	"角色喜好已提交：{green}{1}{olive}（強制頂替：{green}{2}{olive}）。"
+		"en"	"Character preferences submitted: {green}{1}{olive} (Force displace: {green}{2}{olive})."
+		"jp"	"キャラクター優先設定を送信しました：{green}{1}{olive}（強制交代：{green}{2}{olive}）。"
+		"ko"	"캐릭터 선호 설정을 전송했습니다: {green}{1}{olive} (강제 교체: {green}{2}{olive})."
 	}
 	"PrefCleared"
 	{

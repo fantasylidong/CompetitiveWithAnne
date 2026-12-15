@@ -602,14 +602,14 @@ Action CreateEmote(int client, const char[] anim1, const char[] anim2, const cha
 
 		TeleportEntity(EmoteEnt, vec, ang, NULL_VECTOR);
 
+		g_iSavedEffects[client] = GetEntProp(client, Prop_Send, "m_fEffects") & EMOTE_EFFECT_MASK;
+		g_bHasSavedEffects[client] = true;
 		SetVariantString(emoteEntName);
 		AcceptEntityInput(client, "SetParent", client, client, 0);
 
 		g_iEmoteEnt[client] = EntIndexToEntRef(EmoteEnt);
 
-		g_iSavedEffects[client] = GetEntProp(client, Prop_Send, "m_fEffects") & ~EMOTE_EFFECT_MASK;
-		g_bHasSavedEffects[client] = true;
-		SetEntProp(client, Prop_Send, "m_fEffects", g_iSavedEffects[client] | EMOTE_EFFECT_MASK);
+		SetEntProp(client, Prop_Send, "m_fEffects", GetEntProp(client, Prop_Send, "m_fEffects") | EMOTE_EFFECT_MASK);
 
 		//Sound
 
@@ -992,14 +992,10 @@ void RestoreEmoteState(int client)
 	if (HasEntProp(client, Prop_Data, "m_pParent") && GetEntPropEnt(client, Prop_Data, "m_pParent") > 0)
 		AcceptEntityInput(client, "ClearParent");
 
-	if (HasEntProp(client, Prop_Send, "m_fEffects"))
+	if (g_bHasSavedEffects[client] && HasEntProp(client, Prop_Send, "m_fEffects"))
 	{
 		int effects = GetEntProp(client, Prop_Send, "m_fEffects") & ~EMOTE_EFFECT_MASK;
-		if (g_bHasSavedEffects[client])
-		{
-			effects |= g_iSavedEffects[client];
-		}
-		SetEntProp(client, Prop_Send, "m_fEffects", effects);
+		SetEntProp(client, Prop_Send, "m_fEffects", effects | g_iSavedEffects[client]);
 	}
 	g_iSavedEffects[client] = 0;
 	g_bHasSavedEffects[client] = false;

@@ -37,7 +37,7 @@ stock bool AnnePref_IsRealAdmin(int client)
 
 stock bool AnnePref_CanUsePref(int client)
 {
-	return AnnePref_IsRealAdmin(client) && CheckCommandAccess(client, "sm_csc", ADMFLAG_GENERIC);
+	return AnnePref_IsRealAdmin(client) && CheckCommandAccess(client, "sm_cpref", ADMFLAG_GENERIC);
 }
 
 stock int AnnePref_GetAdminImmunity(int client)
@@ -256,7 +256,7 @@ stock bool AnnePref_SaveClient(int client, const int prefs[ANNE_PREF_CHAR_COUNT]
 }
 
 /**
- * 收集并按免疫等级降序（同级按 client 槽位升序，保证先来/确定性）排列在线有效管理员。
+ * 免疫等级高者优先，同级按连接时间从长到短，时间相同按加入时分配的 userid 排序。
  */
 stock int AnnePref_CollectAdminsByImmunity(int outClients[MAXPLAYERS + 1])
 {
@@ -273,14 +273,20 @@ stock int AnnePref_CollectAdminsByImmunity(int outClients[MAXPLAYERS + 1])
 		count++;
 	}
 
-	// Insertion sort descending by immunity; preserves order on ties.
 	for (int i = 1; i < count; i++)
 	{
 		int c = outClients[i];
 		int imm = immunities[i];
+		float connected = GetClientTime(c);
 		int j = i - 1;
-		while (j >= 0 && immunities[j] < imm)
+		while (j >= 0 && immunities[j] <= imm)
 		{
+			if (immunities[j] == imm)
+			{
+				float other = GetClientTime(outClients[j]);
+				if (other > connected || (other == connected && GetClientUserId(outClients[j]) < GetClientUserId(c)))
+					break;
+			}
 			outClients[j + 1] = outClients[j];
 			immunities[j + 1] = immunities[j];
 			j--;

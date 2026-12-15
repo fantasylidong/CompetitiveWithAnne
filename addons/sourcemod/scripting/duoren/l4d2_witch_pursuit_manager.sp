@@ -739,14 +739,18 @@ public MRESReturn Hook_TakeOverBot_Pre(int pThis, DHookReturn hReturn, DHookPara
 
 public MRESReturn Hook_TakeOverBot_Post(int pThis, DHookReturn hReturn, DHookParam hParams)
 {
-    if (pThis <= 0 || pThis > MaxClients || !g_cEnable.BoolValue)
+    if (pThis <= 0 || pThis > MaxClients)
+        return MRES_Ignored;
+
+    int count = g_iTakeOverCount[pThis];
+    g_iTakeOverCount[pThis] = 0;
+    if (!g_cEnable.BoolValue || !hReturn.Value || !IsClientInGame(pThis) || GetClientTeam(pThis) != 2)
         return MRES_Ignored;
 
     // After takeover: both the target bot and the bot this player was previously bound to while idle become invalid; retarget them all to the player
-    for (int k = 0; k < g_iTakeOverCount[pThis]; k++)
+    for (int k = 0; k < count; k++)
         RetargetObjects(g_iTakeOverList[pThis][k], pThis);
 
-    g_iTakeOverCount[pThis] = 0;
     return MRES_Ignored;
 }
 

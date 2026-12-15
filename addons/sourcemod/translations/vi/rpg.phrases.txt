@@ -108,6 +108,10 @@
 	{
 		"vi"		"{lightgreen}Bạn không có ý tưởng nào trong đầu sao?"
 	}
+	"RPG_SurvivorPrefSaveFailed"
+	{
+		"vi"		"{green}[RPG]{default} Không thể lưu tùy chọn nhân vật. Vui lòng thử lại."
+	}
 	"RPG_NewUserCreatingDatabase"
 	{
 		"vi"		"{green} người dùng mới, tạo cơ sở dữ liệu"
