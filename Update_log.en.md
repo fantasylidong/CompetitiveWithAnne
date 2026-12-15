@@ -1470,3 +1470,7 @@
 
 - Updated `disabled/test/anne_nav_wave_matrix.smx` to `1.4.1`: aligned ray visibility checks with the L4D2 engine, `infected_control`, and `anne_spawn_accel` by switching to `MASK_L4D_VISION`, excluding common infected and Witches in the trace filter, and cutting off rays beyond each Survivor’s `m_fog.end` / `env_fog_controller` fog distance; updated `L4D2_IsVisibleToPlayer` to pass `VIS_MODIFIERS=7` and check both head and chest, eliminating false-positive `engineMask=0` violations on heavy-fog official maps.
 - Updated `scripts/run_nav_wave_matrix.py`: pinned the production `inf_spawn_accel_native_safety "1"` ConVar in `TEST_CVARS` (skipped automatically on older plugin builds that do not register it) so default matrix runs and watchdog-restart recoveries both exercise the native safety path.
+
+### December 15, 2026 — Fix map-change, transition, and mode-switch crash hazards in native extensions and multiplayer plugins
+
+- `anne_spawn_accel.ext` (`1.7.1`): added `IServerGameDLL::LevelShutdown` and `LevelInit` hooks to stop worker threads and clear cached `CNavArea*` metadata, nav graphs, survivor distance fields, and path caches before level teardown/load; hardened `IsNavMetadataLive` to verify first/middle/last `CNavArea*` pointers and enforced it at `RefreshBlockedSnapshot` entry, preventing dangling-pointer crashes on same-map reloads or when `infected_control` unloads during mode switches.

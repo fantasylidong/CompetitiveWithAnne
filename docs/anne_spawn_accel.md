@@ -1,6 +1,6 @@
 # `anne_spawn_accel` 原生扩展说明：能力清单与替代边界
 
-`anne_spawn_accel`（当前版本 `1.7.0`，源码位于 [`extensions/anne_spawn_accel/`](../extensions/anne_spawn_accel/)）是专为 Left 4 Dead 2 编写的 SourceMod 原生 C++ 空间计算与路网加速扩展，通过 `addons/sourcemod/extensions/anne_spawn_accel.autoload` 自动加载。
+`anne_spawn_accel`（当前版本 `1.7.1`，源码位于 [`extensions/anne_spawn_accel/`](../extensions/anne_spawn_accel/)）是专为 Left 4 Dead 2 编写的 SourceMod 原生 C++ 空间计算与路网加速扩展，通过 `addons/sourcemod/extensions/anne_spawn_accel.autoload` 自动加载。
 
 与 `anne_fixes` / `anne_nextbot` 不同，`anne_spawn_accel` **不安装引擎 Detour，也不直接替代任何独立的 `.smx` 修复插件**；它通过后台工作线程池（2 个工作线程，队列上限 32）和 C++ 引擎只读内存/射线访问，将原本在 SourcePawn 主线程上极易造成掉帧/卡顿的 Nav 路网搜索、刷点候选排序、落点安全检测与路网距离场选敌下沉为低开销原生接口。
 
@@ -55,7 +55,7 @@
 
 ## 三、诊断与构建说明
 
-- 本扩展**无独立 ConVar 或控制台命令**，运行状态通过调用方插件日志/命令查看（如 `infected_control` 的 `sm_spawnperf`、`[SpawnPerf][Graph]` 日志，或 `sm exts info` 核对版本 `1.7.0`）。
+- 本扩展**无独立 ConVar 或控制台命令**，运行状态通过调用方插件日志/命令查看（如 `infected_control` 的 `sm_spawnperf`、`[SpawnPerf][Graph]` 日志，或 `sm exts info` 核对版本 `1.7.1`）。
 - **Linux 构建与部署注意**：Linux `.so` 必须静态链接 `-static-libgcc` 与 `-static-libstdc++`（已在 `AMBuilder` 配置），避免动态依赖新 `GCC_*`/`GLIBCXX_*` 符号在 Valve 自带旧 `bin/libgcc_s.so.1` 下 `dlopen` 失败；替换 `.so` 后须重启 SRCDS 容器并用 `sm exts info` 核对实际加载版本号。
 - **单元测试**：[`extensions/anne_spawn_accel/tests/nav_graph_test.cpp`](../extensions/anne_spawn_accel/tests/nav_graph_test.cpp) 覆盖有向图构建、距离场与战术 A* 逻辑。
 - **相关文件**：

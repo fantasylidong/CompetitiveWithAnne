@@ -2054,3 +2054,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `disabled/test/anne_nav_wave_matrix.smx` 升级至 `1.4.1`：射线可见性校验与引擎、`infected_control` 及 `anne_spawn_accel` 对齐，改为使用 `MASK_L4D_VISION`、过滤普通感染者与 Witch，并按生还者 `m_fog.end` / `env_fog_controller` 雾距截断；`L4D2_IsVisibleToPlayer` 修正为传入 `VIS_MODIFIERS=7` 并同时校验头部与胸部，消除重雾官图上 `engineMask=0` 的假阳性违例。
 - `scripts/run_nav_wave_matrix.py`：`TEST_CVARS` 同步固定生产开关 `inf_spawn_accel_native_safety "1"`（对无该 ConVar 的旧版插件自动跳过），确保默认压测与看守狗重启恢复后均走原生安全校验路径。
+
+### 2026年12月15日 修复换图、过关与切模式阶段的扩展及多人插件炸服隐患
+
+- `anne_spawn_accel.ext`（`1.7.1`）：新增 `IServerGameDLL::LevelShutdown` 与 `LevelInit` 钩子，在换图销毁前与新图初始化前统一停止后台线程并清空 `CNavArea*` 元数据、路网图、距离场与路径缓存；`IsNavMetadataLive` 补充首/中/尾 `CNavArea*` 指针校验，并在 `RefreshBlockedSnapshot` 入口强制复检，消除同图重载或切模式卸载 `infected_control` 时的悬空指针段错误。

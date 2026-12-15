@@ -1470,3 +1470,7 @@
 
 - `disabled/test/anne_nav_wave_matrix.smx`를 `1.4.1`로 업데이트했다. 레이 가시성 검사를 L4D2 엔진·`infected_control`·`anne_spawn_accel`과 일치시켜 `MASK_L4D_VISION`을 사용하고, 트레이스 필터에서 일반 감염자와 Witch를 제외하며, 각 생존자의 `m_fog.end` / `env_fog_controller` 안개 거리 밖은 차단하도록 변경했다. 또한 `L4D2_IsVisibleToPlayer`에 `VIS_MODIFIERS=7`을 전달해 머리와 가슴을 모두 검사하도록 바로잡아 짙은 안개 공식 맵에서 발생하던 `engineMask=0` 오탐을 없앴다.
 - `scripts/run_nav_wave_matrix.py`: `TEST_CVARS`에 운영 설정 `inf_spawn_accel_native_safety "1"`을 고정(해당 ConVar가 없는 구버전 플러그인에서는 자동 건너뜀)해 기본 실행과 워치독 재시작 복구 후 모두 네이티브 안전 검사 경로를 타도록 맞췄다.
+
+### 2026년 12월 15일 맵 전환·스테이지 이동·모드 전환 시 네이티브 확장 및 다인 플러그인 크래시 위험 수정
+
+- `anne_spawn_accel.ext`(`1.7.1`): `IServerGameDLL::LevelShutdown`과 `LevelInit` 훅을 추가해 맵 해제 직전과 새 맵 로드 직전에 워커 스레드를 중지하고 `CNavArea*` 메타데이터·내비 그래프·거리장·경로 캐시를 일괄 초기화하도록 수정했다. 또한 `IsNavMetadataLive`에 첫/중간/마지막 `CNavArea*` 포인터 검증을 추가하고 `RefreshBlockedSnapshot` 진입 시 검사를 강제해, 동일 맵 재로드나 모드 전환 중 `infected_control` 언로드 시 발생하던 댕글링 포인터 크래시를 차단했다.

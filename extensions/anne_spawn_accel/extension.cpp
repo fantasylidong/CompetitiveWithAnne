@@ -22,6 +22,10 @@
 #include <utility>
 #include <vector>
 
+SH_DECL_HOOK0_void(IServerGameDLL, LevelShutdown, SH_NOATTRIB, 0);
+SH_DECL_HOOK6(IServerGameDLL, LevelInit, SH_NOATTRIB, 0, bool,
+              char const *, char const *, char const *, char const *, bool, bool);
+
 namespace
 {
 constexpr int kMaxSnapshotClients = 64;
@@ -354,6 +358,10 @@ int g_EyeAngleYawOffset = -1;
 int g_ViewOffsetZOffset = -1;
 bool g_PlayerLookOffsetsResolved = false;
 bool g_GameFrameHookAdded = false;
+bool g_LevelShutdownHooked = false;
+bool g_LevelInitHooked = false;
+
+bool IsNavMetadataLive(const AnneNavGraphMetadata &metadata);
 
 AnneWorkerPool g_Workers;
 std::atomic<int> g_NavGraphState{kNavGraphIdle};
@@ -1890,6 +1898,9 @@ bool RefreshBlockedSnapshot(const AnneNavGraph &graph,
                             const AnneNavGraphMetadata &metadata,
                             int team, bool ignoreNavBlockers)
 {
+    if (!IsNavMetadataLive(metadata) || metadata.areaPointers.size() != graph.navIds.size())
+        return false;
+
     float now = gpGlobals ? gpGlobals->curtime : 0.0f;
     std::uint64_t generation = g_NavGraphGeneration.load();
     bool sameShape = g_BlockedSnapshotGeneration == generation
@@ -2864,13 +2875,18 @@ cell_t Native_NavGraphPump(IPluginContext *, const cell_t *params)
     return PublicNavGraphState();
 }
 
-cell_t Native_NavGraphStop(IPluginContext *, const cell_t *)
+void ResetPerMapNavState(bool clearSurvivorSnapshot)
 {
+    g_NavGraphState.store(kNavGraphIdle, std::memory_order_release);
     {
         std::lock_guard<std::mutex> lock(g_GraphMutex);
         g_NavGraphGeneration.fetch_add(1, std::memory_order_acq_rel);
         g_NavMetadata.reset();
         g_MainThreadNavGraph = nullptr;
+    }
+    g_Workers.Stop();
+    {
+        std::lock_guard<std::mutex> lock(g_GraphMutex);
         g_NavGraph.reset();
         g_PendingNavGraph.reset();
         g_NavCapture.reset();
@@ -2882,7 +2898,6 @@ cell_t Native_NavGraphStop(IPluginContext *, const cell_t *)
         g_NavUnknownAreaSamples.clear();
         g_DynamicNav = DynamicNavMonitor{};
     }
-    g_Workers.Stop();
     g_SurvivorFieldActive.store(-1, std::memory_order_release);
     g_SurvivorFieldInFlight.store(false, std::memory_order_release);
     g_SurvivorFieldSlots[0].Reset();
@@ -2890,7 +2905,30 @@ cell_t Native_NavGraphStop(IPluginContext *, const cell_t *)
     g_SurvivorFieldLastTriggerAt = 0.0;
     g_PathCache.clear();
     g_PathCacheEpoch = -1;
-    g_NavGraphState.store(kNavGraphIdle);
+    if (clearSurvivorSnapshot)
+    {
+        g_SurvivorCount = 0;
+        g_SurvivorSpatialKey = 0;
+        g_MinSurvivorFogEndSq = 0.0f;
+    }
+    g_NavGraphState.store(kNavGraphIdle, std::memory_order_release);
+}
+
+void OnLevelShutdown()
+{
+    ResetPerMapNavState(true);
+    RETURN_META(MRES_IGNORED);
+}
+
+bool OnLevelInit(char const *, char const *, char const *, char const *, bool, bool)
+{
+    ResetPerMapNavState(true);
+    RETURN_META_VALUE(MRES_IGNORED, true);
+}
+
+cell_t Native_NavGraphStop(IPluginContext *, const cell_t *)
+{
+    ResetPerMapNavState(false);
     return 0;
 }
 
@@ -4294,9 +4332,26 @@ bool IsNavMetadataLive(const AnneNavGraphMetadata &metadata)
         return false;
     void *areaList = ReadField<void *>(g_TheNavAreas, 0);
     int areaCount = ReadField<int>(g_TheNavAreas, g_NavAreasCountOffset);
-    return areaList &&
-           reinterpret_cast<std::uintptr_t>(areaList) == metadata.navAreasListPointer &&
-           static_cast<std::size_t>(areaCount) == metadata.areaPointers.size();
+    if (!areaList || areaCount <= 0 ||
+        reinterpret_cast<std::uintptr_t>(areaList) != metadata.navAreasListPointer ||
+        static_cast<std::size_t>(areaCount) != metadata.areaPointers.size())
+    {
+        return false;
+    }
+
+    auto *areas = reinterpret_cast<void *const *>(areaList);
+    const std::size_t count = metadata.areaPointers.size();
+    if (reinterpret_cast<std::uintptr_t>(areas[0]) != metadata.areaPointers.front() ||
+        reinterpret_cast<std::uintptr_t>(areas[count - 1]) != metadata.areaPointers.back())
+    {
+        return false;
+    }
+    if (count > 2 &&
+        reinterpret_cast<std::uintptr_t>(areas[count / 2]) != metadata.areaPointers[count / 2])
+    {
+        return false;
+    }
+    return true;
 }
 
 void EnsurePlayerLookOffsetsResolved()
@@ -5100,6 +5155,20 @@ bool AnneSpawnAccelExtension::SDK_OnLoad(char *error, size_t maxlength, bool)
         g_GameFrameHookAdded = true;
     }
 
+    if (gamedll)
+    {
+        if (!g_LevelShutdownHooked)
+        {
+            SH_ADD_HOOK(IServerGameDLL, LevelShutdown, gamedll, SH_STATIC(OnLevelShutdown), false);
+            g_LevelShutdownHooked = true;
+        }
+        if (!g_LevelInitHooked)
+        {
+            SH_ADD_HOOK(IServerGameDLL, LevelInit, gamedll, SH_STATIC(OnLevelInit), false);
+            g_LevelInitHooked = true;
+        }
+    }
+
     sharesys->AddNatives(myself, g_Natives);
     sharesys->RegisterLibrary(myself, "anne_spawn_accel");
     return true;
@@ -5107,46 +5176,26 @@ bool AnneSpawnAccelExtension::SDK_OnLoad(char *error, size_t maxlength, bool)
 
 void AnneSpawnAccelExtension::SDK_OnUnload()
 {
+    if (g_LevelInitHooked && gamedll)
+    {
+        SH_REMOVE_HOOK(IServerGameDLL, LevelInit, gamedll, SH_STATIC(OnLevelInit), false);
+        g_LevelInitHooked = false;
+    }
+    if (g_LevelShutdownHooked && gamedll)
+    {
+        SH_REMOVE_HOOK(IServerGameDLL, LevelShutdown, gamedll, SH_STATIC(OnLevelShutdown), false);
+        g_LevelShutdownHooked = false;
+    }
     if (smutils && g_GameFrameHookAdded)
     {
         smutils->RemoveGameFrameHook(OnGameFrame);
         g_GameFrameHookAdded = false;
     }
-    {
-        std::lock_guard<std::mutex> lock(g_GraphMutex);
-        g_NavGraphGeneration.fetch_add(1, std::memory_order_acq_rel);
-    }
-    g_Workers.Stop();
-    {
-        std::lock_guard<std::mutex> lock(g_GraphMutex);
-        g_NavMetadata.reset();
-        g_MainThreadNavGraph = nullptr;
-        g_NavGraph.reset();
-        g_PendingNavGraph.reset();
-        g_NavCapture.reset();
-        ClearReachabilityState();
-        g_NavGraphError.clear();
-        g_NavGraphForceRebuild = false;
-        g_NavGraphCacheHit = false;
-        g_NavUnknownAreaCount = 0;
-        g_NavUnknownAreaSamples.clear();
-        g_DynamicNav = DynamicNavMonitor{};
-    }
-    g_SurvivorFieldActive.store(-1, std::memory_order_release);
-    g_SurvivorFieldInFlight.store(false, std::memory_order_release);
-    g_SurvivorFieldSlots[0].Reset();
-    g_SurvivorFieldSlots[1].Reset();
-    g_SurvivorFieldLastTriggerAt = 0.0;
+    ResetPerMapNavState(true);
     g_SurvivorFieldRebuilds.store(0, std::memory_order_relaxed);
     g_SurvivorFieldLastBuildMs.store(0.0f, std::memory_order_relaxed);
     g_SurvivorFieldHits = 0;
     g_SurvivorFieldMisses = 0;
-    g_NavGraphState.store(kNavGraphIdle);
-    g_SurvivorCount = 0;
-    g_SurvivorSpatialKey = 0;
-    g_MinSurvivorFogEndSq = 0.0f;
-    g_PathCache.clear();
-    g_PathCacheEpoch = -1;
     g_IsVisibleToPlayer = nullptr;
     g_NavAreaBuildPath = nullptr;
     g_TheNavAreas = nullptr;

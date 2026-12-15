@@ -1470,3 +1470,7 @@
 
 - `disabled/test/anne_nav_wave_matrix.smx` を `1.4.1` に更新：レイ可視性判定を L4D2 エンジン・`infected_control`・`anne_spawn_accel` と揃え、`MASK_L4D_VISION` の使用、通常感染者と Witch のフィルタ除外、各生存者の `m_fog.end` / `env_fog_controller` 霧距離での打ち切りを導入した。あわせて `L4D2_IsVisibleToPlayer` に `VIS_MODIFIERS=7` を渡して頭と胸の双方を判定するように修正し、濃霧の公式マップで発生していた `engineMask=0` の誤検出を解消した。
 - `scripts/run_nav_wave_matrix.py`：`TEST_CVARS` に本番設定 `inf_spawn_accel_native_safety "1"` を追加（同 ConVar がない旧版プラグインでは自動スキップ）し、通常実行時とウォッチドッグ再起動復旧後の双方でネイティブ安全判定経路が有効になるようにした。
+
+### 2026年12月15日 マップ切替・移行・モード切替時のネイティブ拡張と多人数プラグインのクラッシュ要因を修正
+
+- `anne_spawn_accel.ext`（`1.7.1`）：`IServerGameDLL::LevelShutdown` と `LevelInit` フックを追加し、マップ破棄前および新マップ読み込み前にワーカースレッドを停止して `CNavArea*` メタデータ・ナビグラフ・距離場・経路キャッシュを一括クリアするようにした。あわせて `IsNavMetadataLive` に先頭／中央／末尾の `CNavArea*` ポインタ照合を追加し、`RefreshBlockedSnapshot` 入口でも検証を必須化して、同一マップ再読み込みやモード切替時の `infected_control` アンロードに伴うダングリングポインタ参照を防いだ。
