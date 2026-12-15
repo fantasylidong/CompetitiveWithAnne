@@ -188,6 +188,7 @@ public Action:event_PlayerDeath(Handle:event, const String:name[], bool:dontBroa
 		else
 			return;
 
+			new KillBase = Score;
 			new bool:IsHeadshot = GetEventBool(event, "headshot");
 			if (IsHeadshot)
 			{
@@ -206,7 +207,14 @@ public Action:event_PlayerDeath(Handle:event, const String:name[], bool:dontBroa
 			if (IsHeadshot)
 				StrCat(ExtraSet, sizeof(ExtraSet), ", headshots = headshots + 1");
 			decl String:ScoreFormula[MAX_MESSAGE_WIDTH];
-			Format(ScoreFormula, sizeof(ScoreFormula), "base=l4d_stats_%s,difficulty,headshot=%i,medkit_reduction", InfectedType, IsHeadshot ? 1 : 0);
+			new AnnePlusLimit = Stats_GetAnnePlusLimit();
+			if (AnnePlusLimit > 0)
+			{
+				Format(ScoreFormula, sizeof(ScoreFormula), "v1k:%s:%i:%i:%i", InfectedType, KillBase, IsHeadshot ? 1 : 0, view_as<int>(GetMedkitPointReductionFactor()));
+				Score = Stats_AdjustAnnePlusScore(Score, ScoreFormula, sizeof(ScoreFormula), AnnePlusLimit);
+			}
+			else
+				Format(ScoreFormula, sizeof(ScoreFormula), "base=l4d_stats_%s,difficulty,headshot=%i,medkit_reduction", InfectedType, IsHeadshot ? 1 : 0);
 			Stats_ApplyInfectedKillScore(Attacker, Score, InfectedType, 1, IsHeadshot ? 1 : 0, "special_infected_kill", ScoreFormula, ExtraSet, false, TEAM_SURVIVORS);
 
 		if (Mode && Score > 0)

@@ -8,6 +8,8 @@
 #include <left4dhooks>
 #include <SteamWorks>
 #include <anne_ai_version>
+#undef REQUIRE_PLUGIN
+#include <confogl>
 #define IsValidClient(%1)		(1 <= %1 <= MaxClients && IsClientInGame(%1))
 
 //#include <smlib>
@@ -130,13 +132,44 @@ public void CvarTankBhop(ConVar convar, const char[] oldValue, const char[] newV
 public void CvarPluginVersion(ConVar convar, const char[] oldValue, const char[] newValue)
 {
 	Format(PLUGIN_VERSION, sizeof(PLUGIN_VERSION), "%s", newValue);
-	//strcopy(PLUGIN_VERSION, sizeof(PLUGIN_VERSION), newValue);
+	EnforceAnneWeapon();
 }
 
+public void OnConfigsExecuted()
+{
+	EnforceAnneWeapon();
+}
+
+bool EnforceAnneWeapon()
+{
+	if (Weapon == 0 || AnneAI_UsesLegacyWeaponRules())
+		return false;
+
+	// 模式加载期间 ReadyUp 仍可能显示上一模式，用 Confogl 的目录名区分硬核和喷子药役。
+	char mode[64];
+	if (GetFeatureStatus(FeatureType_Native, "LGO_GetConfigName") == FeatureStatus_Available)
+		LGO_GetConfigName(mode, sizeof(mode));
+	if (mode[0] == '\0')
+	{
+		ConVar ready = FindConVar("l4d_ready_cfg_name");
+		if (ready == null)
+			return false;
+		ready.GetString(mode, sizeof(mode));
+		if (StrContains(mode, "AnneHappy", false) != 0 || StrContains(mode, "HardCore", false) != -1)
+			return false;
+	}
+	else if (!StrEqual(mode, "annehappy", false))
+		return false;
+
+	g_hCvarWeapon.IntValue = 0;
+	return true;
+}
 
 public void CvarWeapon(ConVar convar, const char[] oldValue, const char[] newValue)
 {
 	Weapon = GetConVarInt(g_hCvarWeapon);
+	if (EnforceAnneWeapon())
+		return;
 	char tags[64];
 	tags[0] = '\0';
 	ConVar readyCfgName = FindConVar("l4d_ready_cfg_name");

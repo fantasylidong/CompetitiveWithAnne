@@ -333,6 +333,7 @@ public void L4D_OnFirstSurvivorLeftSafeArea_Post(int client){
 		return;
 
 	g_bStatsFirstLeftHandled = true;
+	g_iAnnePlusRoundLimit = Stats_GetAnnePlusLimit();
 	g_bStatsPlaytimeStarted = true;
 	Stats_RecordStartGrantedSupportItems();
 	Stats_ScheduleInitialSupportItemScans(12.0);
@@ -361,6 +362,7 @@ ResetVars()
 	Isstart = false;
 	g_bStatsPlaytimeStarted = false;
 	g_bStatsFirstLeftHandled = false;
+	g_iAnnePlusRoundLimit = 0;
 	SupportStartGrantRecorded = false;
 	SupportStartGrantUntil = 0.0;
 	WitchExists = false;
@@ -746,6 +748,7 @@ public CheckSurvivorsWin()
 
 					decl String:ScoreFormula[MAX_MESSAGE_WIDTH];
 					Format(ScoreFormula, sizeof(ScoreFormula), "v3s:%i:%i:%i:%i:%i:%i:%i:%i:%i:%i", BaseScore, AliveCount, FormulaSinglePlayer, FormulaInfectedAdjustment, FormulaInfected, FormulaAbovePlayers, FormulaHighAi, FormulaHardcore, FormulaFun, FormulaNewbie);
+					ClientScore = Stats_AdjustAnnePlusScore(ClientScore, ScoreFormula, sizeof(ScoreFormula));
 					Stats_ApplyClientScore(i, ClientScore, "safehouse", ScoreFormula, All4Safe, true, TEAM_SURVIVORS);
 			}
 			else if (ClientTeam == TEAM_INFECTED && NegativeScore)
@@ -761,8 +764,9 @@ public CheckSurvivorsWin()
 
 	if (Mode && Score > 0)
 	{
-		StatsPrintToChatTeam(TEAM_SURVIVORS, "L4DStats_SafeRoomWithDeathsReward", Deaths, Score);
-		NewPlayerBonus_AnnounceMultiplier(false, Score);
+		new SurvivorScore = Stats_AdjustAnnePlusScore(Score);
+		StatsPrintToChatTeam(TEAM_SURVIVORS, "L4DStats_SafeRoomWithDeathsReward", Deaths, SurvivorScore);
+		NewPlayerBonus_AnnounceMultiplier(false, SurvivorScore);
 
 		if (NegativeScore)
 			StatsPrintToChatTeam(TEAM_INFECTED, "L4DStats_SafeRoomInfectedPenalty", Score);

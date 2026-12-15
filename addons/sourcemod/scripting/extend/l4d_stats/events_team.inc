@@ -111,6 +111,7 @@ public Action:event_CampaignWin(Handle:event, const String:name[], bool:dontBroa
 					{
 						decl String:ScoreFormula[MAX_MESSAGE_WIDTH];
 						Format(ScoreFormula, sizeof(ScoreFormula), "v3c:%i:%i:%i:%i:%i:%i:%i:%i:%i", FormulaBaseScore, SurvivorCount, FormulaAnneMode, FormulaInfected, FormulaAbovePlayers, FormulaHighAi, FormulaHardcore, FormulaFun, FormulaNewbie);
+						ClientScore = Stats_AdjustAnnePlusScore(ClientScore, ScoreFormula, sizeof(ScoreFormula));
 						Stats_ApplyClientScore(i, ClientScore, "campaign_win", ScoreFormula, ", award_campaigns = award_campaigns + 1", true, TEAM_SURVIVORS);
 					}
 					else
@@ -126,8 +127,9 @@ public Action:event_CampaignWin(Handle:event, const String:name[], bool:dontBroa
 
 	if (Mode && Score > 0)
 	{
-		StatsPrintToChatTeam(TEAM_SURVIVORS, "L4DStats_FinaleSurvivorReward", SurvivorCount, Score);
-		NewPlayerBonus_AnnounceMultiplier(true, Score);
+		new SurvivorScore = Stats_AdjustAnnePlusScore(Score);
+		StatsPrintToChatTeam(TEAM_SURVIVORS, "L4DStats_FinaleSurvivorReward", SurvivorCount, SurvivorScore);
+		NewPlayerBonus_AnnounceMultiplier(true, SurvivorScore);
 
 		if (NegativeScore)
 			StatsPrintToChatTeam(TEAM_INFECTED, "L4DStats_FinaleInfectedPenalty", Score);

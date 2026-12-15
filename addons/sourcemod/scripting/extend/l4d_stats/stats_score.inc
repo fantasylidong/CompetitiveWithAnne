@@ -3,6 +3,57 @@
 #endif
 #define _l4d_stats_score_included
 
+ConVar g_cvStatsWeapon;
+ConVar g_cvStatsWeaponConfig;
+int g_iAnnePlusRoundLimit;
+
+stock int Stats_GetAnnePlusLimit()
+{
+	if (g_cvStatsWeapon == null)
+	{
+		g_cvStatsWeapon = FindConVar("ZonemodWeapon");
+		if (g_cvStatsWeapon == null)
+			return 0;
+		g_cvStatsWeapon.AddChangeHook(Stats_OnWeaponChanged);
+		g_cvStatsWeaponConfig = FindConVar("l4d2_player_attr_db_weapon_config");
+		if (g_cvStatsWeaponConfig != null)
+			g_cvStatsWeaponConfig.AddChangeHook(Stats_OnWeaponChanged);
+	}
+
+	// exec 在切换命令后才执行。优先读已应用的预设，未加载属性插件时回退到投票配置。
+	char config[64];
+	if (g_cvStatsWeaponConfig != null)
+		g_cvStatsWeaponConfig.GetString(config, sizeof(config));
+	if (config[0] ? !StrEqual(config, "AnneHappyPlus", false) : g_cvStatsWeapon.IntValue != 2)
+		return 0;
+	int limit = GetAnneInfectedNumber();
+	return limit >= 10 && IsAnne() == 1 && AnneAI_UsesLegacyWeaponRules() ? limit : 0;
+}
+
+void Stats_OnWeaponChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	if (g_bStatsFirstLeftHandled && !g_iAnnePlusRoundLimit)
+		g_iAnnePlusRoundLimit = Stats_GetAnnePlusLimit();
+}
+
+// 击杀按当时的配置计分。出门后用过 Anne+ 的回合，切回普通枪也保留过关折扣。
+stock int Stats_AdjustAnnePlusScore(int score, char[] formula = "", int maxlen = 0, int killLimit = 0)
+{
+	if (score <= 0)
+		return score;
+	if (!killLimit && (!g_iAnnePlusRoundLimit || IsAnne() != 1 || !AnneAI_UsesLegacyWeaponRules()))
+		return score;
+
+	int percent = killLimit ? 80 : 60;
+	int result = (score / 100) * percent + (score % 100) * percent / 100;
+	if (maxlen > 0)
+	{
+		Format(formula, maxlen, "anne_plus=%d,anne_version=%d,anne_plus_si=%d,original_score=%d,calculated_score=%d,base_formula=%s",
+			percent, AnneAI_GetVersionMonth(), killLimit ? killLimit : g_iAnnePlusRoundLimit, score, result, formula);
+	}
+	return result;
+}
+
 stock bool:Stats_IsAnneStatsMode()
 {
 	decl String:plugin_name[MAX_LINE_WIDTH];

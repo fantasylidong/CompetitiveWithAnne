@@ -46,22 +46,7 @@ stock NoBuyBonus_GetBaseScore()
 	return 0;
 }
 
-stock NoBuyBonus_GetFinalScore()
-{
-	new Score = NoBuyBonus_GetBaseScore();
-	if (Score <= 0)
-		return 0;
-
-	if (IsAnne() == 2)
-		Score = RoundToFloor(float(Score) * GetConVarFloat(cvar_NoBuyBonusHardcoreMultiplier));
-
-	if (IsAboveFourPeople())
-		Score = RoundToFloor(float(Score) * (4.0 / getSurvivorNum()));
-
-	return Score;
-}
-
-stock NoBuyBonus_GetEligibleScore(bool:Announce = false)
+stock NoBuyBonus_GetEligibleScore(String:ScoreFormula[], MaxLength, bool:Announce = false)
 {
 	if (!GetConVarBool(cvar_NoBuyBonusEnable))
 		return 0;
@@ -89,26 +74,30 @@ stock NoBuyBonus_GetEligibleScore(bool:Announce = false)
 		return 0;
 	}
 
-	return NoBuyBonus_GetFinalScore();
-}
-
-stock NoBuyBonus_BuildFormula(String:ScoreFormula[], MaxLength)
-{
 	new BaseScore = NoBuyBonus_GetBaseScore();
-	new HardcoreMultiplier = IsAnne() == 2 ? view_as<int>(GetConVarFloat(cvar_NoBuyBonusHardcoreMultiplier)) : view_as<int>(1.0);
+	if (BaseScore <= 0)
+		return 0;
+
+	new Float:HardcoreMultiplier = IsAnne() == 2 ? GetConVarFloat(cvar_NoBuyBonusHardcoreMultiplier) : 1.0;
 	new AbovePlayers = IsAboveFourPeople() ? getSurvivorNum() : 0;
-	Format(ScoreFormula, MaxLength, "v3n:%i:%i:%i", BaseScore, HardcoreMultiplier, AbovePlayers);
+	new Score = BaseScore;
+	if (HardcoreMultiplier != 1.0)
+		Score = RoundToFloor(float(Score) * HardcoreMultiplier);
+	if (AbovePlayers > 0)
+		Score = RoundToFloor(float(Score) * (4.0 / AbovePlayers));
+
+	Format(ScoreFormula, MaxLength, "v3n:%i:%i:%i", BaseScore, view_as<int>(HardcoreMultiplier), AbovePlayers);
+	return Stats_AdjustAnnePlusScore(Score, ScoreFormula, MaxLength);
 }
 
 stock NoBuyBonus_TryAwardSurvivors()
 {
-	new Score = NoBuyBonus_GetEligibleScore(true);
+	decl String:ScoreFormula[MAX_MESSAGE_WIDTH];
+	new Score = NoBuyBonus_GetEligibleScore(ScoreFormula, sizeof(ScoreFormula), true);
 	if (Score <= 0)
 		return;
 
 	new Awarded = 0;
-	decl String:ScoreFormula[MAX_MESSAGE_WIDTH];
-	NoBuyBonus_BuildFormula(ScoreFormula, sizeof(ScoreFormula));
 	for (new i = 1; i <= MaxClients; i++)
 	{
 		if (!Stats_IsSurvivorHuman(i))

@@ -20,7 +20,7 @@
 	}
 	"Anne版本选择"
 	{
-		"sm_fchmatch AnneHappy"
+		"sm_fchmatch annehappy"
 		{
 			"message" "26-12月测试版"
 		}
@@ -239,7 +239,7 @@
 		}
 		"sm_cvar ZonemodWeapon 2"
 		{
-			"message" "AnneHappyPlus枪械[10特以上]"
+			"message" "Anne+ [10T起 过关/无商店6折 特感击杀8折]"
 		}
 	}
 	"推数模式"

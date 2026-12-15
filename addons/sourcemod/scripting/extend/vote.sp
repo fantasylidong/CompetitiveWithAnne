@@ -70,7 +70,7 @@ int
 Handle g_hDefaultVoteFileTimer = null;
 ConVar g_hAnneVersion = null;
 int g_iAnneVersionRevision;
-int g_iVoteAiVersionRevision;
+int g_iVoteAnneVersionRevision;
 
 
 
@@ -218,6 +218,8 @@ void DisplayBuiltinVoteMenu(int client)
 	{
 		do {
 			KvGetSectionName(g_hCfgsKV, sBuffer, sizeof(sBuffer));
+			if (IsLockedAnneWeaponCategory(sBuffer))
+				continue;
 			if (!AnneAI_IsDynamicDifficultyAvailable() && IsDynamicAiVoteCategory())
 				continue;
 			AddMenuItem(hMenu, sBuffer, sBuffer, ITEMDRAW_DEFAULT);
@@ -232,6 +234,11 @@ void DisplayBuiltinVoteMenu(int client)
 
 bool DisplayBuiltinVoteCommandMenu(int client, const char[] category)
 {
+	if (IsLockedAnneWeaponCategory(category))
+	{
+		ShowVoteMenu(client);
+		return true;
+	}
 	char sInfo[128];
 	char sBuffer[128];
 	KvRewind(g_hCfgsKV);
@@ -246,7 +253,8 @@ bool DisplayBuiltinVoteCommandMenu(int client, const char[] category)
 			if (IsDynamicAiVoteCommand(sInfo) && !AnneAI_IsDynamicDifficultyAvailable())
 				continue;
 			int itemStyle = ITEMDRAW_DEFAULT;
-			if ((AnneAI_IsArchivedVersion() && IsAiVoteCommand(sInfo))
+			if (!IsWeaponVoteAllowed(sInfo)
+				|| (AnneAI_IsArchivedVersion() && IsAiVoteCommand(sInfo))
 				|| (L4D_HasAnySurvivorLeftSafeArea() && IsRestartMapVoteCommand(sInfo)))
 			{
 				itemStyle = ITEMDRAW_DISABLED;
@@ -417,6 +425,31 @@ bool IsRestartMapVoteCommand(const char[] command)
 	return StrEqual(sCommand, "sm_restartmap", false);
 }
 
+bool IsLockedAnneWeaponCategory(const char[] category)
+{
+	return StrEqual(category, "武器配置") && StrEqual(g_sVoteFile, "configs/annehappy.txt", false)
+		&& !AnneAI_UsesLegacyWeaponRules();
+}
+
+bool IsAnneWeaponVoteCommand(const char[] command)
+{
+	return StrContains(command, "sm_cvar ZonemodWeapon ", false) == 0
+		&& StrEqual(g_sVoteFile, "configs/annehappy.txt", false);
+}
+
+bool IsWeaponVoteAllowed(const char[] command)
+{
+	if (!IsAnneWeaponVoteCommand(command))
+		return true;
+	if (!AnneAI_UsesLegacyWeaponRules())
+		return false;
+	if (!StrEqual(command, "sm_cvar ZonemodWeapon 2", false))
+		return true;
+
+	ConVar limit = FindConVar("l4d_infected_limit");
+	return limit != null && limit.IntValue >= 10;
+}
+
 bool IsDynamicAiVoteCommand(const char[] command)
 {
 	char name[64];
@@ -494,7 +527,7 @@ void OnAnneVersionChanged(ConVar convar, const char[] oldValue, const char[] new
 
 bool StartVote(int client, const char[] cfgname, const char[] command)
 {
-	if (!IsAiVoteAllowed(command, client))
+	if (!IsWeaponVoteAllowed(command) || !IsAiVoteAllowed(command, client))
 		return false;
 
 	if (L4D_HasAnySurvivorLeftSafeArea() && IsRestartMapVoteCommand(command))
@@ -508,7 +541,7 @@ bool StartVote(int client, const char[] cfgname, const char[] command)
 		char sBuffer[64];
 		RefreshAnneVersionHook();
 		strcopy(g_sCfg, sizeof(g_sCfg), command);
-		g_iVoteAiVersionRevision = g_iAnneVersionRevision;
+		g_iVoteAnneVersionRevision = g_iAnneVersionRevision;
 		g_hVote = CreateBuiltinVote(VoteActionHandler, BuiltinVoteType_Custom_YesNo, BuiltinVoteAction_Cancel | BuiltinVoteAction_VoteEnd | BuiltinVoteAction_End);
 		Format(sBuffer, 64, "执行 '%s' ?", cfgname);
 		SetBuiltinVoteArgument(g_hVote, sBuffer);
@@ -549,8 +582,14 @@ public void VoteResultHandler(Handle vote, int num_votes, int num_clients, const
 			{
 				if (g_hVote == vote)
 				{
+					if (IsAnneWeaponVoteCommand(g_sCfg) && (!IsWeaponVoteAllowed(g_sCfg)
+						|| g_iVoteAnneVersionRevision != g_iAnneVersionRevision))
+					{
+						DisplayBuiltinVoteFail(vote, BuiltinVoteFail_Loses);
+						return;
+					}
 					if (!IsAiVoteAllowed(g_sCfg)
-						|| (IsAiVoteCommand(g_sCfg) && g_iVoteAiVersionRevision != g_iAnneVersionRevision))
+						|| (IsAiVoteCommand(g_sCfg) && g_iVoteAnneVersionRevision != g_iAnneVersionRevision))
 					{
 						DisplayBuiltinVoteFail(vote, BuiltinVoteFail_Loses);
 						CPrintToChatAll("%t", "Vote_AiSettingsChanged");

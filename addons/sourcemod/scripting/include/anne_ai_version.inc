@@ -87,6 +87,13 @@ stock bool AnneAI_IsArchivedVersion()
 	return version >= 202206 && version < 202612;
 }
 
+// 2026-12 起普通药役统一使用 Anne。更早的兼容版本也保留武器投票。
+stock bool AnneAI_UsesLegacyWeaponRules()
+{
+	int version = AnneAI_GetVersionMonth();
+	return version > 0 && version < 202612;
+}
+
 stock bool AnneAI_IsDynamicDifficultyAvailable()
 {
 	if (AnneAI_GetVersionMonth() < 202612
