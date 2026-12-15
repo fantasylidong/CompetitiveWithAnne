@@ -2044,3 +2044,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `plugin_manager.smx` 升级至 `1.2.1`：修复模式切换与自动加载期间在多 tick 追帧下连续塞入卸载/加载命令触发 8KB 命令缓冲区溢出，进而由 `command_buffer` 经 `ServerExecute` 将插件推迟至下一帧卸载，导致 `generalfixes.cfg`（如 `l4d2_ai_damagefix`、`l4d_skip_intro`、`l4d2_melee_damage_control`、`l4d2lib` 及依赖它们的插件）被跳过并随后卸载的问题。
 - 卸载与分批加载批次均收紧为每批 16 条，并通过 `Cbuf_Execute` 回执哨兵加 `RequestFrame` 严格按主机帧排空；卸载收尾阶段持续等待直至所有待卸载插件彻底退出后再启动加载或刷新，并附带看门狗与残留重试防卡死。
+
+### 2026年12月15日 修复战役刷特菜单依赖与插件管理器启动顺序防护
+
+- `optional/AnneHappy/spawn_vote_menu.smx` 升级至 `1.0.8`：将 `anne_cvar_shield` 声明改为可选依赖并补充 `LibraryExists` 校验，修复未加载 `anne_cvar_shield.smx` 的战役类模式（如 `coop`、`mutation4`）加载刷特投票菜单时因缺少必选依赖报错失败的问题。
+- `plugin_manager.smx` 升级至 `1.2.2`：提前在 `AskPluginLoad2` 初始化分批队列并为 `PM_PrepareMatchRestore`、`PM_ClearStagedCfgs`、`PM_QueueStagedCfg`、`PM_IsStagedExecPending` 补充空句柄防护，避免同步刷新或启动期间 `confoglcompmod.smx` 早于 `plugin_manager.smx` 执行 `OnPluginStart` 时触发 `Invalid Handle 0` 导致启动失败。

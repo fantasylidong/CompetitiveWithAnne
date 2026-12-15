@@ -1460,3 +1460,8 @@
 
 - Updated `plugin_manager.smx` to `1.2.1`: fixed a race during match loads and mode switches where multi-tick catchup bursts piled queued unload/load commands into the 8 KB command buffer, triggering `command_buffer`'s `ServerExecute()` and forcing SourceMod to defer unloads to the next frame so `generalfixes.cfg` plugins (including `l4d2_ai_damagefix`, `l4d_skip_intro`, `l4d2_melee_damage_control`, `l4d2lib`, and dependents) were skipped as already loaded and then unloaded.
 - Reduced unload and staged-load batches to 16 commands paced by a `Cbuf_Execute` ack sentinel plus `RequestFrame` so each batch runs in its own host frame; unload completion now waits until all queued and deferred unloads actually finish before loading or refreshing, with a watchdog timeout and single reissue safeguard.
+
+### December 15, 2026 — Fix campaign spawn vote optional dependency and plugin manager startup-order guards
+
+- Updated `optional/AnneHappy/spawn_vote_menu.smx` to `1.0.8`: marked `anne_cvar_shield` as an optional dependency and added a `LibraryExists` check, fixing startup failures in campaign modes (such as `coop` and `mutation4`) that do not load `anne_cvar_shield.smx`.
+- Updated `plugin_manager.smx` to `1.2.2`: initialized the staged-command queue in `AskPluginLoad2` and added null-handle guards across `PM_PrepareMatchRestore`, `PM_ClearStagedCfgs`, `PM_QueueStagedCfg`, and `PM_IsStagedExecPending`, preventing `Invalid Handle 0` startup failures when `confoglcompmod.smx` runs `OnPluginStart` before `plugin_manager.smx` during simultaneous refreshes or cold starts.

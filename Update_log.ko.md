@@ -1460,3 +1460,8 @@
 
 - `plugin_manager.smx`를 `1.2.1`로 업데이트: 모드 전환 및 자동 로드 중 멀티 틱 따라잡기 프레임에서 언로드/로드 명령이 8KB 명령 버퍼를 초과해 `command_buffer`의 `ServerExecute()`가 호출되고, 이로 인해 SourceMod가 언로드를 다음 프레임으로 미루면서 `generalfixes.cfg`의 플러그인(`l4d2_ai_damagefix`, `l4d_skip_intro`, `l4d2_melee_damage_control`, `l4d2lib` 및 의존 플러그인)이 이미 로드됨으로 건너뛰어진 뒤 언로드되던 경쟁 상태를 수정했다.
 - 언로드 및 단계적 로드 배치를 각 16개로 줄이고 `Cbuf_Execute` 확인 명령과 `RequestFrame`으로 호스트 프레임마다 확실히 비우도록 변경했다. 언로드 마무리 단계에서는 대상 플러그인이 모두 완전히 해제될 때까지 대기한 뒤 로드 또는 새로고침을 시작하며, 타임아웃 감시와 1회 재전송 안전장치를 추가했다.
+
+### 2026년 12월 15일 캠페인 스폰 투표 선택 의존성 및 Plugin Manager 시작 순서 방어 수정
+
+- `optional/AnneHappy/spawn_vote_menu.smx`를 `1.0.8`로 업데이트: `anne_cvar_shield`를 선택 의존성으로 전환하고 `LibraryExists` 검사를 보강해, `anne_cvar_shield.smx`를 로드하지 않는 캠페인 계열 모드(`coop`, `mutation4` 등)에서 필수 플러그인 누락으로 로드가 실패하던 문제를 수정했다.
+- `plugin_manager.smx`를 `1.2.2`로 업데이트: 단계적 실행 큐를 `AskPluginLoad2`에서 초기화하고 `PM_PrepareMatchRestore`, `PM_ClearStagedCfgs`, `PM_QueueStagedCfg`, `PM_IsStagedExecPending`에 빈 핸들 검사를 추가해, 동시 새로고침이나 초기 기동 중 `confoglcompmod.smx`가 `plugin_manager.smx`보다 먼저 `OnPluginStart`를 실행할 때 `Invalid Handle 0` 오류로 로드에 실패하지 않도록 했다.

@@ -7,7 +7,7 @@
 #define REQUIRE_PLUGIN
 #include "confoglcompmod/includes/untracked_cvars.inc"
 
-#define PLUGIN_VERSION "1.2.1"
+#define PLUGIN_VERSION "1.2.2"
 #define UNLOAD_BATCH 16
 #define STAGED_LOAD_BATCH 16
 #define MAX_UNLOAD_WAIT_FRAMES 60
@@ -72,8 +72,15 @@ public Plugin myinfo =
 	url = "https://github.com/SirPlease/L4D2-Competitive-Rework"
 };
 
+void EnsureStagedCmds()
+{
+	if (g_aStagedCmds == null)
+		g_aStagedCmds = new ArrayList(ByteCountToCells(STAGED_CMD_MAXLEN));
+}
+
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
 {
+	EnsureStagedCmds();
 	CreateNative("PM_GetMatchBaseline", Native_GetMatchBaseline);
 	CreateNative("PM_PrepareMatchRestore", Native_PrepareMatchRestore);
 	CreateNative("PM_ClearStagedCfgs", Native_ClearStagedCfgs);
@@ -86,7 +93,7 @@ public void OnPluginStart()
 {
 	g_aProtected = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
 	g_aUnloadQueue = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
-	g_aStagedCmds = new ArrayList(ByteCountToCells(STAGED_CMD_MAXLEN));
+	EnsureStagedCmds();
 	AddCommandListener(OnSvPure, "sv_pure");
 
 	g_cvCvarRestoreEnable = CreateConVar(
@@ -178,7 +185,7 @@ int Native_PrepareMatchRestore(Handle plugin, int numParams)
 		g_iMatchSvPure = GetNativeCell(2);
 		g_iLastSvPure = g_iMatchSvPure;
 	}
-	return g_cvCvarRestoreEnable.BoolValue && g_aBaseline != null;
+	return (g_cvCvarRestoreEnable == null || g_cvCvarRestoreEnable.BoolValue) && g_aBaseline != null;
 }
 
 int Native_ClearStagedCfgs(Handle plugin, int numParams)
@@ -186,6 +193,7 @@ int Native_ClearStagedCfgs(Handle plugin, int numParams)
 	if (g_bExecutingStaged)
 		return 0;
 
+	EnsureStagedCmds();
 	g_aStagedCmds.Clear();
 	g_iNextStaged = 0;
 	return 1;
@@ -199,13 +207,14 @@ int Native_QueueStagedCfg(Handle plugin, int numParams)
 	if (!sCfg[0] || g_bExecutingStaged)
 		return 0;
 
+	EnsureStagedCmds();
 	ExpandCfgIntoStagedQueue(sCfg, 0);
 	return 1;
 }
 
 int Native_IsStagedExecPending(Handle plugin, int numParams)
 {
-	return (g_bUnloading || g_bWaitingUnloadAck || g_iNextUnload > 0 || g_bExecutingStaged || g_bWaitingStagedAck || g_iNextStaged < g_aStagedCmds.Length) ? 1 : 0;
+	return (g_bUnloading || g_bWaitingUnloadAck || g_iNextUnload > 0 || g_bExecutingStaged || g_bWaitingStagedAck || (g_aStagedCmds != null && g_iNextStaged < g_aStagedCmds.Length)) ? 1 : 0;
 }
 
 Action Cmd_UnloadPlugins(int args)

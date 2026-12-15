@@ -1460,3 +1460,8 @@
 
 - `plugin_manager.smx` を `1.2.1` に更新：モード切替や自動ロード時の追いつきフレーム連発でアンロード／ロードコマンドが 8KB のコマンドバッファをあふれさせ、`command_buffer` の `ServerExecute()` 経由で次フレーム送りアンロードが発生し、`generalfixes.cfg` のプラグイン（`l4d2_ai_damagefix`、`l4d_skip_intro`、`l4d2_melee_damage_control`、`l4d2lib` およびその依存プラグイン）が読み込みスキップ後に消える競合を修正した。
 - アンロードおよび段階ロードのバッチサイズを各 16 件に縮小し、`Cbuf_Execute` の確認コマンドと `RequestFrame` でホストフレームごとに確実に排空する方式へ変更。アンロード完了前はすべての対象プラグインが完全に解放されるまで待機し、タイムアウト監視と再送による安全策を追加した。
+
+### 2026年12月15日 キャンペーン用スポーン投票の任意依存と Plugin Manager 起動順ガードを修正
+
+- `optional/AnneHappy/spawn_vote_menu.smx` を `1.0.8` に更新：`anne_cvar_shield` を任意依存へ変更し `LibraryExists` チェックを追加。`anne_cvar_shield.smx` を読み込まないキャンペーン系モード（`coop`、`mutation4` など）で必須依存エラーにより起動失敗していた問題を修正した。
+- `plugin_manager.smx` を `1.2.2` に更新：段階実行キューを `AskPluginLoad2` で初期化し、`PM_PrepareMatchRestore`・`PM_ClearStagedCfgs`・`PM_QueueStagedCfg`・`PM_IsStagedExecPending` に空ハンドル保護を追加。同時リフレッシュや起動時に `confoglcompmod.smx` が `plugin_manager.smx` より先に `OnPluginStart` を実行しても `Invalid Handle 0` で起動失敗しないようにした。
