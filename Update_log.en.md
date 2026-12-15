@@ -1449,3 +1449,9 @@
 - AI Spitters, Boomers, Chargers and Smokers recheck the difficulty rules and ladder state when starting their abilities. None can start midair on Expert or below. Only Spitters can do so at level 5, and all four can at level 6. Grounded Spitters pause hopping until the projectile leaves and can still retry a spit on landing. Valid ledge drops and charges already underway are preserved.
 - Smoker tongues check the actual victim on contact and throughout the pull. Solid cover blocking both the head and chest prevents a grab or releases an existing one. Low cover that leaves the head exposed does not break the tongue on its own.
 - Fixed AI Boomers holding attack at close range without vomiting. If the ability is ready and a nearby target stays visible, the Boomer releases attack for one frame and retries after half a second without a spray. Retries respect shove protection, stagger and normal cooldowns.
+
+### December 14, 2026 — Standard Anne weapons
+
+- Base damage for the Uzi, Silenced SMG and MP5 increased from 24, 29 and 30 to 25, 30 and 31 respectively. Reload times dropped to 1.70, 1.82 and 2.60 seconds. Lower Tank damage multipliers keep damage per hit at the same distance nearly unchanged.
+- The MP5 now fires every 0.073 seconds and has a minimum crouched spread of 0.27. Spread recovery increased to 6.0 for the MP5 and 5.5 for the Silenced SMG.
+- Reload time multipliers dropped to 0.75 for the Pump Shotgun and 0.84 for the Chrome Shotgun. Damage per shell is unchanged. Anne+ weapons are unchanged.
