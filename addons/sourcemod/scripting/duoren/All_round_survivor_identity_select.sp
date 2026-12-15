@@ -1265,6 +1265,9 @@ void SetCharacterInfo(int client, int character, int modelIndex, bool reEquipWea
     LogError("Set \"%N\" Character \"%s\" to \"%s\"", client, buf != -1 ? g_sSurNames[buf] : ModelName, g_sSurNames[modelIndex]);
 #endif
 
+    if (modelIndex < 0 || modelIndex >= sizeof(g_sSurModels))
+        return;
+
     switch (GetClientTeam(client))
     {
         case 1:    // Idle spectator
@@ -1275,6 +1278,8 @@ void SetCharacterInfo(int client, int character, int modelIndex, bool reEquipWea
                 SetEntProp(iBot, Prop_Send, "m_survivorCharacter", character, 2);
                 if (IsPlayerAlive(iBot))
                 {
+                    if (!IsModelPrecached(g_sSurModels[modelIndex]))
+                        PrecacheModel(g_sSurModels[modelIndex], true);
                     SetEntityModel(iBot, g_sSurModels[modelIndex]);
                     ResetSurvivorAnimState(iBot);
                     RefreshClientHat(iBot);
@@ -1291,6 +1296,8 @@ void SetCharacterInfo(int client, int character, int modelIndex, bool reEquipWea
             SetEntProp(client, Prop_Send, "m_survivorCharacter", character, 2);
             if (IsPlayerAlive(client))
             {
+                if (!IsModelPrecached(g_sSurModels[modelIndex]))
+                    PrecacheModel(g_sSurModels[modelIndex], true);
                 SetEntityModel(client, g_sSurModels[modelIndex]);
                 ResetSurvivorAnimState(client);
                 RefreshClientHat(client);

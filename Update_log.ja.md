@@ -1477,3 +1477,4 @@
 - `anne_nextbot.ext`（`1.4.1`）：`IServerGameDLL::LevelShutdown` フックを追加し、`LevelShutdown` と `LevelInit` の双方で `g_BotCache`・`g_PathSnapshots` およびアクティブ経路／再入状態をクリアして、マップをまたいだ古い `INextBot*` ポインタ残留を防いだ。
 - `duoren/l4d2_survivor_set_manager.smx`（`1.0.1`）：`OnMapEnd` を追加して `g_bMapReady` をリセット（途中読み込みにも対応）し、`OnMapStart` 前のプリキャッシュ段階で `GetSurvivorSet`/`FastGetSurvivorSet` が旧マップ値や強制 `2` を返さないように修正。あわせて静的関数 2 件の Detour 呼び出し規約を `THISCALL` から `CDECL` に改めた。
 - `duoren/l4d2_restart_equipment_manager.smx`（`1.0.1`）：`TRF_PlayerSaveData_Restore_Pre` で欠落していた `pData` の NULL チェックとクライアント／ポインタ検証を追加し、`OnMapEnd` で生 `KeyValues*` ポインタとリスタート状態を解放して、マップ切替・アンロード時の解放済みメモリ参照を防いだ。
+- `duoren/l4d2_survivor_identity_manager.smx`・`All_round_survivor_identity_select.smx`・`l4d2_survivor_identity_setleast.smx`：すべての `SetEntityModel` 呼び出し前に `IsModelPrecached`/`PrecacheModel` ガードを補い、マップ切替後のキャラ同期による `UTIL_SetModel` → `Sys_Error` クラッシュを防止した。

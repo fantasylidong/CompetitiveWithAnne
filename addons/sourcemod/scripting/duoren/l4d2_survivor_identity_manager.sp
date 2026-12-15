@@ -1648,9 +1648,14 @@ public void Frame_ApplyIdentityAssignment(int userid)
     char model[128];
     DefaultModelForIndex(chosen, model, sizeof(model));
 
-    g_bInModelSet = true;
-    SetEntityModel(client, model);
-    g_bInModelSet = false;
+    if (model[0] != '\0')
+    {
+        g_bInModelSet = true;
+        if (!IsModelPrecached(model))
+            PrecacheModel(model, true);
+        SetEntityModel(client, model);
+        g_bInModelSet = false;
+    }
 
     RenameBotToCharacter(client, chosen);
 
