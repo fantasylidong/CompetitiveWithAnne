@@ -1474,3 +1474,4 @@
 ### 2026년 12월 15일 맵 전환·스테이지 이동·모드 전환 시 네이티브 확장 및 다인 플러그인 크래시 위험 수정
 
 - `anne_spawn_accel.ext`(`1.7.1`): `IServerGameDLL::LevelShutdown`과 `LevelInit` 훅을 추가해 맵 해제 직전과 새 맵 로드 직전에 워커 스레드를 중지하고 `CNavArea*` 메타데이터·내비 그래프·거리장·경로 캐시를 일괄 초기화하도록 수정했다. 또한 `IsNavMetadataLive`에 첫/중간/마지막 `CNavArea*` 포인터 검증을 추가하고 `RefreshBlockedSnapshot` 진입 시 검사를 강제해, 동일 맵 재로드나 모드 전환 중 `infected_control` 언로드 시 발생하던 댕글링 포인터 크래시를 차단했다.
+- `anne_nextbot.ext`(`1.4.1`): `IServerGameDLL::LevelShutdown` 훅을 추가하고 `LevelShutdown`과 `LevelInit` 모두에서 `g_BotCache`, `g_PathSnapshots`, 활성 경로 및 재진입 상태를 초기화해 맵 전환 후 오래된 `INextBot*` 포인터가 남지 않도록 했다.

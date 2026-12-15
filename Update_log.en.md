@@ -1474,3 +1474,4 @@
 ### December 15, 2026 — Fix map-change, transition, and mode-switch crash hazards in native extensions and multiplayer plugins
 
 - `anne_spawn_accel.ext` (`1.7.1`): added `IServerGameDLL::LevelShutdown` and `LevelInit` hooks to stop worker threads and clear cached `CNavArea*` metadata, nav graphs, survivor distance fields, and path caches before level teardown/load; hardened `IsNavMetadataLive` to verify first/middle/last `CNavArea*` pointers and enforced it at `RefreshBlockedSnapshot` entry, preventing dangling-pointer crashes on same-map reloads or when `infected_control` unloads during mode switches.
+- `anne_nextbot.ext` (`1.4.1`): added an `IServerGameDLL::LevelShutdown` hook and cleared `g_BotCache`, `g_PathSnapshots`, and active path/reentrancy state on both `LevelShutdown` and `LevelInit`, preventing stale `INextBot*` pointers across map changes.

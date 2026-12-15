@@ -1474,3 +1474,4 @@
 ### 2026年12月15日 マップ切替・移行・モード切替時のネイティブ拡張と多人数プラグインのクラッシュ要因を修正
 
 - `anne_spawn_accel.ext`（`1.7.1`）：`IServerGameDLL::LevelShutdown` と `LevelInit` フックを追加し、マップ破棄前および新マップ読み込み前にワーカースレッドを停止して `CNavArea*` メタデータ・ナビグラフ・距離場・経路キャッシュを一括クリアするようにした。あわせて `IsNavMetadataLive` に先頭／中央／末尾の `CNavArea*` ポインタ照合を追加し、`RefreshBlockedSnapshot` 入口でも検証を必須化して、同一マップ再読み込みやモード切替時の `infected_control` アンロードに伴うダングリングポインタ参照を防いだ。
+- `anne_nextbot.ext`（`1.4.1`）：`IServerGameDLL::LevelShutdown` フックを追加し、`LevelShutdown` と `LevelInit` の双方で `g_BotCache`・`g_PathSnapshots` およびアクティブ経路／再入状態をクリアして、マップをまたいだ古い `INextBot*` ポインタ残留を防いだ。

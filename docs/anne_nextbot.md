@@ -1,6 +1,6 @@
 # `anne_nextbot` 原生扩展说明：修复清单与可替代范围
 
-`anne_nextbot`（当前版本 `1.4.0`，源码位于 [`extensions/anne_nextbot/`](../extensions/anne_nextbot/)）是专为 Left 4 Dead 2 编写的 SourceMod 原生 C++ 扩展，通过 `addons/sourcemod/extensions/anne_nextbot.autoload` 自动加载。
+`anne_nextbot`（当前版本 `1.4.1`，源码位于 [`extensions/anne_nextbot/`](../extensions/anne_nextbot/)）是专为 Left 4 Dead 2 编写的 SourceMod 原生 C++ 扩展，通过 `addons/sourcemod/extensions/anne_nextbot.autoload` 自动加载。
 
 它把 NextBot 分兵种刷新调度、`PathFollower` 路径快照分发、路径安全射线检测以及 3 项引擎/服务端高频崩溃与卡顿守护收拢到 C++ 层，彻底消除多插件重复挂同一 Detour 和高频跨虚拟机调用开销。
 

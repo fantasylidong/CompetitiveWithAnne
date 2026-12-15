@@ -2058,3 +2058,4 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月15日 修复换图、过关与切模式阶段的扩展及多人插件炸服隐患
 
 - `anne_spawn_accel.ext`（`1.7.1`）：新增 `IServerGameDLL::LevelShutdown` 与 `LevelInit` 钩子，在换图销毁前与新图初始化前统一停止后台线程并清空 `CNavArea*` 元数据、路网图、距离场与路径缓存；`IsNavMetadataLive` 补充首/中/尾 `CNavArea*` 指针校验，并在 `RefreshBlockedSnapshot` 入口强制复检，消除同图重载或切模式卸载 `infected_control` 时的悬空指针段错误。
+- `anne_nextbot.ext`（`1.4.1`）：新增 `IServerGameDLL::LevelShutdown` 钩子，并在 `LevelShutdown` 与 `LevelInit` 同步清空 `g_BotCache`、`g_PathSnapshots` 及活动路径/重入状态，防止跨图残留失效 `INextBot*` 指针。
