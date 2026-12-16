@@ -1479,3 +1479,35 @@
 - `duoren/l4d2_restart_equipment_manager.smx`（`1.0.1`）：`TRF_PlayerSaveData_Restore_Pre` で欠落していた `pData` の NULL チェックとクライアント／ポインタ検証を追加し、`OnMapEnd` で生 `KeyValues*` ポインタとリスタート状態を解放して、マップ切替・アンロード時の解放済みメモリ参照を防いだ。
 - `duoren/l4d2_survivor_identity_manager.smx`・`All_round_survivor_identity_select.smx`・`l4d2_survivor_identity_setleast.smx`：すべての `SetEntityModel` 呼び出し前に `IsModelPrecached`/`PrecacheModel` ガードを補い、マップ切替後のキャラ同期による `UTIL_SetModel` → `Sys_Error` クラッシュを防止した。
 - `duoren/l4d_forcefinalestart_fix.smx`・`l4d2_cameo_isolation.smx`・`l4d2_survivor_slot_mirror.smx`：`OnMapEnd` でキャッシュ済み `CNavArea*` 配列（遅延復元フレームのマップ世代検証付き）と一時 Detour 状態を確実にクリアし、複数プラグインが共有する `CTerrorPlayer::GetPlayerByCharacter`（`ReturnType_CBaseEntity`）と `CTerrorPlayer::InputTeleportToSurvivorPosition`（`HookParamType_ObjectPtr`）の Detour 型を統一した。
+
+### 2026年12月15日 特殊感染者の出現位置の制限を緩和
+
+- 通常出現時とスタック時のテレポートでは、高所の候補を再び三次元距離で判定します。足元の中心に地面があるか、同じ高さにナビエリアがあるかを確認する追加判定を撤廃しました。ナビエリアの検索範囲を 120 ユニットに戻し、ディレクターによる代替出現時の追加経路チェックも廃止しました。出現とテレポートには引き続き、視線・衝突・ダメージ領域のチェックを通過した接地座標を使います。
+
+### 2026年12月15日 AI Jockey のハイリープ収束とプッシュ後の非アビリティ jumpcap 遮断を追加
+
+- `optional/AnneHappy/ai_jockey_2.smx`（`2026.12.15.1`）：
+  - ハイリープ（`ACTION_JUMP_HIGH`）を収束：水平距離 `>= 130u`、高度差優位 `<= 32u`、頭上 `56u` の天井クリアランス、およびクールダウン・視線準備の検証を追加し、人工的な仰角を `-20° ~ -35°` から `-10° ~ -18°` に抑え、跳躍前の水平速度も通常走行速度 `275` に収束させて、至近距離から頭上へ急降下し空中で押し返しにくい挙動を軽減した。
+  - AI Jockey に対するプッシュ後の非アビリティ `jumpcap` 遮断を補完：`l4d2_si_ability` 経由で `CLeap::OnTouch` をフック（ゲームデータ欠落時は `L4D2_OnJockeyRide` へ安全フォールバック）し、`ai_JockeyShovedCooldown` 抑制中は `IN_ATTACK`/`IN_JUMP` の除去と全接触騎乗の遮断、`max(ai_JockeyShovedCooldown, l4d2_jumpcap_block_time)`（既定 `3.0` 秒）中は非アビリティ空中接触騎乗（`!m_isLeaping`）と生存者の頭上に乗った状態からの `CLeap` 発動を遮断。さらに真上から押し返された場合はプッシュ者の水平視線方向を退避方向として補完し、押し返した直後に頭上残留や硬直解除から即座に非アビリティ騎乗される不具合を解消した。
+- `fixes/l4d_fix_shove_duration.smx`（`1.1`）：`L4D2_OnJockeyRide_PostHandled` コールバックを追加し、他プラグインが `L4D2_OnJockeyRide` をブロックした場合でも `m_shovingTimer` オフセットを確実に復元してタイマーずれの蓄積を防いだ。
+
+### 2026年12月15日 管理者の重複キャラ強制変更による HUD/モデル不整合と一人称腕モデル未更新を修正
+
+- `duoren/All_round_survivor_identity_select.smx`：
+  - 管理者の `!csc` / `!admin` キャラ変更ルールを通常プレイヤーと同等に統一：`All_round_identity_repeat` を遵守（既に使用中のキャラを選んだ場合は重複作成せず所持者と交換し、左下 HUD の不整合や体力バー消失を防止）、`All_round_csm_safearea_only` のセーフエリア制限と対象の状態チェックを適用、非 Root 管理者の観戦／感染者側からの操作を禁止、クロスジェネレーション制限を遵守し一般プレイヤーへ跨代キャラが渡らないように制御、管理者同士の免疫判定を `>=` から厳密な `>` へ引き締め、変更後の自動ループ再表示を廃止して `LogAction` 監査ログを追加した。
+  - キャラ変更時の武器再装備と `optional/l4d2_pickup.smx` の同一フレーム競合を修正：現在装備中の武器は次フレームで `m_hActiveWeapon` をクリアしてから再装備するようにし、`l4d2_pickup` による `SetViewModel()` 抑止で一人称の腕モデルが旧キャラのまま残る問題を解消した。
+  - `m_survivorCharacter` の書き込みを標準 4 バイト幅へ統一し、手動変更時に `l4d2_survivor_identity_manager` の新規スポーン予約を解除するようにした。
+- `duoren/l4d2_survivor_identity_manager.smx`：`Hook_SetCharacter_Post` で `g_iNewChar` から `m_survivorCharacter` を書き戻す際に `injected = true` の設定漏れ（および移行・蘇生・リスポーン・レスキュー経路の除外漏れ）によりキャラ ID とモデルがずれる不具合を修正し、`L4D2_IdentityManager_ReleaseNewChar` ネイティブを公開した。
+- `extend/join.smx`：非 PVE / 対戦モードの `!csc` でも重複モデル選択の禁止、非 Root 観戦者の操作制限、`LogAction` 監査ログ出力を追加し、`l4d2_pickup.smx` との競合を避ける次フレーム武器再装備を同期適用した。
+
+### 2026年12月15日 AI ジョッキーの突き飛ばし誘いと反撃
+
+- ジョッキーは追跡時も突撃時も突き飛ばしを誘うようになった。急停止の前には短く横に動く。十分に距離が開くと、低速時や視界から外れた時も行動の選択をリセットする。誘い動作中と突き飛ばされた後のクールダウン中はエンジン側の飛びかかりを防ぐ。プラグインのアンロード時は自身が止めた移動だけを解除する。
+- 突き飛ばしの空振りは実際の動作時間とクールダウンで判定し、他の特殊感染者に当たった場合も命中とする。誘い動作後の 0.35 秒間は、元の対象が見えて騎乗可能で、能力を使える時に反撃を再試行する。環境ダメージ、通常の味方撃ち、生存者が投げた胆汁瓶は連携攻撃の合図から除外した。
+- 通常の連続ジャンプでは水平速度と難易度に応じて加速し、速度を一律に 275 まで引き上げる処理を廃止した。
+
+### 2026年12月15日 `anne_fixes` 1.3.0 で味方プッシュによる Jockey 救出漏れと 100-tick 右クリック単押し時のラグ補正途切れを修正
+
+- `anne_fixes.ext` を `1.3.0` に更新（`anne_fixes.games.txt`、`anne_fixes.ext.2.l4d2.so`、`docs/anne_fixes.md` を同期）し、`z_gun_survivor_friend_push 0` や AI Jockey のよろけ範囲を変更せず、実行中に切り替え可能な独立エンジン層プッシュ修正を 2 件追加した：
+  - **味方プッシュからの騎乗 Jockey 救出転送**（`anne_fixes_jockey_shove_rescue`、既定 `1`）：`CTerrorWeapon::OnHit` と `CTerrorWeapon::TestSwingCollision` の 2 段ネイティブ Detour により、エンジンが `z_gun_survivor_friend_push 0` 早期リターン前に `m_jockeyAttacker` を転送していない問題と、騎乗された味方が空中（`GetGroundEntity() == NULL`）、照準角 `18.2°` 外（`dot < 0.95`）、または錠剤・アドレナリン保持時（`CBaseBeltItem::OnHit` が味方に対して即 `false` を返す）に味方越しで Jockey を押し返せない問題を修正。仮想関数 `weapon->OnHit(tr, vecDir, true)` 経由で騎乗中の Jockey へ転送し、`OnStunned -> OnRideEnded`・`OnShovedBySurvivor`・すべての `Left4DHooks` / SourceMod フォワードを正規に発火させつつ、元のスイング中断戻り値は変えない。
+  - **100-tick 右クリック単押しプッシュのラグ補正継続**（`anne_fixes_shove_lagcomp`、既定 `1`）：`CTerrorWeapon::DoSwing` と `CTerrorPlayer::WantsLagCompensationOnEntity` のネイティブ Detour により、100-tick サーバーで右クリックを単押しした際にキーを離してから `5 ticks`（`50ms`、0.2 秒スイングが照準中央 `100ms` に到達する前）でラグ補正が途切れる問題を修正。生存中の生存者が `DoSwing()` を実行している間のみ、キー解放済みの読み取り専用 `CUserCmd` コピーへ `IN_ATTACK2` を補完し、騎乗中 `m_jockeyVictim != NULL` に対するエンジン本来の除外保護はそのまま維持、`DoSwing()` 終了時に即時解除して `sm_anne_fixes_status` で状態とカウントを確認できるようにした。

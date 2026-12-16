@@ -332,4 +332,12 @@
 	{
 		"vi"		"{green}[Join]{default} Chỉ có thể áp dụng khi còn sống và di chuyển tự do ở phe sống sót (cài đặt đã lưu và sẽ tự động áp dụng khi vào đội)."
 	}
+	"Join_ModelNeedSurvivor"
+	{
+		"vi"		"{green}[Join]{default} Bạn phải ở phe sống sót (hoặc đang treo máy trên bot sống sót) mới có thể đổi mẫu nhân vật."
+	}
+	"Join_ModelAlreadyUsed"
+	{
+		"vi"		"{green}[Join]{default} Mẫu nhân vật này đã có người khác dùng (cấm trùng nhân vật); hãy dùng !c để đổi chỗ."
+	}
 }

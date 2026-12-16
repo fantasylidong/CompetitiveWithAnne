@@ -97,6 +97,7 @@ bool          g_bPrefAppliedThisMap[MAXPLAYERS + 1];
 bool          g_bManualCharThisMap[MAXPLAYERS + 1];
 bool          g_bPrefMenuDirty[MAXPLAYERS + 1];
 bool          g_bPrefOpenedFromCsm[MAXPLAYERS + 1];
+bool          g_bPendingActiveReEquip[MAXPLAYERS + 1];
 int           g_iPrefRetryCount[MAXPLAYERS + 1];
 Handle        g_hPrefBatch;
 int           g_iPrefEditChar[MAXPLAYERS + 1];
@@ -155,6 +156,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
         strcopy(error, err_max, "Plugin only supports Left 4 Dead 2");
         return APLRes_SilentFailure;
     }
+    MarkNativeAsOptional("L4D2_IdentityManager_ReleaseNewChar");
     RegPluginLibrary("All_round_survivor_identity_select");
     return APLRes_Success;
 }
@@ -277,11 +279,51 @@ void ItemHandler(TopMenu topmenu, TopMenuAction action, TopMenuObject object_id,
 // ====================================================================================================
 // Admin menu: select a target player
 // ====================================================================================================
+bool CanUseAdminCsc(int client)
+{
+    if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+        return false;
+
+    if (g_cSafeAreaOnly.BoolValue && L4D_HasAnySurvivorLeftSafeArea())
+    {
+        TChat(client, "PrefixHint", "LeaveSafeZoneNoChange");
+        return false;
+    }
+
+    if (!CheckCommandAccess(client, "sm_csc_spectator", ADMFLAG_ROOT))
+    {
+        int team = GetClientTeam(client);
+        if (team == 3)
+        {
+            TChat(client, "PrefixHint", "InfectedNoCommand");
+            return false;
+        }
+        if (team != 2 && iGetBotOfIdlePlayer(client) == 0)
+        {
+            TChat(client, "PrefixHint", "SpectatorNoCommand");
+            return false;
+        }
+    }
+
+    return true;
+}
+
+bool IsAdminTargetReadyForCsc(int effTarget)
+{
+    if (!IsAdminEntityReadyForPref(effTarget))
+        return false;
+
+    if (g_cSafeAreaOnly.BoolValue && !IsClientInSafeArea(effTarget))
+        return false;
+
+    return true;
+}
+
 Action cmdCsc(int client, int args)
 {
     if (args) {}    // Explicitly used to silence the warning
 
-    if (!client || !IsClientInGame(client))
+    if (!CanUseAdminCsc(client))
         return Plugin_Handled;
 
     char info[32];
@@ -293,10 +335,23 @@ Action cmdCsc(int client, int args)
     {
         if (!IsClientInGame(i) || GetClientTeam(i) != 2)
             continue;
+        if (!IsAdminTargetReadyForCsc(i))
+            continue;
+
+        int owner = IsFakeClient(i) ? IsClientIdle(i) : i;
+        if (owner && (!IsClientInGame(owner) || !CanAdminTargetSurvivor(client, owner)))
+            continue;
 
         FormatEx(info, sizeof info, "%d", GetClientUserId(i));
         FormatEx(disp, sizeof disp, "%s - %s", GetModelName(i), GetTrueName(i));
         menu.AddItem(info, disp);
+    }
+
+    if (menu.ItemCount == 0)
+    {
+        delete menu;
+        TChat(client, "PrefixHint", "NoValidTargetAdmin");
+        return Plugin_Handled;
     }
 
     menu.ExitBackButton = true;
@@ -365,6 +420,9 @@ int Csc_MenuHandler(Menu menu, MenuAction action, int client, int param2)
     {
         case MenuAction_Select:
         {
+            if (!CanUseAdminCsc(client))
+                return 0;
+
             char item[32];
             menu.GetItem(param2, item, sizeof item);
             ShowMenuAdmin(client, item);
@@ -385,16 +443,27 @@ int Csc_MenuHandler(Menu menu, MenuAction action, int client, int param2)
 // ====================================================================================================
 void ShowMenuAdmin(int client, char[] item)
 {
+    int target = GetClientOfUserId(StringToInt(item));
+    int effTarget = Swap_GetEffectiveClient(target);
+    int owner = (effTarget > 0) ? (IsFakeClient(effTarget) ? IsClientIdle(effTarget) : effTarget) : 0;
+    bool allowCrossGen = CanUseCrossGen(client) && (owner <= 0 || CanUseCrossGen(owner));
+
     Menu menu = new Menu(ShowMenuAdmin_MenuHandler);
     TMenuTitle(menu, client, "Character");
-    menu.AddItem(item, "Nick");
-    menu.AddItem(item, "Rochelle");
-    menu.AddItem(item, "Coach");
-    menu.AddItem(item, "Ellis");
-    menu.AddItem(item, "Bill");
-    menu.AddItem(item, "Zoey");
-    menu.AddItem(item, "Francis");
-    menu.AddItem(item, "Louis");
+    char label[128];
+    for (int i = 0; i < sizeof g_sSurNames; i++)
+    {
+        if (!allowCrossGen && IsCrossGenCharacter(i))
+        {
+            SetGlobalTransTarget(client);
+            FormatEx(label, sizeof label, "%t", "CrossGenerationAdminTag", g_sSurNames[i]);
+            menu.AddItem(item, label, ITEMDRAW_DISABLED);
+        }
+        else
+        {
+            menu.AddItem(item, g_sSurNames[i]);
+        }
+    }
     menu.ExitBackButton = true;
     menu.Display(client, MENU_TIME_FOREVER);
 }
@@ -408,6 +477,9 @@ int ShowMenuAdmin_MenuHandler(Menu menu, MenuAction action, int client, int para
     {
         case MenuAction_Select:
         {
+            if (!CanUseAdminCsc(client))
+                return 0;
+
             if (param2 >= 0 && param2 <= 7)
             {
                 char item[32];
@@ -437,29 +509,117 @@ int ShowMenuAdmin_MenuHandler(Menu menu, MenuAction action, int client, int para
                     return 0;
                 }
 
-                int owner = IsFakeClient(target) ? IsClientIdle(target) : target;
+                int effTarget = Swap_GetEffectiveClient(target);
+                if (!effTarget || !IsAdminTargetReadyForCsc(effTarget))
+                {
+                    TChat(client, "PrefixHint", "TargetBusyAdmin");
+                    return 0;
+                }
+
+                int owner = IsFakeClient(effTarget) ? IsClientIdle(effTarget) : effTarget;
                 if (owner && (!IsClientInGame(owner) || !CanAdminTargetSurvivor(client, owner)))
                 {
                     TChat(client, "PrefixHint", "TargetNoImmunity");
                     return 0;
                 }
 
-                // ★ Admin operations are unrestricted: skip team/alive/safe-area and other validations
-                SetCharacter(client, target, true, true, param2, param2, true);
+                // Admins must also respect cross-generation restrictions (and never hand a forbidden cross-gen character to a non-admin).
+                if (IsCrossGenCharacter(param2) && (!CanUseCrossGen(client) || (owner > 0 && !CanUseCrossGen(owner))))
+                {
+                    TChat(client, "PrefixHint", g_cBlockCrossGen.IntValue == 2 ? "CrossGenerationAdminOnly" : "CrossGenerationDisabled");
+                    return 0;
+                }
+
+                int curIdx = GetModelIndex(effTarget);
+                if (curIdx == param2)
+                    return 0;
+
+                char oldName[32];
+                strcopy(oldName, sizeof oldName, (curIdx >= 0 && curIdx < sizeof g_sSurNames) ? g_sSurNames[curIdx] : "Unknown");
+
+                // Admins must also obey All_round_identity_repeat: never create duplicate characters; swap cleanly instead.
+                if (g_bIdentityRepeat)
+                {
+                    int occupant = FindPrefOccupant(param2, effTarget);
+                    if (occupant != 0)
+                    {
+                        if (curIdx < 0 || !IsAdminTargetReadyForCsc(occupant))
+                        {
+                            TChat(client, "PrefixHint", "TargetBusyAdmin");
+                            return 0;
+                        }
+
+                        int occOwner = IsFakeClient(occupant) ? IsClientIdle(occupant) : occupant;
+                        if (occOwner > 0 && (!IsClientInGame(occOwner) || !CanAdminTargetSurvivor(client, occOwner)))
+                        {
+                            TChat(client, "PrefixHint", "TargetNoImmunity");
+                            return 0;
+                        }
+
+                        int fallbackChar = curIdx;
+                        int botNative    = 0;
+                        if (occOwner > 0 && IsCrossGenCharacter(fallbackChar) && !CanUseCrossGen(occOwner))
+                        {
+                            fallbackChar = FindUnoccupiedNativeChar(param2);
+                            if (fallbackChar == -1)
+                            {
+                                botNative = FindPureBotWithNativeChar(param2, effTarget);
+                                if (!botNative)
+                                {
+                                    TChat(client, "PrefixHint", g_cBlockCrossGen.IntValue == 2 ? "CrossGenerationAdminOnly" : "CrossGenerationDisabled");
+                                    return 0;
+                                }
+                                fallbackChar = GetModelIndex(botNative);
+                            }
+                        }
+
+                        if (botNative)
+                            SetCharacterInfo(botNative, curIdx, curIdx);
+                        SetCharacterInfo(effTarget, param2, param2);
+                        SetCharacterInfo(occupant, fallbackChar, fallbackChar);
+
+                        if (owner)
+                            g_bManualCharThisMap[owner] = true;
+                        if (occOwner)
+                            g_bManualCharThisMap[occOwner] = true;
+
+                        LogAction(client, effTarget, "\"%L\" swapped survivor character of \"%L\" (%s -> %s) with \"%L\" (-> %s)",
+                                  client, effTarget, oldName, g_sSurNames[param2], occupant, g_sSurNames[fallbackChar]);
+
+                        if (owner != client && IsClientInGame(effTarget))
+                        {
+                            char sAdminName[MAX_NAME_LENGTH];
+                            char sTargetName[MAX_NAME_LENGTH];
+                            GetClientName(client, sAdminName, sizeof(sAdminName));
+                            GetClientName(effTarget, sTargetName, sizeof(sTargetName));
+                            TChatAllSS("PrefixWarning", "AdminChanged", sAdminName, sTargetName);
+                        }
+                        return 0;
+                    }
+                }
+
+                SetCharacterInfo(effTarget, param2, param2);
                 if (owner)
                     g_bManualCharThisMap[owner] = true;
 
-                // If duplicates are forbidden, broadcast an admin force-change warning
-                if (g_bIdentityRepeat && target > 0 && IsClientInGame(target))
+                LogAction(client, effTarget, "\"%L\" changed survivor character of \"%L\" (%s -> %s)",
+                          client, effTarget, oldName, g_sSurNames[param2]);
+
+                if (owner != client && IsClientInGame(effTarget))
                 {
                     char sAdminName[MAX_NAME_LENGTH];
                     char sTargetName[MAX_NAME_LENGTH];
                     GetClientName(client, sAdminName, sizeof(sAdminName));
-                    GetClientName(target, sTargetName, sizeof(sTargetName));
+                    GetClientName(effTarget, sTargetName, sizeof(sTargetName));
 
                     TChatAllSS("PrefixWarning", "AdminChanged", sAdminName, sTargetName);
                 }
             }
+        }
+        case MenuAction_Cancel:
+        {
+            if (param2 == MenuCancel_ExitBack && CanUseAdminCsc(client))
+                cmdCsc(client, 0);
         }
         case MenuAction_End:
             delete menu;
@@ -486,10 +646,15 @@ bool CanAdminTargetSurvivor(int adminClient, int target)
     if (adminClient == target)
         return true;
 
+    if (!AnnePref_IsRealAdmin(target))
+        return true;
+
     AdminId admin = GetUserAdmin(adminClient);
     AdminId other = GetUserAdmin(target);
-    return other == INVALID_ADMIN_ID
-        || (admin != INVALID_ADMIN_ID && admin.ImmunityLevel >= other.ImmunityLevel && admin.CanTarget(other));
+    return admin != INVALID_ADMIN_ID
+        && other != INVALID_ADMIN_ID
+        && admin.ImmunityLevel > other.ImmunityLevel
+        && admin.CanTarget(other);
 }
 
 bool IsCrossGenCharacter(int index)
@@ -1072,6 +1237,7 @@ public void OnClientDisconnect(int client)
         g_bManualCharThisMap[client]    = false;
         g_bPrefMenuDirty[client]        = false;
         g_bPrefOpenedFromCsm[client]    = false;
+        g_bPendingActiveReEquip[client] = false;
         g_iPrefRetryCount[client]       = 0;
         g_iPrefEditChar[client]         = -1;
         Swap_CancelIfParticipantLeft(client);
@@ -1275,7 +1441,8 @@ void SetCharacterInfo(int client, int character, int modelIndex, bool reEquipWea
             int iBot = iGetBotOfIdlePlayer(client);
             if (iBot != 0)
             {
-                SetEntProp(iBot, Prop_Send, "m_survivorCharacter", character, 2);
+                ReleaseIdentityManagerNewChar(iBot);
+                SetEntProp(iBot, Prop_Send, "m_survivorCharacter", character);
                 if (IsPlayerAlive(iBot))
                 {
                     if (!IsModelPrecached(g_sSurModels[modelIndex]))
@@ -1293,7 +1460,8 @@ void SetCharacterInfo(int client, int character, int modelIndex, bool reEquipWea
         }
         case 2:    // Survivor
         {
-            SetEntProp(client, Prop_Send, "m_survivorCharacter", character, 2);
+            ReleaseIdentityManagerNewChar(client);
+            SetEntProp(client, Prop_Send, "m_survivorCharacter", character);
             if (IsPlayerAlive(client))
             {
                 if (!IsModelPrecached(g_sSurModels[modelIndex]))
@@ -1313,6 +1481,14 @@ void SetCharacterInfo(int client, int character, int modelIndex, bool reEquipWea
                 ReEquipWeapons(client);
         }
     }
+}
+
+void ReleaseIdentityManagerNewChar(int client)
+{
+    if (client < 1 || client > MaxClients)
+        return;
+    if (GetFeatureStatus(FeatureType_Native, "L4D2_IdentityManager_ReleaseNewChar") == FeatureStatus_Available)
+        L4D2_IdentityManager_ReleaseNewChar(client);
 }
 
 void ResetSurvivorAnimState(int client)
@@ -1388,8 +1564,9 @@ int ConvertToInternalCharacter(int SurvivorCharacterType)
 
 /**
  * Re-equip existing weapon entities without deleting/recreating them.
- * Refreshes world attachments & viewmodel hands while preserving clips, reserve ammo,
- * custom melees, upgrades, skins, and attack cooldowns.
+ * Refreshes world attachments immediately and defers active weapon re-deploy
+ * to the next frame so l4d2_pickup's same-frame switch lock does not suppress
+ * SetViewModel() and leave first-person arms stuck on the old character.
  */
 void ReEquipWeapons(int client)
 {
@@ -1398,7 +1575,6 @@ void ReEquipWeapons(int client)
     int active = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
     if (active <= MaxClients) return;
 
-    int activeRef = EntIndexToEntRef(active);
     int primary = GetPlayerWeaponSlot(client, L4D_WEAPON_SLOT_PRIMARY);
     int primaryRef = primary > MaxClients ? EntIndexToEntRef(primary) : INVALID_ENT_REFERENCE;
     int primaryAmmoType = primary > MaxClients ? GetEntProp(primary, Prop_Send, "m_iPrimaryAmmoType") : -1;
@@ -1413,14 +1589,8 @@ void ReEquipWeapons(int client)
 
         int weapon = GetPlayerWeaponSlot(client, slot);
         if (weapon > MaxClients && weapon != active)
-            ReEquipExistingItem(client, weapon);
+            ReEquipExistingItem(client, weapon, false);
     }
-
-    if (!IsClientInGame(client) || GetClientTeam(client) != 2 || !IsPlayerAlive(client))
-        return;
-
-    if (EntRefToEntIndex(activeRef) == active && GetEntPropEnt(active, Prop_Send, "m_hOwnerEntity") == client)
-        ReEquipExistingItem(client, active);
 
     if (!IsClientInGame(client) || GetClientTeam(client) != 2 || !IsPlayerAlive(client))
         return;
@@ -1433,9 +1603,76 @@ void ReEquipWeapons(int client)
         SetEntPropFloat(client, Prop_Send, "m_flNextAttack", nextAttack);
 
     ResetSurvivorAnimState(client);
+
+    int userid = GetClientUserId(client);
+    if (userid > 0 && !g_bPendingActiveReEquip[client])
+    {
+        g_bPendingActiveReEquip[client] = true;
+        RequestFrame(Frame_ReEquipActiveWeapon, userid);
+    }
 }
 
-void ReEquipExistingItem(int client, int weapon)
+bool CanReEquipActiveSafely(int client)
+{
+    if (client < 1 || client > MaxClients || !IsClientInGame(client)
+        || GetClientTeam(client) != 2 || !IsPlayerAlive(client))
+        return false;
+
+    if (L4D_IsPlayerIncapacitated(client) || L4D_IsPlayerHangingFromLedge(client)
+        || IsPinned(client) || IsGettingUp(client) || L4D_IsPlayerStaggering(client))
+        return false;
+
+    if (IsFakeClient(client))
+        return true;
+
+    if (L4D2_GetPlayerUseAction(client) != L4D2UseAction_None
+        || L4D2_GetPlayerUseActionOwner(client) > 0
+        || L4D_GetPlayerReviveTarget(client) > 0)
+        return false;
+
+    if ((GetClientButtons(client) & (IN_ATTACK | IN_ATTACK2)) != 0)
+        return false;
+
+    int active = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+    if (active > MaxClients)
+    {
+        if (active == GetPlayerWeaponSlot(client, L4D_WEAPON_SLOT_CARRIED))
+            return false;
+        if (HasEntProp(active, Prop_Data, "m_bInReload") && GetEntProp(active, Prop_Data, "m_bInReload"))
+            return false;
+    }
+
+    return true;
+}
+
+void Frame_ReEquipActiveWeapon(int userid)
+{
+    int client = GetClientOfUserId(userid);
+    if (client < 1 || client > MaxClients)
+        return;
+
+    g_bPendingActiveReEquip[client] = false;
+
+    if (!CanReEquipActiveSafely(client))
+        return;
+
+    int active = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+    if (active <= MaxClients || GetEntPropEnt(active, Prop_Send, "m_hOwnerEntity") != client)
+        return;
+
+    float nextAttack = GetEntPropFloat(client, Prop_Send, "m_flNextAttack");
+    ReEquipExistingItem(client, active, true);
+
+    if (!IsClientInGame(client) || GetClientTeam(client) != 2 || !IsPlayerAlive(client))
+        return;
+
+    if (GetEntPropFloat(client, Prop_Send, "m_flNextAttack") < nextAttack)
+        SetEntPropFloat(client, Prop_Send, "m_flNextAttack", nextAttack);
+
+    ResetSurvivorAnimState(client);
+}
+
+void ReEquipExistingItem(int client, int weapon, bool isActive = false)
 {
     int ammoType = GetEntProp(weapon, Prop_Send, "m_iPrimaryAmmoType");
     bool hasReserve = 0 < ammoType < GetEntPropArraySize(client, Prop_Send, "m_iAmmo");
@@ -1449,9 +1686,17 @@ void ReEquipExistingItem(int client, int weapon)
         || !IsClientInGame(client) || GetClientTeam(client) != 2)
         return;
 
+    // Clear active weapon before re-equipping the active slot so l4d2_pickup does not
+    // treat the re-equip as a cross-slot pickup and suppress Weapon_Switch/SetViewModel.
+    if (isActive)
+        SetEntPropEnt(client, Prop_Send, "m_hActiveWeapon", -1);
+
     EquipPlayerWeapon(client, weapon);
     if (EntRefToEntIndex(weaponRef) != weapon || !IsClientInGame(client) || GetClientTeam(client) != 2)
         return;
+
+    if (isActive && GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon") == -1)
+        SetEntPropEnt(client, Prop_Send, "m_hActiveWeapon", weapon);
 
     SetEntProp(weapon, Prop_Send, "m_iClip1", clip);
     if (hasReserve)
@@ -2065,9 +2310,10 @@ void ResetAllPrefMapState()
     {
         g_bPrefAppliedThisMap[i] = false;
         g_bManualCharThisMap[i]  = false;
-        g_bPrefMenuDirty[i]      = false;
-        g_bPrefOpenedFromCsm[i]  = false;
-        g_iPrefRetryCount[i]     = 0;
+        g_bPrefMenuDirty[i]        = false;
+        g_bPrefOpenedFromCsm[i]    = false;
+        g_bPendingActiveReEquip[i] = false;
+        g_iPrefRetryCount[i]       = 0;
         g_iPrefEditChar[i]       = -1;
     }
 }

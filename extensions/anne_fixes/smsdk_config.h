@@ -3,7 +3,7 @@
 
 #define SMEXT_CONF_NAME          "Anne Fixes"
 #define SMEXT_CONF_DESCRIPTION   "Aggregated native engine, collision, movement, shooting, and hitbox fixes for AnneHappy"
-#define SMEXT_CONF_VERSION       "1.2.0"
+#define SMEXT_CONF_VERSION       "1.3.0"
 #define SMEXT_CONF_AUTHOR        "AnneHappy"
 #define SMEXT_CONF_URL           "https://github.com/morzlee/CompetitiveWithAnne"
 #define SMEXT_CONF_LOGTAG        "ANNE-FIXES"

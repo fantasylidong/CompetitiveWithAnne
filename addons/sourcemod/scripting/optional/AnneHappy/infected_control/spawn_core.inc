@@ -325,24 +325,23 @@ static bool SpawnCore_EvaluateNavCandidate(int zc,
         SpawnPerf_RecordFilterByVisibility();
         return false;
     }
-    if (safety != AnneSpawnSafety_Safe || !Visibility_HasLandingSupport(landingPos))
+    if (safety != AnneSpawnSafety_Safe)
     {
         stats.stuck++;
         SpawnPerf_RecordFilterByStuck();
         return false;
     }
-    float landingMin = pos[2] - landingPos[2] > MAX_SAME_AREA_DROP_Z
-        ? requestExclusion : directExclusion;
-    navHighGroundComp = Tactical_GetHighGroundNavCompensation(zc, landingPos[2], targetEye[2]);
-    if (navDistance >= 0.0)
-        navDistanceEffective = FloatMax(minRange, navDistance - navHighGroundComp);
-    if (!Visibility_PassesLandingDistance(landingPos, landingMin) || navDistanceEffective > ringEff)
+    // 请求点已留出落地余量。落差超过余量时，按实际三维距离复核。
+    float drop = pos[2] - landingPos[2];
+    float landingMin = drop > MAX_SAME_AREA_DROP_Z ? requestExclusion : directExclusion;
+    if (drop > NAV_CANDIDATE_LANDING_MARGIN
+        && GetMinEyeDistSquaredToAnySurvivor(landingPos) < landingMin * landingMin)
     {
         stats.distance++;
         SpawnPerf_RecordFilterByDist();
         return false;
     }
-    if (!PassMinSeparation(landingPos))
+    if (drop > MAX_SAME_AREA_DROP_Z && !PassMinSeparation(landingPos))
     {
         stats.separation++;
         SpawnPerf_RecordFilterBySeparation();
@@ -361,7 +360,7 @@ static bool SpawnCore_EvaluateNavCandidate(int zc,
         ? minRange : 0.0;
     if (PathPenalty_NoBuildFromStart(
             landingPos, navStart, searchRange + navHighGroundComp,
-            gCV.fSpawnMax, finaleArea, minPathRange) != 0.0)
+            gCV.fSpawnMax, minPathRange) != 0.0)
     {
         stats.path++;
         SpawnPerf_RecordFilterByPath();

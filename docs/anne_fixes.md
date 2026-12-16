@@ -1,6 +1,6 @@
 # `anne_fixes` 原生扩展说明：修复清单与可替代范围
 
-`anne_fixes`（当前版本 `1.2.0`，源码位于 [`extensions/anne_fixes/`](../extensions/anne_fixes/)）是专为 Left 4 Dead 2 编写的 SourceMod 原生 C++ 扩展，通过 `addons/sourcemod/extensions/anne_fixes.autoload` 在服务端启动最早期自动加载，不随 `sm plugins unload_all` 或模式切换卸载。
+`anne_fixes`（当前版本 `1.3.0`，源码位于 [`extensions/anne_fixes/`](../extensions/anne_fixes/)）是专为 Left 4 Dead 2 编写的 SourceMod 原生 C++ 扩展，通过 `addons/sourcemod/extensions/anne_fixes.autoload` 在服务端启动最早期自动加载，不随 `sm plugins unload_all` 或模式切换卸载。
 
 它的职责分成**两大类**：
 
@@ -20,6 +20,8 @@
 | --- | --- | --- | --- | --- |
 | **CFG UTF-8 中文注释防截断** | `anne_fixes_cfg_utf8_fix` | `engine_srv.so!COM_ParseLine` 4 字节原地补丁（4 处 `movsbl` `0F BE` → `movzbl` `0F B6`，启动时校验 30 字节锚点，热切 `0` 或卸载时还原） | Linux x86 上 `char` 为有符号类型，`COM_ParseLine()` 遇到 UTF-8 中文/全角标点字节（`0x80..0xFF`，转为负数 `< ' '`）会把当前行截断并吞掉后续中文，导致 `//` 注释后面的英文词被当成独立控制台命令执行（典型现象：控制台刷大量 `Unknown command`、`global_chat.cfg` 注释触发 `Usage: kick < name >`、`shared_settings.cfg` 注释里的 `Jockey` 在 `sv_cheats 1` 下直接触发空指针段错误）。 | Linux |
 | **控制台 Picker 命令空指针防护** | `anne_fixes_picker_null_guard` | `server_srv.so` 静态 Detour：`FindPickerEntityClass`、`FindPickerEntity`、`FindEntityClassForward` | L4D2 原生调试/作弊命令（如 `jockey`、`jockeyme` 等）在服务端控制台、`.cfg` 或 RCON 中执行时 `UTIL_GetCommandClient()` 返回 `NULL`，未判空即传入 `FindPickerEntityClass` / `FindPickerEntity` → `CBasePlayer::EyeVectors` 引发 `SIGSEGV (0x00000000)`。扩展在入口拦截 `pPlayer == nullptr` 直接返回 `nullptr`，防止空指针崩溃。 | Linux |
+| **推击队友转发解救 Jockey** | `anne_fixes_jockey_shove_rescue` | `CTerrorWeapon::OnHit` + `CTerrorWeapon::TestSwingCollision` Detour | 原版 `CTerrorWeapon::OnHit` 在检查 `z_gun_survivor_friend_push` 前仅转发了 `m_tongueOwner`/`m_pounceAttacker`/`m_pummelAttacker`，遗漏 `m_jockeyAttacker`（被放在 `z_gun_survivor_friend_push 0` 提前返回之后，且只调 `OnShovedBySurvivor` 而跳过 `OnStunned -> OnRideEnded`）；同时 `TestSwingCollision` 在队友腾空（`GetGroundEntity() == NULL`）或偏离准星超 `18.2°`（`dot < 0.95`）时跳过 `OnHit`，而 `CBaseBeltItem::OnHit`（药丸/肾上腺素）遇队友直接返回 `false`。扩展在 `OnHit` 与 `TestSwingCollision` 双层补齐 `m_jockeyAttacker` 转发，并通过虚表调用 `weapon->OnHit(tr, vecDir, true)` 完整触发 `OnStunned -> OnRideEnded`、`OnShovedBySurvivor` 与所有插件转发，且不改变原 `z_gun_survivor_friend_push 0` 规则或推击扫掠中止返回值。 | Linux / Windows |
+| **100-tick 点按右键推击滞后补偿延续** | `anne_fixes_shove_lagcomp` | `CTerrorWeapon::DoSwing` + `CTerrorPlayer::WantsLagCompensationOnEntity` Detour | 原版 `WantsLagCompensationOnEntity` 在玩家松开攻击/右键后仅凭硬编码的 `5 ticks` 窗口放行滞后补偿；在 100-tick 服务器上 `5 ticks` 仅 `50ms`，短于 `0.2s` 推击扫掠到达准星中心的时间（`100ms`），导致点按 M2 推击中后段（50ms–200ms）完全失去滞后补偿。扩展追踪正在执行 `CTerrorWeapon::DoSwing()` 的存活生还者，在其 `DoSwing()` 调用栈内对已松开按键的只读 `CUserCmd` 副本补上 `IN_ATTACK2`，既延续整个推击窗口的滞后补偿，又完整保留原版对 `m_jockeyVictim != NULL`（骑乘态父子实体）的拒判保护，且非 `DoSwing()` 路径仅 1 次指针比较开销。 | Linux / Windows |
 
 ### 2. M1：碰撞过滤聚合（`anne_fixes_passfilter`，默认 `1`）
 
@@ -64,8 +66,9 @@
 
 ### A. 已完全独立替代（无需任何额外插件或规避手段）
 
-1. **Linux `.cfg` UTF-8 中文注释修复插件 / 手工去中文注释**：有了 `anne_fixes_cfg_utf8_fix`，不需要额外写 SourceScramble 补丁插件，也不再需要为防引擎截断而手工清空仓库里 150+ 份 `.cfg` 及插件自动生成的 `cfg/sourcemod/*.cfg` 中的中文注释。
+1. **Linux `.cfg` UTF-8 中文注释防截断**：有了 `anne_fixes_cfg_utf8_fix`，不需要额外写 SourceScramble 补丁插件，也不再需要为防引擎截断而手工清空仓库里 150+ 份 `.cfg` 及插件自动生成的 `cfg/sourcemod/*.cfg` 中的中文注释。
 2. **服务端控制台 `jockey` / `jockeyme` 防崩插件**：有了 `anne_fixes_picker_null_guard`，不需要再写 `AddCommandListener` 拦截无客户端上下文调用 `jockey`，也不需要额外的 SourceScramble 空指针补丁。
+3. **推击被骑队友救 Jockey 与 100-tick 推击滞后补偿修复**：由 `anne_fixes_jockey_shove_rescue` 与 `anne_fixes_shove_lagcomp` 在扩展内直接独立常驻修复，无需开启 `z_gun_survivor_friend_push 1`，也无需额外 SP 补丁插件。
 
 ### B. 热路径逻辑已 100% 替代，但**当前设计仍需保留原 `.smx` 加载**（4 个插件）
 
@@ -116,7 +119,9 @@
 | `anne_fixes_reliable_sound` | `1` | 启用可靠单播音效原生接口（`0` 时 `l4d2_hitsound.smx` 自动回退 `EmitSoundToClient`）。 |
 | `anne_fixes_cfg_utf8_fix` | `1` | Linux `engine_srv.so!COM_ParseLine` UTF-8 无符号字节补丁（`0` 实时恢复原始 `movsbl` 字节）。 |
 | `anne_fixes_picker_null_guard` | `1` | `FindPickerEntityClass` / `FindPickerEntity` / `FindEntityClassForward` 空玩家指针防护。 |
-| `sm_anne_fixes_status` | 控制台命令 | 输出版本、错误计数、实体标签统计、各模块 `cvar`/`plugin`/`detour` 状态及命中计数；验收新版引擎修复时关注 `Engine cfg_utf8_fix(cvar=1 verified=1 patched=1) picker_null_guard(cvar=1 detours=1/1/1 blocked=...)`。 |
+| `anne_fixes_jockey_shove_rescue` | `1` | 推击命中被骑队友时将推击转发给骑乘中的 Jockey（覆盖 `z_gun_survivor_friend_push 0`、队友腾空、偏角超 `18.2°` 及药丸/肾上腺素推击路径）。 |
+| `anne_fixes_shove_lagcomp` | `1` | 100-tick 服务器点按 M2 期间在 `CTerrorWeapon::DoSwing()` 全程保持滞后补偿有效，同时保留骑乘态 `m_jockeyVictim != NULL` 的原版排除保护。 |
+| `sm_anne_fixes_status` | 控制台命令 | 输出版本、错误计数、实体标签统计、各模块 `cvar`/`plugin`/`detour` 状态及命中计数；验收引擎独立修复时关注 `Engine cfg_utf8_fix(...) picker_null_guard(...)` 与 `Shove jockey_rescue(cvar=1 detours=1/1 hitOffs=1 onHit=... fallback=...) lagcomp(cvar=1 detours=1/1 extended=...)`。 |
 
 ---
 

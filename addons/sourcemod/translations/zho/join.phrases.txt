@@ -332,4 +332,12 @@
 	{
 		"zho"		"{green}[Join]{default} 僅在倖存者陣營存活且可自由行動時才能套用角色喜好（設定已儲存，進隊後自動生效）。"
 	}
+	"Join_ModelNeedSurvivor"
+	{
+		"zho"		"{green}[Join]{default} 必須在倖存者陣營（或閒置在倖存者 Bot 上）才能更換倖存者模型。"
+	}
+	"Join_ModelAlreadyUsed"
+	{
+		"zho"		"{green}[Join]{default} 該角色模型已被其他倖存者佔用，禁止重複角色；如需互換請使用 !c。"
+	}
 }

@@ -1479,3 +1479,35 @@
 - `duoren/l4d2_restart_equipment_manager.smx`(`1.0.1`): `TRF_PlayerSaveData_Restore_Pre`의 누락된 `pData` 널 포인터 검사와 클라이언트/포인터 유효성 검사를 보강하고, `OnMapEnd`에서 엔진 원본 `KeyValues*` 포인터와 재시작 상태를 정리해 맵 전환·플러그인 언로드 시 해제된 메모리 접근을 방지했다.
 - `duoren/l4d2_survivor_identity_manager.smx`·`All_round_survivor_identity_select.smx`·`l4d2_survivor_identity_setleast.smx`: 모든 `SetEntityModel` 호출 전에 `IsModelPrecached`/`PrecacheModel` 보호를 추가해 맵 전환 중 `UTIL_SetModel` → `Sys_Error` 크래시를 예방했다.
 - `duoren/l4d_forcefinalestart_fix.smx`·`l4d2_cameo_isolation.smx`·`l4d2_survivor_slot_mirror.smx`: `OnMapEnd`에서 캐시된 `CNavArea*` 배열(지연 복원 프레임의 맵 세대 검증 포함)과 임시 Detour 상태를 정리하고, 다수 플러그인이 공유하는 `CTerrorPlayer::GetPlayerByCharacter`(`ReturnType_CBaseEntity`) 및 `CTerrorPlayer::InputTeleportToSurvivorPosition`(`HookParamType_ObjectPtr`)의 Detour 시그니처를 통일했다.
+
+### 2026년 12월 15일 특수 감염자 생성 위치 제한 완화
+
+- 일반 생성과 끼임 해소용 순간이동에서 높은 지점까지의 거리를 다시 3차원으로 계산합니다. 발밑 중앙에 지지면이 있는지, 같은 높이에 내비게이션 영역이 있는지 확인하는 추가 검사를 없앴습니다. 내비게이션 탐색 범위를 120유닛으로 복원하고 디렉터가 대체 생성 위치를 찾을 때 추가로 수행하던 경로 검사를 없앴습니다. 생성과 순간이동에는 계속해서 시야, 충돌, 피해 구역 검사를 통과한 지면 좌표를 사용합니다.
+
+### 2026년 12월 15일 AI Jockey 하이 점프 수렴 및 밀치기 후 비스킬 jumpcap 차단 보강
+
+- `optional/AnneHappy/ai_jockey_2.smx`(`2026.12.15.1`):
+  - 하이 점프(`ACTION_JUMP_HIGH`) 수렴: 목표와의 수평 거리 `>= 130u`, 고도 우위 `<= 32u`, 머리 위 `56u` 천장 여유 공간 및 쿨타임·시야 준비 검사를 추가하고, 인위적 상향 각도를 `-20° ~ -35°`에서 `-10° ~ -18°`로 낮추며 도약 직전 수평 속도도 기본 이동 속도 `275`로 수렴시켜 근거리 수직 낙하로 공중 밀치기가 잘 안 먹히던 문제를 완화했다.
+  - AI Jockey 밀치기 후 비스킬 `jumpcap` 차단 보강: `l4d2_si_ability`를 통해 `CLeap::OnTouch`를 후킹(게임데이터 누락 시 `L4D2_OnJockeyRide`로 안전 폴백)하여 `ai_JockeyShovedCooldown` 억제 구간에는 `IN_ATTACK`/`IN_JUMP` 제거와 모든 접촉 탑승을 차단하고, `max(ai_JockeyShovedCooldown, l4d2_jumpcap_block_time)`(기본 `3.0`초) 구간에는 비스킬 공중 접촉 탑승(`!m_isLeaping`)과 생존자 머리 위에 올라탄 상태에서의 `CLeap` 발동을 차단했다. 또한 정면 바로 위에서 수직으로 밀쳐졌을 때 밀친 생존자의 수평 시선 방향으로 회피 벡터를 보완해, 밀쳐낸 직후 머리 위에 머물거나 경직 종료 즉시 비스킬로 다시 탑승하던 문제를 수정했다.
+- `fixes/l4d_fix_shove_duration.smx`(`1.1`): `L4D2_OnJockeyRide_PostHandled` 콜백을 추가해 다른 플러그인이 `L4D2_OnJockeyRide`를 차단한 경우에도 `m_shovingTimer` 오프셋을 정상 복원하도록 보완했다.
+
+### 2026년 12월 15일 관리자 중복 캐릭터 강제 변경으로 인한 HUD/모델 불일치 및 1인칭 팔 모델 미갱신 수정
+
+- `duoren/All_round_survivor_identity_select.smx`:
+  - 관리자의 `!csc` / `!admin` 캐릭터 변경 메뉴에도 일반 플레이어와 동일한 규칙을 적용했다: `All_round_identity_repeat`를 준수해 이미 사용 중인 캐릭터를 선택하면 중복 생성 대신 보유자와 교체(좌측 하단 HUD 어긋남 및 체력 표시 사라짐 방지), `All_round_csm_safearea_only` 안전구역 제한 및 대상 상태 검증 적용, 비-Root 관리자의 관전/감염자 진영에서의 조작 차단, 크로스 세대 제한 준수 및 일반 플레이어에게 제한된 세대 캐릭터가 넘어가지 않도록 보호, 관리자 간 면역 비교를 `>=`에서 엄격한 `>`로 강화, 변경 후 자동 메뉴 재호출 제거 및 `LogAction` 감사 로그 기록 추가.
+  - 캐릭터 변경 후 무기 재장착과 `optional/l4d2_pickup.smx`의 동일 프레임 충돌을 수정했다: 현재 들고 있는 무기는 다음 프레임에서 `m_hActiveWeapon`을 비운 뒤 재장착하도록 변경해 `l4d2_pickup`의 동일 프레임 전환 차단이 `SetViewModel()`을 막아 1인칭 팔 모델이 이전 캐릭터로 남던 문제를 해결했다.
+  - `m_survivorCharacter` 쓰기를 표준 4바이트 폭으로 통일하고 수동 변경 시 `l4d2_survivor_identity_manager`의 신규 스폰 예약을 해제하도록 연동했다.
+- `duoren/l4d2_survivor_identity_manager.smx`: `Hook_SetCharacter_Post`에서 `g_iNewChar`로 `m_survivorCharacter`를 되쓸 때 `injected = true`가 누락되고 전환/부활/리스폰/구조 경로가 제외되지 않아 캐릭터와 모델이 어긋날 수 있던 문제를 수정하고 `L4D2_IdentityManager_ReleaseNewChar` 네이티브를 노출했다.
+- `extend/join.smx`: 비-PVE / 대전 모드의 `!csc`에서도 중복 모델 선택 금지, 비-Root 관전자 조작 차단, `LogAction` 감사 로그를 적용하고 `l4d2_pickup.smx` 충돌 방지를 위한 다음 프레임 현재 무기 재장착 로직을 동일하게 반영했다.
+
+### 2026년 12월 15일 AI 자키의 밀치기 유도와 반격
+
+- 자키는 추격과 돌격 중 모두 밀치기를 유도한다. 급정지할 때는 잠깐만 옆으로 움직인다. 거리가 충분히 벌어지면 속도가 느리거나 시야에서 벗어나도 행동 선택을 초기화한다. 밀치기 유도 중이거나 밀린 뒤 재사용 대기시간이 남아 있으면 엔진의 도약을 차단한다. 플러그인을 내릴 때는 직접 적용한 이동 정지만 해제한다.
+- 밀치기의 실제 동작 시간과 재사용 대기시간으로 헛손질을 판단하며 다른 특수 감염자를 밀쳐도 적중으로 처리한다. 자키는 밀치기 유도 후 0.35초 동안 원래 대상이 보이고 올라탈 수 있으며 능력이 준비됐을 때 반격을 다시 시도한다. 환경 피해, 일반 아군 오사, 생존자가 던진 담즙 병은 협공 신호에서 제외한다.
+- 일반 연속 점프는 현재 수평 속도와 난이도에 따라 가속하며 속도를 강제로 275까지 올리지 않는다.
+
+### 2026년 12월 15일 `anne_fixes` 1.3.0 아군 밀치기 Jockey 구조 누락 및 100-tick 우클릭 단타 랙 보상 끊김 수정
+
+- `anne_fixes.ext`를 `1.3.0`으로 업데이트(`anne_fixes.games.txt`, `anne_fixes.ext.2.l4d2.so`, `docs/anne_fixes.md` 동기화)하고, `z_gun_survivor_friend_push 0`이나 AI Jockey 경직 반경을 바꾸지 않으면서 런타임에 즉시 전환할 수 있는 독립 엔진 계층 밀치기 수정 2건을 추가했다:
+  - **아군 밀치기 시 탑승 Jockey 구조 전달**(`anne_fixes_jockey_shove_rescue`, 기본 `1`): `CTerrorWeapon::OnHit` 및 `CTerrorWeapon::TestSwingCollision` 이중 네이티브 Detour를 통해, 엔진이 `z_gun_survivor_friend_push 0` 조기 반환 이전에 `m_jockeyAttacker` 전달을 누락하던 문제와 탑승당한 아군이 공중(`GetGroundEntity() == NULL`)이거나 조준 각도 `18.2°` 밖(`dot < 0.95`), 또는 진통제/아드레날린을 든 상태(`CBaseBeltItem::OnHit`가 아군에게 바로 `false` 반환)일 때 아군 몸을 통해 Jockey를 밀어내지 못하던 문제를 수정했다. 가상 함수 `weapon->OnHit(tr, vecDir, true)`로 탑승 중인 Jockey에게 전달해 `OnStunned -> OnRideEnded`, `OnShovedBySurvivor` 및 모든 `Left4DHooks` / SourceMod 포워드를 정상 호출하며 기존 스윙 중단 반환값은 변경하지 않는다.
+  - **100-tick 우클릭 단타 밀치기 랙 보상 유지**(`anne_fixes_shove_lagcomp`, 기본 `1`): `CTerrorWeapon::DoSwing` 및 `CTerrorPlayer::WantsLagCompensationOnEntity` 네이티브 Detour를 통해, 100-tick 서버에서 우클릭을 짧게 눌렀다 뗄 때 `5 ticks`(`50ms`, `0.2`초 밀치기 스윕이 조준 중앙 `100ms`에 도달하기 전) 만에 랙 보상이 끊기던 문제를 수정했다. 생존 중인 생존자가 `DoSwing()`을 실행하는 동안에만 키가 해제된 읽기 전용 `CUserCmd` 복사본에 `IN_ATTACK2`를 보완하고, 탑승 상태 `m_jockeyVictim != NULL`에 대한 엔진 기본 제외 보호는 그대로 유지하며 `DoSwing()` 종료 시 즉시 복원하고 `sm_anne_fixes_status`에서 상태와 카운터를 확인할 수 있도록 했다.

@@ -5,7 +5,7 @@
 #include <dhooks>
 #include <left4dhooks>
 
-#define PLUGIN_VERSION "1.0"
+#define PLUGIN_VERSION "1.1"
 
 public Plugin myinfo =
 {
@@ -73,6 +73,11 @@ public Action L4D2_OnJockeyRide(int victim, int attacker)
 }
 
 public void L4D2_OnJockeyRide_Post(int victim, int attacker)
+{
+    ITimer_OffsetTimestamp(GetShovingTimer(victim), 1.0 - z_gun_swing_duration.FloatValue);
+}
+
+public void L4D2_OnJockeyRide_PostHandled(int victim, int attacker)
 {
     ITimer_OffsetTimestamp(GetShovingTimer(victim), 1.0 - z_gun_swing_duration.FloatValue);
 }

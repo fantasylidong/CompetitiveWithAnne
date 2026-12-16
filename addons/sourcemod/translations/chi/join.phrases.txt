@@ -332,4 +332,12 @@
 	{
 		"chi"		"{green}[Join]{default} 仅在生还者阵营存活且可自由行动时才能应用角色喜好（设置已保存，进队后自动生效）。"
 	}
+	"Join_ModelNeedSurvivor"
+	{
+		"chi"		"{green}[Join]{default} 必须在生还者阵营（或闲置在生还者 Bot 上）才能更换生还者模型。"
+	}
+	"Join_ModelAlreadyUsed"
+	{
+		"chi"		"{green}[Join]{default} 该角色模型已被其他生还者占用，禁止重复角色；如需互换请使用 !c。"
+	}
 }

@@ -2063,3 +2063,35 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `duoren/l4d2_restart_equipment_manager.smx`（`1.0.1`）：补齐 `TRF_PlayerSaveData_Restore_Pre` 中 `pData` 空指针检查及玩家有效性与 `pThis` 防护，新增 `OnMapEnd` 清理残留的 `KeyValues*` 原始指针与重启标志，防止过关/换图或卸载时解引用失效地址。
 - `duoren/l4d2_survivor_identity_manager.smx`、`All_round_survivor_identity_select.smx`、`l4d2_survivor_identity_setleast.smx`：补齐全部 `SetEntityModel` 调用前的 `IsModelPrecached`/`PrecacheModel` 防护，避免换图角色同步时触发 `UTIL_SetModel` → `Sys_Error`。
 - `duoren/l4d_forcefinalestart_fix.smx`、`l4d2_cameo_isolation.smx`、`l4d2_survivor_slot_mirror.smx`：补齐 `OnMapEnd` 清理缓存的 `CNavArea*` 数组（加地图代次防旧帧回调）与临时 Detour 状态，并统一 `CTerrorPlayer::GetPlayerByCharacter`（`ReturnType_CBaseEntity`）和 `CTerrorPlayer::InputTeleportToSurvivorPosition`（`HookParamType_ObjectPtr`）的跨插件共享 Detour 签名。
+
+### 2026年12月15日 放宽特感刷点限制
+
+- 普通刷特和卡位传送恢复按三维距离判断高台刷点，取消脚下中心支撑和同层导航的额外检查。导航查找范围恢复到 120 单位，导演兜底不再额外寻路。生成和传送仍使用通过视线、碰撞和伤害区域检查的贴地坐标。
+
+### 2026年12月15日 收敛 AI Jockey 高跳起扑并补齐被推后非技能 jumpcap 拦截
+
+- `optional/AnneHappy/ai_jockey_2.smx`（`2026.12.15.1`）：
+  - 收敛高跳起扑（`ACTION_JUMP_HIGH`）：新增水平距离 `>= 130u`、高度优势 `<= 32u`、头顶 `56u` 实体净空及冷却/视野就绪校验；将人工抬仰角从 `-20° ~ -35°` 压低至 `-10° ~ -18°`，起跳前水平速度收敛至标准跑速 `275`，避免贴脸高抛砸头导致空中难以推掉。
+  - 补齐 AI Jockey 被推后的非技能 `jumpcap` 拦截：按 `l4d2_si_ability` 挂接 `CLeap::OnTouch`（缺失时优雅降级至 `L4D2_OnJockeyRide`），在 `ai_JockeyShovedCooldown` 抑制期内剥离 `IN_ATTACK`/`IN_JUMP` 并拦截所有接触骑乘，在 `max(ai_JockeyShovedCooldown, l4d2_jumpcap_block_time)`（默认 `3.0` 秒）内拦截非技能空中接触骑乘（`!m_isLeaping`）并禁止踩在生还者头顶直接发动 `CLeap`；垂直正上方被推时改按推击者水平朝向武装撤离方向，修复推中高扑 Jockey 后其停在头顶或硬直结束立刻非技能秒控的问题。
+- `fixes/l4d_fix_shove_duration.smx`（`1.1`）：补齐 `L4D2_OnJockeyRide_PostHandled` 回调，确保 `L4D2_OnJockeyRide` 被其他插件拦截时同样还原 `m_shovingTimer` 偏移，防止生还者推击计时器偏移泄漏。
+
+### 2026年12月15日 修复管理员强改重复角色导致 HUD/模型错乱与第一人称手模不刷新
+
+- `duoren/All_round_survivor_identity_select.smx`：
+  - 收紧管理员 `!csc` / `!admin` 改角色菜单规则，使其与玩家规则一致：遵守 `All_round_identity_repeat`（目标角色已被占用时改为与占用者互换，禁止强行制造多名相同角色导致左下角 HUD 错乱或血条消失）、遵守 `All_round_csm_safearea_only` 安全区限制与目标安全状态校验、禁止非 Root 管理员在旁观或感染者阵营操作生还者、遵守跨代权限且避免把受限跨代角色转嫁给非管理员、同级管理员免疫判定由 `>=` 收紧为严格 `>`、关闭改后自动循环弹窗并补齐 `LogAction` 审计日志。
+  - 修复换角后武器重装与 `optional/l4d2_pickup.smx` 的同帧冲突：当前手持武器改为下一帧清空 `m_hActiveWeapon` 后再重装部署，避免 `l4d2_pickup` 的同帧切枪锁拦截 `SetViewModel()` 导致第一人称手臂停留在旧角色。
+  - 换角写入 `m_survivorCharacter` 改为标准 4 字节宽度，并在换角时主动释放 `l4d2_survivor_identity_manager` 的新生儿角色保留锁。
+- `duoren/l4d2_survivor_identity_manager.smx`：修复 `Hook_SetCharacter_Post` 在新生儿安全网改写 `m_survivorCharacter` 时遗漏 `injected = true`（且未排除过关/复活/重开/救援室路径）导致身份与模型脱节的隐患，并导出 `L4D2_IdentityManager_ReleaseNewChar` 供选角插件释放新生儿锁定。
+- `extend/join.smx`：非 PVE / 对抗模式下的 `!csc` 换模同步禁止选择已被其他生还者占用的重复模型、禁止非 Root 管理员从旁观操作、补齐 `LogAction` 审计日志，并同步采用次帧重部署当前武器的方式避免与 `l4d2_pickup.smx` 冲突。
+
+### 2026年12月15日 AI Jockey 骗推与反扑
+
+- Jockey 在追击和突袭时都能骗推。急停时只短暂侧移，拉开距离后即使低速或丢失视野也会重置本轮选择。被推冷却和骗推期间禁止原生起扑。插件卸载只解除自身施加的冻结。
+- 空推按实际挥推时长和冷却判断，推中其他特感也算命中。骗推结束后，Jockey 可在 0.35 秒内对原目标重试反扑，要求目标可见、可骑且技能就绪。共享协同信号排除环境伤害、普通友伤和生还者投掷的胆汁。
+- 普通连跳按当前水平速度和难度加速，不再强制补到 275。
+
+### 2026年12月15日 `anne_fixes` 1.3.0 修复推击队友解救 Jockey 遗漏与 100-tick 点按右键滞后补偿失效
+
+- `anne_fixes.ext` 升级至 `1.3.0`（同步更新 `anne_fixes.games.txt`、`anne_fixes.ext.2.l4d2.so` 与 `docs/anne_fixes.md`），新增两项默认常驻、支持运行期热切换的引擎层推击修复，不改动 `z_gun_survivor_friend_push 0` 或 AI Jockey 硬直范围：
+  - **推击队友转发解救 Jockey**（`anne_fixes_jockey_shove_rescue`，默认 `1`）：通过 `CTerrorWeapon::OnHit` 与 `CTerrorWeapon::TestSwingCollision` 双层原生 Detour，补齐原版引擎在 `z_gun_survivor_friend_push 0` 提前返回前遗漏 `m_jockeyAttacker` 转发，以及队友腾空（`GetGroundEntity() == NULL`）、偏离准星超 `18.2°`（`dot < 0.95`）或手持药丸/肾上腺素（`CBaseBeltItem::OnHit` 遇队友直接返回 `false`）导致无法通过队友身体推掉骑乘 Jockey 的问题；转发经虚表调用 `weapon->OnHit(tr, vecDir, true)` 完整触发 `OnStunned -> OnRideEnded`、`OnShovedBySurvivor` 与全部 `Left4DHooks` / SourceMod 插件转发，且不改变原扫掠中止返回值。
+  - **100-tick 点按右键推击滞后补偿延续**（`anne_fixes_shove_lagcomp`，默认 `1`）：通过 `CTerrorWeapon::DoSwing` 与 `CTerrorPlayer::WantsLagCompensationOnEntity` 原生 Detour，修复 100-tick 服务器下点按 M2 在松键 `5 ticks`（`50ms`）后滞后补偿提前失效（尚未扫掠至准星中心 `100ms`）的问题；仅在存活生还者执行 `DoSwing()` 栈帧内对已松开按键的只读 `CUserCmd` 副本补齐 `IN_ATTACK2`，同时完整保留原版引擎对骑乘态 `m_jockeyVictim != NULL` 的排除保护，离开 `DoSwing()` 立即还原，并在 `sm_anne_fixes_status` 中输出对应状态与命中计数。

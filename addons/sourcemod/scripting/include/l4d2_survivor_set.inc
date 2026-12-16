@@ -40,3 +40,12 @@ native int L4D2_SurvivorSet_GetEffective();
  * @param newSet The new effective index set (1 or 2)
  */
 forward void L4D2_OnSurvivorSetChanged(int newSet);
+
+/**
+ * Release the newborn character reservation for a survivor entity.
+ *
+ * Provided by l4d2_survivor_identity_manager.
+ * Selection plugins call this after manually changing a survivor's character
+ * so a pending newborn binding cannot revert the new identity within the spawn window.
+ */
+native void L4D2_IdentityManager_ReleaseNewChar(int client);

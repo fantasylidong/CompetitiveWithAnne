@@ -211,7 +211,17 @@ float  g_fNewCharAt[MAXPLAYERS + 1];                // time of decision (seconds
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
 {
     MarkNativeAsOptional("L4D_GetServerOS");
+    CreateNative("L4D2_IdentityManager_ReleaseNewChar", Native_ReleaseNewChar);
+    RegPluginLibrary("l4d2_survivor_identity_manager");
     return APLRes_Success;
+}
+
+public int Native_ReleaseNewChar(Handle plugin, int numParams)
+{
+    int client = GetNativeCell(1);
+    if (client >= 1 && client <= MaxClients)
+        ReleaseNewChar(client);
+    return 0;
 }
 
 public Plugin myinfo =
@@ -2501,13 +2511,19 @@ public MRESReturn Hook_SetCharacter_Post(int pThis, DHookParam hParams)
     // ★ Final check: the character stored by the engine must be the identity we decided for the "new survivor".
     //   The engine may call SetCharacter several times within this frame, and the last one need not honor the Pre rewrite,
     //   so force one more write-back in Post (this is the safety net; a normal Pre already covers it).
-    if (g_iNewChar[pThis] >= 0)
+    //   Never override transition/revive/respawn/rescue flows that deliberately skipped newborn injection in Pre.
+    if (g_iNewChar[pThis] >= 0
+        && !g_bInTransition
+        && !g_bReviveSkip[pThis]
+        && !g_bInRoundRespawn
+        && !(g_bInputRescue && pThis == g_iRescueTarget))
     {
         int wantEngine = ToEngineChar(g_iNewChar[pThis]);
 
         if (character != wantEngine)
         {
             SetEntProp(pThis, Prop_Send, "m_survivorCharacter", wantEngine, 1);
+            injected = true;
 
             if (DebugOn())
             {

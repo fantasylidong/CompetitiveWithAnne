@@ -72,6 +72,30 @@
                 "library"   "server"
                 "linux"     "@_Z22FindEntityClassForwardP11CBasePlayerPc"
             }
+            "CTerrorWeapon::OnHit"
+            {
+                "library"   "server"
+                "linux"     "@_ZN13CTerrorWeapon5OnHitER10CGameTraceRK6Vectorb"
+                "windows"   "\x55\x8B\xEC\x81\xEC\xB0\x00\x00\x00\x80\x7D\x10\x00"
+            }
+            "CTerrorWeapon::TestSwingCollision"
+            {
+                "library"   "server"
+                "linux"     "@_ZN13CTerrorWeapon18TestSwingCollisionERK6Vector"
+                "windows"   "\x53\x8B\xDC\x83\xEC\x08\x83\xE4\xF0\x83\xC4\x04\x55\x8B\x6B\x04\x89\x6C\x24\x04\x8B\xEC\x81\xEC\x2A\x2A\x2A\x2A\xA1\x2A\x2A\x2A\x2A\x33\xC5\x89\x45\xFC\x56\x57\x8B\x7B\x08\x89\x4D\x98\x89\x7D\x80\xE8\x2A\x2A\x2A\x2A\x8B\xF0\x89\x75\x84\x85\xF6"
+            }
+            "CTerrorWeapon::DoSwing"
+            {
+                "library"   "server"
+                "linux"     "@_ZN13CTerrorWeapon7DoSwingEv"
+                "windows"   "\x55\x8B\xEC\x83\xEC\x3C\x53\x56\x8B\xF1\xE8\x2A\x2A\x2A\x2A\x8B\xD8\x89\x5D\xF4"
+            }
+            "CTerrorPlayer::WantsLagCompensationOnEntity"
+            {
+                "library"   "server"
+                "linux"     "@_ZNK13CTerrorPlayer28WantsLagCompensationOnEntityEPK11CBaseEntityPK8CUserCmdPK7CBitVecILi2048EE"
+                "windows"   "\x55\x8B\x2A\x2A\x2A\x8B\x2A\x2A\xF6\x2A\x2A\x2A\x8B"
+            }
         }
         "Offsets"
         {
@@ -104,6 +128,21 @@
             {
                 "linux"     "178"
                 "windows"   "177"
+            }
+            "CTerrorWeapon::OnHit"
+            {
+                "linux"     "438"
+                "windows"   "437"
+            }
+            "CTerrorWeapon::DoSwing"
+            {
+                "linux"     "441"
+                "windows"   "440"
+            }
+            "CTerrorPlayer::WantsLagCompensationOnEntity"
+            {
+                "linux"     "347"
+                "windows"   "346"
             }
         }
     }

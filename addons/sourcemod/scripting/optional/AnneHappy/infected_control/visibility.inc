@@ -409,41 +409,6 @@ stock bool IsPredictedSpawnLandingVisible(
     return IsPosVisibleSDKWithMode(landing, teleportMode, effectiveRayMode);
 }
 
-// 高台在生还者眼位以上时，不能只靠高度凑够刷点安全距离。
-bool Visibility_PassesLandingDistance(const float landing[3], float exclusion)
-{
-    float minSq = exclusion * exclusion;
-    for (int slot = 0; slot < g_VisibilitySnapshotCount; slot++)
-    {
-        float dx = landing[0] - g_VisibilitySnapshotEyes[slot][0];
-        float dy = landing[1] - g_VisibilitySnapshotEyes[slot][1];
-        float dz = FloatMin(0.0, landing[2] - g_VisibilitySnapshotEyes[slot][2]);
-        if (dx * dx + dy * dy + dz * dz < minSq)
-            return false;
-    }
-    return g_VisibilitySnapshotCount > 0;
-}
-
-// Hull 边缘能挂在窄檐或碰撞裁剪面上。脚下中心还得在一步高度内踩到可站立的实体表面。
-bool Visibility_HasLandingSupport(const float landing[3])
-{
-    float start[3], end[3], normal[3];
-    start = landing;
-    end = landing;
-    start[2] += 2.0;
-    end[2] -= 18.0;
-    TR_TraceRayFilter(start, end, MASK_SOLID, RayType_EndPoint, TraceFilter_Landing);
-    if (!TR_DidHit() || TR_StartSolid() || TR_AllSolid())
-        return false;
-    TR_GetPlaneNormal(INVALID_HANDLE, normal);
-    return normal[2] >= 0.7;
-}
-
-static bool TraceFilter_Landing(int entity, int contentsMask)
-{
-    return TraceFilter_Stuck(entity, contentsMask) && TraceFilter(entity, contentsMask);
-}
-
 stock AnneSpawnSafetyResult Visibility_TestPointSafety(
     const float pos[3], bool teleportMode, int effectiveRayMode)
 {

@@ -19,6 +19,7 @@ bool g_bJoinPrefApplied[MAXPLAYERS + 1];
 bool g_bJoinManualChar[MAXPLAYERS + 1];
 bool g_bJoinPrefMenuDirty[MAXPLAYERS + 1];
 bool g_bJoinPrefOpenedFromMenu[MAXPLAYERS + 1];
+bool g_bJoinPendingActiveReEquip[MAXPLAYERS + 1];
 int g_iJoinPrefEditChar[MAXPLAYERS + 1];
 int g_iJoinPrefRetryCount[MAXPLAYERS + 1];
 Handle g_hJoinPrefBatch;
@@ -250,7 +251,6 @@ void RefreshSurvivorModelEquipment(int client)
 	int active = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
 	if(active <= MaxClients)
 		return;
-	int activeRef = EntIndexToEntRef(active);
 	int primary = GetPlayerWeaponSlot(client, L4D_WEAPON_SLOT_PRIMARY);
 	int primaryRef = primary > MaxClients ? EntIndexToEntRef(primary) : INVALID_ENT_REFERENCE;
 	int primaryAmmoType = primary > MaxClients ? GetEntProp(primary, Prop_Send, "m_iPrimaryAmmoType") : -1;
@@ -258,7 +258,7 @@ void RefreshSurvivorModelEquipment(int client)
 	int primaryReserve = hasPrimaryReserve ? GetEntProp(client, Prop_Send, "m_iAmmo", _, primaryAmmoType) : 0;
 	float nextAttack = GetEntPropFloat(client, Prop_Send, "m_flNextAttack");
 
-	// Equip the original entities again so model attachments refresh without replacing the items.
+	// Equip the original non-active entities again so model attachments refresh without replacing the items.
 	for(int slot = L4D_WEAPON_SLOT_PILLS; slot >= L4D_WEAPON_SLOT_PRIMARY; slot--)
 	{
 		if(!IsSurvivor(client))
@@ -266,12 +266,8 @@ void RefreshSurvivorModelEquipment(int client)
 
 		int weapon = GetPlayerWeaponSlot(client, slot);
 		if(weapon > MaxClients && weapon != active)
-			ReequipSurvivorModelItem(client, weapon);
+			ReequipSurvivorModelItem(client, weapon, false);
 	}
-	if(!IsSurvivor(client))
-		return;
-	if(EntRefToEntIndex(activeRef) == active && GetEntPropEnt(active, Prop_Send, "m_hOwnerEntity") == client)
-		ReequipSurvivorModelItem(client, active);
 	if(!IsSurvivor(client))
 		return;
 
@@ -281,9 +277,41 @@ void RefreshSurvivorModelEquipment(int client)
 		SetEntProp(client, Prop_Send, "m_iAmmo", primaryReserve, _, primaryAmmoType);
 	if(GetEntPropFloat(client, Prop_Send, "m_flNextAttack") < nextAttack)
 		SetEntPropFloat(client, Prop_Send, "m_flNextAttack", nextAttack);
+
+	// Defer active weapon re-deploy to next frame so l4d2_pickup's same-frame switch lock
+	// does not suppress SetViewModel() and leave first-person hands unrefreshed.
+	int userid = GetClientUserId(client);
+	if(userid > 0 && !g_bJoinPendingActiveReEquip[client])
+	{
+		g_bJoinPendingActiveReEquip[client] = true;
+		RequestFrame(Frame_JoinReequipActiveWeapon, userid);
+	}
 }
 
-void ReequipSurvivorModelItem(int client, int weapon)
+void Frame_JoinReequipActiveWeapon(int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if(client < 1 || client > MaxClients)
+		return;
+
+	g_bJoinPendingActiveReEquip[client] = false;
+	if(!CanChangeSurvivorModel(client))
+		return;
+
+	int active = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+	if(active <= MaxClients || GetEntPropEnt(active, Prop_Send, "m_hOwnerEntity") != client)
+		return;
+
+	float nextAttack = GetEntPropFloat(client, Prop_Send, "m_flNextAttack");
+	ReequipSurvivorModelItem(client, active, true);
+	if(!IsSurvivor(client))
+		return;
+	if(GetEntPropFloat(client, Prop_Send, "m_flNextAttack") < nextAttack)
+		SetEntPropFloat(client, Prop_Send, "m_flNextAttack", nextAttack);
+	ResetJoinSurvivorAnimState(client);
+}
+
+void ReequipSurvivorModelItem(int client, int weapon, bool isActive = false)
 {
 	int ammoType = GetEntProp(weapon, Prop_Send, "m_iPrimaryAmmoType");
 	bool hasReserve = 0 < ammoType < GetEntPropArraySize(client, Prop_Send, "m_iAmmo");
@@ -295,9 +323,15 @@ void ReequipSurvivorModelItem(int client, int weapon)
 	if(!RemovePlayerItem(client, weapon) || EntRefToEntIndex(weaponRef) != weapon || !IsSurvivor(client))
 		return;
 
+	if(isActive)
+		SetEntPropEnt(client, Prop_Send, "m_hActiveWeapon", -1);
+
 	EquipPlayerWeapon(client, weapon);
 	if(EntRefToEntIndex(weaponRef) != weapon || !IsSurvivor(client))
 		return;
+
+	if(isActive && GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon") == -1)
+		SetEntPropEnt(client, Prop_Send, "m_hActiveWeapon", weapon);
 
 	SetEntProp(weapon, Prop_Send, "m_iClip1", clip);
 	if(hasReserve)
@@ -321,6 +355,13 @@ bool CheckAdminSurvivorModelAccess(int client)
 	if(L4D_HasAnySurvivorLeftSafeArea())
 	{
 		CPrintToChat(client, "%t", "Join_ModelTooLate");
+		return false;
+	}
+	if(!CheckCommandAccess(client, "sm_csc_spectator", ADMFLAG_ROOT)
+		&& GetClientTeam(client) != TEAM_SURVIVOR_ID
+		&& L4D_GetBotOfIdlePlayer(client) <= 0)
+	{
+		CPrintToChat(client, "%t", "Join_ModelNeedSurvivor");
 		return false;
 	}
 	return true;
@@ -379,13 +420,15 @@ int SurvivorModelTargetHandler(Menu menu, MenuAction action, int client, int ite
 
 void ShowSurvivorModelMenu(int client, int targetUserId)
 {
+	int target = GetClientOfUserId(targetUserId);
 	Menu menu = new Menu(SurvivorModelChoiceHandler);
 	menu.SetTitle("%T", "Join_ModelChoiceTitle", client);
 	char item[16];
 	for(int i = 0; i < sizeof(g_SurvivorModels); i++)
 	{
 		FormatEx(item, sizeof(item), "%d %d", targetUserId, i);
-		menu.AddItem(item, g_ModelNames[i]);
+		bool occupied = (target > 0 && FindJoinModelOccupant(i, target) != 0);
+		menu.AddItem(item, g_ModelNames[i], occupied ? ITEMDRAW_DISABLED : ITEMDRAW_DEFAULT);
 	}
 	menu.Display(client, MENU_TIME_FOREVER);
 }
@@ -411,8 +454,16 @@ int SurvivorModelChoiceHandler(Menu menu, MenuAction action, int client, int ite
 		int target = GetClientOfUserId(targetUserId);
 		if(CanTargetSurvivorModel(client, target))
 		{
+			if(GetJoinSurvivorModelIndex(target) == model)
+				return 0;
+			if(FindJoinModelOccupant(model, target) != 0)
+			{
+				CPrintToChat(client, "%t", "Join_ModelAlreadyUsed");
+				return 0;
+			}
 			ApplySurvivorModel(target, model);
 			MarkJoinManualCharacter(target);
+			LogAction(client, target, "\"%L\" changed survivor model of \"%L\" to %s", client, target, g_ModelNames[model]);
 		}
 		else
 			CPrintToChat(client, "%t", "No matching client");
@@ -513,6 +564,7 @@ void ResetAllJoinPrefState()
 		g_bJoinManualChar[i] = false;
 		g_bJoinPrefMenuDirty[i] = false;
 		g_bJoinPrefOpenedFromMenu[i] = false;
+		g_bJoinPendingActiveReEquip[i] = false;
 		g_iJoinPrefEditChar[i] = -1;
 		g_iJoinPrefRetryCount[i] = 0;
 	}
@@ -526,6 +578,7 @@ void ResetJoinPrefClient(int client)
 		g_bJoinManualChar[client] = false;
 		g_bJoinPrefMenuDirty[client] = false;
 		g_bJoinPrefOpenedFromMenu[client] = false;
+		g_bJoinPendingActiveReEquip[client] = false;
 		g_iJoinPrefEditChar[client] = -1;
 		g_iJoinPrefRetryCount[client] = 0;
 	}

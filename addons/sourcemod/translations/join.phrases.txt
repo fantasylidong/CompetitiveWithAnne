@@ -480,4 +480,12 @@
 	{
 		"en"		"{green}[Join]{default} Character preferences can only be applied while alive and able to move freely as a survivor (settings are saved and will apply automatically on join)."
 	}
+	"Join_ModelNeedSurvivor"
+	{
+		"en"		"{green}[Join]{default} You must be on the survivor team (or idle on a survivor bot) to change survivor models."
+	}
+	"Join_ModelAlreadyUsed"
+	{
+		"en"		"{green}[Join]{default} That survivor model is already in use by another survivor. Duplicate characters are disabled; use !c to swap instead."
+	}
 }

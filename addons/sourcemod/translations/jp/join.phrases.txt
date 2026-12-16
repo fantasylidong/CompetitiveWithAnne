@@ -332,4 +332,12 @@
 	{
 		"jp"		"{green}[Join]{default} 生存者として生存・行動可能なときのみ適用できます（設定は保存され、参加時に自動適用されます）。"
 	}
+	"Join_ModelNeedSurvivor"
+	{
+		"jp"		"{green}[Join]{default} 生存者モデルを変更するには生存者チームに所属（または生存者Botに待機）している必要があります。"
+	}
+	"Join_ModelAlreadyUsed"
+	{
+		"jp"		"{green}[Join]{default} その生存者モデルは他の生存者が使用中です（重複禁止）。交代するには !c を使用してください。"
+	}
 }
