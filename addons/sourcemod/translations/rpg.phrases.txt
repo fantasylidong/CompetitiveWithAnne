@@ -108,6 +108,10 @@
 	{
 		"en"		"{lightgreen}Do you even know how many B points you have?"
 	}
+	"RPG_SecondarySwitchSaveFailed"
+	{
+		"en"		"{green}[RPG]{default} Could not save your pickup setting. Please try again."
+	}
 	"RPG_SurvivorPrefSaveFailed"
 	{
 		"en"		"{green}[RPG]{default} Could not save your character preferences. Please try again."
@@ -311,6 +315,10 @@
 	"RPG_SetMeleeWeaponGoingCrowbar"
 	{
 		"en"		"{green}Your starting melee weapon has been set to a crowbar."
+	}
+	"RPG_SetRandomMelee"
+	{
+		"en"		"{green}Your starting melee weapon will be chosen at random."
 	}
 	"RPG_SetMeleeWeaponCricketBat"
 	{

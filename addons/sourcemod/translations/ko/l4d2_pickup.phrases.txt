@@ -16,4 +16,20 @@
 	{
 		"ko"		"{blue}[{default}ItemSwitch{blue}] {default}수령 시 {olive}기본 {default}로 전환: {blue}ON"
 	}
+	"Secondary_Question"
+	{
+		"ko"		"보조 무기를 주우면 자동으로 전환할까요?"
+	}
+	"Secondary_Keep"
+	{
+		"ko"		"현재 무기 계속 사용"
+	}
+	"Secondary_Switch"
+	{
+		"ko"		"주운 보조 무기로 전환"
+	}
+	"Secondary_Unavailable"
+	{
+		"ko"		"지금은 무기 전환 설정을 변경할 수 없습니다. 잠시 후 다시 시도해 주세요."
+	}
 }

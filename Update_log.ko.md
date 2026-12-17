@@ -1511,3 +1511,11 @@
 - `anne_fixes.ext`를 `1.3.0`으로 업데이트(`anne_fixes.games.txt`, `anne_fixes.ext.2.l4d2.so`, `docs/anne_fixes.md` 동기화)하고, `z_gun_survivor_friend_push 0`이나 AI Jockey 경직 반경을 바꾸지 않으면서 런타임에 즉시 전환할 수 있는 독립 엔진 계층 밀치기 수정 2건을 추가했다:
   - **아군 밀치기 시 탑승 Jockey 구조 전달**(`anne_fixes_jockey_shove_rescue`, 기본 `1`): `CTerrorWeapon::OnHit` 및 `CTerrorWeapon::TestSwingCollision` 이중 네이티브 Detour를 통해, 엔진이 `z_gun_survivor_friend_push 0` 조기 반환 이전에 `m_jockeyAttacker` 전달을 누락하던 문제와 탑승당한 아군이 공중(`GetGroundEntity() == NULL`)이거나 조준 각도 `18.2°` 밖(`dot < 0.95`), 또는 진통제/아드레날린을 든 상태(`CBaseBeltItem::OnHit`가 아군에게 바로 `false` 반환)일 때 아군 몸을 통해 Jockey를 밀어내지 못하던 문제를 수정했다. 가상 함수 `weapon->OnHit(tr, vecDir, true)`로 탑승 중인 Jockey에게 전달해 `OnStunned -> OnRideEnded`, `OnShovedBySurvivor` 및 모든 `Left4DHooks` / SourceMod 포워드를 정상 호출하며 기존 스윙 중단 반환값은 변경하지 않는다.
   - **100-tick 우클릭 단타 밀치기 랙 보상 유지**(`anne_fixes_shove_lagcomp`, 기본 `1`): `CTerrorWeapon::DoSwing` 및 `CTerrorPlayer::WantsLagCompensationOnEntity` 네이티브 Detour를 통해, 100-tick 서버에서 우클릭을 짧게 눌렀다 뗄 때 `5 ticks`(`50ms`, `0.2`초 밀치기 스윕이 조준 중앙 `100ms`에 도달하기 전) 만에 랙 보상이 끊기던 문제를 수정했다. 생존 중인 생존자가 `DoSwing()`을 실행하는 동안에만 키가 해제된 읽기 전용 `CUserCmd` 복사본에 `IN_ATTACK2`를 보완하고, 탑승 상태 `m_jockeyVictim != NULL`에 대한 엔진 기본 제외 보호는 그대로 유지하며 `DoSwing()` 종료 시 즉시 복원하고 `sm_anne_fixes_status`에서 상태와 카운터를 확인할 수 있도록 했다.
+
+### 2026년 12월 16일 AI 특수 감염자의 사다리 이동 속도 하향
+
+- 일반 AI 특수 감염자가 생존자에게 보일 때와 이후 3초의 재사용 대기시간 동안 사다리 이동 속도의 기본값을 3.2배에서 2.5배로 낮췄습니다. 재사용 대기시간이 끝나고 생존자에게 보이지 않을 때는 10배에서 4배로 낮췄습니다. AI Tank는 별도 설정인 `l4d2_ladder_boost_tank_multiplier`를 사용하며 기본값은 3.2배로 유지됩니다.
+
+### 2026년 12월 16일 보조 무기를 주울 때 자동 전환 설정
+
+- 시작 무기를 선택한 뒤 근접 무기, 권총 또는 매그넘을 주울 때 자동으로 전환할지 선택할 수 있습니다. 시작 무기를 설정한 플레이어는 기본적으로 현재 무기를 계속 사용합니다. `!secondary`로도 변경할 수 있습니다. 설정은 RPG 데이터베이스에 저장되며 같은 데이터베이스를 쓰는 서버 간에 공유됩니다. 시작 무기를 설정하지 않았거나 설정을 해제하면 기존 서버별 설정이 적용됩니다.

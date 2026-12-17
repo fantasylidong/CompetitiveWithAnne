@@ -108,6 +108,10 @@
 	{
 		"chi"		"{lightgreen}你自己心里没有点B数吗?"
 	}
+	"RPG_SecondarySwitchSaveFailed"
+	{
+		"chi"		"{green}[RPG]{default} 拾取设置保存失败，请重试。"
+	}
 	"RPG_SurvivorPrefSaveFailed"
 	{
 		"chi"		"{green}[RPG]{default} 角色喜好保存失败，请重试。"
@@ -311,6 +315,10 @@
 	"RPG_SetMeleeWeaponGoingCrowbar"
 	{
 		"chi"		"{green}您的出门近战武器设为撬棍"
+	}
+	"RPG_SetRandomMelee"
+	{
+		"chi"		"{green}您的出门近战武器已设为随机。"
 	}
 	"RPG_SetMeleeWeaponCricketBat"
 	{

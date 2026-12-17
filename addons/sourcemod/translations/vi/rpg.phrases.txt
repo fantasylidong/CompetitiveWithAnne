@@ -108,6 +108,10 @@
 	{
 		"vi"		"{lightgreen}Bạn không có ý tưởng nào trong đầu sao?"
 	}
+	"RPG_SecondarySwitchSaveFailed"
+	{
+		"vi"		"{green}[RPG]{default} Không thể lưu tùy chọn nhặt vũ khí. Vui lòng thử lại."
+	}
 	"RPG_SurvivorPrefSaveFailed"
 	{
 		"vi"		"{green}[RPG]{default} Không thể lưu tùy chọn nhân vật. Vui lòng thử lại."
@@ -311,6 +315,10 @@
 	"RPG_SetMeleeWeaponGoingCrowbar"
 	{
 		"vi"		"{green}Đặt vũ khí cận chiến thoát hiểm của bạn thành xà beng"
+	}
+	"RPG_SetRandomMelee"
+	{
+		"vi"		"{green}Vũ khí cận chiến khởi đầu sẽ được chọn ngẫu nhiên."
 	}
 	"RPG_SetMeleeWeaponCricketBat"
 	{

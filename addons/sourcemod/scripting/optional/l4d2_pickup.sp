@@ -61,7 +61,7 @@
 // - Find cleaner methods to detect and handle functions.
 */
 
-#define PLUGIN_VERSION "4.4"
+#define PLUGIN_VERSION "4.5"
 
 #pragma semicolon 1
 #pragma newdecls required
@@ -75,6 +75,8 @@
 #include <sourcescramble>
 #include <left4dhooks>
 #include <clientprefs>
+#undef REQUIRE_PLUGIN
+#include <rpg>
 
 public Plugin myinfo = 
 {
@@ -319,19 +321,80 @@ Action ChangePrimaryFlags(int client, int args)
 	return Plugin_Handled;
 }
 
+int GetRpgSecondarySwitch(int client)
+{
+	if (GetFeatureStatus(FeatureType_Native, "L4D_RPG_GetValue") != FeatureStatus_Available)
+		return -1;
+	return L4D_RPG_GetValue(client, INDEX_SECONDARY_SWITCH);
+}
+
+bool ShouldSwitchSecondary(int client)
+{
+	// Keep the local cookie intact when the starting weapon preference takes precedence.
+	int pref = GetRpgSecondarySwitch(client);
+	return pref >= 0 ? pref != 0 : (g_iSwitchOnPickup[client] & FLAGS_SWITCH_MELEE) != 0;
+}
+
+void SetRpgSecondarySwitch(int client, bool enabled)
+{
+	if (GetFeatureStatus(FeatureType_Native, "L4D_RPG_SetValue") != FeatureStatus_Available
+		|| L4D_RPG_SetValue(client, INDEX_SECONDARY_SWITCH, enabled) != 1)
+	{
+		CPrintToChat(client, "%t", "Secondary_Unavailable");
+		return;
+	}
+	CPrintToChat(client, "%t", enabled ? "Command_SwitchOn" : "Command_SwitchOff");
+}
+
 Action ChangeSecondaryFlags(int client, int args)
 {
-	if (client && IsClientInGame(client)) {
-		int temp = (~g_iSwitchOnPickup[client] & FLAGS_SWITCH_MELEE);
-		g_iSwitchOnPickup[client] &= ~FLAGS_SWITCH_MELEE; // reset bit first
-		g_iSwitchOnPickup[client] |= temp;
+	if (!client || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	int pref = GetRpgSecondarySwitch(client);
+	if (pref >= 0)
+		SetRpgSecondarySwitch(client, pref == 0);
+	else if (!IsFakeClient(client) && (!AreClientCookiesCached(client)
+		|| (GetFeatureStatus(FeatureType_Native, "L4D_RPG_GetValue") == FeatureStatus_Available
+			&& L4D_RPG_GetValue(client, INDEX_MELEE) == -1)))
+		CPrintToChat(client, "%t", "Secondary_Unavailable");
+	else
+	{
+		g_iSwitchOnPickup[client] ^= FLAGS_SWITCH_MELEE;
 		SetSwitchCookie(client, g_iSwitchOnPickup[client]);
-		
-		CPrintToChat(client, "%t", temp ? "Command_SwitchOn" : "Command_SwitchOff");
+		CPrintToChat(client, "%t", (g_iSwitchOnPickup[client] & FLAGS_SWITCH_MELEE) ? "Command_SwitchOn" : "Command_SwitchOff");
 	}
 	return Plugin_Handled;
 }
 
+public void L4D_RPG_OnStartingWeaponSelected(int client)
+{
+	int pref = GetRpgSecondarySwitch(client);
+	if (pref < 0)
+		return;
+
+	Menu menu = new Menu(SecondaryMenuHandler);
+	char text[192];
+	menu.SetTitle("%T", "Secondary_Question", client);
+	FormatEx(text, sizeof(text), "%s%T", pref == 0 ? "✓ " : "", "Secondary_Keep", client);
+	menu.AddItem("0", text);
+	FormatEx(text, sizeof(text), "%s%T", pref == 1 ? "✓ " : "", "Secondary_Switch", client);
+	menu.AddItem("1", text);
+	menu.Display(client, 20);
+}
+
+int SecondaryMenuHandler(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_Select && IsClientInGame(client))
+	{
+		char value[2];
+		menu.GetItem(item, value, sizeof(value));
+		SetRpgSecondarySwitch(client, value[0] == '1');
+	}
+	else if (action == MenuAction_End)
+		delete menu;
+	return 0;
+}
 
 /* ---------------------------------
 //                                 |
@@ -430,10 +493,9 @@ Action SDK_OnWeaponCanSwitchTo(int client, int weapon)
 	}
 	
 	//Weapons.
-	if (((wepslot == L4D2WeaponSlot_Primary && (~g_iSwitchOnPickup[client] & FLAGS_SWITCH_GUNS))
-		  || (wepslot == L4D2WeaponSlot_Secondary && (~g_iSwitchOnPickup[client] & FLAGS_SWITCH_MELEE)))
-		&& g_bCantSwitchGun[client]
-	) {
+	if (g_bCantSwitchGun[client]
+		&& ((wepslot == L4D2WeaponSlot_Primary && (~g_iSwitchOnPickup[client] & FLAGS_SWITCH_GUNS))
+			|| (wepslot == L4D2WeaponSlot_Secondary && !ShouldSwitchSecondary(client)))) {
 		return Plugin_Stop;
 	}
 	
@@ -557,7 +619,7 @@ MRESReturn DTR_OnEquipSecondWeapon(int weapon, DHookReturn hReturn)
 	if (client == -1 || !IsClientInGame(client))
 		return MRES_Ignored;
 	
-	if (g_iSwitchOnPickup[client] & FLAGS_SWITCH_MELEE)
+	if (ShouldSwitchSecondary(client))
 		return MRES_Ignored;
 	
 	if (!IsSwitchingToDualCase(client, weapon))
@@ -587,7 +649,7 @@ MRESReturn DTR_OnRemoveSecondWeapon_Ev(int weapon, DHookReturn hReturn)
 	if (active_weapon == -1 || active_weapon == weapon)
 		return MRES_Ignored;
 	
-	if (g_iSwitchOnPickup[client] & FLAGS_SWITCH_MELEE)
+	if (ShouldSwitchSecondary(client))
 		return MRES_Ignored;
 	
 	SetEntProp(weapon, Prop_Send, "m_isDualWielding", 0);

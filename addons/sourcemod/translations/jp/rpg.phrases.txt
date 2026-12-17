@@ -108,6 +108,10 @@
 	{
 		"jp"		"{lightgreen}何かアイデアはありませんか?"
 	}
+	"RPG_SecondarySwitchSaveFailed"
+	{
+		"jp"		"{green}[RPG]{default} 拾得時の設定を保存できませんでした。もう一度お試しください。"
+	}
 	"RPG_SurvivorPrefSaveFailed"
 	{
 		"jp"		"{green}[RPG]{default} キャラクター優先設定を保存できませんでした。もう一度お試しください。"
@@ -311,6 +315,10 @@
 	"RPG_SetMeleeWeaponGoingCrowbar"
 	{
 		"jp"		"{green}出口近接武器をバールに設定します"
+	}
+	"RPG_SetRandomMelee"
+	{
+		"jp"		"{green}開始時の近接武器をランダムに設定しました。"
 	}
 	"RPG_SetMeleeWeaponCricketBat"
 	{

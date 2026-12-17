@@ -1511,3 +1511,11 @@
 - `anne_fixes.ext` を `1.3.0` に更新（`anne_fixes.games.txt`、`anne_fixes.ext.2.l4d2.so`、`docs/anne_fixes.md` を同期）し、`z_gun_survivor_friend_push 0` や AI Jockey のよろけ範囲を変更せず、実行中に切り替え可能な独立エンジン層プッシュ修正を 2 件追加した：
   - **味方プッシュからの騎乗 Jockey 救出転送**（`anne_fixes_jockey_shove_rescue`、既定 `1`）：`CTerrorWeapon::OnHit` と `CTerrorWeapon::TestSwingCollision` の 2 段ネイティブ Detour により、エンジンが `z_gun_survivor_friend_push 0` 早期リターン前に `m_jockeyAttacker` を転送していない問題と、騎乗された味方が空中（`GetGroundEntity() == NULL`）、照準角 `18.2°` 外（`dot < 0.95`）、または錠剤・アドレナリン保持時（`CBaseBeltItem::OnHit` が味方に対して即 `false` を返す）に味方越しで Jockey を押し返せない問題を修正。仮想関数 `weapon->OnHit(tr, vecDir, true)` 経由で騎乗中の Jockey へ転送し、`OnStunned -> OnRideEnded`・`OnShovedBySurvivor`・すべての `Left4DHooks` / SourceMod フォワードを正規に発火させつつ、元のスイング中断戻り値は変えない。
   - **100-tick 右クリック単押しプッシュのラグ補正継続**（`anne_fixes_shove_lagcomp`、既定 `1`）：`CTerrorWeapon::DoSwing` と `CTerrorPlayer::WantsLagCompensationOnEntity` のネイティブ Detour により、100-tick サーバーで右クリックを単押しした際にキーを離してから `5 ticks`（`50ms`、0.2 秒スイングが照準中央 `100ms` に到達する前）でラグ補正が途切れる問題を修正。生存中の生存者が `DoSwing()` を実行している間のみ、キー解放済みの読み取り専用 `CUserCmd` コピーへ `IN_ATTACK2` を補完し、騎乗中 `m_jockeyVictim != NULL` に対するエンジン本来の除外保護はそのまま維持、`DoSwing()` 終了時に即時解除して `sm_anne_fixes_status` で状態とカウントを確認できるようにした。
+
+### 2026年12月16日 AI 特殊感染者のはしご移動速度を調整
+
+- 通常の AI 特殊感染者が生存者に発見されたときと、その後の 3 秒間のクールダウン中のはしご移動速度を、既定で 3.2 倍から 2.5 倍に下げました。クールダウンが終わり、誰にも見られていないときは 10 倍から 4 倍に下げました。AI Tank は専用の設定 `l4d2_ladder_boost_tank_multiplier` を使い、既定の 3.2 倍を維持します。
+
+### 2026年12月16日 サブ武器を拾ったときの自動切り替え設定
+
+- 開始時の武器を選んだ後、近接武器、ピストル、マグナムを拾ったときに自動で持ち替えるかどうかを選べます。開始時の武器を設定している場合、既定では今の武器を使い続けます。`!secondary` でも変更できます。設定は RPG データベースに保存され、同じデータベースを使うサーバー間で共有されます。開始時の武器を設定していない場合や設定を解除した場合は、従来のサーバーごとの設定が適用されます。

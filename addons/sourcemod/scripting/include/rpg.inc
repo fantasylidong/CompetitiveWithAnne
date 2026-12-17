@@ -62,6 +62,7 @@ enum TARGET_VALUE_INDEX
 	INDEX_RECOIL	= 7,	// (int)	- "用户是否开启枪械抖动"
 	INDEX_VALID		= 8,	// (int)	- "该局游戏是否有效"
 	INDEX_USEBUY	= 9,	// (int)	- "该局游戏是否使用了B数"
+	INDEX_SECONDARY_SWITCH = 10, // 有出门武器时拾取副武器是否自动切换，-1 表示使用本服偏好
 }
 
 
@@ -84,13 +85,15 @@ forward void OnValidValveChange(bool valid);
 */
 forward void OnBuyValveChange(bool usebuy);
 
+/** 玩家在菜单选定出门武器后触发，取消设置或读库时不触发。 */
+forward void L4D_RPG_OnStartingWeaponSelected(int client);
 
 
 /**
 * @brief 返回rpg插件里的值
 *
 * @param	index			需要获取数据的玩家
-* @param	option			（0-7）
+* @param	option			（0-7、10）
 *
 * @return	-1为获取失败，其余为正常
 */
@@ -120,7 +123,7 @@ native any L4D_RPG_SetGlobalValue(TARGET_VALUE_INDEX option, bool vaule);
 * @brief 设置rpg插件里的“玩家值”（如 INDEX_RECOIL 等）
 *
 * @param client   目标玩家
-* @param option   TARGET_VALUE_INDEX（0-7）
+* @param option   TARGET_VALUE_INDEX（0-7、10）
 * @param value    通常为int/bool（true=1/false=0）
 *
 * @return 1为成功，-1失败

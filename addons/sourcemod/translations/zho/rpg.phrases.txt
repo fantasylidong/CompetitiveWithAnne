@@ -108,6 +108,10 @@
 	{
 		"zho"		"{lightgreen}你自己心裡沒有點B數嗎?"
 	}
+	"RPG_SecondarySwitchSaveFailed"
+	{
+		"zho"		"{green}[RPG]{default} 拾取設定儲存失敗，請重試。"
+	}
 	"RPG_SurvivorPrefSaveFailed"
 	{
 		"zho"		"{green}[RPG]{default} 角色喜好儲存失敗，請重試。"
@@ -311,6 +315,10 @@
 	"RPG_SetMeleeWeaponGoingCrowbar"
 	{
 		"zho"		"{green}您的出門近戰武器設定為撬棍"
+	}
+	"RPG_SetRandomMelee"
+	{
+		"zho"		"{green}您的起始近戰武器已設為隨機。"
 	}
 	"RPG_SetMeleeWeaponCricketBat"
 	{

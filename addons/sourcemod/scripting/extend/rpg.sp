@@ -15,7 +15,7 @@
 #include <l4d_hats>
 #include <godframecontrol>
 #include <readyup>
-#define PLUGIN_VERSION "2.1.0"
+#define PLUGIN_VERSION "2.2.0"
 #define MAX_LINE_WIDTH 64
 #define DB_CONF_NAME  "rpg"
 #define RPG_DB_LOAD_RETRY_DELAY 2.0
@@ -35,10 +35,12 @@ bool g_bLateLoad = false;
 bool g_bGuidePreferenceColumnAvailable = false;
 bool g_bHatPrefColumnAvailable = false;
 bool g_bSurvivorPrefColumnAvailable = false;
+bool g_bSecondarySwitchColumnAvailable = false;
 enum struct PlayerStruct{
 	int ClientPoints;
 	int ClientBlood;
 	int ClientMelee;
+	int SecondarySwitch; // -1 未读到该列，0 默认或关闭，1 开启
 	int ClientHat;
 	int ClientRecoil;
 	int GlowType;
@@ -139,7 +141,7 @@ public Plugin myinfo =
 	url = "http://sb.trygek.com"
 }
 
-Handle IsValid, IsUseBuy, g_hOnClientDataLoaded;
+Handle IsValid, IsUseBuy, g_hOnClientDataLoaded, g_hOnStartingWeaponSelected;
 //Startup
 // rpg.sp —— 在 AskPluginLoad2 里注册 Native（和你现有的三个一起）
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
@@ -149,6 +151,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
     IsValid = CreateGlobalForward("OnValidValveChange", ET_Ignore, Param_Cell);
     IsUseBuy = CreateGlobalForward("OnBuyValveChange", ET_Ignore, Param_Cell);
 	g_hOnClientDataLoaded = CreateGlobalForward("L4D_RPG_OnClientDataLoaded", ET_Ignore, Param_Cell);
+	g_hOnStartingWeaponSelected = CreateGlobalForward("L4D_RPG_OnStartingWeaponSelected", ET_Ignore, Param_Cell);
 
     CreateNative("L4D_RPG_GetValue",        Native_GetValue);
     CreateNative("L4D_RPG_GetGlobalValue",  Native_GetGlobalValue);
@@ -179,6 +182,8 @@ public any Native_SetValue(Handle plugin, int numParams)
 
     switch (view_as<TARGET_VALUE_INDEX>(option))
     {
+        case INDEX_SECONDARY_SWITCH:
+            return SaveSecondarySwitch(client, value != 0) ? 1 : -1;
         case INDEX_RECOIL:
         {
             player[client].ClientRecoil = value ? 1 : 0;
@@ -215,6 +220,7 @@ public any Native_GetValue(Handle plugin, int numParams)
 		case INDEX_POINTS:			return player[client].ClientPoints;
 		case INDEX_BLOOD:			return player[client].ClientBlood;
 		case INDEX_MELEE:			return player[client].ClientMelee;
+		case INDEX_SECONDARY_SWITCH: return GetSecondarySwitch(client);
 		case INDEX_HAT:				return player[client].ClientHat;
 		case INDEX_GLOW:			return player[client].GlowType;
 		case INDEX_SKIN:			return player[client].SkinType;
@@ -487,6 +493,7 @@ static void ResetRpgClient(int client)
 	player[client].ClientPoints = 500;
 	player[client].ClientBlood = 0;
 	player[client].ClientMelee = 0;
+	player[client].SecondarySwitch = -1;
 	player[client].ClientHat = 0;
 	player[client].ClientRecoil = 1;
 	player[client].GlowType = 0;
@@ -551,6 +558,8 @@ static bool BeginRpgClientLoad(int client)
 		StrCat(columns, sizeof(columns), ",HAT_ENABLED,HAT_VIEW_FIRST,HAT_VIEW_THIRD,HAT_SHOW_OTHERS");
 	if (g_bSurvivorPrefColumnAvailable)
 		StrCat(columns, sizeof(columns), ",SURVIVOR_PREF,SURVIVOR_PREF_FORCE");
+	if (g_bSecondarySwitchColumnAvailable)
+		StrCat(columns, sizeof(columns), ",PICKUP_SECONDARY");
 
 	char query[768];
 	SQL_FormatQuery(db, query, sizeof(query), "SELECT %s FROM RPG WHERE steamid = '%s'", columns, steamid);
@@ -586,6 +595,7 @@ static void RpgStartHumanClient(int client)
 
 	player[client].ClientFirstBuy = !IsStart;
 	g_bSurvivorPrefReady[client] = false;
+	player[client].SecondarySwitch = -1;
 	if (!g_bMysqlSystemAvailable)
 	{
 		player[client].DataLoaded = true;
@@ -1503,6 +1513,8 @@ bool ConnectDB(bool allowBlock = true)
 		{
 			LogError("[RPG] Survivor preference columns are unavailable; admin character preferences cannot be persisted.");
 		}
+		g_bSecondarySwitchColumnAvailable = EnsureRpgNullableTinyintColumn("PICKUP_SECONDARY",
+			"ALTER TABLE `RPG` ADD COLUMN `PICKUP_SECONDARY` TINYINT DEFAULT NULL AFTER `MELEE_DATA`");
 	}
 	else
 	{
@@ -1629,6 +1641,7 @@ void CloseDbConnection()
 	g_bGuidePreferenceColumnAvailable = false;
 	g_bHatPrefColumnAvailable = false;
 	g_bSurvivorPrefColumnAvailable = false;
+	g_bSecondarySwitchColumnAvailable = false;
 }
 
 public void SendSQLUpdate(char []query)
@@ -2040,6 +2053,43 @@ public void ClientSurvivorPrefSaved(Handle owner, Handle hndl, const char[] erro
 	int client = GetClientOfUserId(userid);
 	if (IsValidClient(client))
 		CPrintToChat(client, "%t", "RPG_SurvivorPrefSaveFailed");
+}
+
+static int GetSecondarySwitch(int client)
+{
+	if (!player[client].DataLoaded || player[client].ClientMelee < 1 || player[client].ClientMelee > 14)
+		return -1;
+	// 即使旧库暂时无法加列，有出门武器的玩家也默认不切换。
+	return player[client].SecondarySwitch == 1 ? 1 : 0;
+}
+
+static bool SaveSecondarySwitch(int client, bool enabled)
+{
+	if (GetSecondarySwitch(client) < 0 || player[client].SecondarySwitch < 0
+		|| !g_bMysqlSystemAvailable || !g_bSecondarySwitchColumnAvailable)
+		return false;
+
+	char steamId[64];
+	if (db == INVALID_HANDLE || !TryGetRpgSteamId(client, steamId, sizeof(steamId)))
+		return false;
+
+	char query[768];
+	BuildRpgRowInsert(client, steamId, query, sizeof(query));
+	Format(query, sizeof(query), "%s,PICKUP_SECONDARY=%d ON DUPLICATE KEY UPDATE PICKUP_SECONDARY=VALUES(PICKUP_SECONDARY)", query, enabled);
+	SQL_TQuery(db, SecondarySwitchSaved, query, GetClientUserId(client));
+	player[client].SecondarySwitch = enabled ? 1 : 0;
+	return true;
+}
+
+public void SecondarySwitchSaved(Handle owner, Handle hndl, const char[] error, any userid)
+{
+	if (hndl != null && error[0] == '\0')
+		return;
+
+	LogError("[RPG] Failed to save secondary switch preference: %s", error);
+	int client = GetClientOfUserId(userid);
+	if (IsValidClient(client))
+		CPrintToChat(client, "%t", "RPG_SecondarySwitchSaveFailed");
 }
 
 public void ClientSaveToFileSave(int Client)
@@ -2542,9 +2592,13 @@ public void ShowMelee(Handle owner, Handle hndl, const char []error, any data)
 	int survPrefCol, survForceCol;
 	g_bSurvivorPrefReady[client] = SQL_FieldNameToNum(hndl, "SURVIVOR_PREF", survPrefCol)
 		&& SQL_FieldNameToNum(hndl, "SURVIVOR_PREF_FORCE", survForceCol);
+	int switchCol;
+	player[client].SecondarySwitch = SQL_FieldNameToNum(hndl, "PICKUP_SECONDARY", switchCol) ? 0 : -1;
 
 	if (SQL_FetchRow(hndl))
 	{
+		if (player[client].SecondarySwitch >= 0 && !SQL_IsFieldNull(hndl, switchCol))
+			player[client].SecondarySwitch = SQL_FetchInt(hndl, switchCol) == 1 ? 1 : 0;
 		g_bHatTypeMysqlReady[client] = true;
  		player[client].ClientMelee = SQL_FetchInt(hndl, 0);
  		player[client].ClientBlood = SQL_FetchInt(hndl, 1);
@@ -3678,7 +3732,7 @@ public int supply_back(Menu menu, MenuAction action, int param1, int param2)
 //创建购买菜单>>主菜单--技能界面
 public void ability(int client)
 {
-	if( IsVaildClient(client) )
+	if (IsValidClient(client) && !IsFakeClient(client) && player[client].DataLoaded)
 	{
 		char binfo[64];
 		Menu menu = new Menu(ability_back);
@@ -3738,7 +3792,8 @@ public int ability_back(Menu menu, MenuAction action, int param1, int param2)
 	{
 		case MenuAction_Select:
 		{
-			if (!CanUseShop(param1)) return 0;
+			if (!IsValidClient(param1) || IsFakeClient(param1) || !player[param1].DataLoaded || !CanUseShop(param1))
+				return 0;
 
 			char bitem[64];
 			menu.GetItem(param2, bitem, sizeof(bitem));
@@ -3806,7 +3861,7 @@ public int ability_back(Menu menu, MenuAction action, int param1, int param2)
 			}else if( StrEqual(bitem, "random_secondweapon") ){
 				player[param1].ClientMelee=14;
 				ClientSaveToFileSave(param1);
-				CPrintToChat(param1, "%t", "RPG_SetMeleeWeaponCricketBat");
+				CPrintToChat(param1, "%t", "RPG_SetRandomMelee");
 			}else if( StrEqual(bitem, "none") ){
 				player[param1].ClientMelee = 0;
 				ClientSaveToFileSave(param1);
@@ -3814,6 +3869,13 @@ public int ability_back(Menu menu, MenuAction action, int param1, int param2)
 			}else 
 			{
 				CPrintToChat(param1, "%t", "RPG_MeleeWeaponSettingFailedExceeded");
+				return 0;
+			}
+			if (player[param1].ClientMelee > 0)
+			{
+				Call_StartForward(g_hOnStartingWeaponSelected);
+				Call_PushCell(param1);
+				Call_Finish();
 			}
 		}
 		case MenuAction_End:

@@ -2095,3 +2095,11 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `anne_fixes.ext` 升级至 `1.3.0`（同步更新 `anne_fixes.games.txt`、`anne_fixes.ext.2.l4d2.so` 与 `docs/anne_fixes.md`），新增两项默认常驻、支持运行期热切换的引擎层推击修复，不改动 `z_gun_survivor_friend_push 0` 或 AI Jockey 硬直范围：
   - **推击队友转发解救 Jockey**（`anne_fixes_jockey_shove_rescue`，默认 `1`）：通过 `CTerrorWeapon::OnHit` 与 `CTerrorWeapon::TestSwingCollision` 双层原生 Detour，补齐原版引擎在 `z_gun_survivor_friend_push 0` 提前返回前遗漏 `m_jockeyAttacker` 转发，以及队友腾空（`GetGroundEntity() == NULL`）、偏离准星超 `18.2°`（`dot < 0.95`）或手持药丸/肾上腺素（`CBaseBeltItem::OnHit` 遇队友直接返回 `false`）导致无法通过队友身体推掉骑乘 Jockey 的问题；转发经虚表调用 `weapon->OnHit(tr, vecDir, true)` 完整触发 `OnStunned -> OnRideEnded`、`OnShovedBySurvivor` 与全部 `Left4DHooks` / SourceMod 插件转发，且不改变原扫掠中止返回值。
   - **100-tick 点按右键推击滞后补偿延续**（`anne_fixes_shove_lagcomp`，默认 `1`）：通过 `CTerrorWeapon::DoSwing` 与 `CTerrorPlayer::WantsLagCompensationOnEntity` 原生 Detour，修复 100-tick 服务器下点按 M2 在松键 `5 ticks`（`50ms`）后滞后补偿提前失效（尚未扫掠至准星中心 `100ms`）的问题；仅在存活生还者执行 `DoSwing()` 栈帧内对已松开按键的只读 `CUserCmd` 副本补齐 `IN_ATTACK2`，同时完整保留原版引擎对骑乘态 `m_jockeyVictim != NULL` 的排除保护，离开 `DoSwing()` 立即还原，并在 `sm_anne_fixes_status` 中输出对应状态与命中计数。
+
+### 2026年12月16日 降低 AI 特感爬梯速度
+
+- 普通 AI 特感被生还者看见时及随后的 3 秒冷却期内，默认爬梯速度从 3.2 倍降至 2.5 倍。未被看见且冷却结束时，从 10 倍降至 4 倍。AI Tank 改用独立参数 `l4d2_ladder_boost_tank_multiplier`，默认仍为 3.2 倍。
+
+### 2026年12月16日 拾取副武器时的自动切换设置
+
+- 选好出门近战后，可以选择拾取近战、普通手枪或马格南时是否自动切换。已设置出门武器的玩家默认继续使用当前武器，也可用 `!secondary` 更改。选择会保存在 RPG 数据库中，使用同一数据库的服务器共享此设置。未设置或已取消出门武器时，沿用本服原有偏好。

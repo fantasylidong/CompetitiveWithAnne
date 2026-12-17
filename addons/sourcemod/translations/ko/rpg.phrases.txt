@@ -108,6 +108,10 @@
 	{
 		"ko"		"{lightgreen}아무 생각이 없나요?"
 	}
+	"RPG_SecondarySwitchSaveFailed"
+	{
+		"ko"		"{green}[RPG]{default} 무기 전환 설정을 저장하지 못했습니다. 다시 시도해 주세요."
+	}
 	"RPG_SurvivorPrefSaveFailed"
 	{
 		"ko"		"{green}[RPG]{default} 캐릭터 선호 설정을 저장하지 못했습니다. 다시 시도해 주세요."
@@ -311,6 +315,10 @@
 	"RPG_SetMeleeWeaponGoingCrowbar"
 	{
 		"ko"		"{green}출구 근접 무기를 지렛대에 설정하세요"
+	}
+	"RPG_SetRandomMelee"
+	{
+		"ko"		"{green}시작 근접 무기를 무작위로 설정했습니다."
 	}
 	"RPG_SetMeleeWeaponCricketBat"
 	{
