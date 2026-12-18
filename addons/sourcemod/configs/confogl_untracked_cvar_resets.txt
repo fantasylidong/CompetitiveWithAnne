@@ -102,6 +102,7 @@ l4d_multislots_autokicktank
 l4d_multislots_max_survivors
 l4d_multislots_survivors_manager_enable
 l4d_ready_cfg_name
+l4d_shove_duration_bot_max_grace
 l4d2_addons_eclipse
 l4d2_chainsaw_refuel_enable
 l4d2_chainsaw_refuel_time
@@ -112,6 +113,8 @@ l4d2_hunter_patch_crouch_pounce
 l4d2_m2_boomer_only
 l4d2_nav_variant_name
 l4d2_player_attr_db_weapon_config
+l4d2_post_jockey_bot_fov
+l4d2_post_jockey_bot_grace
 l4d2_scripted_hud_enable
 nb_update_framelimit
 nb_update_frequency

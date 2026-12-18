@@ -1519,3 +1519,18 @@
 ### 2026년 12월 16일 보조 무기를 주울 때 자동 전환 설정
 
 - 시작 무기를 선택한 뒤 근접 무기, 권총 또는 매그넘을 주울 때 자동으로 전환할지 선택할 수 있습니다. 시작 무기를 설정한 플레이어는 기본적으로 현재 무기를 계속 사용합니다. `!secondary`로도 변경할 수 있습니다. 설정은 RPG 데이터베이스에 저장되며 같은 데이터베이스를 쓰는 서버 간에 공유됩니다. 시작 무기를 설정하지 않았거나 설정을 해제하면 기존 서버별 설정이 적용됩니다.
+
+### 2026년 12월 17일 Jockey 공중 도약 속도를 바닐라 기본값으로 복원
+
+- `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg`의 전체 6단계 난이도(기존 `700`~`900`)와 `cfg/vote/hard_on.cfg`의 `jockey_pounce_air_speed`를 L4D2 바닐라 기본값 `700`으로 통일해, 고속 도약 중 네트워크 지연과 보간으로 인해 머리 위에 닿기 전에 미리 빨려 들어가 탑승 판정이 나는 체감을 완화했습니다.
+
+### 2026년 12월 17일 Anne 모드에서 악용 방지 플러그인을 유지하며 AI 특수 감염자 대상 밀치기 지연 유예 추가
+
+- `fixes/l4d_fix_shove_duration.smx`(`1.2`): `l4d_shove_duration_bot_max_grace`(기본값 `0.0`, 대전/ZoneMod 무영향)를 추가해, 활성화 시 인간 생존자가 0ms AI Hunter/Jockey와 접촉하는 순간에 한해 `min(min(RTT, 100ms)/2 + min(Lerp, 50ms), l4d_shove_duration_bot_max_grace)`만큼 `IsShoving()` 판정 창을 보완하고 클라이언트별 오프셋 저장으로 `_Post`/`_PostHandled` 복원을 정확히 보장한다.
+- `fixes/l4d2_no_post_jockey_deadstops.smx`(`1.1`): `l4d2_post_jockey_bot_grace`(기본값 `0.0`)와 `l4d2_post_jockey_bot_fov`(기본값 `60.0`)를 추가해, 활성화 시 인간 생존자가 탑승 직전 다가오는 AI Jockey를 설정 반각 안에서 정면으로 보고 있었을 때만 `min(min(RTT, 100ms)/2 + min(Lerp, 50ms), l4d2_post_jockey_bot_grace)`의 짧은 창 내에서 이미 진행 중인 밀치기 또는 쿨타임이 아닌 신규 `IN_ATTACK2` 입력을 허용한다. `L4D2_Jockey_EndRide`와 `CTerrorPlayer::OnShovedBySurvivor`로 정상 해제 및 경직을 적용하고 일반 밀치기 쿨타임/페널티를 소모하며, 등과 측면 탑승이나 M2 누름 유지 자력 탈출 악용은 계속 차단한다.
+- `cfg/cfgogl/annehappy/shared_plugins.cfg` 및 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`: 전체 7개 Anne 모드에서 두 플러그인 로드를 유지한 채 `l4d_shove_duration_bot_max_grace 0.10`, `l4d2_post_jockey_bot_grace 0.10`, `l4d2_post_jockey_bot_fov 60.0`을 적용하고 모드 전환 자동 초기화 목록에 등록했다.
+
+### 2026년 12월 17일 Smoker 혀 빈번 끊김 및 철조망·가는 기둥 오차단 수정
+
+- `optional/AnneHappy/l4d_air_abilities_patch.smx`: `CTongue::UpdateBend`의 매 틱 직선 강제 끊기 훅을 제거해 바닐라 혀 꺾임(벤드) 및 고지대 끌어당기기 동작을 복원하고, 포획 후 꺾임·문 끼임 끊김 처리는 엔진과 `fixes/l4d_tongue_bend_fix.smx`에 맡기도록 변경했다.
+- `L4D_OnGrabWithTongue` 적중 순간의 벽 관통 포획 차단은 유지하되, 트레이스 마스크를 `MASK_SOLID`에서 `CONTENTS_SOLID | CONTENTS_MOVEABLE | CONTENTS_WINDOW`로 변경해 `CONTENTS_GRATE`(철조망·난간)를 제외하고, 클립 차단기·무기·투사체·파편 등 비차단 엔티티를 필터링하며, 좌우 어깨(±12u)와 머리 측면(±8u) 다점 샘플링을 추가해 가는 기둥·난간·앉기·모서리 노출 시 정상 포획이 씹히지 않도록 개선했다.

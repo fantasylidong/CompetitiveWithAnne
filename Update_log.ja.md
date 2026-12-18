@@ -1519,3 +1519,18 @@
 ### 2026年12月16日 サブ武器を拾ったときの自動切り替え設定
 
 - 開始時の武器を選んだ後、近接武器、ピストル、マグナムを拾ったときに自動で持ち替えるかどうかを選べます。開始時の武器を設定している場合、既定では今の武器を使い続けます。`!secondary` でも変更できます。設定は RPG データベースに保存され、同じデータベースを使うサーバー間で共有されます。開始時の武器を設定していない場合や設定を解除した場合は、従来のサーバーごとの設定が適用されます。
+
+### 2026年12月17日 Jockey の空中跳躍速度をバニラ既定値に復元
+
+- `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` の全 6 段階（従来 `700`〜`900`）と `cfg/vote/hard_on.cfg` の `jockey_pounce_air_speed` を L4D2 バニラ既定値の `700` に統一し、高速跳躍時のネットワーク遅延・補間による早期吸い付き騎乗の違和感を軽減しました。
+
+### 2026年12月17日 Anne モードで悪用防止プラグインを維持しつつ AI 特殊感染者向けのプッシュ遅延猶予を追加
+
+- `fixes/l4d_fix_shove_duration.smx`（`1.2`）：`l4d_shove_duration_bot_max_grace`（既定 `0.0`、対戦／ZoneMod には影響なし）を追加。有効時、人間の生存者が 0ms の AI Hunter／Jockey と接触する瞬間に限り、`min(min(RTT, 100ms)/2 + min(Lerp, 50ms), l4d_shove_duration_bot_max_grace)` 分の `IsShoving()` 判定猶予を付与し、クライアントごとのオフセット保持により `_Post`/`_PostHandled` で正確に復元する。
+- `fixes/l4d2_no_post_jockey_deadstops.smx`（`1.1`）：`l4d2_post_jockey_bot_grace`（既定 `0.0`）と `l4d2_post_jockey_bot_fov`（既定 `60.0`）を追加。有効時、人間の生存者が騎乗成立前に来襲する AI Jockey を設定半角内で正視していた場合に限り、`min(min(RTT, 100ms)/2 + min(Lerp, 50ms), l4d2_post_jockey_bot_grace)` の短時間内に進行中のプッシュまたはクールダウン外で新規到達した `IN_ATTACK2` を許可し、`L4D2_Jockey_EndRide` と `CTerrorPlayer::OnShovedBySurvivor` で確実に解除と硬直を適用して通常のプッシュクールダウン／ペナルティを消費する。背面や側面からの騎乗や M2 長押しによる自力解除悪用は引き続き遮断する。
+- `cfg/cfgogl/annehappy/shared_plugins.cfg` および `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：全 7 つの Anne モードで両プラグインをロード維持したまま `l4d_shove_duration_bot_max_grace 0.10`、`l4d2_post_jockey_bot_grace 0.10`、`l4d2_post_jockey_bot_fov 60.0` を設定し、モード切替時の自動リセット対象へ登録した。
+
+### 2026年12月17日 Smoker の頻発する舌切れと金網・細柱での誤遮断を修正
+
+- `optional/AnneHappy/l4d_air_abilities_patch.smx`：`CTongue::UpdateBend` の毎ティック直線強制切断フックを削除し、バニラの角の回り込み（ベンド）や高台からの引っ張り挙動を復元した。捕縛後の折れ点およびドア挟み込み切断はエンジンと `fixes/l4d_tongue_bend_fix.smx` に委ねる。
+- `L4D_OnGrabWithTongue` の命中時壁貫通チェックは維持しつつ、レイトレースマスクを `MASK_SOLID` から `CONTENTS_SOLID | CONTENTS_MOVEABLE | CONTENTS_WINDOW` へ変更して `CONTENTS_GRATE`（金網・手すり）を除外し、クリップブロッカー・武器・投射物・破片などの非遮蔽エンティティをフィルタリングしたうえで、左右の肩（±12u）と頭部側面（±8u）の多点サンプリングを追加し、細い柱・手すり・しゃがみ・角からの顔出しでの誤不発を防いだ。

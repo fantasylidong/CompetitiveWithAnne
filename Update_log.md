@@ -2103,3 +2103,18 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月16日 拾取副武器时的自动切换设置
 
 - 选好出门近战后，可以选择拾取近战、普通手枪或马格南时是否自动切换。已设置出门武器的玩家默认继续使用当前武器，也可用 `!secondary` 更改。选择会保存在 RPG 数据库中，使用同一数据库的服务器共享此设置。未设置或已取消出门武器时，沿用本服原有偏好。
+
+### 2026年12月17日 恢复 Jockey 空中扑击速度为原版默认值
+
+- 将 `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` 全 6 档难度（原 `700~900`）与 `cfg/vote/hard_on.cfg` 中的 `jockey_pounce_air_speed` 统一回调为 L4D2 原版默认值 `700`，减少高速飞扑下因网络延迟与插值造成的提前吸附乘骑体感。
+
+### 2026年12月17日 Anne 模式保留防滥用插件并增加 AI 特感推击延迟宽容
+
+- `fixes/l4d_fix_shove_duration.smx`（`1.2`）：新增 `l4d_shove_duration_bot_max_grace`（默认 `0.0`，对抗/ZoneMod 不受影响），开启时仅在真人生还者面对 0 延迟 AI Hunter/Jockey 接触瞬间，按 `min(Ping, 100ms) / 2 + min(Lerp, 50ms)`（且受该参数封顶）适度延展 `IsShoving()` 判定窗，并按玩家独立记录偏移量确保 `_Post`/`_PostHandled` 精确还原。
+- `fixes/l4d2_no_post_jockey_deadstops.smx`（`1.1`）：新增 `l4d2_post_jockey_bot_grace`（默认 `0.0`）与 `l4d2_post_jockey_bot_fov`（默认 `60.0`），开启时仅当真人生还者被骑前正视来袭 AI Jockey（视角在设定半角内），在 `min(min(Ping, 100ms) / 2 + min(Lerp, 50ms), l4d2_post_jockey_bot_grace)` 的极短窗口内放行已在扫掠的推击或刚抵达且未处于推击冷却的新按 `IN_ATTACK2`（通过 `L4D2_Jockey_EndRide` + `CTerrorPlayer::OnShovedBySurvivor` 完整解控、触发推击硬直与冷却并消耗本次推击惩罚），同时继续严格封堵背身/侧身和长按近战连推自救。
+- `cfg/cfgogl/annehappy/shared_plugins.cfg` 与 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：在全部 7 个 Anne 模式继续保留加载两项插件的前提下，设置 `l4d_shove_duration_bot_max_grace 0.10`、`l4d2_post_jockey_bot_grace 0.10`、`l4d2_post_jockey_bot_fov 60.0`，并纳入切模式自动复位清单。
+
+### 2026年12月17日 修复 Smoker 拉人频繁断舌与铁丝网/细柱误拦截
+
+- `optional/AnneHappy/l4d_air_abilities_patch.smx`：移除 `CTongue::UpdateBend` 持续拉扯阶段的每帧直线强断逻辑，恢复原版舌头绕弯与高台拉人机制，拉住后的折点与关门断舌交回引擎及 `fixes/l4d_tongue_bend_fix.smx` 处理。
+- 保留 `L4D_OnGrabWithTongue` 命中瞬间的防隔墙抓取校验，并将射线掩码由 `MASK_SOLID` 调整为 `CONTENTS_SOLID | CONTENTS_MOVEABLE | CONTENTS_WINDOW`（不再把 `CONTENTS_GRATE` 铁丝网/护栏视为实心墙），过滤空气墙、武器、投射物与碎片等非阻挡实体，同时补充受害者左右肩（±12u）与头部侧向（±8u）多点采样，避免细柱、栏杆、蹲姿或墙角露身时误吞舌头。

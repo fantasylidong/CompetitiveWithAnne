@@ -34,7 +34,10 @@
 #include <icvar.h>
 
 #if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
 static_assert(__builtin_offsetof(CGameTrace, m_pEnt) == 0x4c, "Unexpected CGameTrace::m_pEnt offset");
+#pragma GCC diagnostic pop
 #endif
 
 SH_DECL_HOOK0_void(IServerGameDLL, LevelShutdown, SH_NOATTRIB, 0);

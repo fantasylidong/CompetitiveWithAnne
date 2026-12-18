@@ -1519,3 +1519,18 @@
 ### December 16, 2026 Automatic switching on secondary pickup
 
 - After choosing a starting weapon, you can decide whether to switch automatically when picking up a melee weapon, pistol or Magnum. Players with a starting weapon keep their current weapon by default. Use `!secondary` to change this at any time. Servers sharing the same RPG database share your choice. If you have no starting weapon set or clear your selection, your existing per-server preference applies.
+
+### December 17, 2026 — Restored Jockey leap air speed to vanilla default
+
+- Reset `jockey_pounce_air_speed` across all 6 tiers in `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` (previously `700`–`900`) and in `cfg/vote/hard_on.cfg` back to the vanilla L4D2 default `700`, reducing the premature magnet-latch feel caused by network latency and client interpolation during high-speed leaps.
+
+### December 17, 2026 — Added bounded AI-bot shove latency grace while keeping anti-exploit plugins active in Anne modes
+
+- `fixes/l4d_fix_shove_duration.smx` (`1.2`): added `l4d_shove_duration_bot_max_grace` (default `0.0`, keeping Versus/ZoneMod unchanged); when enabled, grants human survivors facing 0ms AI bot Hunters/Jockeys an extra `IsShoving()` window bounded by `min(min(RTT, 100ms)/2 + min(lerp, 50ms), l4d_shove_duration_bot_max_grace)` and tracks per-client timer offsets for exact `_Post`/`_PostHandled` restoration.
+- `fixes/l4d2_no_post_jockey_deadstops.smx` (`1.1`): added `l4d2_post_jockey_bot_grace` (default `0.0`) and `l4d2_post_jockey_bot_fov` (default `60.0`); when enabled, if a human survivor was facing an incoming AI bot Jockey within the configured pre-ride half-angle, allows either an already-active swing or a freshly arrived `IN_ATTACK2` press (off shove cooldown) within `min(min(RTT, 100ms)/2 + min(lerp, 50ms), l4d2_post_jockey_bot_grace)` to cleanly dismount and shove the Jockey (`L4D2_Jockey_EndRide` + `CTerrorPlayer::OnShovedBySurvivor`) while applying normal shove cooldown/penalty and continuing to block behind/flank or held-M2 self-clear exploits.
+- `cfg/cfgogl/annehappy/shared_plugins.cfg` and `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`: kept both plugins loaded across all 7 Anne modes with `l4d_shove_duration_bot_max_grace 0.10`, `l4d2_post_jockey_bot_grace 0.10`, and `l4d2_post_jockey_bot_fov 60.0`, and registered all three ConVars for automatic mode-switch resets.
+
+### December 17, 2026 — Fixed frequent Smoker tongue snaps and false grab blocks on fences/poles
+
+- `optional/AnneHappy/l4d_air_abilities_patch.smx`: removed the per-tick straight-line break override in `CTongue::UpdateBend`, restoring vanilla tongue bending around corners and high-ledge pulls while leaving attached bend/door break handling to the engine and `fixes/l4d_tongue_bend_fix.smx`.
+- Kept grab-time solid-wall occlusion checks in `L4D_OnGrabWithTongue`, changing the trace mask from `MASK_SOLID` to `CONTENTS_SOLID | CONTENTS_MOVEABLE | CONTENTS_WINDOW` (excluding `CONTENTS_GRATE` fences and railings), filtering out clip blockers, weapons, projectiles, and non-blocking debris, and adding lateral shoulder (±12u) and head (±8u) sample points so thin poles, railings, crouching, or corner peeks no longer swallow valid grabs.
