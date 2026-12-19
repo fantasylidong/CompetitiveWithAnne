@@ -1573,3 +1573,8 @@
 
 - `specrates.smx` (`2.0.1-coop-bandwidth-relay`): added match-transition guards using `PM_IsStagedExecPending()`, `confogl_match_reloaded`, `confogl_match_change`, and a one-frame settle guard after `LGO_OnMatchModeLoaded()`, preventing staged plugin loading (before `confogl.cfg` switches `mp_gamemode` to `versus`) from misclassifying incoming Anne series matches as PvE coop and forcing `nb_uf_onoff 0` / `nb_update_frequency 0.1`; also saved and restored prior `nb_uf_onoff` and `nb_update_frequency` values when leaving PvE coop throttling or unloading the plugin (without overwriting values explicitly set by another mode).
 - `cfg/cfgogl/{annehappy,annehappy_hardcore,annehappy_shotgun,alone,hunters,allcharger,witchparty}/shared_settings.cfg`: explicitly added `confogl_addcvar nb_uf_onoff 1` across all 7 Anne series modes so `l4d2_npc_manager.smx` per-NPC update scheduling remains enabled.
+
+### December 19, 2026 — Standard Anne weapon tuning (Uzi and Pump Shotgun buffs)
+
+- Increased Uzi base damage from 25 to 26, tightened `maxmovespread` from 1.35 to 1.15, and raised its Tank damage multiplier from 0.8736 to 0.89 to reinforce run-and-gun reliability and close its Special Infected and Tank DPS gap.
+- Tightened Pump Shotgun pellet spread (`scatterpitch` / `scatteryaw`) from 2.50 to 2.25 to improve 0–160u point-blank one-shot consistency, paired with a slight Tank damage multiplier reduction from 0.85 to 0.82 so Tank DPS does not overshoot. Silenced SMG, MP5, Chrome Shotgun, and Anne+ weapons are unchanged.

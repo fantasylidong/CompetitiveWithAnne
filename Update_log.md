@@ -2157,3 +2157,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `specrates.smx`（`2.0.1-coop-bandwidth-relay`）：接入 `PM_IsStagedExecPending()` 与 `confogl_match_reloaded` / `confogl_match_change` 及 `LGO_OnMatchModeLoaded()` 后置稳态守卫，防止在 `plugin_manager` 分批加载插件、`confogl.cfg` 尚未切到 `versus` 前把加载中的 Anne 系列模式误判为 PvE 战役而强行设置 `nb_uf_onoff 0` 与 `nb_update_frequency 0.1`；同时记录本插件修改前的 `nb_uf_onoff` 与 `nb_update_frequency`，在退出战役限速策略、切入非战役模式或插件卸载时自动回调恢复（且不覆盖外部模式配置显式写入的新值）。
 - `cfg/cfgogl/{annehappy,annehappy_hardcore,annehappy_shotgun,alone,hunters,allcharger,witchparty}/shared_settings.cfg`：为全部 7 个 Anne 系列模式显式补齐 `confogl_addcvar nb_uf_onoff 1`，确保 `l4d2_npc_manager.smx` 的分类型更新频率调度始终生效。
+
+### 2026年12月19日 标准 Anne 武器微调（增强 Uzi 与木喷）
+
+- Uzi 基础伤害从 25 提高到 26，移动最大散布从 1.35 降至 1.15，对 Tank 伤害倍率从 0.8736 回调至 0.89，补齐跑打手感、对特感与对 Tank 输出短板。
+- 木喷纵横弹丸散布（`scatterpitch` / `scatteryaw`）从 2.50 收紧至 2.25，改善 0–160u 贴脸一枪秒杀稳定性；对 Tank 伤害倍率同步从 0.85 微调至 0.82 以避免打克输出溢出。消音冲锋枪、MP5、铁喷及 Anne+ 武器不变。

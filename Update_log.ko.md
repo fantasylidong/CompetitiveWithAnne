@@ -1573,3 +1573,8 @@
 
 - `specrates.smx`(`2.0.1-coop-bandwidth-relay`): `PM_IsStagedExecPending()`, `confogl_match_reloaded`, `confogl_match_change` 및 `LGO_OnMatchModeLoaded()` 직후 1프레임 안정화 가드를 추가해, `plugin_manager` 단계적 로드 중(`confogl.cfg`가 `mp_gamemode`를 `versus`로 바꾸기 전) Anne 계열 모드를 PvE 캠페인으로 오판해 `nb_uf_onoff 0`과 `nb_update_frequency 0.1`을 강제 설정하던 문제를 수정했다. 또한 변경 전 `nb_uf_onoff` 및 `nb_update_frequency` 값을 기록해 PvE 제한 정책 해제·타 모드 전환·플러그인 언로드 시 자동 복원하도록 했다(타 모드가 명시적으로 설정한 값은 덮어쓰지 않음).
 - `cfg/cfgogl/{annehappy,annehappy_hardcore,annehappy_shotgun,alone,hunters,allcharger,witchparty}/shared_settings.cfg`: 전체 7개 Anne 계열 모드에 `confogl_addcvar nb_uf_onoff 1`을 명시 추가해 `l4d2_npc_manager.smx`의 NPC별 갱신 빈도 스케줄링이 항상 유지되도록 보강했다.
+
+### 2026년 12월 19일 표준 Anne 무기 미세 조정 (Uzi 및 펌프 샷건 상향)
+
+- Uzi의 기본 피해량을 25에서 26으로 높이고 이동 시 최대 탄 퍼짐(`maxmovespread`)을 1.35에서 1.15로 줄였으며, 탱크 대상 피해 배율을 0.8736에서 0.89로 상향해 이동 사격 안정성과 특수 감염자·탱크 화력 부족을 보완했다.
+- 펌프 샷건의 종횡 산탄 분산(`scatterpitch` / `scatteryaw`)을 2.50에서 2.25로 좁혀 0–160u 근접 원샷 안정성을 높였고, 탱크 화력이 과도하게 치솟지 않도록 탱크 피해 배율을 0.85에서 0.82로 소폭 조정했다. 소음 기관단총, MP5, 크롬 샷건 및 Anne+ 무기 설정은 유지했다.

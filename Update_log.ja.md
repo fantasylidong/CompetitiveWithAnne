@@ -1573,3 +1573,8 @@
 
 - `specrates.smx`（`2.0.1-coop-bandwidth-relay`）：`PM_IsStagedExecPending()`、`confogl_match_reloaded`、`confogl_match_change` および `LGO_OnMatchModeLoaded()` 後の 1 フレーム安定化ガードを追加し、`plugin_manager` の段階的プラグインロード中（`confogl.cfg` が `mp_gamemode` を `versus` に切り替える前）に Anne 系モードを PvE キャンペーンと誤判定して `nb_uf_onoff 0` や `nb_update_frequency 0.1` を書き込んでしまう不具合を修正した。あわせて自身が変更した `nb_uf_onoff` と `nb_update_frequency` の元値を記録し、PvE 制限モードから離脱・非キャンペーンへ切替・プラグインアンロード時に自動復元するようにした（別モードが明示設定した値は上書きしない）。
 - `cfg/cfgogl/{annehappy,annehappy_hardcore,annehappy_shotgun,alone,hunters,allcharger,witchparty}/shared_settings.cfg`：全 7 つの Anne 系モードに `confogl_addcvar nb_uf_onoff 1` を明示追加し、`l4d2_npc_manager.smx` による種別ごとの更新頻度制御が常に有効になるよう補強した。
+
+### 2026年12月19日 標準 Anne 武器の微調整（Uzi・ポンプショットガン強化）
+
+- Uzi の基礎ダメージを 25 から 26 に引き上げ、移動時最大拡散（`maxmovespread`）を 1.35 から 1.15 に縮小、タンクへのダメージ倍率を 0.8736 から 0.89 に引き上げて、移動撃ちの安定性と特殊感染者・タンクへの火力不足を補った。
+- ポンプショットガンの縦横ペレット拡散（`scatterpitch` / `scatteryaw`）を 2.50 から 2.25 に引き締めて 0–160u 至近距離での一撃撃破の安定性を改善し、タンク火力の過剰上昇を抑えるためタンク倍率を 0.85 から 0.82 に微調整した。消音 SMG、MP5、クロームショットガンおよび Anne+ 武器は変更なし。
