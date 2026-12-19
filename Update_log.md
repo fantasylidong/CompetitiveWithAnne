@@ -2152,3 +2152,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx`（`2026.08.13.2`）：在 `OnConfigsExecuted()` 增加 Confogl 匹配加载期守卫，推迟至 `LGO_OnMatchModeLoaded()` 之后再应用首轮难度，避免提前改写 `tongue_miss_delay` 等引擎 CVar 污染 Confogl 的进入前基线；同步将缺失的历史 AI 与动态难度引擎 CVar 及 `sgspread_*`（共 42 项）补入 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`（共 206 项），并在 `scripts/check_cfgogl_cvar_hygiene.py` 与 `scripts/check_anne_ai_archive.py` 补齐防回归校验。
 - `cfg/cfgogl/{zonemod,zonehunters,zoneretro,acemodrv,apex,deadman,eq,neomod,nextmod,pmelite}` 与 `cfg/vote/weapon/{zonemod,AnneHappy,AnneHappyPlus,Coop,ShotgunOnly}.cfg`：为全部竞技模式显式声明 `l4d2_player_attr_db_weapon_config`（消除 `ZoneMod` 武器统计记成 `default` 及被残留 `ZonemodWeapon=0` 误判的问题），并为 `vote/weapon/*.cfg` 补齐 `sm_cvar sgspread_*` 令局内中途切武器配置时霰弹散布立即生效。
 - `plugin_manager.smx`（`1.2.3`）：将 `pm_refresh_execcfg` 默认值扩展为 `anne_p.cfg;sourcemod/player_weapon_attrs_autoload.cfg`（文件存在时自动执行），修复 `sm_resetmatch` 退回空闲服后 `optional/AnneHappy/` 私有插件不再自动重载的问题。
+
+### 2026年12月19日 修复 specrates 在切入 Anne 模式时误关 l4d2_npc_manager 导致小僵尸与 Witch 卡顿
+
+- `specrates.smx`（`2.0.1-coop-bandwidth-relay`）：接入 `PM_IsStagedExecPending()` 与 `confogl_match_reloaded` / `confogl_match_change` 及 `LGO_OnMatchModeLoaded()` 后置稳态守卫，防止在 `plugin_manager` 分批加载插件、`confogl.cfg` 尚未切到 `versus` 前把加载中的 Anne 系列模式误判为 PvE 战役而强行设置 `nb_uf_onoff 0` 与 `nb_update_frequency 0.1`；同时记录本插件修改前的 `nb_uf_onoff` 与 `nb_update_frequency`，在退出战役限速策略、切入非战役模式或插件卸载时自动回调恢复（且不覆盖外部模式配置显式写入的新值）。
+- `cfg/cfgogl/{annehappy,annehappy_hardcore,annehappy_shotgun,alone,hunters,allcharger,witchparty}/shared_settings.cfg`：为全部 7 个 Anne 系列模式显式补齐 `confogl_addcvar nb_uf_onoff 1`，确保 `l4d2_npc_manager.smx` 的分类型更新频率调度始终生效。

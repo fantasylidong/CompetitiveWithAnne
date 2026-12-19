@@ -16,7 +16,10 @@ native bool AnneStatusPrivacy_IsClientViaRelay(int client);
 native bool AnneStatusPrivacy_IsClientRelayKnown(int client);
 native bool AnneStatusPrivacy_RequestRelayCheck(int client);
 
-#define PLUGIN_VERSION               "2.0-coop-bandwidth-relay"
+// Optional plugin_manager.smx staged-load state query.
+native bool PM_IsStagedExecPending();
+
+#define PLUGIN_VERSION               "2.0.1-coop-bandwidth-relay"
 #define RATE_REAPPLY_COOLDOWN        0.5
 #define RELAY_RECHECK_DELAY_SECONDS  8.0
 
@@ -52,7 +55,17 @@ bool
 	g_bCapturedNetVars,
 	g_bApplyingFloor,
 	g_bUnloadingMatch,
-	g_bManagingCoopNbFreq;
+	g_bMatchLoadSettling,
+	g_bManagingCoopNbFreq,
+	g_bHasSavedNbUpdateFreq,
+	g_bDisabledNpcManager;
+
+float
+	g_fSavedNbUpdateFreq = 0.1,
+	g_fLastAppliedCoopNbFreq = 0.1;
+
+int
+	g_iSavedNbUfOnOff = 1;
 
 ConVar
 	sv_mincmdrate,
@@ -65,6 +78,8 @@ ConVar
 	sv_client_max_interp_ratio,
 	g_cvMpGameMode,
 	g_cvReadyCfgName,
+	g_cvMatchReloaded,
+	g_cvMatchChange,
 	g_cvNbUpdateFrequency,
 	cv_fullSpecNum,        // specrates_fulltickspecnum
 	cv_forceSpec,          // specrates_force_spec
@@ -95,6 +110,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	MarkNativeAsOptional("AnneStatusPrivacy_IsClientViaRelay");
 	MarkNativeAsOptional("AnneStatusPrivacy_IsClientRelayKnown");
 	MarkNativeAsOptional("AnneStatusPrivacy_RequestRelayCheck");
+	MarkNativeAsOptional("PM_IsStagedExecPending");
 
 	g_bLateload = late;
 	RegPluginLibrary("specrates");
@@ -159,6 +175,8 @@ public void OnPluginStart()
 	sv_client_min_interp_ratio  = FindConVar("sv_client_min_interp_ratio");
 	sv_client_max_interp_ratio  = FindConVar("sv_client_max_interp_ratio");
 	g_cvMpGameMode              = FindConVar("mp_gamemode");
+	g_cvMatchReloaded           = FindConVar("confogl_match_reloaded");
+	g_cvMatchChange             = FindConVar("confogl_match_change");
 	g_cvNbUpdateFrequency       = FindConVar("nb_update_frequency");
 	BindReadyCfgNameConVar();
 
@@ -255,16 +273,20 @@ public void OnPluginStart()
 public void OnPluginEnd()
 {
 	RestoreServerRateFloor();
-	if (g_bManagingCoopNbFreq && !g_bUnloadingMatch && g_cvNbUpdateFrequency != null && cv_coopNbDefault != null)
+	if (!g_bUnloadingMatch)
 	{
-		g_cvNbUpdateFrequency.SetFloat(cv_coopNbDefault.FloatValue);
+		RestoreCoopNbUpdateFrequency();
 	}
-	g_bManagingCoopNbFreq = false;
+	else
+	{
+		ResetCoopNbTracking();
+	}
 }
 
 public void OnMapStart()
 {
 	g_bUnloadingMatch = false;
+	g_bMatchLoadSettling = false;
 	BindReadyCfgNameConVar();
 }
 
@@ -279,20 +301,28 @@ public void OnConfigsExecuted()
 public void LGO_OnMatchModeLoaded()
 {
 	g_bUnloadingMatch = false;
+	g_bMatchLoadSettling = true;
 	BindReadyCfgNameConVar();
-	RequestFrame(Frame_ApplyPolicyAfterConfigs);
+	RequestFrame(Frame_FinishMatchModeLoaded);
 }
 
 public void LGO_OnMatchModeUnloaded()
 {
 	g_bUnloadingMatch = true;
-	g_bManagingCoopNbFreq = false;
+	g_bMatchLoadSettling = false;
+	ResetCoopNbTracking();
 	RestoreServerRateFloor();
+}
+
+void Frame_FinishMatchModeLoaded()
+{
+	g_bMatchLoadSettling = false;
+	Frame_ApplyPolicyAfterConfigs();
 }
 
 void Frame_ApplyPolicyAfterConfigs()
 {
-	if (g_bUnloadingMatch)
+	if (IsMatchTransitionInProgress())
 		return;
 
 	BindReadyCfgNameConVar();
@@ -519,7 +549,7 @@ public Action Cmd_AdminRates(int client, int args)
 
 void AdjustRates(int client, bool force)
 {
-	if (!IsValidClient(client))
+	if (!IsValidClient(client) || IsMatchTransitionInProgress())
 		return;
 
 	L4DTeam team     = L4D_GetClientTeam(client);
@@ -691,12 +721,12 @@ bool HasClientDriftedFromProfile(int client, int targetTick, int targetRate)
 
 void UpdateCoopNbUpdateFrequency()
 {
-	if (g_bUnloadingMatch)
+	if (IsMatchTransitionInProgress())
 		return;
 
 	if (!IsCoopBandwidthPolicyActive())
 	{
-		g_bManagingCoopNbFreq = false;
+		RestoreCoopNbUpdateFrequency();
 		return;
 	}
 
@@ -706,17 +736,97 @@ void UpdateCoopNbUpdateFrequency()
 	if (g_cvNbUpdateFrequency == null)
 		return;
 
-	// 防呆：若战役模式中仍加载了 l4d2_npc_manager，关闭其接管以使 nb_update_frequency 真正生效
+	if (!g_bManagingCoopNbFreq)
+	{
+		g_fSavedNbUpdateFreq = g_cvNbUpdateFrequency.FloatValue;
+		g_bHasSavedNbUpdateFreq = true;
+	}
+
+	// 防呆：若战役模式中仍加载了 l4d2_npc_manager，记录原值并关闭其接管以使 nb_update_frequency 真正生效
 	ConVar cvNbUfOnOff = FindConVar("nb_uf_onoff");
 	if (cvNbUfOnOff != null && cvNbUfOnOff.IntValue != 0)
+	{
+		if (!g_bDisabledNpcManager)
+			g_iSavedNbUfOnOff = cvNbUfOnOff.IntValue;
+		g_bDisabledNpcManager = true;
 		cvNbUfOnOff.SetInt(0);
+	}
 
 	bool hasQualifiedActivePlayer = HasQualifiedCoopActivePlayer();
 	float targetFreq = hasQualifiedActivePlayer ? cv_coopNbHigh.FloatValue : cv_coopNbDefault.FloatValue;
 
 	g_bManagingCoopNbFreq = true;
+	g_fLastAppliedCoopNbFreq = targetFreq;
 	if (FloatAbs(g_cvNbUpdateFrequency.FloatValue - targetFreq) > 0.0001)
 		g_cvNbUpdateFrequency.SetFloat(targetFreq);
+}
+
+void RestoreCoopNbUpdateFrequency()
+{
+	if (g_bDisabledNpcManager)
+	{
+		ConVar cvNbUfOnOff = FindConVar("nb_uf_onoff");
+		if (cvNbUfOnOff != null && cvNbUfOnOff.IntValue == 0)
+		{
+			int restoreVal = (g_iSavedNbUfOnOff > 0) ? g_iSavedNbUfOnOff : 1;
+			cvNbUfOnOff.SetInt(restoreVal);
+		}
+		g_bDisabledNpcManager = false;
+	}
+
+	if (g_bManagingCoopNbFreq && g_bHasSavedNbUpdateFreq)
+	{
+		if (g_cvNbUpdateFrequency == null)
+			g_cvNbUpdateFrequency = FindConVar("nb_update_frequency");
+
+		// 仅当 nb_update_frequency 仍为本插件设置的战役值时才回调恢复，避免覆盖新模式（如 confogl_rates.cfg）的显式设定
+		if (g_cvNbUpdateFrequency != null
+			&& FloatAbs(g_cvNbUpdateFrequency.FloatValue - g_fLastAppliedCoopNbFreq) <= 0.0001
+			&& FloatAbs(g_cvNbUpdateFrequency.FloatValue - g_fSavedNbUpdateFreq) > 0.0001)
+		{
+			g_cvNbUpdateFrequency.SetFloat(g_fSavedNbUpdateFreq);
+		}
+	}
+
+	ResetCoopNbTracking();
+}
+
+void ResetCoopNbTracking()
+{
+	g_bManagingCoopNbFreq = false;
+	g_bHasSavedNbUpdateFreq = false;
+	g_bDisabledNpcManager = false;
+	g_iSavedNbUfOnOff = 1;
+}
+
+bool IsMatchTransitionInProgress()
+{
+	if (g_bUnloadingMatch || g_bMatchLoadSettling)
+		return true;
+
+	if (GetFeatureStatus(FeatureType_Native, "PM_IsStagedExecPending") == FeatureStatus_Available
+		&& PM_IsStagedExecPending())
+	{
+		return true;
+	}
+
+	if (g_cvMatchReloaded == null)
+		g_cvMatchReloaded = FindConVar("confogl_match_reloaded");
+	if (g_cvMatchReloaded != null && g_cvMatchReloaded.BoolValue)
+		return true;
+
+	if (g_cvMatchChange == null)
+		g_cvMatchChange = FindConVar("confogl_match_change");
+	if (g_cvMatchChange != null)
+	{
+		char pendingMatch[64];
+		g_cvMatchChange.GetString(pendingMatch, sizeof(pendingMatch));
+		TrimString(pendingMatch);
+		if (pendingMatch[0] != '\0')
+			return true;
+	}
+
+	return false;
 }
 
 bool HasQualifiedCoopActivePlayer()
@@ -977,7 +1087,7 @@ void ResetPlayerState(int client)
 
 void OnModeCvarChanged(ConVar convar, const char[] oldValue, const char[] newValue)
 {
-	if (g_bUnloadingMatch)
+	if (IsMatchTransitionInProgress())
 		return;
 
 	RequestFrame(Frame_ApplyPolicyAfterConfigs);
