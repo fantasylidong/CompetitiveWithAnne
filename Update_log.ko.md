@@ -1534,3 +1534,8 @@
 
 - `optional/AnneHappy/l4d_air_abilities_patch.smx`: `CTongue::UpdateBend`의 매 틱 직선 강제 끊기 훅을 제거해 바닐라 혀 꺾임(벤드) 및 고지대 끌어당기기 동작을 복원하고, 포획 후 꺾임·문 끼임 끊김 처리는 엔진과 `fixes/l4d_tongue_bend_fix.smx`에 맡기도록 변경했다.
 - `L4D_OnGrabWithTongue` 적중 순간의 벽 관통 포획 차단은 유지하되, 트레이스 마스크를 `MASK_SOLID`에서 `CONTENTS_SOLID | CONTENTS_MOVEABLE | CONTENTS_WINDOW`로 변경해 `CONTENTS_GRATE`(철조망·난간)를 제외하고, 클립 차단기·무기·투사체·파편 등 비차단 엔티티를 필터링하며, 좌우 어깨(±12u)와 머리 측면(±8u) 다점 샘플링을 추가해 가는 기둥·난간·앉기·모서리 노출 시 정상 포획이 씹히지 않도록 개선했다.
+
+### 2026년 12월 18일 OnConfigsExecuted 조기 프리캐시로 인한 서버 크래시 수정
+
+- `duoren/All_round_survivor_identity_select.smx` 및 `extend/join.smx`: `g_bMapStarted`(`OnMapStart`에서 설정, `OnMapEnd`에서 해제)를 추가해 `OnConfigsExecuted`와 캐릭터 선택 ConVar 변경 콜백을 보호함으로써, `CServerGameDLL::GameInit` 단계(`LevelInit`/`OnMapStart`에서 `modelprecache` 문자열 테이블이 생성되기 전)에 `PrecacheModel`이나 미션 정보 조회가 조기 호출되어 `Host_Error` 크래시가 발생하는 문제를 방지했다.
+- `duoren/l4d2_cameo_isolation.smx`(`1.0.4`): 동일하게 `OnConfigsExecuted`, `Frame_DetectCameoMap`, `Frame_CleanStartPositions`, `GetMapSurvivorSet`에 `g_bMapStarted` 가드를 추가해 `OnMapStart` 이전의 `L4D2_GetSurvivorSetMap`/`L4D_IsMissionFinalMap` 호출 예외를 방지했다.

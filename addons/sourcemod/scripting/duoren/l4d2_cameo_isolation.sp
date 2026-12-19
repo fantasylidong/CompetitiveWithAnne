@@ -111,7 +111,7 @@
 #include <sdktools>
 #include <left4dhooks>
 
-#define PLUGIN_VERSION "1.0.3"
+#define PLUGIN_VERSION "1.0.4"
 
 #define LOG_TAG        "[CameoIsolation]"
 #define TEAM_SURVIVOR  2
@@ -129,6 +129,7 @@ Handle g_hDH_InputRelease;         // ⑤ release position input
 Handle g_hDH_GetPlayerByCharacter; // character -> entity lookup
 Handle g_hDH_InputKill;            // ⑥ cleanup input
 
+bool   g_bMapStarted;      // whether OnMapStart has fired for the active map
 bool   g_bInCameoSpawn;    // currently executing InputSpawnSurvivor
 bool   g_bCameoMap;        // actual cameo detected on this map
 bool   g_bTeleportHooked;
@@ -167,7 +168,8 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
  */
 int GetMapSurvivorSet()
 {
-    if (GetFeatureStatus(FeatureType_Native, "L4D2_GetSurvivorSetMap") != FeatureStatus_Available)
+    if (!g_bMapStarted
+        || GetFeatureStatus(FeatureType_Native, "L4D2_GetSurvivorSetMap") != FeatureStatus_Available)
         return 0;
 
     int set = L4D2_GetSurvivorSetMap();
@@ -277,6 +279,7 @@ public void OnPluginEnd()
 
 public void OnMapStart()
 {
+    g_bMapStarted = true;
     ToggleCameoSpawnTransientHooks(false);
     g_bFilterGetPlayerByCharacter = false;
     g_bInCameoSpawn = false;
@@ -286,6 +289,7 @@ public void OnMapStart()
 
 public void OnMapEnd()
 {
+    g_bMapStarted = false;
     ToggleCameoSpawnTransientHooks(false);
     g_bFilterGetPlayerByCharacter = false;
     g_bInCameoSpawn = false;
@@ -294,6 +298,9 @@ public void OnMapEnd()
 
 public void OnConfigsExecuted()
 {
+    if (!g_bMapStarted)
+        return;
+
     Frame_DetectCameoMap();
 
     // Never hook positions created during play. Rescue vehicles need unnamed slots.
@@ -310,7 +317,7 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 
 void Frame_CleanStartPositions()
 {
-    if (!g_bCameoMap || !g_cEnable.BoolValue || !g_cCleanPositions.BoolValue
+    if (!g_bMapStarted || !g_bCameoMap || !g_cEnable.BoolValue || !g_cCleanPositions.BoolValue
         || GetFeatureStatus(FeatureType_Native, "L4D_IsMissionFinalMap") != FeatureStatus_Available
         || L4D_IsMissionFinalMap(true))
         return;
@@ -351,7 +358,7 @@ void RemoveIfUnnamedPosition(int entity)
 
 public void Frame_DetectCameoMap()
 {
-    if (g_bCameoMap || GetMapSurvivorSet() != 2)
+    if (!g_bMapStarted || g_bCameoMap || GetMapSurvivorSet() != 2)
         return;
 
     g_bCameoMap = FindEntityByClassname(-1, "info_l4d1_survivor_spawn") != -1;

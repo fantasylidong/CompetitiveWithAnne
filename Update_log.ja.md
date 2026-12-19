@@ -1534,3 +1534,8 @@
 
 - `optional/AnneHappy/l4d_air_abilities_patch.smx`：`CTongue::UpdateBend` の毎ティック直線強制切断フックを削除し、バニラの角の回り込み（ベンド）や高台からの引っ張り挙動を復元した。捕縛後の折れ点およびドア挟み込み切断はエンジンと `fixes/l4d_tongue_bend_fix.smx` に委ねる。
 - `L4D_OnGrabWithTongue` の命中時壁貫通チェックは維持しつつ、レイトレースマスクを `MASK_SOLID` から `CONTENTS_SOLID | CONTENTS_MOVEABLE | CONTENTS_WINDOW` へ変更して `CONTENTS_GRATE`（金網・手すり）を除外し、クリップブロッカー・武器・投射物・破片などの非遮蔽エンティティをフィルタリングしたうえで、左右の肩（±12u）と頭部側面（±8u）の多点サンプリングを追加し、細い柱・手すり・しゃがみ・角からの顔出しでの誤不発を防いだ。
+
+### 2026年12月18日 OnConfigsExecuted での早期プリキャッシュによるクラッシュを修正
+
+- `duoren/All_round_survivor_identity_select.smx` および `extend/join.smx`：`g_bMapStarted`（`OnMapStart` で有効化、`OnMapEnd` でクリア）を追加し、`OnConfigsExecuted` とキャラ選択 ConVar 変更コールバックを保護した。これにより、`CServerGameDLL::GameInit` 中（`LevelInit`／`OnMapStart` で `modelprecache` 文字列テーブルが生成される前）に `PrecacheModel` やミッション情報参照が先行実行されて `Host_Error` クラッシュを起こす問題を防いだ。
+- `duoren/l4d2_cameo_isolation.smx`（`1.0.4`）：同様に `g_bMapStarted` ガードを `OnConfigsExecuted`、`Frame_DetectCameoMap`、`Frame_CleanStartPositions`、`GetMapSurvivorSet` に追加し、`OnMapStart` 前の `L4D2_GetSurvivorSetMap`／`L4D_IsMissionFinalMap` 呼び出しによる例外を防いだ。

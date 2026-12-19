@@ -2118,3 +2118,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `optional/AnneHappy/l4d_air_abilities_patch.smx`：移除 `CTongue::UpdateBend` 持续拉扯阶段的每帧直线强断逻辑，恢复原版舌头绕弯与高台拉人机制，拉住后的折点与关门断舌交回引擎及 `fixes/l4d_tongue_bend_fix.smx` 处理。
 - 保留 `L4D_OnGrabWithTongue` 命中瞬间的防隔墙抓取校验，并将射线掩码由 `MASK_SOLID` 调整为 `CONTENTS_SOLID | CONTENTS_MOVEABLE | CONTENTS_WINDOW`（不再把 `CONTENTS_GRATE` 铁丝网/护栏视为实心墙），过滤空气墙、武器、投射物与碎片等非阻挡实体，同时补充受害者左右肩（±12u）与头部侧向（±8u）多点采样，避免细柱、栏杆、蹲姿或墙角露身时误吞舌头。
+
+### 2026年12月18日 修复开局配置回调提前预缓存导致的崩服问题
+
+- `duoren/All_round_survivor_identity_select.smx` 与 `extend/join.smx`：新增 `g_bMapStarted`（`OnMapStart` 置位、`OnMapEnd` 清零），防护 `OnConfigsExecuted` 与选角 ConVar 变更回调在 `CServerGameDLL::GameInit` 阶段（`LevelInit` / `OnMapStart` 尚未创建 `modelprecache` 字符串表前）提前调用 `PrecacheModel` 或查询任务配置而触发 `Host_Error` 崩服。
+- `duoren/l4d2_cameo_isolation.smx`（`1.0.4`）：同样补齐 `g_bMapStarted` 守卫，在地图尚未进入 `OnMapStart` 时跳过 `OnConfigsExecuted`、`Frame_DetectCameoMap`、`Frame_CleanStartPositions` 与 `GetMapSurvivorSet`，避免过早调用 `L4D2_GetSurvivorSetMap` / `L4D_IsMissionFinalMap` 触发异常。

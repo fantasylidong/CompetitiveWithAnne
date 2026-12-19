@@ -1534,3 +1534,8 @@
 
 - `optional/AnneHappy/l4d_air_abilities_patch.smx`: removed the per-tick straight-line break override in `CTongue::UpdateBend`, restoring vanilla tongue bending around corners and high-ledge pulls while leaving attached bend/door break handling to the engine and `fixes/l4d_tongue_bend_fix.smx`.
 - Kept grab-time solid-wall occlusion checks in `L4D_OnGrabWithTongue`, changing the trace mask from `MASK_SOLID` to `CONTENTS_SOLID | CONTENTS_MOVEABLE | CONTENTS_WINDOW` (excluding `CONTENTS_GRATE` fences and railings), filtering out clip blockers, weapons, projectiles, and non-blocking debris, and adding lateral shoulder (±12u) and head (±8u) sample points so thin poles, railings, crouching, or corner peeks no longer swallow valid grabs.
+
+### December 18, 2026 — Fixed startup crashes from premature precaching in OnConfigsExecuted
+
+- `duoren/All_round_survivor_identity_select.smx` and `extend/join.smx`: added `g_bMapStarted` (set in `OnMapStart`, cleared in `OnMapEnd`) to guard `OnConfigsExecuted` and character-selection ConVar change callbacks, preventing premature `PrecacheModel` or mission-info calls during `CServerGameDLL::GameInit` (before `LevelInit`/`OnMapStart` creates the `modelprecache` string table) from triggering `Host_Error` crashes.
+- `duoren/l4d2_cameo_isolation.smx` (`1.0.4`): added matching `g_bMapStarted` guards around `OnConfigsExecuted`, `Frame_DetectCameoMap`, `Frame_CleanStartPositions`, and `GetMapSurvivorSet`, preventing early `L4D2_GetSurvivorSetMap` / `L4D_IsMissionFinalMap` native errors before `OnMapStart`.

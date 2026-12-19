@@ -107,6 +107,7 @@ int           g_iPrefEditChar[MAXPLAYERS + 1];
 // ====================================================================================================
 bool          g_bBlockUserMsg;             // Whether to intercept user rename messages
 bool          g_bIdentityRepeat;           // Flag: whether duplicate characters are forbidden
+bool          g_bMapStarted;               // Whether OnMapStart has fired for the active map
 
 // ====================================================================================================
 // Survivor name and model path arrays
@@ -217,9 +218,10 @@ public void OnPluginStart()
     // ★ Event hooks are always enabled
     Toggle(true);
 
-    // ★ Initialize cached values and original survivor_set (supports late-load)
+    // ★ Initialize cached values; map-dependent queries run after OnMapStart
     GetCvars();
-    GetSurvivorSetMap();
+    if (g_bMapStarted)
+        GetSurvivorSetMap();
     ResetAllPrefMapState();
     g_hPrefBatch = CreateTimer(0.8, Timer_ApplyAllPrefs, _, TIMER_FLAG_NO_MAPCHANGE);
 }
@@ -1171,6 +1173,7 @@ Action umSayText2(UserMsg msg_id, BfRead msg, const int[] players, int playersNu
  */
 public void OnMapStart()
 {
+    g_bMapStarted = true;
     GetSurvivorSetMap();
     ResetAllPrefMapState();
     if (g_cPrecacheAllSur != null)
@@ -1181,6 +1184,7 @@ public void OnMapStart()
 
 public void OnMapEnd()
 {
+    g_bMapStarted = false;
     g_hPrefBatch = null;
 }
 
@@ -1189,6 +1193,9 @@ public void OnMapEnd()
  */
 int GetSurvivorSetMap()
 {
+    if (!g_bMapStarted)
+        return g_iOrignalSet;
+
     Address pMissionInfo = SDKCall(g_hSDK_CTerrorGameRules_GetMissionInfo);
     g_iOrignalSet        = pMissionInfo ? SDKCall(g_hSDK_KeyValues_GetInt, pMissionInfo, "survivor_set", 2) : 0;
     return g_iOrignalSet;
@@ -1196,11 +1203,15 @@ int GetSurvivorSetMap()
 
 /**
  * Triggered after configs have been executed
- * OnMapStart may have been missed on a Late Load, so refresh here as well
+ * Guard map queries and model precaching with g_bMapStarted in case GameInit flushes
+ * queued config callbacks before LevelInit/OnMapStart creates modelprecache.
  */
 public void OnConfigsExecuted()
 {
     GetCvars();
+    if (!g_bMapStarted)
+        return;
+
     GetSurvivorSetMap();
     for (int i; i < sizeof g_sSurModels; i++)
         PrecacheModel(g_sSurModels[i], true);

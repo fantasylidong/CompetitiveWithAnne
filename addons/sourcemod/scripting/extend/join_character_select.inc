@@ -15,6 +15,7 @@ static const char g_SurvivorModels[][] =
 ConVar g_ModelSelection, g_ModelBotsChange, g_JoinPrefEnable;
 TopMenu g_ModelAdminMenu;
 TopMenuObject g_ModelAdminItem = INVALID_TOPMENUOBJECT;
+bool g_bMapStarted;
 bool g_bJoinPrefApplied[MAXPLAYERS + 1];
 bool g_bJoinManualChar[MAXPLAYERS + 1];
 bool g_bJoinPrefMenuDirty[MAXPLAYERS + 1];
@@ -51,6 +52,7 @@ void InitSurvivorModelSelection()
 
 public void OnMapStart()
 {
+	g_bMapStarted = true;
 	PrecacheSurvivorSelectionModels();
 	ResetAllJoinPrefState();
 }
@@ -104,7 +106,7 @@ bool IsSurvivorModelSelectionEnabled()
 
 void PrecacheSurvivorSelectionModels()
 {
-	if(!IsSurvivorModelSelectionEnabled())
+	if(!g_bMapStarted || !IsSurvivorModelSelectionEnabled())
 		return;
 
 	for(int i = 0; i < sizeof(g_SurvivorModels); i++)
