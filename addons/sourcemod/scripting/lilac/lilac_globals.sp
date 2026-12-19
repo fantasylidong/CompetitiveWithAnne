@@ -87,7 +87,8 @@
 #define CVAR_DATABASE              37
 #define CVAR_CHEAT_WARN            38
 #define CVAR_AIMBOT_SINGLE_EVIDENCE 39
-#define CVAR_MAX                   40
+#define CVAR_AIMBOT_WEAK_SNAP_BAN  40
+#define CVAR_MAX                   41
 
 #define BHOP_INDEX_MIN     0
 #define BHOP_INDEX_JUMP    1
@@ -122,6 +123,7 @@
 #define AIMLOCK_BAN_MIN   5
 
 #define AIMBOT_BAN_MIN           5
+#define AIMBOT_WEAK_SNAP_BAN_MIN 5
 #define AIMBOT_MAX_TOTAL_DELTA   (180.0 * 2.5)
 #define AIMBOT_FLAG_REPEAT       (1 << 0)
 #define AIMBOT_FLAG_AUTOSHOOT    (1 << 1)

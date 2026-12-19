@@ -143,6 +143,9 @@ public void OnPluginStart()
 	for (int i = 0; i < CHEAT_MAX; i++)
 		ban_length_overwrite[i] = -1;
 
+	// Bans for Invalid ConVars last 1 month by default.
+	ban_length_overwrite[CHEAT_CONVAR] = 24 * 30 * 60;
+
 	// Bans for Bhop last 1 month by default.
 	ban_length_overwrite[CHEAT_BHOP] = 24 * 30 * 60;
 

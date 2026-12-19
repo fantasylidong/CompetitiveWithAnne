@@ -1550,3 +1550,4 @@
 ### 2026年12月18日 SourceBans++ の IP サブネット BAN 対応および Lilac エイム検出 BAN 基準の強化
 
 - `extend/sbpp_main.smx` および `extend/sbpp_checker.smx`：IP BAN 判定・banlog 記録・履歴照会をインデックス利用の `ip IN (完全一致 IP, /24, /16)` 照合へ拡張し、単一 IP に加えて `/24`・`/16` サブネット BAN に対応した。`sm_banip` でも `/24`・`/16`・`a.b.c.*` 入力を正規化して安全に保存できるようにし、従来の 16 バイトバッファによる CIDR 文字列の切り捨てを修正した。
+- `extend/lilac.smx` および `cfg/sourcemod/lilac_config.cfg`：直近 180 日の本番検出ログ再生に基づき自動 BAN 閾値を見直した。近距離の急旋回による単一根拠 `Angle-Repeat` 誤 BAN を防ぐ `lilac_aimbot_single_evidence 0` を維持したまま、既定値を `lilac_aimbot` `8→5`、`lilac_aimlock` `10→6` に引き下げ、10 分以内に `Aim-Snap + Aim-Snap2` が同時発生した回数で BAN する `lilac_aimbot_weak_snap_ban`（既定 `8`）を追加し、不正 ConVar（`CHEAT_CONVAR`）の既定 BAN 期間を 1 か月（`43200` 分）へ変更したうえで、`cfg/sourcemod/lilac_config.cfg` をリポジトリ管理下へ追加した。

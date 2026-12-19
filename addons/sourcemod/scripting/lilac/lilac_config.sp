@@ -74,13 +74,13 @@ void lilac_config_setup()
 	cvar[CVAR_BHOP] = CreateConVar("lilac_bhop", "5",
 		"Bhop detection mode (Negative values = log-only).\n0 = Disabled.\n1&2 = Reserved (Invalid).\n3 = Custom (unlocks lilac_bhop_set command).\n4 = Low.\n5 = Medium.\n6 = High.",
 		FCVAR_PROTECTED, true, -6.0, true, 6.0);
-	cvar[CVAR_AIMBOT] = CreateConVar("lilac_aimbot", "8",
+	cvar[CVAR_AIMBOT] = CreateConVar("lilac_aimbot", "5",
 		"Detect basic Aimbots.\n0 = Disabled.\n1 = Log only.\n5 or more = ban on n'th detection (Minimum possible is 5)",
 		FCVAR_PROTECTED, true, 0.0, false, 0.0);
 	cvar[CVAR_AIMBOT_AUTOSHOOT] = CreateConVar("lilac_aimbot_autoshoot", "0",
 		"Detect Autoshoot.",
 		FCVAR_PROTECTED, true, 0.0, true, 1.0);
-	cvar[CVAR_AIMLOCK] = CreateConVar("lilac_aimlock", "10",
+	cvar[CVAR_AIMLOCK] = CreateConVar("lilac_aimlock", "6",
 		"Detect Aimlock.\n0 = Disabled.\n1 = Log only.\n5 or more = ban on n'th detection (Minimum possible is 5).",
 		FCVAR_PROTECTED, true, 0.0, false, 0.0);
 	cvar[CVAR_AIMLOCK_LIGHT] = CreateConVar("lilac_aimlock_light", "1",
@@ -137,6 +137,9 @@ void lilac_config_setup()
 	cvar[CVAR_AIMBOT_SINGLE_EVIDENCE] = CreateConVar("lilac_aimbot_single_evidence", "0",
 		"Whether an aimbot detection backed by only one kind of evidence (only Angle-Repeat, only Aim-Snap, only Autoshoot or only Total-Delta) counts toward the ban.\n0 = Log and warn only, do not count toward the ban.\n1 = Count it (original behavior).",
 		FCVAR_PROTECTED, true, 0.0, true, 1.0);
+	cvar[CVAR_AIMBOT_WEAK_SNAP_BAN] = CreateConVar("lilac_aimbot_weak_snap_ban", "8",
+		"Ban when both Aim-Snap and Aim-Snap2 fire together (flags=12) this many times within 10 minutes while lilac_aimbot_single_evidence is 0.\n0 = Disabled.\n5 or more = ban on n'th dual-snap detection (Minimum possible is 5).",
+		FCVAR_PROTECTED, true, 0.0, false, 0.0);
 	cvar[CVAR_CHEAT_WARN] = CreateConVar("lilac_cheat_warning", "1",
 		"Warn online admins in chat about weak Aimbot evidence or from the second counted Aimbot, Aimlock or Bhop detection.\n0 = Disabled.\n1 = Enabled.",
 		FCVAR_PROTECTED, true, 0.0, true, 1.0);
@@ -633,6 +636,13 @@ public void cvar_change(ConVar convar, const char[] oldValue, const char[] newVa
 	}
 	else if (view_as<Handle>(convar) == cvar[CVAR_AIMBOT_SINGLE_EVIDENCE]) {
 		icvar[CVAR_AIMBOT_SINGLE_EVIDENCE] = StringToInt(newValue, 10);
+	}
+	else if (view_as<Handle>(convar) == cvar[CVAR_AIMBOT_WEAK_SNAP_BAN]) {
+		icvar[CVAR_AIMBOT_WEAK_SNAP_BAN] = StringToInt(newValue, 10);
+
+		if (icvar[CVAR_AIMBOT_WEAK_SNAP_BAN] > 0
+			&& icvar[CVAR_AIMBOT_WEAK_SNAP_BAN] < AIMBOT_WEAK_SNAP_BAN_MIN)
+			icvar[CVAR_AIMBOT_WEAK_SNAP_BAN] = AIMBOT_WEAK_SNAP_BAN_MIN;
 	}
 	else if (view_as<Handle>(convar) == cvar[CVAR_CHEAT_WARN]) {
 		icvar[CVAR_CHEAT_WARN] = StringToInt(newValue, 10);

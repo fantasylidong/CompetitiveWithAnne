@@ -1550,3 +1550,4 @@
 ### 2026년 12월 18일 SourceBans++ IP 대역(CIDR) 밴 지원 및 Lilac 에임 밴 기준 강화
 
 - `extend/sbpp_main.smx` 및 `extend/sbpp_checker.smx`: IP 밴 검증, banlog 기록, 이력 조회를 인덱스를 타는 `ip IN (정확 IP, /24, /16)` 매칭으로 확장해 단일 IP뿐 아니라 `/24`·`/16` 대역 밴을 지원한다. `sm_banip`에서도 `/24`·`/16`·`a.b.c.*` 입력을 정규화해 안전하게 저장하며 기존 16바이트 버퍼로 인한 CIDR 문자열 잘림 문제를 수정했다.
+- `extend/lilac.smx` 및 `cfg/sourcemod/lilac_config.cfg`: 최근 180일 실서버 탐지 기록 재생 결과를 바탕으로 자동 밴 임계치를 조정했다. 근거리 급회전에 따른 단일 근거 `Angle-Repeat` 오밴을 막는 `lilac_aimbot_single_evidence 0`은 유지하면서 기본 `lilac_aimbot`을 `8`에서 `5`로, `lilac_aimlock`을 `10`에서 `6`으로 낮추고, 10분 내 `Aim-Snap + Aim-Snap2` 동시 탐지 누적 시 밴하는 `lilac_aimbot_weak_snap_ban`(기본값 `8`)을 추가했으며, 비정상 ConVar(`CHEAT_CONVAR`) 기본 밴 기간을 1개월(`43200`분)로 변경하고 `cfg/sourcemod/lilac_config.cfg`를 저장소 관리에 포함했다.

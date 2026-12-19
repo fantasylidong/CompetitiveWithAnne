@@ -2134,3 +2134,4 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月18日 SourceBans++ 支持 IP 网段封禁与 Lilac 瞄准封禁策略收紧
 
 - `extend/sbpp_main.smx` 与 `extend/sbpp_checker.smx`：IP 封禁校验（连接拦截、封禁日志写入与历史查询）支持按 `ip IN (精确IP, /24 C段, /16 B段)` 走索引匹配，兼容单 IP 与 `/24`、`/16` 网段封禁；`sm_banip` 支持直接传入 `/24`、`/16` 或 `a.b.c.*` 并自动规范化入库，同时修复原 16 字节缓冲截断 CIDR 字符串的问题。
+- `extend/lilac.smx` 与 `cfg/sourcemod/lilac_config.cfg`：基于近 180 天线上回放数据收紧自动封禁阈值，在继续保留 `lilac_aimbot_single_evidence 0`（不因单一 `Angle-Repeat` 误封近距离急转身玩家）的前提下，将 `lilac_aimbot` 默认值由 `8` 降至 `5`、`lilac_aimlock` 默认值由 `10` 降至 `6`，新增 `lilac_aimbot_weak_snap_ban`（默认 `8`，10 分钟内连续同时命中 `Aim-Snap + Aim-Snap2` 即触发自瞄封禁），将非法变量（`CHEAT_CONVAR`）的默认封禁时长改为 1 个月（`43200` 分钟），并同步将 `cfg/sourcemod/lilac_config.cfg` 纳入仓库统一管理。
