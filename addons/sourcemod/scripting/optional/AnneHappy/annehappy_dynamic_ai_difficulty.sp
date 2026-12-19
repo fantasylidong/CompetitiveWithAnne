@@ -5,9 +5,13 @@
 #include <anne_db>
 #include <colors>
 #undef REQUIRE_PLUGIN
+#include <confogl>
 #include <l4dstats>
+#define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "2026.08.13.1"
+native bool PM_IsStagedExecPending();
+
+#define PLUGIN_VERSION "2026.08.13.2"
 #define TEAM_SURVIVOR 2
 #define AI_DIFFICULTY_LIBRARY "annehappy_dynamic_ai_difficulty"
 #define DEFAULT_CONFIG_PATH "configs/AnneHappy/dynamic_ai_difficulty.cfg"
@@ -75,6 +79,7 @@ bool g_bThresholdSchemaReady = false;
 bool g_bThresholdQueryInFlight = false;
 bool g_bDbThresholdReady = false;
 bool g_bConfigsExecuted = false;
+bool g_bDeferredConfigApply = false;
 bool g_bMatchUnloading = false;
 char g_sDbThresholdSource[32];
 
@@ -93,6 +98,7 @@ public Plugin myinfo =
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
     RegPluginLibrary(AI_DIFFICULTY_LIBRARY);
+    MarkNativeAsOptional("PM_IsStagedExecPending");
     return APLRes_Success;
 }
 
@@ -136,12 +142,55 @@ public void OnPluginStart()
     StartDifficultyTimer();
 }
 
+bool IsConfoglMatchLoadPending()
+{
+    ConVar reloaded = FindConVar("confogl_match_reloaded");
+    if (reloaded != null && reloaded.BoolValue)
+        return true;
+
+    if (GetFeatureStatus(FeatureType_Native, "PM_IsStagedExecPending") == FeatureStatus_Available
+        && PM_IsStagedExecPending())
+        return true;
+
+    if (GetFeatureStatus(FeatureType_Native, "LGO_IsMatchModeLoaded") == FeatureStatus_Available
+        && !LGO_IsMatchModeLoaded())
+        return true;
+
+    return false;
+}
+
 public void OnConfigsExecuted()
 {
     g_bConfigsExecuted = true;
     StartDifficultyTimer();
-    EnforceSurvivorLifeCvars();
     RequestThresholdRefresh(true);
+
+    // Wait until Confogl finishes confogl.cfg / confogl_setcvars so writing
+    // controlled CVars (such as tongue_miss_delay) never pollutes Confogl's CVSE_oldval.
+    if (IsConfoglMatchLoadPending())
+    {
+        g_bDeferredConfigApply = true;
+        return;
+    }
+
+    g_bDeferredConfigApply = false;
+    EnforceSurvivorLifeCvars();
+    PrepareRoundDifficulty(true);
+}
+
+public void Frame_ApplyAfterMatchLoaded(any data)
+{
+    if (g_bMatchUnloading || !g_bConfigsExecuted || !g_bDeferredConfigApply)
+        return;
+
+    if (IsConfoglMatchLoadPending())
+    {
+        RequestFrame(Frame_ApplyAfterMatchLoaded);
+        return;
+    }
+
+    g_bDeferredConfigApply = false;
+    EnforceSurvivorLifeCvars();
     PrepareRoundDifficulty(true);
 }
 
@@ -149,6 +198,7 @@ public void OnMapEnd()
 {
     RestoreControlledCvars(true);
     g_bConfigsExecuted = false;
+    g_bDeferredConfigApply = false;
     g_bRoundStartSeen = false;
     StopDifficultyTimer();
     // 数据库连接跨图复用，不在过图时断开。
@@ -158,12 +208,15 @@ public void OnMapEnd()
 public void LGO_OnMatchModeLoaded()
 {
     g_bMatchUnloading = false;
+    if (g_bDeferredConfigApply && g_bConfigsExecuted)
+        RequestFrame(Frame_ApplyAfterMatchLoaded);
 }
 
 public void LGO_OnMatchModeUnloaded()
 {
     // 先撤销档位覆盖，再由 Confogl 恢复进入模式前的值。
     g_bMatchUnloading = true;
+    g_bDeferredConfigApply = false;
     StopDifficultyTimer();
     RestoreControlledCvars(true);
 }
@@ -287,7 +340,7 @@ public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
 
 public Action Timer_CheckDifficulty(Handle timer)
 {
-    if (!g_bConfigsExecuted || !g_cvEnable.BoolValue)
+    if (!g_bConfigsExecuted || !g_cvEnable.BoolValue || g_bDeferredConfigApply || IsConfoglMatchLoadPending())
         return Plugin_Continue;
 
     float now = GetGameTime();
@@ -332,7 +385,7 @@ void EnforceLockedDifficulty(float now)
 
 void PrepareRoundDifficulty(bool silent)
 {
-    if (!g_bConfigsExecuted || !g_cvEnable.BoolValue || g_bDifficultyLocked)
+    if (!g_bConfigsExecuted || !g_cvEnable.BoolValue || g_bDifficultyLocked || g_bDeferredConfigApply || IsConfoglMatchLoadPending())
         return;
 
     if (ApplyFixedDifficultyIfNeeded(silent))

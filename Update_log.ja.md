@@ -1561,3 +1561,10 @@
 
 - `extend/l4d_stats.smx` および `addons/sourcemod/configs/l4d_stats_map_whitelist.cfg`：設定可能なカスタムマップ通過スコア白リストを追加した（`l4d_stats_map_whitelist_enable` 既定 `1`、`l4d_stats_map_whitelist_file` によるパス指定、マップ切替時の自動リロード、サーバーコマンド `sm_stats_reload_map_whitelist`／`sm_stats_check_map_whitelist` に対応）。あわせて公式マップ判定を接頭辞照合から L4D2 公式キャンペーン全 57 マップの完全一致へ厳格化した。
 - ZoneMod 競技系カスタムマップと Anne モード系カスタムキャンペーンの計 287 マップを初期収録した。白リスト収録マップは通常チャプター通過（セーフルーム通過・Witch 非驚動・B ショップ未使用ボーナス）およびフィナーレクリアで公式マップと同等のスコア資格を得られる一方、白リスト外のカスタムマップは通常チャプター・フィナーレともチーム通過スコアを付与しない（従来の 5 分超例外を廃止）。なお、特殊感染者撃破・Tank 討伐・救出などの対局内スコアおよびマップタイム・記録は従来どおり保持される。
+
+### 2026年12月19日 モード切替時の CVar 汚染、ZoneMod 武器設定識別および待機復帰時の私有プラグイン再ロードを修正
+
+- アーカイブ版過去 AI エンジン設定プラグイン（全 11 個の `optional/AnneHappy/ai_versions/*/settings.smx` および `scripts/build_anne_ai_archive.py` テンプレートを `1.1` へ更新）：`confogl_resetcvars` 実行前に冪等復元を行う `LGO_OnMatchModeUnloaded()` を追加し、モード終了時や `ZoneMod` 切替時に `OnPluginEnd()` が Anne 時の特殊感染者／Tank エンジン値を Confogl 復元値の上へ書き戻してしまう問題（最大 24 項目の CVar 永続汚染）を修正した。
+- `optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx`（`2026.08.13.2`）：Confogl のマッチロード完了前に `OnConfigsExecuted()` で初回難度適用を行わないようガードし、`LGO_OnMatchModeLoaded()` 後へ遅延させることで、`tongue_miss_delay` などが Confogl の試合前基準値を汚染する問題を解消した。あわせて不足していた過去 AI・動的難度エンジン CVar および `sgspread_*`（計 42 項目）を `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`（計 206 項目）へ追加し、`scripts/check_cfgogl_cvar_hygiene.py` と `scripts/check_anne_ai_archive.py` に回帰チェックを補強した。
+- `cfg/cfgogl/{zonemod,zonehunters,zoneretro,acemodrv,apex,deadman,eq,neomod,nextmod,pmelite}` および `cfg/vote/weapon/{zonemod,AnneHappy,AnneHappyPlus,Coop,ShotgunOnly}.cfg`：競技系各モードで `l4d2_player_attr_db_weapon_config` を明示設定し（`ZoneMod` の統計が `default` になったり残留 `ZonemodWeapon=0` で誤判定される問題を解消）、`vote/weapon/*.cfg` に `sm_cvar sgspread_*` を併記して対局途中の武器切替でもショットガン拡散設定が即時反映されるようにした。
+- `plugin_manager.smx`（`1.2.3`）：`pm_refresh_execcfg` の既定値を `anne_p.cfg;sourcemod/player_weapon_attrs_autoload.cfg`（存在時のみ実行）へ拡張し、`sm_resetmatch` で待機状態へ戻した際に `optional/AnneHappy/` の私有プラグインが再ロードされず欠落する問題を修正した。

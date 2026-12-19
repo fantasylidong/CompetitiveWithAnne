@@ -96,8 +96,11 @@ def check():
     assert manifest['profiles']['26-08']['settings']['parameters']['smoker_tongue_delay'] == '1.0'
     for profile, data in manifest['profiles'].items():
         assert data['settings']['parameters']['l4d2_disable_si_friendly_staggers'] == '7', profile
+        settings_src = (ROOT / data['settings']['source']).read_text()
+        assert 'LGO_OnMatchModeUnloaded' in settings_src and 'RestoreSettings()' in settings_src, profile
         settings_img, _ = smx_image(ROOT / 'addons/sourcemod/plugins' / data['settings']['smx'])
         assert b'l4d2_disable_si_friendly_staggers' in settings_img, profile
+        assert b'LGO_OnMatchModeUnloaded' in settings_img, profile
     compat_settings_src = (ROOT / manifest['profiles']['compat']['settings']['source']).read_text()
     assert 'z_max_player_zombies' in compat_settings_src and 'GetBounds(ConVarBound_Upper' in compat_settings_src
     compat_settings_img, compat_settings_natives = smx_image(ROOT / 'addons/sourcemod/plugins' / manifest['profiles']['compat']['settings']['smx'])

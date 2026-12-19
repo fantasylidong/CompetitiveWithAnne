@@ -1561,3 +1561,10 @@
 
 - `extend/l4d_stats.smx` 및 `addons/sourcemod/configs/l4d_stats_map_whitelist.cfg`: 설정 가능한 커스텀 맵 클리어 점수 화이트리스트를 추가했다(`l4d_stats_map_whitelist_enable` 기본값 `1`, `l4d_stats_map_whitelist_file` 경로 지정, 맵 변경 시 자동 리로드 및 서버 명령 `sm_stats_reload_map_whitelist` / `sm_stats_check_map_whitelist` 지원). 또한 공식 맵 판정을 접두사 검사에서 L4D2 공식 캠페인 57개 맵 정확 일치 방식으로 강화했다.
 - ZoneMod 대전용 커스텀 맵과 Anne 모드 커스텀 캠페인 총 287개 맵을 기본 수록했다. 화이트리스트에 포함된 커스텀 맵은 일반 챕터 클리어(세이프룸 클리어, 위치 미도발, B 상점 미사용 보너스) 및 피날레 클리어 시 공식 맵과 동일한 점수 자격을 받으며, 화이트리스트 외 커스텀 맵은 일반 챕터와 피날레 팀 클리어 점수를 지급하지 않는다(기존 5분 초과 예외 제거). 다만 특수 감염자 처치·탱크 처치·구조 등 라운드 내 개인/전투 점수와 맵 타이밍·기록은 기존과 동일하게 유지된다.
+
+### 2026년 12월 19일 모드 전환 CVar 오염, ZoneMod 무기 설정 식별 및 대기 복귀 시 사설 플러그인 재로드 수정
+
+- 아카이브 과거 AI 엔진 설정 플러그인(11개 `optional/AnneHappy/ai_versions/*/settings.smx` 및 `scripts/build_anne_ai_archive.py` 템플릿 `1.1`로 갱신): `confogl_resetcvars` 실행 전에 멱등 복원하는 `LGO_OnMatchModeUnloaded()`를 추가해, 모드 종료나 `ZoneMod` 전환 시 `OnPluginEnd()`가 캐시된 Anne 특수 감염자/탱크 엔진 값을 Confogl 복원값 위에 다시 덮어쓰는 문제(최대 24개 엔진 CVar 영구 오염)를 수정했다.
+- `optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx`(`2026.08.13.2`): Confogl 매치 로드가 진행 중인 동안 `OnConfigsExecuted()`의 최초 난이도 적용을 보류하고 `LGO_OnMatchModeLoaded()` 이후로 지연해 `tongue_miss_delay` 등이 Confogl의 매치 전 기준값을 오염시키지 않도록 수정했다. 아울러 누락된 과거 AI·동적 난이도 엔진 CVar 및 `sgspread_*`(총 42개)를 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`(총 206개)에 보강하고 `scripts/check_cfgogl_cvar_hygiene.py`와 `scripts/check_anne_ai_archive.py`에 회귀 검증을 추가했다.
+- `cfg/cfgogl/{zonemod,zonehunters,zoneretro,acemodrv,apex,deadman,eq,neomod,nextmod,pmelite}` 및 `cfg/vote/weapon/{zonemod,AnneHappy,AnneHappyPlus,Coop,ShotgunOnly}.cfg`: 모든 대전 모드에 `l4d2_player_attr_db_weapon_config`를 명시 선언해 `ZoneMod` 통계가 `default`로 기록되거나 잔여 `ZonemodWeapon=0`으로 오판되는 문제를 방지하고, `vote/weapon/*.cfg`에 `sm_cvar sgspread_*`를 병기해 대국 중 무기 설정 전환 시에도 산탄 분산이 즉시 반영되도록 했다.
+- `plugin_manager.smx`(`1.2.3`): `pm_refresh_execcfg` 기본값을 `anne_p.cfg;sourcemod/player_weapon_attrs_autoload.cfg`(파일 존재 시 자동 실행)로 확장해 `sm_resetmatch`로 대기 상태에 복귀할 때 `optional/AnneHappy/` 사설 플러그인이 다시 로드되지 않고 누락되는 문제를 수정했다.

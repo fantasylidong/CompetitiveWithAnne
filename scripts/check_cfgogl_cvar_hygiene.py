@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -12,6 +13,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CFG_ROOT = REPO_ROOT / "cfg"
 CFGOGL_ROOT = CFG_ROOT / "cfgogl"
 MATCHMODES_PATH = REPO_ROOT / "addons" / "sourcemod" / "configs" / "matchmodes.txt"
+UNTRACKED_RESET_PATH = REPO_ROOT / "addons" / "sourcemod" / "configs" / "confogl_untracked_cvar_resets.txt"
+AI_PROFILES_PATH = REPO_ROOT / "scripts" / "anne_ai_profiles.json"
 SCRIPTING_ROOT = REPO_ROOT / "addons" / "sourcemod" / "scripting"
 PLUGIN_MANAGER_SP = SCRIPTING_ROOT / "plugin_manager.sp"
 
@@ -187,6 +190,31 @@ def check_plugin_manager_baseline(violations: list[str]) -> None:
     switch = function_body(match, "RM_CMD_ChangeMatch")
     if "RM_UpdateCfgOn(" in switch or "SetCustomCfg(" in switch:
         violations.append("ReqMatch.sp: do not replace the outgoing mode directory before unload")
+
+    if "sourcemod/player_weapon_attrs_autoload.cfg" not in function_body(manager, "OnPluginStart"):
+        violations.append("plugin_manager.sp: pm_refresh_execcfg default must include sourcemod/player_weapon_attrs_autoload.cfg")
+
+    if UNTRACKED_RESET_PATH.is_file() and AI_PROFILES_PATH.is_file():
+        resets = {
+            line.split("//", 1)[0].strip().lower()
+            for line in UNTRACKED_RESET_PATH.read_text(encoding="utf-8").splitlines()
+            if line.split("//", 1)[0].strip()
+        }
+        snap_match = re.search(r"snapshotOnly\[\]\[\]\s*=\s*\{(.*?)\};", manager, re.S)
+        snap_only = {x.lower() for x in re.findall(r'"([^"]+)"', snap_match.group(1))} if snap_match else set()
+        covered = resets | snap_only
+
+        spec = json.loads(AI_PROFILES_PATH.read_text(encoding="utf-8"))
+        required = set(spec.get("restore_engine_parameters", []))
+        for prof in spec.get("profiles", {}).values():
+            required.update(prof.get("engine_parameters", {}).keys())
+        required.update(("tongue_miss_delay", "sgspread_ring1_bullets", "sgspread_ring1_factor", "sgspread_center_pellet"))
+
+        missing = sorted(c for c in required if c.lower() not in covered)
+        if missing:
+            violations.append(
+                f"confogl_untracked_cvar_resets.txt: missing archive/engine baseline CVars: {', '.join(missing)}"
+            )
 
 
 def active_source_files() -> list[Path]:

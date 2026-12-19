@@ -7,7 +7,7 @@
 #define REQUIRE_PLUGIN
 #include "confoglcompmod/includes/untracked_cvars.inc"
 
-#define PLUGIN_VERSION "1.2.2"
+#define PLUGIN_VERSION "1.2.3"
 #define UNLOAD_BATCH 16
 #define STAGED_LOAD_BATCH 16
 #define MAX_UNLOAD_WAIT_FRAMES 60
@@ -112,7 +112,7 @@ public void OnPluginStart()
 		FCVAR_NONE, true, -2.0, true, 2.0
 	);
 	g_cvRefreshExecCfg = CreateConVar(
-		"pm_refresh_execcfg", "anne_p.cfg",
+		"pm_refresh_execcfg", "anne_p.cfg;sourcemod/player_weapon_attrs_autoload.cfg",
 		"Optional semicolon-separated cfg files under cfg/ executed after sm plugins refresh when not switching match modes.",
 		FCVAR_NONE
 	);

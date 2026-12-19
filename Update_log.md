@@ -2145,3 +2145,10 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `extend/l4d_stats.smx` 与 `addons/sourcemod/configs/l4d_stats_map_whitelist.cfg`：新增可配置的三方图过关积分白名单（`l4d_stats_map_whitelist_enable` 默认 `1`，支持 `l4d_stats_map_whitelist_file` 自定义路径、换图自动热重载以及服务端指令 `sm_stats_reload_map_whitelist` / `sm_stats_check_map_whitelist`），并将官方地图判定由前缀匹配收紧为 57 张 L4D2 官方战役地图精确集合。
 - 预置收录 ZoneMod 药抗三方图与 Anne 模式常用三方战役共 287 张地图：白名单内的三方图在普通章节过关（安全屋过关分、不惊动 Witch 分、不用 B 数奖励）及救援关通关时与官方地图享有同等积分资格；非白名单三方图不再发放普通章或救援关的团队过关分（移除此前三方普通章超过 5 分钟放行逻辑），但局内特感击杀、打克、救人等行为分以及地图计时与记录仍照常保留。
+
+### 2026年12月19日 修复切模式 CVar 泄漏、ZoneMod 武器配置标识与退回空闲重载私有插件
+
+- 归档历史 AI 引擎设置插件（11 个 `optional/AnneHappy/ai_versions/*/settings.smx` 及 `scripts/build_anne_ai_archive.py` 模板升级至 `1.1`）：新增 `LGO_OnMatchModeUnloaded()` 在 `confogl_resetcvars` 之前恢复并幂等去重，防止退出模式或切换至 `ZoneMod` 时 `OnPluginEnd()` 把缓存的 Anne 特感/Tank 引擎参数回写覆盖 Confogl 还原值（修复最多 24 项引擎 CVar 永久污染）。
+- `optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx`（`2026.08.13.2`）：在 `OnConfigsExecuted()` 增加 Confogl 匹配加载期守卫，推迟至 `LGO_OnMatchModeLoaded()` 之后再应用首轮难度，避免提前改写 `tongue_miss_delay` 等引擎 CVar 污染 Confogl 的进入前基线；同步将缺失的历史 AI 与动态难度引擎 CVar 及 `sgspread_*`（共 42 项）补入 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`（共 206 项），并在 `scripts/check_cfgogl_cvar_hygiene.py` 与 `scripts/check_anne_ai_archive.py` 补齐防回归校验。
+- `cfg/cfgogl/{zonemod,zonehunters,zoneretro,acemodrv,apex,deadman,eq,neomod,nextmod,pmelite}` 与 `cfg/vote/weapon/{zonemod,AnneHappy,AnneHappyPlus,Coop,ShotgunOnly}.cfg`：为全部竞技模式显式声明 `l4d2_player_attr_db_weapon_config`（消除 `ZoneMod` 武器统计记成 `default` 及被残留 `ZonemodWeapon=0` 误判的问题），并为 `vote/weapon/*.cfg` 补齐 `sm_cvar sgspread_*` 令局内中途切武器配置时霰弹散布立即生效。
+- `plugin_manager.smx`（`1.2.3`）：将 `pm_refresh_execcfg` 默认值扩展为 `anne_p.cfg;sourcemod/player_weapon_attrs_autoload.cfg`（文件存在时自动执行），修复 `sm_resetmatch` 退回空闲服后 `optional/AnneHappy/` 私有插件不再自动重载的问题。
