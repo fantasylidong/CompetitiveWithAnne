@@ -210,15 +210,23 @@
 	}
 	"Join_SteamAuthPending"
 	{
-		"zho"		"{green}[Join]{default} 你的 SteamID 尚未通過 Steam 驗證，驗證前只能旁觀。一分鐘內仍未通過請重新連線。"
+		"zho"		"{green}[Join]{default} 你的 SteamID 尚未通過 Steam 驗證，驗證前只能旁觀，且無法使用指令、聊天和語音。若長時間仍未通過，請重新連線。"
 	}
 	"Join_SteamAuthPassed"
 	{
-		"zho"		"{green}[Join]{default} SteamID 已通過驗證，現在可以加入隊伍了。"
+		"zho"		"{green}[Join]{default} SteamID 已通過驗證，現在可以加入隊伍並正常使用指令、聊天和語音了。"
 	}
 	"Join_SteamAuthKick"
 	{
 		"zho"		"你的 SteamID 未能通過 Steam 驗證，請重新連線。"
+	}
+	"Join_SteamAuthCmdBlocked"
+	{
+		"zho"		"{green}[Join]{default} 你的 SteamID 尚未通過 Steam 驗證，暫不能使用指令，請等待驗證通過或重新連線。"
+	}
+	"Join_SteamAuthChatBlocked"
+	{
+		"zho"		"{green}[Join]{default} 你的 SteamID 尚未通過 Steam 驗證，暫不能聊天或語音，請等待驗證通過或重新連線。"
 	}
 	"Join_PrefMenuEntry"
 	{

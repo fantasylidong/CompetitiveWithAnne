@@ -1551,3 +1551,8 @@
 
 - `extend/sbpp_main.smx` および `extend/sbpp_checker.smx`：IP BAN 判定・banlog 記録・履歴照会をインデックス利用の `ip IN (完全一致 IP, /24, /16)` 照合へ拡張し、単一 IP に加えて `/24`・`/16` サブネット BAN に対応した。`sm_banip` でも `/24`・`/16`・`a.b.c.*` 入力を正規化して安全に保存できるようにし、従来の 16 バイトバッファによる CIDR 文字列の切り捨てを修正した。
 - `extend/lilac.smx` および `cfg/sourcemod/lilac_config.cfg`：直近 180 日の本番検出ログ再生に基づき自動 BAN 閾値を見直した。近距離の急旋回による単一根拠 `Angle-Repeat` 誤 BAN を防ぐ `lilac_aimbot_single_evidence 0` を維持したまま、既定値を `lilac_aimbot` `8→5`、`lilac_aimlock` `10→6` に引き下げ、10 分以内に `Aim-Snap + Aim-Snap2` が同時発生した回数で BAN する `lilac_aimbot_weak_snap_ban`（既定 `8`）を追加し、不正 ConVar（`CHEAT_CONVAR`）の既定 BAN 期間を 1 か月（`43200` 分）へ変更したうえで、`cfg/sourcemod/lilac_config.cfg` をリポジトリ管理下へ追加した。
+
+### 2026年12月18日 SteamID 未認証プレイヤーの非必須コマンド・チャット・ボイスを既定で制限
+
+- `extend/join.smx`（`1.9.5`）および `cfg/sharedplugins.cfg`：`extend/join.smx` のロード順を各業務プラグインや `chatlog.smx` より前方へ移動し、マップ切替時の `userid` 認証キャッシュとサーバー側 Steam オフライン時のフェイルセーフを維持したまま、グローバル `AddCommandListener("", ...)` と `OnClientSayCommand` による二重遮断を追加した。SteamID 認証完了前は観戦操作およびクライアント接続／UI 必須のエンジンコマンド（`spec_*`、`jointeam 1/spectator`、`vmodenable`、`vban`、`closed_htmlpage`、`menu*` など。`joingame` は遮断しつつ未所属なら観戦へ安全移行）のみ許可し、その他のコンソール／プラグインコマンド・チャット・ボイスを既定で禁止する（`join_steam_auth_block_commands`、`join_steam_auth_block_chat`、`join_steam_auth_block_voice` はすべて既定 `1`）。
+- 一時ボイスミュートは `VOICE_MUTED` のビット加算で行い、`player_team` や `sv_alltalk` 変更後も再同期して `SpecListener.smx` による上書きを防止する。認証完了・設定無効化・プラグインアンロード時は、`BaseComm`／`SourceComms` による正規ミュート中でない場合のみ解除する。あわせて `join_steam_auth_timeout` の既定値を `60` 秒から `180` 秒（3 分）へ延長し、`OnClientPutInServer` 以降のみを計測する方式へ変更してマップ読込時間を除外したほか、3 秒間隔の通知クールダウン追加と 6 言語の `join.phrases.txt` 更新を行った。

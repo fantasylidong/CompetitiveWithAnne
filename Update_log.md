@@ -2135,3 +2135,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `extend/sbpp_main.smx` 与 `extend/sbpp_checker.smx`：IP 封禁校验（连接拦截、封禁日志写入与历史查询）支持按 `ip IN (精确IP, /24 C段, /16 B段)` 走索引匹配，兼容单 IP 与 `/24`、`/16` 网段封禁；`sm_banip` 支持直接传入 `/24`、`/16` 或 `a.b.c.*` 并自动规范化入库，同时修复原 16 字节缓冲截断 CIDR 字符串的问题。
 - `extend/lilac.smx` 与 `cfg/sourcemod/lilac_config.cfg`：基于近 180 天线上回放数据收紧自动封禁阈值，在继续保留 `lilac_aimbot_single_evidence 0`（不因单一 `Angle-Repeat` 误封近距离急转身玩家）的前提下，将 `lilac_aimbot` 默认值由 `8` 降至 `5`、`lilac_aimlock` 默认值由 `10` 降至 `6`，新增 `lilac_aimbot_weak_snap_ban`（默认 `8`，10 分钟内连续同时命中 `Aim-Snap + Aim-Snap2` 即触发自瞄封禁），将非法变量（`CHEAT_CONVAR`）的默认封禁时长改为 1 个月（`43200` 分钟），并同步将 `cfg/sourcemod/lilac_config.cfg` 纳入仓库统一管理。
+
+### 2026年12月18日 SteamID 未验证阶段默认禁用非必需指令、聊天与语音
+
+- `extend/join.smx`（`1.9.5`）与 `cfg/sharedplugins.cfg`：将 `extend/join.smx` 加载顺序前移至业务插件及 `chatlog.smx` 之前，在保留换图 `userid` 已验证缓存和服务器离线降级保护的基础上，新增全局命令监听（`AddCommandListener("", ...)`）与 `OnClientSayCommand` 双层拦截。SteamID 未验证期间默认仅放行旁观操控及客户端连接/界面必需的引擎命令（`spec_*`、`jointeam 1/spectator`、`vmodenable`、`vban`、`closed_htmlpage`、`menu*` 等；`joingame` 拦截防顶 Bot 并在未分队时平稳切旁观），其余所有控制台/插件指令、聊天及语音均默认禁止（新增可调开关 `join_steam_auth_block_commands`、`join_steam_auth_block_chat`、`join_steam_auth_block_voice`，默认均为 `1`）。
+- 临时语音静音通过按位叠加 `VOICE_MUTED` 实现，并在 `player_team` 及 `sv_alltalk` 变更后补位以防被 `SpecListener.smx` 覆盖；验证通过、关闭开关或插件卸载时会自动恢复，且绝不误解 `BaseComm` / `SourceComms` 的正式禁麦。同时将 `join_steam_auth_timeout` 默认超时由 `60` 秒放宽至 `180` 秒（3 分钟）并改为从进入游戏（`OnClientPutInServer`）后起算、不再计入读图加载耗时，为拦截提示增加 3 秒冷却并同步更新 6 语种 `join.phrases.txt` 翻译。

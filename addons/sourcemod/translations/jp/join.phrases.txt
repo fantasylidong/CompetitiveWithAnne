@@ -210,15 +210,23 @@
 	}
 	"Join_SteamAuthPending"
 	{
-		"jp"		"{green}[Join]{default} SteamID がまだ Steam で認証されていません。認証されるまでは観戦のみです。1分以内に認証されない場合は再接続してください。"
+		"jp"		"{green}[Join]{default} SteamID がまだ Steam で認証されていません。認証されるまでは観戦のみで、コマンド・チャット・ボイスは使用できません。しばらく経っても認証されない場合は再接続してください。"
 	}
 	"Join_SteamAuthPassed"
 	{
-		"jp"		"{green}[Join]{default} SteamID が認証されました。チームに参加できます。"
+		"jp"		"{green}[Join]{default} SteamID が認証されました。チーム参加とコマンド・チャット・ボイスが利用できます。"
 	}
 	"Join_SteamAuthKick"
 	{
 		"jp"		"SteamID を Steam で認証できませんでした。再接続してください。"
+	}
+	"Join_SteamAuthCmdBlocked"
+	{
+		"jp"		"{green}[Join]{default} SteamID がまだ Steam で認証されていないため、コマンドは使用できません。認証完了を待つか再接続してください。"
+	}
+	"Join_SteamAuthChatBlocked"
+	{
+		"jp"		"{green}[Join]{default} SteamID がまだ Steam で認証されていないため、チャットとボイスは使用できません。認証完了を待つか再接続してください。"
 	}
 	"Join_PrefMenuEntry"
 	{

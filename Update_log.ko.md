@@ -1551,3 +1551,8 @@
 
 - `extend/sbpp_main.smx` 및 `extend/sbpp_checker.smx`: IP 밴 검증, banlog 기록, 이력 조회를 인덱스를 타는 `ip IN (정확 IP, /24, /16)` 매칭으로 확장해 단일 IP뿐 아니라 `/24`·`/16` 대역 밴을 지원한다. `sm_banip`에서도 `/24`·`/16`·`a.b.c.*` 입력을 정규화해 안전하게 저장하며 기존 16바이트 버퍼로 인한 CIDR 문자열 잘림 문제를 수정했다.
 - `extend/lilac.smx` 및 `cfg/sourcemod/lilac_config.cfg`: 최근 180일 실서버 탐지 기록 재생 결과를 바탕으로 자동 밴 임계치를 조정했다. 근거리 급회전에 따른 단일 근거 `Angle-Repeat` 오밴을 막는 `lilac_aimbot_single_evidence 0`은 유지하면서 기본 `lilac_aimbot`을 `8`에서 `5`로, `lilac_aimlock`을 `10`에서 `6`으로 낮추고, 10분 내 `Aim-Snap + Aim-Snap2` 동시 탐지 누적 시 밴하는 `lilac_aimbot_weak_snap_ban`(기본값 `8`)을 추가했으며, 비정상 ConVar(`CHEAT_CONVAR`) 기본 밴 기간을 1개월(`43200`분)로 변경하고 `cfg/sourcemod/lilac_config.cfg`를 저장소 관리에 포함했다.
+
+### 2026년 12월 18일 SteamID 미인증 상태의 비필수 명령어·채팅·음성 기본 차단
+
+- `extend/join.smx`(`1.9.5`) 및 `cfg/sharedplugins.cfg`: `extend/join.smx` 로드 순서를 일반 플러그인과 `chatlog.smx` 앞으로 앞당기고, 맵 전환 시 `userid` 인증 캐시와 서버 Steam 오프라인 보호를 유지하면서 전역 `AddCommandListener("", ...)` 및 `OnClientSayCommand` 이중 차단을 추가했다. SteamID 인증 완료 전에는 관전 조작 및 클라이언트 연결/UI 필수 엔진 명령(`spec_*`, `jointeam 1/spectator`, `vmodenable`, `vban`, `closed_htmlpage`, `menu*` 등; `joingame`은 차단하되 미배정 상태면 관전으로 안전 이동)만 허용하며, 그 외 모든 콘솔·플러그인 명령, 채팅, 음성을 기본 차단한다(`join_steam_auth_block_commands`, `join_steam_auth_block_chat`, `join_steam_auth_block_voice`, 모두 기본값 `1`).
+- 임시 음성 뮤트는 비트 단위 `VOICE_MUTED`로 적용하며 `player_team` 및 `sv_alltalk` 변경 후 재동기화해 `SpecListener.smx`가 덮어쓰지 않도록 했다. 인증 완료·설정 해제·플러그인 언로드 시 `BaseComm`/`SourceComms`의 정식 뮤트 상태가 아닐 때만 해제하며, 기본 `join_steam_auth_timeout`을 `60`초에서 `180`초(3분)로 늘리고 `OnClientPutInServer` 시점부터 계산해 맵 로딩 시간을 제외했다. 아울러 3초 안내 쿨다운 추가와 6개 언어 `join.phrases.txt` 번역을 갱신했다.
