@@ -2140,3 +2140,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `extend/join.smx`（`1.9.5`）与 `cfg/sharedplugins.cfg`：将 `extend/join.smx` 加载顺序前移至业务插件及 `chatlog.smx` 之前，在保留换图 `userid` 已验证缓存和服务器离线降级保护的基础上，新增全局命令监听（`AddCommandListener("", ...)`）与 `OnClientSayCommand` 双层拦截。SteamID 未验证期间默认仅放行旁观操控及客户端连接/界面必需的引擎命令（`spec_*`、`jointeam 1/spectator`、`vmodenable`、`vban`、`closed_htmlpage`、`menu*` 等；`joingame` 拦截防顶 Bot 并在未分队时平稳切旁观），其余所有控制台/插件指令、聊天及语音均默认禁止（新增可调开关 `join_steam_auth_block_commands`、`join_steam_auth_block_chat`、`join_steam_auth_block_voice`，默认均为 `1`）。
 - 临时语音静音通过按位叠加 `VOICE_MUTED` 实现，并在 `player_team` 及 `sv_alltalk` 变更后补位以防被 `SpecListener.smx` 覆盖；验证通过、关闭开关或插件卸载时会自动恢复，且绝不误解 `BaseComm` / `SourceComms` 的正式禁麦。同时将 `join_steam_auth_timeout` 默认超时由 `60` 秒放宽至 `180` 秒（3 分钟）并改为从进入游戏（`OnClientPutInServer`）后起算、不再计入读图加载耗时，为拦截提示增加 3 秒冷却并同步更新 6 语种 `join.phrases.txt` 翻译。
+
+### 2026年12月18日 积分插件新增三方图白名单机制
+
+- `extend/l4d_stats.smx` 与 `addons/sourcemod/configs/l4d_stats_map_whitelist.cfg`：新增可配置的三方图过关积分白名单（`l4d_stats_map_whitelist_enable` 默认 `1`，支持 `l4d_stats_map_whitelist_file` 自定义路径、换图自动热重载以及服务端指令 `sm_stats_reload_map_whitelist` / `sm_stats_check_map_whitelist`），并将官方地图判定由前缀匹配收紧为 57 张 L4D2 官方战役地图精确集合。
+- 预置收录 ZoneMod 药抗三方图与 Anne 模式常用三方战役共 287 张地图：白名单内的三方图在普通章节过关（安全屋过关分、不惊动 Witch 分、不用 B 数奖励）及救援关通关时与官方地图享有同等积分资格；非白名单三方图不再发放普通章或救援关的团队过关分（移除此前三方普通章超过 5 分钟放行逻辑），但局内特感击杀、打克、救人等行为分以及地图计时与记录仍照常保留。

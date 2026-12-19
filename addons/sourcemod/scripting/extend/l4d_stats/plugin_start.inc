@@ -212,6 +212,7 @@ public OnPluginStart()
 
 	cvar_SoundsEnabled = CreateConVar("l4d_stats_soundsenabled", "1", "Play sounds on certain events", 0, true, 0.0, true, 1.0);
 	NewPlayerBonus_CreateCvars();
+	MapWhitelist_Init();
 	NoBuyBonus_CreateCvars();
 	ScoreLog_CreateCvars();
 	QuarterRank_CreateCvars();
@@ -431,6 +432,7 @@ public OnMapEnd()
 public OnConfigsExecuted()
 {
 	GetConVarString(cvar_DbPrefix, DbPrefix, sizeof(DbPrefix));
+	MapWhitelist_Reload(false);
 
 	// Init MySQL connections
 	new bool:DatabaseReady = ConnectDB();

@@ -1556,3 +1556,8 @@
 
 - `extend/join.smx`（`1.9.5`）および `cfg/sharedplugins.cfg`：`extend/join.smx` のロード順を各業務プラグインや `chatlog.smx` より前方へ移動し、マップ切替時の `userid` 認証キャッシュとサーバー側 Steam オフライン時のフェイルセーフを維持したまま、グローバル `AddCommandListener("", ...)` と `OnClientSayCommand` による二重遮断を追加した。SteamID 認証完了前は観戦操作およびクライアント接続／UI 必須のエンジンコマンド（`spec_*`、`jointeam 1/spectator`、`vmodenable`、`vban`、`closed_htmlpage`、`menu*` など。`joingame` は遮断しつつ未所属なら観戦へ安全移行）のみ許可し、その他のコンソール／プラグインコマンド・チャット・ボイスを既定で禁止する（`join_steam_auth_block_commands`、`join_steam_auth_block_chat`、`join_steam_auth_block_voice` はすべて既定 `1`）。
 - 一時ボイスミュートは `VOICE_MUTED` のビット加算で行い、`player_team` や `sv_alltalk` 変更後も再同期して `SpecListener.smx` による上書きを防止する。認証完了・設定無効化・プラグインアンロード時は、`BaseComm`／`SourceComms` による正規ミュート中でない場合のみ解除する。あわせて `join_steam_auth_timeout` の既定値を `60` 秒から `180` 秒（3 分）へ延長し、`OnClientPutInServer` 以降のみを計測する方式へ変更してマップ読込時間を除外したほか、3 秒間隔の通知クールダウン追加と 6 言語の `join.phrases.txt` 更新を行った。
+
+### 2026年12月18日 スコアプラグインにカスタムマップ白リスト機能を追加
+
+- `extend/l4d_stats.smx` および `addons/sourcemod/configs/l4d_stats_map_whitelist.cfg`：設定可能なカスタムマップ通過スコア白リストを追加した（`l4d_stats_map_whitelist_enable` 既定 `1`、`l4d_stats_map_whitelist_file` によるパス指定、マップ切替時の自動リロード、サーバーコマンド `sm_stats_reload_map_whitelist`／`sm_stats_check_map_whitelist` に対応）。あわせて公式マップ判定を接頭辞照合から L4D2 公式キャンペーン全 57 マップの完全一致へ厳格化した。
+- ZoneMod 競技系カスタムマップと Anne モード系カスタムキャンペーンの計 287 マップを初期収録した。白リスト収録マップは通常チャプター通過（セーフルーム通過・Witch 非驚動・B ショップ未使用ボーナス）およびフィナーレクリアで公式マップと同等のスコア資格を得られる一方、白リスト外のカスタムマップは通常チャプター・フィナーレともチーム通過スコアを付与しない（従来の 5 分超例外を廃止）。なお、特殊感染者撃破・Tank 討伐・救出などの対局内スコアおよびマップタイム・記録は従来どおり保持される。

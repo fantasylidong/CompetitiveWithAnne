@@ -611,14 +611,9 @@ public CheckSurvivorsWin()
 		return;
 	}
 
-	// 计时记录与积分资格分开处理：先写入地图记录，再按地图类型和实际游玩时间决定是否发团队分。
-	new bool:IsOfficialMap = CheckIsOfficalMap();
-	new Float:MapDuration = -1.0;
-	if (MapTimingStartTime > 0.0)
-		MapDuration = GetEngineTime() - MapTimingStartTime;
-
-	new bool:MapTimingRecorded = StopMapTiming();
-	if (!IsOfficialMap && (!MapTimingRecorded || MapDuration <= STATS_SCORE_MINIMUM_MAP_TIME))
+	// 计时记录与积分资格分开处理：先写入地图记录，再按官方地图或白名单三方图资格决定是否发放过关团队分。
+	StopMapTiming();
+	if (!Stats_IsScoreEligibleMap())
 		return;
 
 	CurrentGamemodeID = GetCurrentGamemodeID();

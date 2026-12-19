@@ -16,6 +16,7 @@ public OnMapStart()
 	GetConVarString(cvar_Gamemode, CurrentGamemode, sizeof(CurrentGamemode));
 	CurrentGamemodeID = GetCurrentGamemodeID();
 	SetCurrentGamemodeName();
+	MapWhitelist_Reload(false);
 	QuarterRank_EnsureCurrentQuarter();
 	ResetVars();
 }
@@ -123,6 +124,7 @@ public OnPluginEnd()
 	if (db == INVALID_HANDLE)
 	{
 		ScoreLog_FlushNow();
+		MapWhitelist_Cleanup();
 		return;
 	}
 
@@ -158,6 +160,7 @@ public OnPluginEnd()
 	delete MapTimingInfected;
 	delete FriendlyFireDamageTrie;
 	delete ConnectAnnounceTrie;
+	MapWhitelist_Cleanup();
 }
 
 // Show rank on connect.

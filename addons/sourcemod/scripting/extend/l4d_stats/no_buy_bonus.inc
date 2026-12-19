@@ -54,6 +54,9 @@ stock NoBuyBonus_GetEligibleScore(String:ScoreFormula[], MaxLength, bool:Announc
 	if (!g_brpgAvailable || !IsAnne())
 		return 0;
 
+	if (!Stats_IsScoreEligibleMap())
+		return 0;
+
 	if (L4D_RPG_GetGlobalValue(INDEX_USEBUY))
 		return 0;
 

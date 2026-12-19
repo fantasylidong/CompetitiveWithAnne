@@ -17,6 +17,7 @@
 #include "l4d_stats/stats_players.inc"
 #include "l4d_stats/stats_score.inc"
 #include "l4d_stats/new_player_bonus.inc"
+#include "l4d_stats/map_whitelist.inc"
 #include "l4d_stats/no_buy_bonus.inc"
 #include "l4d_stats/score_log.inc"
 #include "l4d_stats/quarter_rank.inc"

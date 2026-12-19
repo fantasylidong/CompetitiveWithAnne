@@ -1556,3 +1556,8 @@
 
 - `extend/join.smx`(`1.9.5`) 및 `cfg/sharedplugins.cfg`: `extend/join.smx` 로드 순서를 일반 플러그인과 `chatlog.smx` 앞으로 앞당기고, 맵 전환 시 `userid` 인증 캐시와 서버 Steam 오프라인 보호를 유지하면서 전역 `AddCommandListener("", ...)` 및 `OnClientSayCommand` 이중 차단을 추가했다. SteamID 인증 완료 전에는 관전 조작 및 클라이언트 연결/UI 필수 엔진 명령(`spec_*`, `jointeam 1/spectator`, `vmodenable`, `vban`, `closed_htmlpage`, `menu*` 등; `joingame`은 차단하되 미배정 상태면 관전으로 안전 이동)만 허용하며, 그 외 모든 콘솔·플러그인 명령, 채팅, 음성을 기본 차단한다(`join_steam_auth_block_commands`, `join_steam_auth_block_chat`, `join_steam_auth_block_voice`, 모두 기본값 `1`).
 - 임시 음성 뮤트는 비트 단위 `VOICE_MUTED`로 적용하며 `player_team` 및 `sv_alltalk` 변경 후 재동기화해 `SpecListener.smx`가 덮어쓰지 않도록 했다. 인증 완료·설정 해제·플러그인 언로드 시 `BaseComm`/`SourceComms`의 정식 뮤트 상태가 아닐 때만 해제하며, 기본 `join_steam_auth_timeout`을 `60`초에서 `180`초(3분)로 늘리고 `OnClientPutInServer` 시점부터 계산해 맵 로딩 시간을 제외했다. 아울러 3초 안내 쿨다운 추가와 6개 언어 `join.phrases.txt` 번역을 갱신했다.
+
+### 2026년 12월 18일 포인트 플러그인 커스텀 맵 화이트리스트 기능 추가
+
+- `extend/l4d_stats.smx` 및 `addons/sourcemod/configs/l4d_stats_map_whitelist.cfg`: 설정 가능한 커스텀 맵 클리어 점수 화이트리스트를 추가했다(`l4d_stats_map_whitelist_enable` 기본값 `1`, `l4d_stats_map_whitelist_file` 경로 지정, 맵 변경 시 자동 리로드 및 서버 명령 `sm_stats_reload_map_whitelist` / `sm_stats_check_map_whitelist` 지원). 또한 공식 맵 판정을 접두사 검사에서 L4D2 공식 캠페인 57개 맵 정확 일치 방식으로 강화했다.
+- ZoneMod 대전용 커스텀 맵과 Anne 모드 커스텀 캠페인 총 287개 맵을 기본 수록했다. 화이트리스트에 포함된 커스텀 맵은 일반 챕터 클리어(세이프룸 클리어, 위치 미도발, B 상점 미사용 보너스) 및 피날레 클리어 시 공식 맵과 동일한 점수 자격을 받으며, 화이트리스트 외 커스텀 맵은 일반 챕터와 피날레 팀 클리어 점수를 지급하지 않는다(기존 5분 초과 예외 제거). 다만 특수 감염자 처치·탱크 처치·구조 등 라운드 내 개인/전투 점수와 맵 타이밍·기록은 기존과 동일하게 유지된다.

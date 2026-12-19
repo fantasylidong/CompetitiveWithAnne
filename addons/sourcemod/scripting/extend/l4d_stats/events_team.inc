@@ -93,7 +93,8 @@ public Action:event_CampaignWin(Handle:event, const String:name[], bool:dontBroa
 		//return Plugin_Continue;
 	}
 
-	if(!CheckIsOfficalMap())return;
+	if (!Stats_IsScoreEligibleMap())
+		return;
 
 	new maxplayers = MaxClients;
 	for (new i = 1; i <= maxplayers; i++)
