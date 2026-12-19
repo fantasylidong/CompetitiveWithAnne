@@ -2130,3 +2130,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - 全部 PvE 战役模式（原版大厅、Anne 战役/写实/绝境、纯净系 `pure*`、Not0721 系列）对局内按积分与权限分级限速：非管理员 `< 10w` 分 `30tick`（`rate 30000`）、`10w ~ 100w` 分 `60tick`（`rate 60000`）、`≥ 100w` 分 `100tick`（`rate 100000`）；Anne 系列与传统对抗模式非管理员保持 `100tick`；全部模式管理员均为 `128tick`（`rate 128000`），同时同步下调服务器全局 `sv_minrate` 底限并在模式卸载/插件卸载时还原。
 - 战役模式不再加载 `optional/AnneHappy/l4d2_npc_manager.smx`（移除了 `coop`、`mutation4`、`purecoop` 对应插件行及 `purecoop.cfg` 中的 `nb_uf_*`），改由 `specrates.smx` 统一按对局中真实玩家动态调整 `nb_update_frequency`：仅当对局内存在管理员或积分 `≥ 10w` 的玩家时设为 `0.024`，否则（含高分/管理员仅在旁观席或空服）恢复引擎默认值 `0.1`；Anne 系列模式保持原有 `l4d2_npc_manager.smx` 配置不变。
 - 新增中转入口旁观限速联动：经 `Anne-compressor` 中转入口连接的非管理员旁观者统一限制为 `30tick`（`rate 10000`），管理员不受限制；同时修复 `!specrates` 仅限旁观席使用并尊重强制旁观与中转限速规则，补齐 6 语翻译。
+
+### 2026年12月18日 SourceBans++ 支持 IP 网段封禁与 Lilac 瞄准封禁策略收紧
+
+- `extend/sbpp_main.smx` 与 `extend/sbpp_checker.smx`：IP 封禁校验（连接拦截、封禁日志写入与历史查询）支持按 `ip IN (精确IP, /24 C段, /16 B段)` 走索引匹配，兼容单 IP 与 `/24`、`/16` 网段封禁；`sm_banip` 支持直接传入 `/24`、`/16` 或 `a.b.c.*` 并自动规范化入库，同时修复原 16 字节缓冲截断 CIDR 字符串的问题。

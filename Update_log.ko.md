@@ -1546,3 +1546,7 @@
 - 전체 PvE 캠페인 모드(기본 로비, Anne Coop/Realism/Mutation4, Pure 계열, Not0721 계열)의 대국 중 클라이언트 속도를 점수·권한 기준으로 단계 제한한다. 비관리자는 `10만`점 미만 `30tick`(`rate 30000`), `10만`~`100만`점 미만 `60tick`(`rate 60000`), `100만`점 이상 `100tick`(`rate 100000`)을 적용하며, Anne 계열과 대전 모드의 비관리자는 `100tick`, 관리자는 모든 모드에서 `128tick`(`rate 128000`)을 유지한다. 서버 전역 `sv_minrate` 하한도 함께 조정하고 언로드·모드 해제 시 원래 기준값으로 복원한다.
 - PvE 캠페인 설정(`coop`, `mutation4`, `purecoop` 및 `purecoop.cfg`의 `nb_uf_*`)에서 `optional/AnneHappy/l4d2_npc_manager.smx` 로드를 제거하고(Anne 계열 설정은 유지), `specrates.smx`가 대국 중인 실제 플레이어 기준으로 `nb_update_frequency`를 동적 관리하도록 변경했다. 대국 팀에 관리자 또는 `10만`점 이상 플레이어가 있을 때만 `0.024`로 올리고, 그렇지 않은 경우(관전석에만 있거나 빈 서버 포함) 기본값 `0.1`로 복원한다.
 - 중계 입구 관전 제한을 추가해 `Anne-compressor` 중계 입구로 접속한 비관리자 관전자를 `30tick`(`rate 10000`)으로 제한한다(관리자는 예외). `!specrates`의 관전 전용·강제 제한·중계 제한 검사를 보강하고 6개 언어 번역을 갱신했다.
+
+### 2026년 12월 18일 SourceBans++ IP 대역(CIDR) 밴 지원 및 Lilac 에임 밴 기준 강화
+
+- `extend/sbpp_main.smx` 및 `extend/sbpp_checker.smx`: IP 밴 검증, banlog 기록, 이력 조회를 인덱스를 타는 `ip IN (정확 IP, /24, /16)` 매칭으로 확장해 단일 IP뿐 아니라 `/24`·`/16` 대역 밴을 지원한다. `sm_banip`에서도 `/24`·`/16`·`a.b.c.*` 입력을 정규화해 안전하게 저장하며 기존 16바이트 버퍼로 인한 CIDR 문자열 잘림 문제를 수정했다.

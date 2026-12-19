@@ -1546,3 +1546,7 @@
 - 全 PvE キャンペーン系モード（バニラロビー、Anne Coop／Realism／Mutation4、Pure 系、Not0721 系）の対局中レートをスコア・権限で段階制限した。非管理者は `10万` 点未満で `30tick`（`rate 30000`）、`10万`〜`100万` 点未満で `60tick`（`rate 60000`）、`100万` 点以上で `100tick`（`rate 100000`）となる。Anne 系と対戦モードの非管理者は `100tick` を維持し、管理者は全モードで `128tick`（`rate 128000`）となる。あわせてサーバー全体の `sv_minrate` 下限を下げ、アンロード／モード解除時に元の基準値へ復元する。
 - PvE キャンペーン設定（`coop`、`mutation4`、`purecoop` および `purecoop.cfg` の `nb_uf_*`）から `optional/AnneHappy/l4d2_npc_manager.smx` を外し（Anne 系の構成は維持）、`specrates.smx` が対局中の実プレイヤーに応じて `nb_update_frequency` を動的に切り替えるようにした。対局中に管理者または `10万` 点以上のプレイヤーがいる場合のみ `0.024` とし、該当者がいない場合（観戦のみ・無人を含む）は既定値 `0.1` へ戻す。
 - 中継入口経由の観戦制限を追加し、`Anne-compressor` 中継入口から接続した非管理者の観戦を `30tick`（`rate 10000`）に制限した（管理者は例外）。`!specrates` の観戦専用・強制制限・中継制限チェックも補強し、6 言語の翻訳を更新した。
+
+### 2026年12月18日 SourceBans++ の IP サブネット BAN 対応および Lilac エイム検出 BAN 基準の強化
+
+- `extend/sbpp_main.smx` および `extend/sbpp_checker.smx`：IP BAN 判定・banlog 記録・履歴照会をインデックス利用の `ip IN (完全一致 IP, /24, /16)` 照合へ拡張し、単一 IP に加えて `/24`・`/16` サブネット BAN に対応した。`sm_banip` でも `/24`・`/16`・`a.b.c.*` 入力を正規化して安全に保存できるようにし、従来の 16 バイトバッファによる CIDR 文字列の切り捨てを修正した。

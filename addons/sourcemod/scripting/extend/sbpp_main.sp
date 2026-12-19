@@ -350,11 +350,12 @@ public void OnClientAuthorized(int client, const char[] auth)
 		return;
 	}
 
-	char Query[256], ip[30];
+	char Query[512], ip[32], ipMatch[128];
 
 	GetClientIP(client, ip, sizeof(ip));
+	BuildIpBanSqlMatch(ip, ipMatch, sizeof(ipMatch));
 
-	FormatEx(Query, sizeof(Query), "SELECT bid, ip FROM %s_bans WHERE ((type = 0 AND authid REGEXP '^STEAM_[0-9]:%s$') OR (type = 1 AND ip = '%s')) AND (length = '0' OR ends > UNIX_TIMESTAMP()) AND RemoveType IS NULL", DatabasePrefix, auth[8], ip);
+	FormatEx(Query, sizeof(Query), "SELECT bid, ip FROM %s_bans WHERE ((type = 0 AND authid REGEXP '^STEAM_[0-9]:%s$') OR (type = 1 AND %s)) AND (length = '0' OR ends > UNIX_TIMESTAMP()) AND RemoveType IS NULL", DatabasePrefix, auth[8], ipMatch);
 
 	#if defined DEBUG
 	LogToFile(logFile, "Checking ban for: %s", auth);
@@ -533,6 +534,12 @@ public Action CommandBanIp(int client, int args)
 			GetClientIP(target, arg, sizeof(arg));
 	}
 
+	char normalizedIp[32];
+	if (NormalizeIpBanTarget(arg, normalizedIp, sizeof(normalizedIp)))
+	{
+		strcopy(arg, sizeof(arg), normalizedIp);
+	}
+
 	char adminIp[24], adminAuth[64];
 
 	int minutes = StringToInt(time);
@@ -561,10 +568,11 @@ public Action CommandBanIp(int client, int args)
 	dataPack.WriteString(adminAuth);
 	dataPack.WriteString(adminIp);
 
-	char sQuery[256];
+	char sQuery[256], escapedIp[64];
+	SQL_EscapeString(DB, arg, escapedIp, sizeof(escapedIp));
 
 	FormatEx(sQuery, sizeof(sQuery), "SELECT bid FROM %s_bans WHERE type = 1 AND ip     = '%s' AND (length = 0 OR ends > UNIX_TIMESTAMP()) AND RemoveType IS NULL",
-		DatabasePrefix, arg);
+		DatabasePrefix, escapedIp);
 
 	SQL_TQuery(DB, SelectBanIpCallback, sQuery, dataPack, DBPrio_High);
 
@@ -1214,7 +1222,7 @@ public VerifyInsert(Handle:owner, Handle:hndl, const String:error[], DataPack da
 
 public SelectBanIpCallback(Handle:owner, Handle:hndl, const String:error[], any:data)
 {
-	decl admin, minutes, String:adminAuth[30], String:adminIp[30], String:banReason[256], String:ip[16], String:Query[512];
+	decl admin, minutes, String:adminAuth[30], String:adminIp[30], String:banReason[256], String:ip[32], String:escapedIp[64], String:Query[512];
 	new String:reason[128];
 	ResetPack(data);
 	admin = ReadPackCell(data);
@@ -1224,6 +1232,7 @@ public SelectBanIpCallback(Handle:owner, Handle:hndl, const String:error[], any:
 	ReadPackString(data, adminAuth, sizeof(adminAuth));
 	ReadPackString(data, adminIp, sizeof(adminIp));
 	SQL_EscapeString(DB, reason, banReason, sizeof(banReason));
+	SQL_EscapeString(DB, ip, escapedIp, sizeof(escapedIp));
 
 	if (error[0])
 	{
@@ -1247,12 +1256,12 @@ public SelectBanIpCallback(Handle:owner, Handle:hndl, const String:error[], any:
 		FormatEx(Query, sizeof(Query), "INSERT INTO %s_bans (type, ip, name, created, ends, length, reason, aid, adminIp, sid, country) VALUES \
 						(1, '%s', '', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() + %d, %d, '%s', (SELECT aid FROM %s_admins WHERE authid = '%s' OR authid REGEXP '^STEAM_[0-9]:%s$'), '%s', \
 						(SELECT sid FROM %s_servers WHERE ip = '%s' AND port = '%s' LIMIT 0,1), ' ')",
-			DatabasePrefix, ip, (minutes * 60), (minutes * 60), banReason, DatabasePrefix, adminAuth, adminAuth[8], adminIp, DatabasePrefix, ServerIp, ServerPort);
+			DatabasePrefix, escapedIp, (minutes * 60), (minutes * 60), banReason, DatabasePrefix, adminAuth, adminAuth[8], adminIp, DatabasePrefix, ServerIp, ServerPort);
 	} else {
 		FormatEx(Query, sizeof(Query), "INSERT INTO %s_bans (type, ip, name, created, ends, length, reason, aid, adminIp, sid, country) VALUES \
 						(1, '%s', '', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() + %d, %d, '%s', (SELECT aid FROM %s_admins WHERE authid = '%s' OR authid REGEXP '^STEAM_[0-9]:%s$'), '%s', \
 						%d, ' ')",
-			DatabasePrefix, ip, (minutes * 60), (minutes * 60), banReason, DatabasePrefix, adminAuth, adminAuth[8], adminIp, serverID);
+			DatabasePrefix, escapedIp, (minutes * 60), (minutes * 60), banReason, DatabasePrefix, adminAuth, adminAuth[8], adminIp, serverID);
 	}
 
 	SQL_TQuery(DB, InsertBanIpCallback, Query, data, DBPrio_High);
@@ -1608,7 +1617,7 @@ public void VerifyBan(Database db, DBResultSet results, const char[] error, int 
 
 	if (results.RowCount > 0)
 	{
-		char buffer[40], Name[128], Query[512];
+		char buffer[40], Name[128], Query[768], ipMatch[128];
 
 		// Amending to ban record's IP field
 		if (results.FetchRow())
@@ -1629,20 +1638,21 @@ public void VerifyBan(Database db, DBResultSet results, const char[] error, int 
 		}
 
 		DB.Escape(clientName, Name, sizeof Name);
+		BuildIpBanSqlMatch(clientIp, ipMatch, sizeof(ipMatch));
 
 		if (serverID == -1)
 		{
 			FormatEx(Query, sizeof(Query), "INSERT INTO %s_banlog (sid ,time ,name ,bid) VALUES  \
 				((SELECT sid FROM %s_servers WHERE ip = '%s' AND port = '%s' LIMIT 0,1), UNIX_TIMESTAMP(), '%s', \
-				(SELECT bid FROM %s_bans WHERE ((type = 0 AND authid REGEXP '^STEAM_[0-9]:%s$') OR (type = 1 AND ip = '%s')) AND RemoveType IS NULL LIMIT 0,1))",
-				DatabasePrefix, DatabasePrefix, ServerIp, ServerPort, Name, DatabasePrefix, clientAuth[8], clientIp);
+				(SELECT bid FROM %s_bans WHERE ((type = 0 AND authid REGEXP '^STEAM_[0-9]:%s$') OR (type = 1 AND %s)) AND RemoveType IS NULL LIMIT 0,1))",
+				DatabasePrefix, DatabasePrefix, ServerIp, ServerPort, Name, DatabasePrefix, clientAuth[8], ipMatch);
 		}
 		else
 		{
 			FormatEx(Query, sizeof(Query), "INSERT INTO %s_banlog (sid ,time ,name ,bid) VALUES  \
 				(%d, UNIX_TIMESTAMP(), '%s', \
-				(SELECT bid FROM %s_bans WHERE ((type = 0 AND authid REGEXP '^STEAM_[0-9]:%s$') OR (type = 1 AND ip = '%s')) AND RemoveType IS NULL LIMIT 0,1))",
-				DatabasePrefix, serverID, Name, DatabasePrefix, clientAuth[8], clientIp);
+				(SELECT bid FROM %s_bans WHERE ((type = 0 AND authid REGEXP '^STEAM_[0-9]:%s$') OR (type = 1 AND %s)) AND RemoveType IS NULL LIMIT 0,1))",
+				DatabasePrefix, serverID, Name, DatabasePrefix, clientAuth[8], ipMatch);
 		}
 
 		SQL_TQuery(DB, ErrorCheckCallback, Query, client, DBPrio_High);
@@ -2930,6 +2940,126 @@ stock AccountForLateLoading()
 			OnClientAuthorized(i, auth);
 		}
 	}
+}
+
+static bool ParseIpv4Octets(const char[] ip, int octets[4])
+{
+	char parts[5][16];
+	int count = ExplodeString(ip, ".", parts, sizeof(parts), sizeof(parts[]));
+	if (count != 4)
+	{
+		return false;
+	}
+	for (int i = 0; i < 4; i++)
+	{
+		int len = strlen(parts[i]);
+		if (len < 1 || len > 3)
+		{
+			return false;
+		}
+		for (int j = 0; j < len; j++)
+		{
+			if (parts[i][j] < '0' || parts[i][j] > '9')
+			{
+				return false;
+			}
+		}
+		int val = StringToInt(parts[i]);
+		if (val < 0 || val > 255)
+		{
+			return false;
+		}
+		octets[i] = val;
+	}
+	return true;
+}
+
+static void BuildIpBanSqlMatch(const char[] ip, char[] out, int maxlen)
+{
+	int octets[4];
+	if (ParseIpv4Octets(ip, octets))
+	{
+		FormatEx(out, maxlen,
+			"ip IN ('%d.%d.%d.%d', '%d.%d.%d.0/24', '%d.%d.0.0/16')",
+			octets[0], octets[1], octets[2], octets[3],
+			octets[0], octets[1], octets[2],
+			octets[0], octets[1]);
+		return;
+	}
+
+	char escaped[64];
+	if (DB != INVALID_HANDLE)
+	{
+		SQL_EscapeString(DB, ip, escaped, sizeof(escaped));
+	}
+	else
+	{
+		strcopy(escaped, sizeof(escaped), ip);
+	}
+	FormatEx(out, maxlen, "ip = '%s'", escaped);
+}
+
+static bool NormalizeIpBanTarget(const char[] input, char[] out, int maxlen)
+{
+	char buf[48];
+	strcopy(buf, sizeof(buf), input);
+	TrimString(buf);
+
+	int octets[4];
+	int slash = FindCharInString(buf, '/');
+	if (slash != -1)
+	{
+		char prefixStr[16];
+		strcopy(prefixStr, sizeof(prefixStr), buf[slash + 1]);
+		buf[slash] = '\0';
+		if (!ParseIpv4Octets(buf, octets))
+		{
+			return false;
+		}
+		if (StrEqual(prefixStr, "24"))
+		{
+			FormatEx(out, maxlen, "%d.%d.%d.0/24", octets[0], octets[1], octets[2]);
+			return true;
+		}
+		if (StrEqual(prefixStr, "16"))
+		{
+			FormatEx(out, maxlen, "%d.%d.0.0/16", octets[0], octets[1]);
+			return true;
+		}
+		return false;
+	}
+
+	char parts[5][16];
+	int count = ExplodeString(buf, ".", parts, sizeof(parts), sizeof(parts[]));
+	if (count == 4 && StrEqual(parts[3], "*"))
+	{
+		if (StrEqual(parts[2], "*"))
+		{
+			char tmp[32];
+			FormatEx(tmp, sizeof(tmp), "%s.%s.0.0", parts[0], parts[1]);
+			if (ParseIpv4Octets(tmp, octets))
+			{
+				FormatEx(out, maxlen, "%d.%d.0.0/16", octets[0], octets[1]);
+				return true;
+			}
+			return false;
+		}
+		char tmp[32];
+		FormatEx(tmp, sizeof(tmp), "%s.%s.%s.0", parts[0], parts[1], parts[2]);
+		if (ParseIpv4Octets(tmp, octets))
+		{
+			FormatEx(out, maxlen, "%d.%d.%d.0/24", octets[0], octets[1], octets[2]);
+			return true;
+		}
+		return false;
+	}
+
+	if (ParseIpv4Octets(buf, octets))
+	{
+		FormatEx(out, maxlen, "%d.%d.%d.%d", octets[0], octets[1], octets[2], octets[3]);
+		return true;
+	}
+	return false;
 }
 
 //Yarr!
