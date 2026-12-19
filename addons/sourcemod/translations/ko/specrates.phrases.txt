@@ -20,4 +20,16 @@
 	{
 		"ko"		"{green}[SpecRates]{default} 관리자(관전자)가 {lightgreen}100tick{default}로 설정되었습니다."
 	}
+	"Specrates_SpecRatesSpectatorOnly"
+	{
+		"ko"		"{green}[SpecRates]{default} 이 명령어는 관전 중일 때만 사용할 수 있습니다."
+	}
+	"Specrates_SpecRatesForceSpecEnabled"
+	{
+		"ko"		"{green}[SpecRates]{default} 강제 관전 속도 제한이 활성화되어 {lightgreen}30tick{default}만 허용됩니다."
+	}
+	"Specrates_SpecRatesRelaySpectatorLimited"
+	{
+		"ko"		"{green}[SpecRates]{default} 중계 입구로 접속한 관전자는 {lightgreen}30tick{default}만 허용됩니다."
+	}
 }

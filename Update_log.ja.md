@@ -1539,3 +1539,10 @@
 
 - `duoren/All_round_survivor_identity_select.smx` および `extend/join.smx`：`g_bMapStarted`（`OnMapStart` で有効化、`OnMapEnd` でクリア）を追加し、`OnConfigsExecuted` とキャラ選択 ConVar 変更コールバックを保護した。これにより、`CServerGameDLL::GameInit` 中（`LevelInit`／`OnMapStart` で `modelprecache` 文字列テーブルが生成される前）に `PrecacheModel` やミッション情報参照が先行実行されて `Host_Error` クラッシュを起こす問題を防いだ。
 - `duoren/l4d2_cameo_isolation.smx`（`1.0.4`）：同様に `g_bMapStarted` ガードを `OnConfigsExecuted`、`Frame_DetectCameoMap`、`Frame_CleanStartPositions`、`GetMapSurvivorSet` に追加し、`OnMapStart` 前の `L4D2_GetSurvivorSetMap`／`L4D_IsMissionFinalMap` 呼び出しによる例外を防いだ。
+
+### 2026年12月18日 specrates の常駐化、PvE キャンペーン帯域段階制限および中継観戦レート制限
+
+- `specrates.smx`（`2.0-coop-bandwidth-relay`）：`optional/` からプラグインルートへ移行し、`cfg/sharedplugins.cfg` に登録して全モードおよび MatchMode 未適用ロビーで常駐ロードするように変更した。各モードの `shared_plugins.cfg` にあった重複ロードは削除した。
+- 全 PvE キャンペーン系モード（バニラロビー、Anne Coop／Realism／Mutation4、Pure 系、Not0721 系）の対局中レートをスコア・権限で段階制限した。非管理者は `10万` 点未満で `30tick`（`rate 30000`）、`10万`〜`100万` 点未満で `60tick`（`rate 60000`）、`100万` 点以上で `100tick`（`rate 100000`）となる。Anne 系と対戦モードの非管理者は `100tick` を維持し、管理者は全モードで `128tick`（`rate 128000`）となる。あわせてサーバー全体の `sv_minrate` 下限を下げ、アンロード／モード解除時に元の基準値へ復元する。
+- PvE キャンペーン設定（`coop`、`mutation4`、`purecoop` および `purecoop.cfg` の `nb_uf_*`）から `optional/AnneHappy/l4d2_npc_manager.smx` を外し（Anne 系の構成は維持）、`specrates.smx` が対局中の実プレイヤーに応じて `nb_update_frequency` を動的に切り替えるようにした。対局中に管理者または `10万` 点以上のプレイヤーがいる場合のみ `0.024` とし、該当者がいない場合（観戦のみ・無人を含む）は既定値 `0.1` へ戻す。
+- 中継入口経由の観戦制限を追加し、`Anne-compressor` 中継入口から接続した非管理者の観戦を `30tick`（`rate 10000`）に制限した（管理者は例外）。`!specrates` の観戦専用・強制制限・中継制限チェックも補強し、6 言語の翻訳を更新した。

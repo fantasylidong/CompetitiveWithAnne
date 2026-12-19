@@ -20,4 +20,16 @@
 	{
 		"jp"		"{green}[SpecRates]{default} 管理者 (観客) が {lightgreen}100tick{default} に設定されました。"
 	}
+	"Specrates_SpecRatesSpectatorOnly"
+	{
+		"jp"		"{green}[SpecRates]{default} このコマンドは観戦中のみ使用できます。"
+	}
+	"Specrates_SpecRatesForceSpecEnabled"
+	{
+		"jp"		"{green}[SpecRates]{default} 強制観戦レート制限が有効なため、{lightgreen}30tick{default} のみ許可されます。"
+	}
+	"Specrates_SpecRatesRelaySpectatorLimited"
+	{
+		"jp"		"{green}[SpecRates]{default} 中継入口経由の観戦は {lightgreen}30tick{default} に制限されています。"
+	}
 }

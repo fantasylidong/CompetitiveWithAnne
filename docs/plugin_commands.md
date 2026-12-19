@@ -406,8 +406,8 @@
 | `optional/spechud.smx` | `sm_tankhud` | 玩家/控制台 | - | - | 32 个模式 |
 | `optional/spechud.smx` | `tank_map_flow_and_second_event` | 服务器配置 | - | - | 32 个模式 |
 | `optional/spechud.smx` | `tank_map_only_first_event` | 服务器配置 | - | - | 32 个模式 |
-| `optional/specrates.smx` | `sm_adminrates` | 管理员 | ADMFLAG_GENERIC | 管理员手动提升：对局128tick/旁观100tick | 24 个模式 |
-| `optional/specrates.smx` | `sm_specrates` | 玩家/控制台 | - | 当你分数>=30W时手动设置旁观60tick | 24 个模式 |
+| `specrates.smx` | `sm_adminrates` | 管理员 | ADMFLAG_GENERIC | 管理员手动提升：对局128tick/旁观100tick | 全局常驻（全部模式） |
+| `specrates.smx` | `sm_specrates` | 玩家/控制台 | - | 当你分数>=30W且直连未超额时手动设置旁观60tick | 全局常驻（全部模式） |
 | `optional/survivor_mvp.smx` | `say` | 聊天钩子 | - | 监听聊天输入；通常用于解析聊天触发或屏蔽命令回显 | 28 个模式 |
 | `optional/survivor_mvp.smx` | `say_team` | 聊天钩子 | - | 监听聊天输入；通常用于解析聊天触发或屏蔽命令回显 | 28 个模式 |
 | `optional/survivor_mvp.smx` | `sm_kills` | 玩家/控制台 | - | Prints AnneHappy compact survivor stats | 28 个模式 |

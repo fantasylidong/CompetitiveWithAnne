@@ -20,4 +20,16 @@
 	{
 		"en"		"{green}[SpecRates]{default} Administrator (spectator) has been set to {lightgreen}100tick{default}."
 	}
+	"Specrates_SpecRatesSpectatorOnly"
+	{
+		"en"		"{green}[SpecRates]{default} This command can only be used while spectating."
+	}
+	"Specrates_SpecRatesForceSpecEnabled"
+	{
+		"en"		"{green}[SpecRates]{default} Forced spectator rate limiting is enabled; only {lightgreen}30tick{default} is allowed."
+	}
+	"Specrates_SpecRatesRelaySpectatorLimited"
+	{
+		"en"		"{green}[SpecRates]{default} Relay entry spectators are limited to {lightgreen}30tick{default}."
+	}
 }

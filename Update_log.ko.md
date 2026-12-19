@@ -1539,3 +1539,10 @@
 
 - `duoren/All_round_survivor_identity_select.smx` 및 `extend/join.smx`: `g_bMapStarted`(`OnMapStart`에서 설정, `OnMapEnd`에서 해제)를 추가해 `OnConfigsExecuted`와 캐릭터 선택 ConVar 변경 콜백을 보호함으로써, `CServerGameDLL::GameInit` 단계(`LevelInit`/`OnMapStart`에서 `modelprecache` 문자열 테이블이 생성되기 전)에 `PrecacheModel`이나 미션 정보 조회가 조기 호출되어 `Host_Error` 크래시가 발생하는 문제를 방지했다.
 - `duoren/l4d2_cameo_isolation.smx`(`1.0.4`): 동일하게 `OnConfigsExecuted`, `Frame_DetectCameoMap`, `Frame_CleanStartPositions`, `GetMapSurvivorSet`에 `g_bMapStarted` 가드를 추가해 `OnMapStart` 이전의 `L4D2_GetSurvivorSetMap`/`L4D_IsMissionFinalMap` 호출 예외를 방지했다.
+
+### 2026년 12월 18일 specrates 전역 상주화, PvE 캠페인 대역폭 단계별 제한 및 중계 관전 속도 제한
+
+- `specrates.smx`(`2.0-coop-bandwidth-relay`): `optional/`에서 플러그인 루트로 이동하고 `cfg/sharedplugins.cfg`에 등록해 전체 모드 및 MatchMode 미적용 기본 로비에서 전역 상주 로드되도록 변경했으며, 각 모드 `shared_plugins.cfg`의 중복 로드를 제거했다.
+- 전체 PvE 캠페인 모드(기본 로비, Anne Coop/Realism/Mutation4, Pure 계열, Not0721 계열)의 대국 중 클라이언트 속도를 점수·권한 기준으로 단계 제한한다. 비관리자는 `10만`점 미만 `30tick`(`rate 30000`), `10만`~`100만`점 미만 `60tick`(`rate 60000`), `100만`점 이상 `100tick`(`rate 100000`)을 적용하며, Anne 계열과 대전 모드의 비관리자는 `100tick`, 관리자는 모든 모드에서 `128tick`(`rate 128000`)을 유지한다. 서버 전역 `sv_minrate` 하한도 함께 조정하고 언로드·모드 해제 시 원래 기준값으로 복원한다.
+- PvE 캠페인 설정(`coop`, `mutation4`, `purecoop` 및 `purecoop.cfg`의 `nb_uf_*`)에서 `optional/AnneHappy/l4d2_npc_manager.smx` 로드를 제거하고(Anne 계열 설정은 유지), `specrates.smx`가 대국 중인 실제 플레이어 기준으로 `nb_update_frequency`를 동적 관리하도록 변경했다. 대국 팀에 관리자 또는 `10만`점 이상 플레이어가 있을 때만 `0.024`로 올리고, 그렇지 않은 경우(관전석에만 있거나 빈 서버 포함) 기본값 `0.1`로 복원한다.
+- 중계 입구 관전 제한을 추가해 `Anne-compressor` 중계 입구로 접속한 비관리자 관전자를 `30tick`(`rate 10000`)으로 제한한다(관리자는 예외). `!specrates`의 관전 전용·강제 제한·중계 제한 검사를 보강하고 6개 언어 번역을 갱신했다.

@@ -20,4 +20,16 @@
 	{
 		"chi"		"{green}[SpecRates]{default} 管理员（旁观）已设置为 {lightgreen}100tick{default}。"
 	}
+	"Specrates_SpecRatesSpectatorOnly"
+	{
+		"chi"		"{green}[SpecRates]{default} 仅在旁观席时可以使用该指令。"
+	}
+	"Specrates_SpecRatesForceSpecEnabled"
+	{
+		"chi"		"{green}[SpecRates]{default} 当前已开启强制旁观限速，仅允许 {lightgreen}30tick{default}。"
+	}
+	"Specrates_SpecRatesRelaySpectatorLimited"
+	{
+		"chi"		"{green}[SpecRates]{default} 经中转入口连接时，旁观仅允许 {lightgreen}30tick{default}。"
+	}
 }
