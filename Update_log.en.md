@@ -1578,3 +1578,9 @@
 
 - Increased Uzi base damage from 25 to 26, tightened `maxmovespread` from 1.35 to 1.15, and raised its Tank damage multiplier from 0.8736 to 0.89 to reinforce run-and-gun reliability and close its Special Infected and Tank DPS gap.
 - Tightened Pump Shotgun pellet spread (`scatterpitch` / `scatteryaw`) from 2.50 to 2.25 to improve 0–160u point-blank one-shot consistency, paired with a slight Tank damage multiplier reduction from 0.85 to 0.82 so Tank DPS does not overshoot. Silenced SMG, MP5, Chrome Shotgun, and Anne+ weapons are unchanged.
+
+### December 19, 2026 — Fix specrates after mode and team changes
+
+- `specrates.smx` (`2.0.2-coop-bandwidth-relay`) pauses manual rate changes during transitions and resends per-client limits once the mode configuration finishes. Realism Versus and Team Realism Versus use the versus profile. Unloading restores server and client limits and any NextBot settings managed by the plugin.
+- Team changes update `rate` first and write only mismatched fields. The plugin checks the new profile on the next frame and checks once more after the cooldown if needed.
+- Campaign players below 100,000 points keep the 30-tick profile. Its `rate` rises from 30000 to 60000 B/s to allow for larger snapshots during hordes. Other campaign tiers, AnneHappy modes, versus and spectator profiles are unchanged.
