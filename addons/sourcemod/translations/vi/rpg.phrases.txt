@@ -352,4 +352,37 @@
 	{
 		"vi"		"{green}[RPG]{default} Không thể mua vật phẩm khi bạn đang đăng ký làm nội gián."
 	}
+	"RPG_TitleInvalidClient"
+	{
+		"vi"		"{lightgreen}Lệnh này chỉ dành cho người chơi đang trong trò chơi."
+	}
+	"RPG_TitleDataLoading"
+	{
+		"vi"		"{lightgreen}Dữ liệu của bạn đang được tải, vui lòng thử lại sau."
+	}
+	"RPG_TitleScoreRequired"
+	{
+		"vi"		"{lightgreen}Bạn cần ít nhất 500,000 điểm để đặt danh hiệu tùy chỉnh."
+	}
+	"RPG_TitleUnsetScoreRequired"
+	{
+		"vi"		"{lightgreen}Bạn cần ít nhất 500,000 điểm để gỡ danh hiệu tùy chỉnh."
+	}
+	"RPG_SetchUsage"
+	{
+		"vi"		"{lightgreen}Tham số không hợp lệ. Cách dùng: !setch tên danh hiệu bạn muốn"
+	}
+	"RPG_TitleInvalidLength"
+	{
+		"vi"		"{lightgreen}Độ dài danh hiệu không hợp lệ, không thể để trống."
+	}
+	"RPG_TitleInvalidChars"
+	{
+		"vi"		"{lightgreen}Danh hiệu chứa ký tự điều khiển không hợp lệ."
+	}
+	"RPG_TitleTooLong"
+	{
+		"#format"	"{1:d}"
+		"vi"		"{lightgreen}Danh hiệu quá dài (tối đa {1} byte, khoảng 8 ký tự CJK)."
+	}
 }

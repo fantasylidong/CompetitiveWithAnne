@@ -1584,3 +1584,8 @@
 - `specrates.smx` (`2.0.2-coop-bandwidth-relay`) pauses manual rate changes during transitions and resends per-client limits once the mode configuration finishes. Realism Versus and Team Realism Versus use the versus profile. Unloading restores server and client limits and any NextBot settings managed by the plugin.
 - Team changes update `rate` first and write only mismatched fields. The plugin checks the new profile on the next frame and checks once more after the cooldown if needed.
 - Campaign players below 100,000 points keep the 30-tick profile. Its `rate` rises from 30000 to 60000 B/s to allow for larger snapshots during hordes. Other campaign tiers, AnneHappy modes, versus and spectator profiles are unchanged.
+
+### December 20, 2026 — Fix `!setch` custom title argument parsing, raw color tags, and UTF-8 truncation
+
+- `extend/rpg.smx`: updated `!setch` / `sm_setch` to read the full title via `GetCmdArgString` instead of enforcing `args == 1`, allowing titles with spaces, tokenizer symbols (`{}()':`), or matching ASCII/CJK quotes (outer matching quotes are stripped automatically); added control-character filtering and an explicit 24-byte limit (~8 CJK characters) so multi-byte UTF-8 characters are no longer truncated mid-sequence when saving or reloading.
+- Replaced raw `ReplyToCommand` calls that printed literal `{lightgreen}` tags in `!setch` / `!unsetch` with localized `CReplyToCommand` phrases across all 6 languages (`rpg.phrases.txt`), widened the `SetTags` chat-tag buffer so closing `>` brackets are not cut off, and guarded custom-title updates and checks on RPG DB and `l4d_stats` score readiness.

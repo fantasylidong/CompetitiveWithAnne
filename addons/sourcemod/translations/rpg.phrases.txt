@@ -352,4 +352,37 @@
 	{
 		"en"		"{green}[RPG]{default} The shop is unavailable while you are registered as a traitor."
 	}
+	"RPG_TitleInvalidClient"
+	{
+		"en"		"{lightgreen}This command can only be used by an in-game player."
+	}
+	"RPG_TitleDataLoading"
+	{
+		"en"		"{lightgreen}Your data is still loading, please try again shortly."
+	}
+	"RPG_TitleScoreRequired"
+	{
+		"en"		"{lightgreen}You need at least 500,000 points to set a custom title."
+	}
+	"RPG_TitleUnsetScoreRequired"
+	{
+		"en"		"{lightgreen}You need at least 500,000 points to unset a custom title."
+	}
+	"RPG_SetchUsage"
+	{
+		"en"		"{lightgreen}Invalid arguments. Usage: !setch <your desired title>"
+	}
+	"RPG_TitleInvalidLength"
+	{
+		"en"		"{lightgreen}Invalid title length. The title cannot be empty."
+	}
+	"RPG_TitleInvalidChars"
+	{
+		"en"		"{lightgreen}The title contains invalid control characters."
+	}
+	"RPG_TitleTooLong"
+	{
+		"#format"	"{1:d}"
+		"en"		"{lightgreen}The title is too long (maximum {1} bytes, about 8 CJK characters)."
+	}
 }

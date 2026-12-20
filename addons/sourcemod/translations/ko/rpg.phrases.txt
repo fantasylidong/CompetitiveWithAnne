@@ -352,4 +352,37 @@
 	{
 		"ko"		"{green}[RPG]{default} 내귀로 등록된 동안에는 구매 기능을 사용할 수 없습니다."
 	}
+	"RPG_TitleInvalidClient"
+	{
+		"ko"		"{lightgreen}이 명령어는 게임 내 플레이어만 사용할 수 있습니다."
+	}
+	"RPG_TitleDataLoading"
+	{
+		"ko"		"{lightgreen}데이터를 불러오는 중입니다. 잠시 후 다시 시도해 주세요."
+	}
+	"RPG_TitleScoreRequired"
+	{
+		"ko"		"{lightgreen}포인트가 50만 미만이어서 사용자 지정 칭호를 설정할 수 없습니다."
+	}
+	"RPG_TitleUnsetScoreRequired"
+	{
+		"ko"		"{lightgreen}포인트가 50만 미만이어서 사용자 지정 칭호를 해제할 수 없습니다."
+	}
+	"RPG_SetchUsage"
+	{
+		"ko"		"{lightgreen}잘못된 인수입니다. 사용법: !setch 원하는 칭호 이름"
+	}
+	"RPG_TitleInvalidLength"
+	{
+		"ko"		"{lightgreen}칭호 길이가 올바르지 않습니다. 비워 둘 수 없습니다."
+	}
+	"RPG_TitleInvalidChars"
+	{
+		"ko"		"{lightgreen}칭호에 허용되지 않는 제어 문자가 포함되어 있습니다."
+	}
+	"RPG_TitleTooLong"
+	{
+		"#format"	"{1:d}"
+		"ko"		"{lightgreen}칭호가 너무 깁니다 (최대 {1}바이트, 한글 약 8자)."
+	}
 }

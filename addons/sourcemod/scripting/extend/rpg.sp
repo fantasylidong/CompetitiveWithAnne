@@ -23,6 +23,7 @@
 #define RPG_AUTH_LOAD_RETRY_MAX 10
 #define RPG_HAT_FIRST -2
 #define RPG_SURVIVOR_PREF_LEN 32
+#define RPG_CUSTOM_TAG_MAX_BYTES 24
 
 // 进行 MySQL 连接相关变量
 Handle db = INVALID_HANDLE;
@@ -1815,8 +1816,11 @@ public Action CheckPlayer(Handle timer, any userid)
 	}
 
 	ApplyClientCosmetics(client);
-	if(g_bl4dstatsSystemAvailable && l4dstats_GetClientScore(client) < 500000 && !(CheckCommandAccess(client, "", ADMFLAG_SLAY)))
-		player[client].tags.ChatTag = NULL_STRING;
+	if (g_bl4dstatsSystemAvailable && l4dstats_IsClientScoreReady(client) != 0
+		&& l4dstats_GetClientScore(client) < 500000 && !(CheckCommandAccess(client, "", ADMFLAG_SLAY)))
+	{
+		player[client].tags.ChatTag[0] = '\0';
+	}
 	return Plugin_Stop;
 }
 
@@ -1967,24 +1971,27 @@ public void ClientSaveCreateCallback(Handle owner, Handle hndl, const char[] err
 
 public void ClientTagsSaveToFileSave(int Client)
 {
-    if (!IsValidClient(Client) || IsFakeClient(Client) || !g_bMysqlSystemAvailable || !player[Client].DataLoaded)
-        return;
+	if (!IsValidClient(Client) || IsFakeClient(Client))
+		return;
+
+	if (player[Client].tags.ChatTag[0] == '\0')
+		CReplyToCommand(Client, "%t", "RPG_TitleUnset");
+	else
+		CReplyToCommand(Client, "%t", "RPG_TitleUpdatedSuccessfullyNewTitle", player[Client].tags.ChatTag);
+
+	if (!g_bMysqlSystemAvailable || !player[Client].DataLoaded)
+		return;
 
 	if (db == INVALID_HANDLE && !ConnectDB(false))
 		return;
 
-    char SteamID[64];
+	char SteamID[64];
 	if (!TryGetRpgSteamId(Client, SteamID, sizeof(SteamID)))
 		return;
 
-    if (player[Client].tags.ChatTag[0] == '\0')
-        CPrintToChat(Client, "%t", "RPG_TitleUnset");
-    else
-        CPrintToChat(Client, "%t", "RPG_TitleUpdatedSuccessfullyNewTitle", player[Client].tags.ChatTag);
-
-    char query[512];
-    SQL_FormatQuery(db, query, sizeof(query), "UPDATE RPG SET CHATTAG='%s' WHERE steamid = '%s'", player[Client].tags.ChatTag, SteamID);
-    SendSQLUpdate(query);
+	char query[512];
+	SQL_FormatQuery(db, query, sizeof(query), "UPDATE RPG SET CHATTAG='%s' WHERE steamid = '%s'", player[Client].tags.ChatTag, SteamID);
+	SendSQLUpdate(query);
 }
 
 void ClientHatTypeSaveToFile(int client)
@@ -2382,99 +2389,241 @@ public Action BuyPill(int client,int args)
 	return Plugin_Continue;
 }
 
-//佩戴自定义称号
-public Action ApplyTags(int client,int args)
+static void StripSingleOuterTagQuotes(char[] text, int maxlen)
 {
-	if(player[client].tags.ChatTag[0] != '\0')
-		SetTags(client,player[client].tags.ChatTag);
+	TrimString(text);
+	int len = strlen(text);
+	char inner[MAXLENGTH_NAME];
+
+	if (len >= 2)
+	{
+		if (text[0] == '"' && text[len - 1] == '"' && FindCharInString(text[1], '"') == len - 2)
+		{
+			text[len - 1] = '\0';
+			strcopy(inner, sizeof(inner), text[1]);
+			strcopy(text, maxlen, inner);
+			TrimString(text);
+			return;
+		}
+		if (text[0] == '\'' && text[len - 1] == '\'' && FindCharInString(text[1], '\'') == len - 2)
+		{
+			text[len - 1] = '\0';
+			strcopy(inner, sizeof(inner), text[1]);
+			strcopy(text, maxlen, inner);
+			TrimString(text);
+			return;
+		}
+	}
+
+	if (len >= 6)
+	{
+		if (strncmp(text, "\xE2\x80\x9C", 3) == 0 && strcmp(text[len - 3], "\xE2\x80\x9D") == 0
+			&& StrContains(text[3], "\xE2\x80\x9D") == len - 6)
+		{
+			text[len - 3] = '\0';
+			strcopy(inner, sizeof(inner), text[3]);
+			strcopy(text, maxlen, inner);
+			TrimString(text);
+			return;
+		}
+		if (strncmp(text, "\xE2\x80\x98", 3) == 0 && strcmp(text[len - 3], "\xE2\x80\x99") == 0
+			&& StrContains(text[3], "\xE2\x80\x99") == len - 6)
+		{
+			text[len - 3] = '\0';
+			strcopy(inner, sizeof(inner), text[3]);
+			strcopy(text, maxlen, inner);
+			TrimString(text);
+			return;
+		}
+	}
+}
+
+static bool HasInvalidTagControlChars(const char[] text)
+{
+	for (int i = 0; text[i] != '\0'; i++)
+	{
+		int c = text[i] & 0xFF;
+		if (c < 0x20 || c == 0x7F)
+			return true;
+	}
+	return false;
+}
+
+static void CopyUtf8SafeTruncated(char[] dest, int maxlen, const char[] src)
+{
+	if (maxlen <= 0)
+		return;
+
+	strcopy(dest, maxlen, src);
+	int len = strlen(dest);
+	if (len == 0 || strlen(src) < maxlen)
+		return;
+
+	int i = len - 1;
+	while (i > 0 && ((dest[i] & 0xC0) == 0x80))
+		i--;
+
+	int lead = dest[i] & 0xFF;
+	int charBytes = 1;
+	if ((lead & 0x80) == 0x00)
+		charBytes = 1;
+	else if ((lead & 0xE0) == 0xC0)
+		charBytes = 2;
+	else if ((lead & 0xF0) == 0xE0)
+		charBytes = 3;
+	else if ((lead & 0xF8) == 0xF0)
+		charBytes = 4;
+	else
+	{
+		dest[i] = '\0';
+		return;
+	}
+
+	if (i + charBytes > len)
+		dest[i] = '\0';
+}
+
+//佩戴自定义称号
+public Action ApplyTags(int client, int args)
+{
+	if (client == 0)
+	{
+		CReplyToCommand(client, "%t", "RPG_TitleInvalidClient");
+		return Plugin_Handled;
+	}
+	if (!IsValidClient(client) || IsFakeClient(client))
+		return Plugin_Handled;
+
+	if (player[client].tags.ChatTag[0] != '\0')
+		SetTags(client, player[client].tags.ChatTag);
 	else
 		CPrintToChat(client, "%t", "RPG_FirstUseSetchTitleName");
-	return Plugin_Continue;
+	return Plugin_Handled;
 }
 
 //设置称号指令
-public Action SetCH(int client,int args)
-{ 
-	if(!IsVaildClient(client)){return Plugin_Handled;}
-	if((g_bl4dstatsSystemAvailable && l4dstats_GetClientScore(client) < 500000 && !(CheckCommandAccess(client, "", ADMFLAG_SLAY))))
+public Action SetCH(int client, int args)
+{
+	if (client == 0)
 	{
-		ReplyToCommand(client,"你得积分小于50w，不能自定义称号");
+		CReplyToCommand(client, "%t", "RPG_TitleInvalidClient");
 		return Plugin_Handled;
 	}
-	if(args!=1){
-		ReplyToCommand(client,"{lightgreen}错误参数，使用方式为!setch \"你想要的称号名字\"");
+	if (!IsValidClient(client) || IsFakeClient(client))
+		return Plugin_Handled;
+
+	if (g_bl4dstatsSystemAvailable && !CheckCommandAccess(client, "", ADMFLAG_SLAY))
+	{
+		if (l4dstats_IsClientScoreReady(client) == 0)
+		{
+			CReplyToCommand(client, "%t", "RPG_TitleDataLoading");
+			return Plugin_Handled;
+		}
+		if (l4dstats_GetClientScore(client) < 500000)
+		{
+			CReplyToCommand(client, "%t", "RPG_TitleScoreRequired");
+			return Plugin_Handled;
+		}
+	}
+
+	char rawTag[MAXLENGTH_NAME];
+	GetCmdArgString(rawTag, sizeof(rawTag));
+	TrimString(rawTag);
+	if (rawTag[0] == '\0')
+	{
+		CReplyToCommand(client, "%t", "RPG_SetchUsage");
 		return Plugin_Handled;
 	}
-	if(!IsValidClient(client) || IsFakeClient(client))
+
+	StripSingleOuterTagQuotes(rawTag, sizeof(rawTag));
+	if (rawTag[0] == '\0')
 	{
-		ReplyToCommand(client,"{lightgreen}错误index");
+		CReplyToCommand(client, "%t", "RPG_TitleInvalidLength");
 		return Plugin_Handled;
 	}
-	GetCmdArg(1, player[client].tags.ChatTag, 24);
-	if(IsNullString(player[client].tags.ChatTag) || strlen(player[client].tags.ChatTag) == 0 || player[client].tags.ChatTag[0] == '\0')
+
+	if (HasInvalidTagControlChars(rawTag))
 	{
-		ReplyToCommand(client,"{lightgreen}错误名字长度");
- 		return Plugin_Handled;
+		CReplyToCommand(client, "%t", "RPG_TitleInvalidChars");
+		return Plugin_Handled;
 	}
-	SetTags(client,player[client].tags.ChatTag);
-    /*
-    char temp[32];
-    Format(temp,sizeof(temp),"<%s>",player[client].tags.ChatTag);
-    HexTags_SetClientTag(client, ScoreTag, temp);
-    Format(temp,sizeof(temp),"{green}<%s>",player[client].tags.ChatTag);
-	HexTags_SetClientTag(client, ChatTag, temp);
-    HexTags_SetClientTag(client, ChatColor, "{teamcolor}");
-    HexTags_SetClientTag(client, NameColor, "{lightgreen}");
-    */
+
+	if (strlen(rawTag) > RPG_CUSTOM_TAG_MAX_BYTES)
+	{
+		CReplyToCommand(client, "%t", "RPG_TitleTooLong", RPG_CUSTOM_TAG_MAX_BYTES);
+		return Plugin_Handled;
+	}
+
+	if (g_bMysqlSystemAvailable && !player[client].DataLoaded)
+	{
+		CReplyToCommand(client, "%t", "RPG_TitleDataLoading");
+		return Plugin_Handled;
+	}
+
+	strcopy(player[client].tags.ChatTag, sizeof(player[].tags.ChatTag), rawTag);
+	SetTags(client, player[client].tags.ChatTag);
 	ClientTagsSaveToFileSave(client);
-	return Plugin_Continue;
+	return Plugin_Handled;
 }
 
 //取消已设置称号指令
-public Action UnSetCH(int client,int args)
-{ 
-	if(!IsVaildClient(client)){return Plugin_Handled;}
-	if((g_bl4dstatsSystemAvailable && l4dstats_GetClientScore(client) < 500000 && !(CheckCommandAccess(client, "", ADMFLAG_SLAY))))
+public Action UnSetCH(int client, int args)
+{
+	if (client == 0)
 	{
-		ReplyToCommand(client,"你得积分小于50w，不能取消自定义称号");
+		CReplyToCommand(client, "%t", "RPG_TitleInvalidClient");
 		return Plugin_Handled;
 	}
-	if(!IsValidClient(client) || IsFakeClient(client))
+	if (!IsValidClient(client) || IsFakeClient(client))
+		return Plugin_Handled;
+
+	if (g_bl4dstatsSystemAvailable && !CheckCommandAccess(client, "", ADMFLAG_SLAY))
 	{
-		ReplyToCommand(client,"{lightgreen}错误index");
+		if (l4dstats_IsClientScoreReady(client) == 0)
+		{
+			CReplyToCommand(client, "%t", "RPG_TitleDataLoading");
+			return Plugin_Handled;
+		}
+		if (l4dstats_GetClientScore(client) < 500000)
+		{
+			CReplyToCommand(client, "%t", "RPG_TitleUnsetScoreRequired");
+			return Plugin_Handled;
+		}
+	}
+
+	if (g_bMysqlSystemAvailable && !player[client].DataLoaded)
+	{
+		CReplyToCommand(client, "%t", "RPG_TitleDataLoading");
 		return Plugin_Handled;
 	}
-	player[client].tags.ChatTag = NULL_STRING;
-	if(g_bHextagsSystemAvailable)HexTags_ResetClientTag(client);
-	//SetTags(client,player[client].tags.ChatTag);
-    /*
-    char temp[32];
-    Format(temp,sizeof(temp),"<%s>",player[client].tags.ChatTag);
-    HexTags_SetClientTag(client, ScoreTag, temp);
-    Format(temp,sizeof(temp),"{green}<%s>",player[client].tags.ChatTag);
-	HexTags_SetClientTag(client, ChatTag, temp);
-    HexTags_SetClientTag(client, ChatColor, "{teamcolor}");
-    HexTags_SetClientTag(client, NameColor, "{lightgreen}");
-    */
+
+	player[client].tags.ChatTag[0] = '\0';
+	if (g_bHextagsSystemAvailable)
+		HexTags_ResetClientTag(client);
 	ClientTagsSaveToFileSave(client);
-	return Plugin_Continue;
+	return Plugin_Handled;
 }
 
 public void SetTags(int client, char[] tagsname)
 {
-    if (!g_bHextagsSystemAvailable)
-    {
-        CPrintToChat(client, "%t", "RPG_TitleModuleNotEnabledTitle");
-        return;
-    }
-    char temp[32];
-    Format(temp, sizeof(temp), "<%s>", tagsname);
-    HexTags_SetClientTag(client, ScoreTag, temp);
+	if (!g_bHextagsSystemAvailable)
+	{
+		CPrintToChat(client, "%t", "RPG_TitleModuleNotEnabledTitle");
+		return;
+	}
 
-    Format(temp, sizeof(temp), "{green}<%s>", tagsname);
-    HexTags_SetClientTag(client, ChatTag, temp);
-    HexTags_SetClientTag(client, ChatColor, "{teamcolor}");
-    HexTags_SetClientTag(client, NameColor, "{lightgreen}");
+	char safeScoreName[30];
+	CopyUtf8SafeTruncated(safeScoreName, sizeof(safeScoreName), tagsname);
+
+	char scoreTag[32];
+	FormatEx(scoreTag, sizeof(scoreTag), "<%s>", safeScoreName);
+	HexTags_SetClientTag(client, ScoreTag, scoreTag);
+
+	char chatTag[MAXLENGTH_NAME];
+	FormatEx(chatTag, sizeof(chatTag), "{green}<%s>", tagsname);
+	HexTags_SetClientTag(client, ChatTag, chatTag);
+	HexTags_SetClientTag(client, ChatColor, "{teamcolor}");
+	HexTags_SetClientTag(client, NameColor, "{lightgreen}");
 }
 
 
@@ -2609,7 +2758,10 @@ public void ShowMelee(Handle owner, Handle hndl, const char []error, any data)
  		player[client].SkinType = SQL_FetchInt(hndl, 4);
 		player[client].ClientRecoil = SQL_FetchInt(hndl, 5);
 		FakeClientCommand(client, "sm_recoil %d", player[client].ClientRecoil);
-		SQL_FetchString(hndl, 6, player[client].tags.ChatTag, 24);
+		if (!SQL_IsFieldNull(hndl, 6))
+			SQL_FetchString(hndl, 6, player[client].tags.ChatTag, sizeof(player[].tags.ChatTag));
+		else
+			player[client].tags.ChatTag[0] = '\0';
 		player[client].AnneGuidePrompt = g_bGuidePreferenceColumnAvailable ? SQL_FetchInt(hndl, 7) : 1;
 
 		bool needPrefSave = false;

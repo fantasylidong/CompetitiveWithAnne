@@ -352,4 +352,37 @@
 	{
 		"jp"		"{green}[RPG]{default} 内鬼として登録中は購入機能を利用できません。"
 	}
+	"RPG_TitleInvalidClient"
+	{
+		"jp"		"{lightgreen}このコマンドはゲーム内のプレイヤーのみ使用できます。"
+	}
+	"RPG_TitleDataLoading"
+	{
+		"jp"		"{lightgreen}データを読み込み中です。しばらくしてからもう一度お試しください。"
+	}
+	"RPG_TitleScoreRequired"
+	{
+		"jp"		"{lightgreen}ポイントが 50 万未満のため、カスタム称号を設定できません。"
+	}
+	"RPG_TitleUnsetScoreRequired"
+	{
+		"jp"		"{lightgreen}ポイントが 50 万未満のため、カスタム称号を解除できません。"
+	}
+	"RPG_SetchUsage"
+	{
+		"jp"		"{lightgreen}引数が正しくありません。使い方: !setch 設定したい称号名"
+	}
+	"RPG_TitleInvalidLength"
+	{
+		"jp"		"{lightgreen}称号の長さが不正です。空にはできません。"
+	}
+	"RPG_TitleInvalidChars"
+	{
+		"jp"		"{lightgreen}称号に無効な制御文字が含まれています。"
+	}
+	"RPG_TitleTooLong"
+	{
+		"#format"	"{1:d}"
+		"jp"		"{lightgreen}称号が長すぎます（最大 {1} バイト、日本語で約 8 文字まで）。"
+	}
 }
