@@ -1610,3 +1610,8 @@
 ### 2026年12月20日 l4d2_ai_ladder_boost の sm_ladder_debug に Tank はしご倍率と多言語翻訳を追加
 
 - `optional/AnneHappy/l4d2_ai_ladder_boost.smx`：`sm_ladder_debug` の出力に `Tank multiplier`（`l4d2_ladder_boost_tank_multiplier`）を追加した。
+
+### 2026年12月20日 Jockey 騎乗後の事後猶予を無効化し接触前プッシュ遅延猶予を拡大
+
+- `fixes/l4d_fix_shove_duration.smx`（`1.4.1`）：人間の生存者が 0ms の AI Hunter／Jockey と接触する前の `IsShoving()` 遅延猶予を `min(RTT, 100ms)/2 + min(Lerp, 50ms)` からフルの `min(RTT, 150ms) + min(Lerp, 100ms)` へ変更し、基礎猶予 `l4d_shove_duration_bot_base_grace`（既定 `0.0`、対戦／ZoneMod への影響なし）を追加、`l4d_shove_duration_bot_max_grace` の設定上限を `0.30` へ拡大（`min(base + RTT + Lerp, max)` で算出）したうえ、起動時に明示的な `SetBounds` を行いホットリロード時にも上限が即時反映されるようにした。
+- `cfg/cfgogl/annehappy/shared_plugins.cfg` および `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：`l4d2_post_jockey_bot_grace` を `0.0` に戻して AI Jockey 押しのけ時に「一度騎乗拘束と判定されて直後に自力解除される」違和感を解消し、`l4d_shove_duration_bot_base_grace 0.08` と `l4d_shove_duration_bot_max_grace 0.20` を設定（一般的な 40〜50ms Ping・10ms Lerp 環境で合計 `0.33〜0.34s`、上限 `0.40s`）、新規 ConVar をモード切替時の自動リセット対象へ登録した。

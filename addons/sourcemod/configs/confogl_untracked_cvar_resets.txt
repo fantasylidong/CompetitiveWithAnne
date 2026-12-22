@@ -120,6 +120,7 @@ l4d_multislots_autokicktank
 l4d_multislots_max_survivors
 l4d_multislots_survivors_manager_enable
 l4d_ready_cfg_name
+l4d_shove_duration_bot_base_grace
 l4d_shove_duration_bot_max_grace
 nb_update_framelimit
 nb_update_frequency

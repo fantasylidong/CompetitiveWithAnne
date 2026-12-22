@@ -5,7 +5,7 @@
 #include <dhooks>
 #include <left4dhooks>
 
-#define PLUGIN_VERSION "1.2"
+#define PLUGIN_VERSION "1.4.1"
 
 public Plugin myinfo =
 {
@@ -18,12 +18,14 @@ public Plugin myinfo =
 
 #define GAMEDATA_FILE "l4d_fix_shove_duration"
 #define KEY_FUNCTION "CTerrorPlayer::OnShovedByLunge"
-#define BOT_GRACE_MAX_PING 0.10
-#define BOT_GRACE_MAX_LERP 0.05
+#define BOT_GRACE_MAX_PING 0.15
+#define BOT_GRACE_MAX_LERP 0.10
 
 ConVar z_gun_swing_duration;
+ConVar g_hCvarBotBaseGrace;
 ConVar g_hCvarBotMaxGrace;
 
+float g_fBotBaseGrace;
 float g_fBotMaxGrace;
 float g_fLungeOffset[MAXPLAYERS + 1];
 float g_fJockeyOffset[MAXPLAYERS + 1];
@@ -44,16 +46,30 @@ public void OnPluginStart()
     delete conf;
 
     z_gun_swing_duration = FindConVar("z_gun_swing_duration");
+    g_hCvarBotBaseGrace = CreateConVar(
+        "l4d_shove_duration_bot_base_grace",
+        "0.0",
+        "Base extra IsShoving() grace (seconds) for human survivors against AI bot Hunters/Jockeys before adding RTT + lerp (0=latency-only).",
+        FCVAR_NONE,
+        true, 0.0,
+        true, 0.30
+    );
     g_hCvarBotMaxGrace = CreateConVar(
         "l4d_shove_duration_bot_max_grace",
         "0.0",
-        "Extra IsShoving() latency grace (seconds) for human survivors against AI bot Hunters/Jockeys (0=disabled, capped by min(RTT, 100ms)/2 + min(lerp, 50ms)).",
+        "Max extra IsShoving() latency grace (seconds) for human survivors against AI bot Hunters/Jockeys (0=disabled, computed as min(base + min(RTT, 150ms) + min(lerp, 100ms), max)).",
         FCVAR_NONE,
         true, 0.0,
-        true, 0.10
+        true, 0.30
     );
+    g_hCvarBotBaseGrace.SetBounds(ConVarBound_Lower, true, 0.0);
+    g_hCvarBotBaseGrace.SetBounds(ConVarBound_Upper, true, 0.30);
+    g_hCvarBotMaxGrace.SetBounds(ConVarBound_Lower, true, 0.0);
+    g_hCvarBotMaxGrace.SetBounds(ConVarBound_Upper, true, 0.30);
+    g_fBotBaseGrace = g_hCvarBotBaseGrace.FloatValue;
     g_fBotMaxGrace = g_hCvarBotMaxGrace.FloatValue;
-    g_hCvarBotMaxGrace.AddChangeHook(OnBotMaxGraceChanged);
+    g_hCvarBotBaseGrace.AddChangeHook(OnBotGraceChanged);
+    g_hCvarBotMaxGrace.AddChangeHook(OnBotGraceChanged);
 }
 
 public void OnMapEnd()
@@ -74,9 +90,10 @@ public void OnClientDisconnect(int client)
     }
 }
 
-void OnBotMaxGraceChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+void OnBotGraceChanged(ConVar convar, const char[] oldValue, const char[] newValue)
 {
-    g_fBotMaxGrace = convar.FloatValue;
+    g_fBotBaseGrace = g_hCvarBotBaseGrace.FloatValue;
+    g_fBotMaxGrace = g_hCvarBotMaxGrace.FloatValue;
 }
 
 /*
@@ -187,7 +204,7 @@ float ComputeBotShoveGrace(int victim, int attacker)
     else if (lerp > BOT_GRACE_MAX_LERP)
         lerp = BOT_GRACE_MAX_LERP;
 
-    float grace = rtt * 0.5 + lerp;
+    float grace = g_fBotBaseGrace + rtt + lerp;
     if (grace > g_fBotMaxGrace)
         grace = g_fBotMaxGrace;
 
