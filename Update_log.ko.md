@@ -1602,3 +1602,7 @@
 ### 2026년 12월 20일 RPG 보조무기 전환 영속화 재연결 롤백 및 DB 불가 시 메뉴 가드 수정
 
 - `extend/rpg.smx` / `optional/l4d2_pickup.smx`: `SaveSecondarySwitch`가 컬럼 가능 여부 확인 전에 비차단 재연결 `ConnectDB(false)`를 먼저 시도하고, SQL 저장 실패 시 저장 세대 기준으로 메모리 값을 롤백하며 연결 유실 오류 시 `CloseDbConnection()`을 호출하도록 수정했다. DB 영속화가 불가할 때는 `L4D_RPG_OnStartingWeaponSelected`를 발생시키지 않아 실패가 확정된 메뉴 노출을 막으면서 시작 무기 보유 시 기본 비전환 동작을 유지했다.
+
+### 2026년 12월 20일 ai_jockey_2 커스텀 액션 언로드 잔류 및 고지대 반격 피치 수정
+
+- `optional/AnneHappy/ai_jockey_2.smx`(`2026.12.20.1`): 커스텀 액션 `AnneJockeyBait`에 `OnCommandResume`(`NULL_STRING` 사유로 `TryDone(RESULT_CRITICAL)` 반환)을 연결해 `OnPluginEnd`의 `BOT_CMD_RESET` 및 리로드 시 고아 액션 정리와 함께 플러그인 언로드 후에도 액션이 남지 않도록 수정했다. 또한 반격 덮치기 조준을 눈 위치 기준으로 바꾸고 높은 위치에서 아래로 과도하게 꺾이는 피치를 제한했다.

@@ -1602,3 +1602,7 @@
 ### December 20, 2026 — Fix RPG secondary-switch persistence rollback and unavailable-DB menu guard
 
 - `extend/rpg.smx` / `optional/l4d2_pickup.smx`: updated `SaveSecondarySwitch` to attempt non-blocking `ConnectDB(false)` before checking column availability, roll back `SecondarySwitch` on SQL errors with a save generation guard, and call `CloseDbConnection()` on connection-loss errors; guarded `L4D_RPG_OnStartingWeaponSelected` so the post-selection menu is skipped when DB persistence is unavailable while preserving default non-switching pickup behavior.
+
+### December 20, 2026 — Fix ai_jockey_2 custom action unload cleanup and elevated counter-pounce pitch
+
+- `optional/AnneHappy/ai_jockey_2.smx` (`2026.12.20.1`): hooked `OnCommandResume` on `AnneJockeyBait` (returning `TryDone(RESULT_CRITICAL)` with `NULL_STRING`) together with `BOT_CMD_RESET` in `OnPluginEnd` and orphan action cleanup on reload so unloading never leaves a Jockey stuck in a dead custom action; updated counter-pounce aiming to use eye positions and clamp downward pitch when above the survivor.

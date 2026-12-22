@@ -66,7 +66,7 @@ public Plugin myinfo =
 	name 			= "Ai_Jockey 2.0 版本",
 	author 			= "Breezy，High Cookie，Standalone，Newteee，cravenge，Harry，Sorallll，PaimonQwQ，夜羽真白",
 	description 	= "觉得Ai猴子太弱了？ Try this！",
-	version 		= "2026.12.15.1",
+	version 		= "2026.12.20.1",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -195,13 +195,28 @@ public void OnLibraryRemoved(const char[] name)
 
 public void OnPluginEnd()
 {
-	g_bActionsExtReady = false;
+	bool wasActionsReady = g_bActionsExtReady;
+	bool canCommand = GetFeatureStatus(FeatureType_Native, "L4D2_CommandABot") == FeatureStatus_Available;
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (g_hJockeyBaitAction[i] != INVALID_ACTION && IsAiJockey(i) && IsPlayerAlive(i))
-			L4D2_CommandABot(i, 0, BOT_CMD_RESET);
+		if (IsAiJockey(i) && IsPlayerAlive(i))
+		{
+			BehaviorAction bait = g_hJockeyBaitAction[i];
+			if (bait == INVALID_ACTION && wasActionsReady)
+				bait = ActionsManager.GetAction(i, "AnneJockeyBait");
+			if (bait != INVALID_ACTION && canCommand)
+			{
+				// 通过 BOT_CMD_RESET 同步触发 AnneJockeyBait_OnCommandResume -> TryDone(RESULT_CRITICAL)，
+				// 在插件卸载并移除监听者前把待执行的 DONE 结果写入 NextBot 行为树。
+				if (wasActionsReady)
+					bait.OnCommandResume = AnneJockeyBait_OnCommandResume;
+				L4D2_CommandABot(i, 0, BOT_CMD_RESET);
+			}
+		}
+		g_hJockeyBaitParent[i] = INVALID_ACTION;
 		ResetJockeyClientState(i);
 	}
+	g_bActionsExtReady = false;
 	for (int i = 0; i < sizeof(g_bAbilityHooked); i++)
 		g_bAbilityHooked[i] = false;
 	delete g_hCLeapOnTouch;
@@ -463,10 +478,20 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 				&& CanJockeyPunish(jockey, baitTarget))
 			{
 				float origin[3], aim[3];
-				GetClientAbsOrigin(jockey, origin);
-				GetClientAbsOrigin(baitTarget, aim);
+				GetClientEyePosition(jockey, origin);
+				GetClientEyePosition(baitTarget, aim);
 				SubtractVectors(aim, origin, aim);
+				// 居高临下反扑时压平向下俯角，避免按脚部/负 Z 陡俯砸地。
+				if (aim[2] < 0.0)
+					aim[2] = 0.0;
 				GetVectorAngles(aim, angles);
+				if (angles[0] > 180.0)
+					angles[0] -= 360.0;
+				if (angles[0] < -45.0)
+					angles[0] = -45.0;
+				else if (angles[0] > 0.0)
+					angles[0] = 0.0;
+				angles[2] = 0.0;
 				g_iJockeyPunishTick[jockey] = GetGameTickCount();
 				buttons &= ~IN_JUMP;
 				buttons |= IN_ATTACK;
@@ -1300,6 +1325,9 @@ void RefreshJockeyActionsAvailability(bool hookExisting = false)
 	g_bActionsExtReady =
 		GetFeatureStatus(FeatureType_Native, "ActionsManager.Create") == FeatureStatus_Available
 		&& GetFeatureStatus(FeatureType_Native, "BehaviorAction.SuspendFor") == FeatureStatus_Available
+		&& GetFeatureStatus(FeatureType_Native, "BehaviorAction.Continue") == FeatureStatus_Available
+		&& GetFeatureStatus(FeatureType_Native, "BehaviorAction.Done") == FeatureStatus_Available
+		&& GetFeatureStatus(FeatureType_Native, "BehaviorAction.TryDone") == FeatureStatus_Available
 		&& GetFeatureStatus(FeatureType_Native, "ActionsManager.GetAction") == FeatureStatus_Available
 		&& GetFeatureStatus(FeatureType_Native, "BehaviorAction.IsSuspended.get") == FeatureStatus_Available
 		&& GetFeatureStatus(FeatureType_Native, "__action_setlistener") == FeatureStatus_Available;
@@ -1314,6 +1342,13 @@ void RefreshJockeyActionsAvailability(bool hookExisting = false)
 			continue;
 		for (int k = 0; k < sizeof(names); k++)
 			OnActionCreated(ActionsManager.GetAction(i, names[k]), i, names[k]);
+		BehaviorAction orphanBait = ActionsManager.GetAction(i, "AnneJockeyBait");
+		if (orphanBait != INVALID_ACTION)
+		{
+			orphanBait.Update = AnneJockeyBait_Update;
+			orphanBait.OnEnd = AnneJockeyBait_OnEnd;
+			orphanBait.OnCommandResume = AnneJockeyBait_OnCommandResume;
+		}
 	}
 }
 
@@ -1678,6 +1713,7 @@ Action OnJockeyAttackUpdate(BehaviorAction action, int actor, float interval, Ac
 	sub.OnShoved = AnneJockeyBait_OnShoved;
 	sub.OnInjured = AnneJockeyBait_OnInjured;
 	sub.OnStuck = AnneJockeyBait_OnStuck;
+	sub.OnCommandResume = AnneJockeyBait_OnCommandResume;
 	action.SuspendFor(sub, "AnneJockeyBait");
 	return Plugin_Handled;
 }
@@ -1814,4 +1850,10 @@ Action AnneJockeyBait_OnStuck(BehaviorAction action, int actor, ActionDesiredRes
 	if (IsAiJockey(actor) && IsPlayerAlive(actor))
 		RecordJockeyStuck(actor);
 	return action.TryDone(RESULT_CRITICAL, "stuck");
+}
+
+Action AnneJockeyBait_OnCommandResume(BehaviorAction action, int actor, ActionDesiredResult result)
+{
+	// 使用默认 NULL_STRING 原因，避免插件卸载后悬挂插件内字符串指针。
+	return action.TryDone(RESULT_CRITICAL);
 }

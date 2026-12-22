@@ -2186,3 +2186,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月20日 修复 RPG 副武器切换持久化重连回滚与无库菜单守卫
 
 - `extend/rpg.smx` / `optional/l4d2_pickup.smx`：`SaveSecondarySwitch` 改为先尝试非阻塞重连 `ConnectDB(false)` 再检查列可用性，SQL 保存失败时按写入代数回滚内存状态并在断连错误时释放失效句柄；数据库或字段不可用时不再触发 `L4D_RPG_OnStartingWeaponSelected` 弹出注定失败的切换菜单，仍保持有出门武器时默认不自动切换副武器的行为。
+
+### 2026年12月20日 修复 ai_jockey_2 卸载残留自定义行为与高处反扑俯角
+
+- `optional/AnneHappy/ai_jockey_2.smx`（`2026.12.20.1`）：为自定义 `AnneJockeyBait` 行为挂接 `OnCommandResume`（以 `NULL_STRING` 原因返回 `TryDone(RESULT_CRITICAL)`），配合 `OnPluginEnd` 的 `BOT_CMD_RESET` 与热载孤儿行为回收确保插件卸载后不会遗留挂起状态；同时将反扑瞄准改为基于双眼坐标并压平居高临下时的向下俯角，避免贴坡/高处反扑陡俯砸地。

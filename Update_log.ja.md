@@ -1602,3 +1602,7 @@
 ### 2026年12月20日 RPG サブ武器切替永続化の再接続ロールバックと DB 未利用時メニュー制御を修正
 
 - `extend/rpg.smx` / `optional/l4d2_pickup.smx`：`SaveSecondarySwitch` で列判定より先に非ブロッキング再接続 `ConnectDB(false)` を試行し、SQL 失敗時は保存世代付きでメモリ値をロールバックし接続喪失エラー時に `CloseDbConnection()` を呼ぶよう修正。DB 永続化が利用できない場合は `L4D_RPG_OnStartingWeaponSelected` を発火せず失敗確定メニューを出さないようにし、初期武器所持時の既定（自動切替なし）挙動を維持した。
+
+### 2026年12月20日 ai_jockey_2 のカスタム行動アンロード残留と高所反撃の急俯角を修正
+
+- `optional/AnneHappy/ai_jockey_2.smx`（`2026.12.20.1`）：カスタム行動 `AnneJockeyBait` に `OnCommandResume`（`NULL_STRING` 理由で `TryDone(RESULT_CRITICAL)`）を実装し、`OnPluginEnd` の `BOT_CMD_RESET` およびリロード時の孤立行動回収と合わせてアンロード時に行動が残留しないよう修正。反撃飛びつきの照準も目線基準へ変更し、高所からの急な下向き俯角を抑制した。
