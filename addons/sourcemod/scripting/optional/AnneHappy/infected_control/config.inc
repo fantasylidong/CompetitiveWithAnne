@@ -192,6 +192,8 @@ enum struct Config
     ConVar AntiBaitIsolateDist;
     ConVar AntiBaitTankPressureDist;
     ConVar AntiBaitLowHp;
+    ConVar AntiBaitLureEnable;
+    ConVar AntiBaitLureTimeout;
     ConVar AntiBaitDebug;
     ConVar TraitorEnable;
     ConVar TraitorMaxSlots;
@@ -224,6 +226,8 @@ enum struct Config
     float  fAntiBaitIsolateDist;
     float  fAntiBaitTankPressureDist;
     int    iAntiBaitLowHp;
+    bool   bAntiBaitLureEnable;
+    float  fAntiBaitLureTimeout;
     bool   bAntiBaitDebug;
     bool   bTraitorEnable;
     int    iTraitorMaxSlots;
@@ -843,6 +847,16 @@ enum struct Config
             "Pause anti-bait when every standing survivor has permanent HP below this and nobody alive carries a kit, defib, pills, or adrenaline; 0 disables",
             CVAR_FLAG, true, 0.0, true, 100.0
         );
+        this.AntiBaitLureEnable = CreateConVar(
+            "inf_antibait_lure_enable", "1",
+            "Use Hunter/Smoker perimeter lure probes instead of silent infinite hold when survivors camp (0=disable lure and release wave normally, 1=enable)",
+            CVAR_FLAG, true, 0.0, true, 1.0
+        );
+        this.AntiBaitLureTimeout = CreateConVar(
+            "inf_antibait_lure_timeout", "8.0",
+            "Maximum seconds to hold remaining wave during Hunter/Smoker lure phase before releasing unconditionally",
+            CVAR_FLAG, true, 1.0, true, 30.0
+        );
         this.AntiBaitDebug = CreateConVar(
             "inf_antibait_debug", "0",
             "Log anti-bait state transitions even when inf_DebugMode is off",
@@ -947,6 +961,8 @@ enum struct Config
         this.AntiBaitIsolateDist.AddChangeHook(OnCfgChanged);
         this.AntiBaitTankPressureDist.AddChangeHook(OnCfgChanged);
         this.AntiBaitLowHp.AddChangeHook(OnCfgChanged);
+        this.AntiBaitLureEnable.AddChangeHook(OnCfgChanged);
+        this.AntiBaitLureTimeout.AddChangeHook(OnCfgChanged);
         this.AntiBaitDebug.AddChangeHook(OnCfgChanged);
         this.TraitorEnable.AddChangeHook(OnCfgChanged);
         this.TraitorMaxSlots.AddChangeHook(OnCfgChanged);
@@ -1318,6 +1334,8 @@ enum struct Config
         this.fAntiBaitIsolateDist = this.AntiBaitIsolateDist.FloatValue;
         this.fAntiBaitTankPressureDist = this.AntiBaitTankPressureDist.FloatValue;
         this.iAntiBaitLowHp = this.AntiBaitLowHp.IntValue;
+        this.bAntiBaitLureEnable = this.AntiBaitLureEnable.BoolValue;
+        this.fAntiBaitLureTimeout = this.AntiBaitLureTimeout.FloatValue;
         this.bAntiBaitDebug = this.AntiBaitDebug.BoolValue;
         if (this.fAntiBaitMinSiRatio < 0.0) this.fAntiBaitMinSiRatio = 0.0;
         if (this.fAntiBaitMinSiRatio > 1.0) this.fAntiBaitMinSiRatio = 1.0;

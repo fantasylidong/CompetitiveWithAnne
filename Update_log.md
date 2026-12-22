@@ -2209,3 +2209,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `optional/AnneHappy/anne_ai_blackboard.smx`（`1.0.2`）、`ai_hunter_2.smx`、`ai_smoker3.smx`：新增 Anti-Bait 诱敌状态共享黑板接口（`AnneAI_SetLureState`、`AnneAI_ClearAllLure`、`AnneAI_IsLureActive`）并实现 Hunter/Smoker 在诱敌期间的外围游走与定时发声逻辑，供刷特诱敌阶段协同调用。
 - `cfg/cfgogl/{annehappy,annehappy_hardcore,annehappy_shotgun,alone,hunters}/shared_cvars.cfg` 与 `ai_hunter_2.smx`：Anne 系模式将 `z_pounce_silence_range` 由 `999999` 回调至引擎默认值 `500`，恢复蹲伏 Hunter 的正常低吼声音提示（对抗/ZoneMod 配置不变）。
 - `optional/AnneHappy/ai_hunter_2.smx`：修复 AI Hunter 背后/侧背盲扑——源码中 `ai_hunter_back_vision` 默认值由 `25` 改为 `0`，推击规避后撤的完整 `0.45s` 窗口内全程屏蔽扑击输入（原仅屏蔽前 `0.22s`），并在注入 `IN_ATTACK` 或改写 `m_queuedLunge` 轨迹向量时同步对齐 Hunter 朝向（保留正常反墙扑 `z_lunge_reflect`）。
+
+### 2026年12月20日 停刷改 Hunter/Smoker 诱敌声东击西并使刷点池回归 `MASK_PLAYERSOLID`
+
+- `optional/AnneHappy/infected_control.smx`、`anne_ai_blackboard.smx`（`1.0.2`）、`ai_hunter_2.smx`、`ai_smoker3.smx`：取消反卡点（Anti-Bait）无限静默停刷，改为默认启用的 Hunter/Smoker 外圈发声诱敌机制（`inf_antibait_lure_enable 1`、`inf_antibait_lure_timeout 8.0`）。生还者原地抱团卡点到点时，先派出 `ceil(l4d_infected_limit / 4)` 只 Hunter/Smoker 在外围游走发声施压（受剩余 Hunter/Smoker 职业上限与至少保留 1 个主波名额约束；全牛或特感上限 ≤1 时跳过诱敌直接正常放波，绝不无限停刷）；诱敌特感在诱敌期豁免不可见超时传送，一旦生还者破阵拉散、推进、减员/受控、击伤/击杀/被诱敌特感控住或到达 `8.0s` 上限，立即放行本波剩余特感且不超总上限与波次职业上限。
+- `optional/AnneHappy/infected_control.smx` 与 `anne_spawn_accel`（`1.7.2`）：落点与卡模检测恢复 `MASK_PLAYERSOLID`（重新拦截 `CONTENTS_PLAYERCLIP` 屋顶/高台空气墙与剪辑顶面落点）并恢复 `env_player_blocker` 阻挡判定，使刷点池回归 12 月前 `26-08` 口径以抑制非预期屋顶空降，同时完整保留 12 月全部性能优化、单帧单刷节流、36u 最大落差上限、深水拦截及高台评分/连跳逻辑。

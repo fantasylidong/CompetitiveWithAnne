@@ -453,6 +453,7 @@ static void SpawnAttempts_CommitSpawn(
             gST.siQueueCount--;
         MarkWaveClassSpawned(zc);
         Tactical_OnClassSpawned(zc);
+        AntiBait_OnLureSpawnCommitted(client);
         gST.normalFallbackCycles[zc - 1] = 0;
         SpawnAttempts_ResetNormalProgress(zc);
     }

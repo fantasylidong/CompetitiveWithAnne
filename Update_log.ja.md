@@ -1625,3 +1625,8 @@
 - `optional/AnneHappy/anne_ai_blackboard.smx`（`1.0.2`）、`ai_hunter_2.smx`、`ai_smoker3.smx`：Anti-Bait 誘敵状態を共有するブラックボードネイティブ（`AnneAI_SetLureState`、`AnneAI_ClearAllLure`、`AnneAI_IsLureActive`）を追加し、誘敵フェーズ中の Hunter／Smoker による外周徘徊と発声挙動を実装した。
 - `cfg/cfgogl/{annehappy,annehappy_hardcore,annehappy_shotgun,alone,hunters}/shared_cvars.cfg` および `ai_hunter_2.smx`：Anne 系モードで `z_pounce_silence_range` を `999999` からエンジン既定の `500` へ戻し、しゃがみ Hunter の通常のうなり音ヒントを復旧した（対戦／ZoneMod は変更なし）。
 - `optional/AnneHappy/ai_hunter_2.smx`：AI Hunter の背面／盲目飛びつきを修正。`ai_hunter_back_vision` 既定値を `25` から `0` へ変更し、プッシュ回避後退の `0.45s` 全区間（従来 `0.22s`）で `IN_ATTACK` を遮断、さらに `IN_ATTACK` 注入時および `m_queuedLunge` 書き換え時に向きを目標／跳躍方向へ同期するようにした（通常の壁蹴り飛びつき `z_lunge_reflect` は維持）。
+
+### 2026年12月20日 Anti-Bait の無限停止を HT/Smoker 誘敵放波へ置換し `MASK_PLAYERSOLID` スポーン範囲を復旧
+
+- `optional/AnneHappy/infected_control.smx`、`anne_ai_blackboard.smx`（`1.0.2`）、`ai_hunter_2.smx`、`ai_smoker3.smx`：Anti-Bait の無音・無限スポーン停止を廃止し、既定で有効な Hunter/Smoker 外周徘徊・発声誘敵フェーズへ置き換えた（`inf_antibait_lure_enable 1`、`inf_antibait_lure_timeout 8.0`）。生存者が定点で密集待機したままウェーブ期限に達すると、まず `ceil(l4d_infected_limit / 4)` 体の Hunter/Smoker を先行出現させて外周から音で揺さぶる（残りの Hunter/Smoker 枠および本隊用に最低 1 枠を残す制限付き；`AllCharger` や上限 1 以下など利用不可時は停止せず通常通り即放波）。誘敵個体は不可視タイムアウト転送の対象外とし、陣形崩壊・前進・負傷/拘束・誘敵個体への攻撃/撃破/拘束・または `8.0s` 上限到達で即座に残りウェーブを放波する（総上限およびウェーブ職別上限は超過しない）。
+- `optional/AnneHappy/infected_control.smx` および `anne_spawn_accel`（`1.7.2`）：着地・スタック判定に `MASK_PLAYERSOLID`（`CONTENTS_PLAYERCLIP` の屋根・高台およびクリップ上面着地を遮断）と `env_player_blocker` 判定を復旧し、スポーン候補範囲を 12 月前の `26-08` 基準へ戻すことで不自然な屋根空降を抑えた。12 月の各種性能最適化、1 フレーム 1 体生成スロットル、36u 落下上限、深水ガード、高台スコア／連跳ロジックはそのまま維持する。

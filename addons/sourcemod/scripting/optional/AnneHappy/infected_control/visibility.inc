@@ -3,7 +3,9 @@
 #endif
 #define _infected_control_visibility_included
 
-#define MASK_ZOMBIESOLID_IC (MASK_NPCSOLID | 0x200)
+// 刷点卡体与落点检测沿用 MASK_PLAYERSOLID（包含 CONTENTS_PLAYERCLIP），
+// 与 26-08 一致地拦截屋顶/高檐的 playerclip 与 env_player_blocker，避免解锁大量异常空降点。
+#define MASK_SPAWN_SOLID_IC MASK_PLAYERSOLID
 #define MASK_L4D_VISION_IC  (CONTENTS_SOLID | CONTENTS_MOVEABLE | 0x40 | CONTENTS_MONSTER | CONTENTS_IGNORE_NODRAW_OPAQUE)
 // VMT_DISREGARD_FOV (0x1) | VMT_DISREGARD_LIGHT (0x2) | VMT_DISREGARD_OBSCURED (0x4)
 #define VIS_MODIFIERS_IC    7
@@ -348,9 +350,8 @@ bool IsPosVisibleSDK(const float pos[3], bool teleportMode)
     return IsPosVisibleSDKWithMode(pos, teleportMode, GetEffectiveVisibilityRayMode());
 }
 
-// 复刻引擎 CTerrorGameRules::GetPlayerSpawnSpot -> DropToGround 并限制落差上限：
-// 单次向下 36u 的 MASK_ZOMBIESOLID Hull 扫描同时判定卡体、过滤穿透单面地形
-// displacement 落入地图底板/深水区，并拿到精确落地坐标。
+// 单次向下 36u 的 MASK_PLAYERSOLID Hull 扫描同时判定卡体、过滤穿透单面地形
+// displacement 落入地图底板/深水区，并屏蔽 playerclip / env_player_blocker 上的落点。
 bool Visibility_ResolveSpawnLandingDirect(const float pos[3], float outLanding[3])
 {
     static const float mins[3] = { -16.0, -16.0, 0.0 };
@@ -359,10 +360,26 @@ bool Visibility_ResolveSpawnLandingDirect(const float pos[3], float outLanding[3
     endPos[0] = pos[0];
     endPos[1] = pos[1];
     endPos[2] = pos[2] - MAX_SPAWN_LANDING_DROP_Z;
-    TR_TraceHullFilter(pos, endPos, mins, maxs, MASK_ZOMBIESOLID_IC, TraceFilter_Stuck);
+    TR_TraceHullFilter(pos, endPos, mins, maxs, MASK_SPAWN_SOLID_IC, TraceFilter_Stuck);
     if (TR_StartSolid() || TR_AllSolid() || TR_GetFraction() >= 1.0)
         return false;
+    int hitEnt = TR_GetEntityIndex();
+    if (hitEnt > MaxClients && IsValidEntity(hitEnt))
+    {
+        static char hitCls[24];
+        GetEntityClassname(hitEnt, hitCls, sizeof(hitCls));
+        if (strcmp(hitCls, "env_player_blocker") == 0)
+            return false;
+    }
     TR_GetEndPosition(outLanding);
+    // 确认落点脚下确为真实可站表面，而非停在低矮 PLAYERCLIP 顶面上。
+    float floorProbe[3];
+    floorProbe[0] = outLanding[0];
+    floorProbe[1] = outLanding[1];
+    floorProbe[2] = outLanding[2] - 2.0;
+    TR_TraceHullFilter(outLanding, floorProbe, mins, maxs, MASK_NPCSOLID, TraceFilter_Stuck);
+    if (!TR_DidHit())
+        return false;
     float head[3];
     head[0] = outLanding[0];
     head[1] = outLanding[1];
@@ -478,12 +495,9 @@ stock bool TraceFilter_Stuck(int entity, int contentsMask)
 
     static char sClassName[24];
     GetEntityClassname(entity, sClassName, sizeof(sClassName));
-    if ((strcmp(sClassName, "env_physics_blocker") == 0
-        || strcmp(sClassName, "env_player_blocker") == 0)
-        && !EnvBlockType(entity))
-    {
+    // 仅跳过不挡特感的 env_physics_blocker；保留 env_player_blocker 为阻挡实体以对齐 26-08 刷点池。
+    if (strcmp(sClassName, "env_physics_blocker") == 0 && !EnvBlockType(entity))
         return false;
-    }
 
     return true;
 }
@@ -498,7 +512,7 @@ bool WillStuck(const float at[3])
 {
     static const float mins[3] = { -16.0, -16.0, 0.0 };
     static const float maxs[3] = {  16.0,  16.0, 71.0 };
-    TR_TraceHullFilter(at, at, mins, maxs, MASK_ZOMBIESOLID_IC, TraceFilter_Stuck);
+    TR_TraceHullFilter(at, at, mins, maxs, MASK_SPAWN_SOLID_IC, TraceFilter_Stuck);
     return TR_DidHit();
 }
 

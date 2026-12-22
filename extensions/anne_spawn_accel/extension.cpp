@@ -328,7 +328,6 @@ float g_MinSurvivorFogEndSq = 0.0f;
 std::unordered_map<PathCacheKey, PathCacheBounds, PathCacheKeyHash> g_PathCache;
 int g_PathCacheEpoch = -1;
 int g_PhysicsBlockTypeOffset = -1;
-int g_PlayerBlockTypeOffset = -1;
 int g_FogEnableOffset = -1;
 int g_FogEndOffset = -1;
 int g_PlayerFogCtrlOffset = -1;
@@ -2518,26 +2517,23 @@ public:
         if (mode_ == Mode::Visibility)
             return std::strcmp(classname, "infected") != 0 && std::strcmp(classname, "witch") != 0;
 
-        bool isPhysicsBlocker = std::strcmp(classname, "env_physics_blocker") == 0;
-        bool isPlayerBlocker = !isPhysicsBlocker && std::strcmp(classname, "env_player_blocker") == 0;
-        if (!isPhysicsBlocker && !isPlayerBlocker)
+        // Only ignore non-SI-blocking env_physics_blocker; keep env_player_blocker
+        // solid so rooftop/ledge player blockers stay excluded from the spawn pool.
+        if (std::strcmp(classname, "env_physics_blocker") != 0)
             return true;
 
-        int &blockTypeOffset = isPhysicsBlocker
-            ? g_PhysicsBlockTypeOffset
-            : g_PlayerBlockTypeOffset;
-        if (blockTypeOffset < 0)
+        if (g_PhysicsBlockTypeOffset < 0)
         {
             sm_datatable_info_t info;
             datamap_t *map = gamehelpers->GetDataMap(entity);
             if (map && gamehelpers->FindDataMapInfo(map, "m_nBlockType", &info))
-                blockTypeOffset = info.actual_offset;
+                g_PhysicsBlockTypeOffset = info.actual_offset;
         }
 
-        if (blockTypeOffset < 0)
+        if (g_PhysicsBlockTypeOffset < 0)
             return true;
 
-        int blockType = ReadField<int>(entity, blockTypeOffset);
+        int blockType = ReadField<int>(entity, g_PhysicsBlockTypeOffset);
         return blockType != 1 && blockType != 2;
     }
 
@@ -2548,11 +2544,10 @@ private:
 SpawnTraceFilter g_VisibilityFilter(SpawnTraceFilter::Mode::Visibility);
 SpawnTraceFilter g_StuckFilter(SpawnTraceFilter::Mode::Stuck);
 
-// Exact L4D2 engine trace masks (terrorshared.h / bspflags.h):
-// MASK_ZOMBIESOLID = MASK_NPCSOLID | CONTENTS_IGNORE_GHOSTS (0x200)
-// MASK_L4D_VISION  = MASK_BLOCKLOS_AND_NPCS | CONTENTS_IGNORE_NODRAW_OPAQUE (0x2000)
-constexpr unsigned int kContentsIgnoreGhosts = 0x200u;
-constexpr unsigned int kMaskZombieSolid = MASK_NPCSOLID | kContentsIgnoreGhosts;
+// Keep MASK_PLAYERSOLID (includes CONTENTS_PLAYERCLIP) for spawn stuck/landing checks
+// so rooftop/ledge playerclips remain blocked like pre-2026-12 spawning, while still
+// using MASK_L4D_VISION for line-of-sight checks.
+constexpr unsigned int kMaskSpawnSolid = MASK_PLAYERSOLID;
 constexpr unsigned int kMaskL4DVision =
     MASK_BLOCKLOS_AND_NPCS | CONTENTS_IGNORE_NODRAW_OPAQUE;
 // VMT_DISREGARD_FOV (0x1) | VMT_DISREGARD_LIGHT (0x2) | VMT_DISREGARD_OBSCURED (0x4)
@@ -2659,10 +2654,10 @@ bool RayClear(const Vector &start, const Vector &end, unsigned int mask)
     return !trace.DidHit() || trace.fraction >= 0.99f;
 }
 
-// Mirrors CTerrorGameRules::GetPlayerSpawnSpot -> DropToGround with a bounded
-// drop window: a single downward Hull sweep with MASK_ZOMBIESOLID simultaneously
-// checks startsolid stuckness, rejects under-displacement fall-throughs (>36u)
-// and head-submerged liquid landings, and returns the exact ground landing coord.
+// Bounded DropToGround sweep with MASK_PLAYERSOLID: simultaneously checks
+// startsolid stuckness (including CONTENTS_PLAYERCLIP and env_player_blocker),
+// rejects under-displacement fall-throughs (>36u), clip-top landings, and
+// head-submerged liquid landings, and returns the exact ground landing coord.
 bool ResolveSpawnLanding(const Vector &position, Vector &landing)
 {
     if (!g_EngineTrace)
@@ -2674,9 +2669,17 @@ bool ResolveSpawnLanding(const Vector &position, Vector &landing)
     Ray_t ray;
     trace_t trace;
     ray.Init(position, end, mins, maxs);
-    g_EngineTrace->TraceRay(ray, kMaskZombieSolid, &g_StuckFilter, &trace);
+    g_EngineTrace->TraceRay(ray, kMaskSpawnSolid, &g_StuckFilter, &trace);
     if (trace.startsolid || trace.allsolid || trace.fraction >= 1.0f)
         return false;
+    if ((trace.contents & CONTENTS_PLAYERCLIP) != 0)
+        return false;
+    if (trace.m_pEnt && gamehelpers)
+    {
+        const char *hitCls = gamehelpers->GetEntityClassname(trace.m_pEnt);
+        if (hitCls && std::strcmp(hitCls, "env_player_blocker") == 0)
+            return false;
+    }
     landing = trace.endpos;
     Vector head(landing.x, landing.y, landing.z + 62.0f);
     if ((g_EngineTrace->GetPointContents(head) & kMaskDeepLiquid) != 0)
@@ -5203,7 +5206,6 @@ void AnneSpawnAccelExtension::SDK_OnUnload()
     g_StaticPropMgr = nullptr;
     gpGlobals = nullptr;
     g_PhysicsBlockTypeOffset = -1;
-    g_PlayerBlockTypeOffset = -1;
     g_FogEnableOffset = -1;
     g_FogEndOffset = -1;
     g_PlayerFogCtrlOffset = -1;

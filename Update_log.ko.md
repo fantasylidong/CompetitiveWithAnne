@@ -1625,3 +1625,8 @@
 - `optional/AnneHappy/anne_ai_blackboard.smx`(`1.0.2`), `ai_hunter_2.smx`, `ai_smoker3.smx`: Anti-Bait 유인 상태를 공유하는 블랙보드 네이티브(`AnneAI_SetLureState`, `AnneAI_ClearAllLure`, `AnneAI_IsLureActive`)를 추가하고 유인 페이즈 동안 Hunter/Smoker의 외곽 배회·발성 동작을 구현했다.
 - `cfg/cfgogl/{annehappy,annehappy_hardcore,annehappy_shotgun,alone,hunters}/shared_cvars.cfg` 및 `ai_hunter_2.smx`: Anne 계열 모드에서 `z_pounce_silence_range`를 `999999`에서 엔진 기본값 `500`으로 되돌려 웅크린 Hunter의 정상적인 울음소리 단서를 복원했다(대전/ZoneMod 설정 유지).
 - `optional/AnneHappy/ai_hunter_2.smx`: AI Hunter가 등을 돌린 채 덮치는 문제를 수정했다. `ai_hunter_back_vision` 기본값을 `25`에서 `0`으로 낮추고 밀치기 회피 후퇴 전체 `0.45s` 구간(기존 `0.22s`)에서 `IN_ATTACK`을 차단했으며, `IN_ATTACK` 주입 및 `m_queuedLunge` 덮어쓰기 시 시야/방향을 목표 및 도약 벡터에 정렬하도록 보강했다(정상적인 벽 반사 덮치기 `z_lunge_reflect`는 유지).
+
+### 2026년 12월 20일 Anti-Bait 무한 대기를 HT/Smoker 유인 방출로 전환하고 `MASK_PLAYERSOLID` 스폰 범위 복원
+
+- `optional/AnneHappy/infected_control.smx`, `anne_ai_blackboard.smx`(`1.0.2`), `ai_hunter_2.smx`, `ai_smoker3.smx`: Anti-Bait의 무음 무한 스폰 대기를 폐지하고 기본 활성화된 Hunter/Smoker 외곽 배회·발성 유인 페이즈(`inf_antibait_lure_enable 1`, `inf_antibait_lure_timeout 8.0`)로 교체했다. 생존자가 제자리 밀집 대기 상태로 웨이브 기한에 도달하면 먼저 `ceil(l4d_infected_limit / 4)`마리의 Hunter/Smoker를 선발 투입해 외곽에서 소리로 압박한다(남은 Hunter/Smoker 병과 상한 및 본대용 최소 1슬롯 예약 제약 적용; `AllCharger`나 상한 1 이하 등 가용 불가 시 대기 없이 즉시 본대 출격). 유인 개체는 비가시 타임아웃 텔레포트에서 제외되며, 생존자의 진형 붕괴·전진·취약 상태·유인 개체 피격/처치/제압 또는 `8.0s` 상한 도달 시 즉시 잔여 웨이브를 방출한다(총 상한 및 웨이브 병과 상한 미초과).
+- `optional/AnneHappy/infected_control.smx` 및 `anne_spawn_accel`(`1.7.2`): 착지·끼임 검사에 `MASK_PLAYERSOLID`(`CONTENTS_PLAYERCLIP` 지붕·고지대 및 클립 상면 착지 차단)와 `env_player_blocker` 차단을 복원해 스폰 후보 풀을 12월 이전 `26-08` 기준으로 되돌려 과도한 지붕 강하를 억제했다. 12월의 모든 성능 최적화, 프레임당 1체 생성 제한, 36u 낙차 상한, 깊은 수면 차단, 고지대 점수/연속 점프 로직은 그대로 유지한다.

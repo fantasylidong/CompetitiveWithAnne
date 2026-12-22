@@ -9,8 +9,9 @@
  * 负责管理整个刷特时序决策流程：
  * 1. 提前检查窗口（0-checkWindow秒）
  * 2. 正常等待窗口（checkWindow-interval秒）
- * 3. 16 秒倒计时到点时，由 Anti-Bait 决定正常放行或进入延长
- * 4. 延长阶段没有超时；队伍推进或稳定散开后立即恢复刷特
+ * 3. 16 秒倒计时到点时，若生还抱团停滞且诱敌开启，先刷出 ceil(limit/4) 只
+ *    Hunter/Smoker 诱饵进入短窗诱敌阶段（不再静默无限停刷）
+ * 4. 诱敌阶段设硬超时上限（默认 8 秒）；生还队形变动、推进、受控或与诱饵交战后立即放行主力波
  */
 
 enum WaveDecisionState
@@ -18,7 +19,7 @@ enum WaveDecisionState
     WD_Idle = 0,           // 空闲：没有活跃波
     WD_EarlyCheck,         // 提前检查：0-checkWindow 秒，评估是否提前触发
     WD_TimerRunning,       // 定时器运行中：16秒倒计时，监控玩家行为
-    WD_IntensiveCheck      // Anti-Bait 延长：无超时，条件稳定解除后放行
+    WD_IntensiveCheck      // Anti-Bait 诱敌阶段：短窗硬超时，队形变动/交战/到时立即放行主力
 }
 
 enum struct WaveDecider
@@ -101,6 +102,7 @@ enum struct WaveDecider
             if (this.holdReleaseSince > 0.0)
                 this.holdReleaseSince += pausedFor;
             this.pauseStartedAt = 0.0;
+            AntiBait_OnLureUnpause(pausedFor);
         }
 
         if (this.eventReleasePending && this.state == WD_IntensiveCheck)
@@ -203,10 +205,17 @@ enum struct WaveDecider
             {
                 if (AntiBait_ShouldHoldWave())
                 {
-                    this.holdReleaseSince = 0.0;
-                    this.TransitionTo(WD_IntensiveCheck, "timer reached with stable holding pressure");
-                    Traitor_OnAntiBaitHoldStarted();
-                    WaveSpawnReport_RecordAntiBaitHoldStart(now);
+                    if (gCV.bAntiBaitLureEnable && AntiBait_StartLurePhase(now) > 0)
+                    {
+                        this.holdReleaseSince = 0.0;
+                        this.TransitionTo(WD_IntensiveCheck, "timer reached -> lure probes dispatched");
+                        Traitor_OnAntiBaitHoldStarted();
+                        WaveSpawnReport_RecordAntiBaitHoldStart(now);
+                        return;
+                    }
+
+                    // 诱敌关闭或无可用 Hunter/Smoker 名额时，绝不无限停刷，直接放行破点波。
+                    this.ReleaseWave("timer reached (lure disabled or unavailable)");
                     return;
                 }
 
@@ -224,6 +233,32 @@ enum struct WaveDecider
     void UpdateIntensiveCheck()
     {
         float now = GetGameTime();
+        if (gCV.fAntiBaitLureTimeout > 0.0
+            && (now - this.stateStartTime) >= gCV.fAntiBaitLureTimeout)
+        {
+            WaveSpawnReport_RecordAntiBaitHoldEnd(now);
+            this.ReleaseWave("lure timeout reached");
+            return;
+        }
+
+        if (gST.lureActive)
+        {
+            if (!AntiBait_IsTeamHolding())
+            {
+                WaveSpawnReport_RecordAntiBaitHoldEnd(now);
+                this.ReleaseWave("lure formation changed");
+                return;
+            }
+            if (AntiBait_ShouldReleaseFromIntensive())
+            {
+                WaveSpawnReport_RecordAntiBaitHoldEnd(now);
+                this.ReleaseWave("lure hold cleared");
+                return;
+            }
+            this.intensiveCheckCount++;
+            return;
+        }
+
         if (!AntiBait_ShouldReleaseFromIntensive())
         {
             this.holdReleaseSince = 0.0;
@@ -252,6 +287,24 @@ enum struct WaveDecider
         this.ReleaseWave("anti-bait hold cleared");
     }
 
+    bool OnLureEngaged(const char[] reason)
+    {
+        if (this.state != WD_IntensiveCheck || !gST.lureActive)
+            return false;
+
+        if (this.pauseStartedAt > 0.0 || (g_bPauseLib && IsInPause()))
+        {
+            this.eventReleasePending = true;
+            WaveDecider_Debug("Lure engaged during pause; defer wave release (%s)", reason);
+            return false;
+        }
+
+        float now = GetGameTime();
+        WaveSpawnReport_RecordAntiBaitHoldEnd(now);
+        this.ReleaseWave(reason);
+        return true;
+    }
+
     bool OnEventPressureStarted(const char[] source)
     {
         this.pressureObserved = false;
@@ -260,7 +313,10 @@ enum struct WaveDecider
         Tactical_OnEventPressureStarted();
 
         if (this.state != WD_IntensiveCheck)
+        {
+            AntiBait_EndLurePhase(false);
             return false;
+        }
 
         if (this.pauseStartedAt > 0.0 || (g_bPauseLib && IsInPause()))
         {
@@ -323,6 +379,7 @@ enum struct WaveDecider
             this.intensiveCheckCount);
 
         Tactical_PrepareBreachWave();
+        AntiBait_EndLurePhase(true);
         this.Reset();
         StartWave();
     }
@@ -420,6 +477,11 @@ stock void WaveDecider_Update()
 stock void WaveDecider_OnEventPressureStarted(const char[] source)
 {
     gWD.OnEventPressureStarted(source);
+}
+
+stock bool WaveDecider_OnLureEngaged(const char[] reason)
+{
+    return gWD.OnLureEngaged(reason);
 }
 
 stock void WaveDecider_OnPause()
