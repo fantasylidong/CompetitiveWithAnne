@@ -1589,3 +1589,8 @@
 
 - `extend/rpg.smx`: `!setch` / `sm_setch`가 `args == 1` 제한 대신 `GetCmdArgString`으로 전체 칭호 문자열을 읽도록 변경해 공백, 토큰 분리 기호(`{}()':`), 영문/전각 따옴표가 포함된 입력을 정상 처리하도록 수정했다(바깥쪽 짝이 맞는 따옴표는 자동 제거). 또한 비정상 제어 문자를 차단하고 최대 24바이트(한글 약 8자) 제한을 명시해 UTF-8 멀티바이트 문자가 중간에서 잘려 깨지거나 DB 저장에 실패하는 문제를 방지했다.
 - `!setch` / `!unsetch`에서 `{lightgreen}` 문자가 그대로 출력되던 `ReplyToCommand`를 모두 6개 언어 번역(`rpg.phrases.txt`) 기반 `CReplyToCommand`로 교체하고, `SetTags` 채팅 칭호 버퍼 확장 및 RPG DB/`l4d_stats` 점수 로드 완료 가드를 추가했다.
+
+### 2026년 12월 20일 문자열 사전 누락 커스텀 맵 등의 SendServerInfo Scenes 테이블 오버플로우 크래시 수정
+
+- `anne_fixes.ext.2.l4d2.so`(`1.4.0`): Linux 엔진 계층 독립 패치 `anne_fixes_serverinfo_split`(기본 `1`, 런타임에 `0`으로 즉시 전환 가능)를 추가했다. `CBaseClient::SendServerInfo()`와 `SVC_CreateStringTable::WriteToBuffer()` 경로에서 다음 문자열 테이블 베이스라인과 4 KB 여유 공간이 단일 버퍼 상한 `228,000 B`(`NET_MAX_PAYLOAD`)을 초과하기 전에 기존 기록 데이터를 `CNetChan`의 순차 신뢰 프래그먼트 큐(`FRAG_NORMAL_STREAM`)로 먼저 플러시하고 버퍼를 재사용함으로써, `stringtable_dictionary.dct`가 없는 커스텀 맵(`l4d2_ic_2_1`, `l4d2_ic2_2`, `PR2_Park_F` 등) 및 `c5m1_waterfront_sndscape`에서 발생하는 `Host_Error: Overflow error writing string table baseline Scenes` 크래시를 순정 클라이언트와 100% 호환되는 방식으로 근본 해결했다.
+- `sm_anne_fixes_status`에 `serverinfo_split` 진단 지표(`ready`, `detours`, `calls`, `clients`, `flushes`, `maxMsg`)를 추가하고 `anne_fixes.games.txt`와 `docs/anne_fixes.md`를 갱신했다.

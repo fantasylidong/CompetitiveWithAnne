@@ -2173,3 +2173,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `extend/rpg.smx`：`!setch` / `sm_setch` 改为使用 `GetCmdArgString` 读取完整称号内容，不再因 `args != 1` 拒绝包含空格、符号（`{}()':`）或中英文引号的输入，并自动剥离外层成对中英文引号、拦截非法控制字符、限制上限为 24 字节（约 8 个汉字）以避免多字节 UTF-8 被截断后入库失败或显示乱码。
 - 将 `!setch` / `!unsetch` 中原样输出 `{lightgreen}` 的 `ReplyToCommand` 全部改为 `CReplyToCommand` 并接入 6 语种翻译（`rpg.phrases.txt`），同时放大 `SetTags` 聊天称号格式化缓冲并补齐数据库加载与 `l4d_stats` 积分就绪检查，避免未加载完成时误清或误拒称号。
+
+### 2026年12月20日 修复无字典三方图与大基线图触发 SendServerInfo Scenes 字符串表溢出崩溃
+
+- `anne_fixes.ext.2.l4d2.so`（`1.4.0`）：新增 Linux 引擎层独立修复 `anne_fixes_serverinfo_split`（默认开启，支持运行期热切 `0` 回退）。在 `CBaseClient::SendServerInfo()` 与 `SVC_CreateStringTable::WriteToBuffer()` 路径上，当待写入的字符串表基线加上 4 KB 余量即将超过单包 `228,000 B`（`NET_MAX_PAYLOAD`）上限时，先将已写入数据按严格顺序刷入 `CNetChan` 可靠分片队列（`FRAG_NORMAL_STREAM`）并清空复用缓冲区，从引擎层根治 `Host_Error: Overflow error writing string table baseline Scenes` 崩服（覆盖缺失 `stringtable_dictionary.dct` 的三方图如 `l4d2_ic_2_1`、`l4d2_ic2_2`、`PR2_Park_F` 以及官图 `c5m1_waterfront_sndscape`），且保持原版客户端 100% 兼容。
+- `sm_anne_fixes_status` 新增 `serverinfo_split` 状态与统计计数（`ready`、`detours`、`calls`、`clients`、`flushes`、`maxMsg`），并同步更新 `anne_fixes.games.txt` 与 `docs/anne_fixes.md`。

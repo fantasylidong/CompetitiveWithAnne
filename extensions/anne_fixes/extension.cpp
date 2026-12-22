@@ -105,6 +105,51 @@ constexpr std::size_t kUserCmdButtonsOffset = 36;
 constexpr std::uint32_t kInAttack = 1u << 0;
 constexpr std::uint32_t kInAttack2 = 1u << 11;
 
+#if !defined(_WIN32)
+// Verified on Linux x86 L4D2 2.2.4.3 engine_srv.so (build 9309).
+struct EngineBfWrite
+{
+    unsigned char *m_pData;      // +0x00
+    int m_nDataBytes;            // +0x04
+    int m_nDataBits;             // +0x08
+    int m_iCurBit;               // +0x0c
+    bool m_bOverflow;            // +0x10
+    bool m_bAssertOnOverflow;    // +0x11
+    std::uint8_t pad[2];         // +0x12
+    const char *m_pDebugName;    // +0x14
+};
+static_assert(__builtin_offsetof(EngineBfWrite, m_pData) == 0x00, "Unexpected EngineBfWrite::m_pData offset");
+static_assert(__builtin_offsetof(EngineBfWrite, m_nDataBytes) == 0x04, "Unexpected EngineBfWrite::m_nDataBytes offset");
+static_assert(__builtin_offsetof(EngineBfWrite, m_nDataBits) == 0x08, "Unexpected EngineBfWrite::m_nDataBits offset");
+static_assert(__builtin_offsetof(EngineBfWrite, m_iCurBit) == 0x0c, "Unexpected EngineBfWrite::m_iCurBit offset");
+static_assert(__builtin_offsetof(EngineBfWrite, m_bOverflow) == 0x10, "Unexpected EngineBfWrite::m_bOverflow offset");
+static_assert(__builtin_offsetof(EngineBfWrite, m_pDebugName) == 0x14, "Unexpected EngineBfWrite::m_pDebugName offset");
+
+constexpr int kCBaseClientNetChannelOffset = 0xe8;
+constexpr int kCNetChanReliableStreamOffset = 0x20;
+constexpr int kCNetChanRemoteAddrOffset = 0x98;
+constexpr int kFragNormalStream = 0;
+
+constexpr int kSvcCreateStringTableNameOffset = 0x4c;
+constexpr int kSvcCreateStringTableDataOutOffset = 0x90;
+
+// Keep 4 KB headroom inside the 228,000-byte NET_MAX_PAYLOAD SendServerInfo buffer so trailing
+// string tables and NET_SignonState (written after WriteBaselines returns) never overflow.
+constexpr int kServerInfoFlushHeadroomBytes = 4096;
+constexpr int kServerInfoMinBufferBytes = 65536;
+constexpr int kServerInfoMaxSaneBufferBytes = 1024 * 1024;
+constexpr int kSvcCreateStringTableFixedHeaderBits = 128;
+
+using FnCreateFragmentsFromBuffer = bool (*)(void *netChan, void *bfWrite, int stream);
+
+struct ServerInfoSplitContext
+{
+    void *netChan = nullptr;
+    std::uint32_t flushedBytes = 0;
+    bool flushedAny = false;
+};
+#endif
+
 struct AnneFixesStats
 {
     std::uint64_t passFilterCalls = 0;
@@ -138,6 +183,11 @@ struct AnneFixesStats
     std::uint64_t reliableSoundSkipped = 0;
 
     std::uint64_t pickerNullBlocked = 0;
+
+    std::uint64_t serverInfoSplitCalls = 0;
+    std::uint64_t serverInfoSplitClients = 0;
+    std::uint64_t serverInfoSplitFlushes = 0;
+    std::uint32_t serverInfoMaxBytes = 0;
 
     std::uint64_t jockeyRescueOnHit = 0;
     std::uint64_t jockeyRescueSwingFallback = 0;
@@ -193,6 +243,13 @@ bool g_ComParseLinePatched = false;
 CDetour *g_FindPickerEntityClassDetour = nullptr;
 CDetour *g_FindPickerEntityDetour = nullptr;
 CDetour *g_FindEntityClassForwardDetour = nullptr;
+CDetour *g_SendServerInfoDetour = nullptr;
+CDetour *g_WriteStringTableToBufDetour = nullptr;
+#if !defined(_WIN32)
+FnCreateFragmentsFromBuffer g_FnCreateFragmentsFromBuffer = nullptr;
+ServerInfoSplitContext g_ServerInfoSplitCtx{};
+bool g_ServerInfoLayoutWarned = false;
+#endif
 CDetour *g_WeaponOnHitDetour = nullptr;
 CDetour *g_TestSwingCollisionDetour = nullptr;
 CDetour *g_WeaponDoSwingDetour = nullptr;
@@ -253,6 +310,7 @@ bool g_VomitHitboxesCvar = true;
 bool g_ReliableSoundCvar = true;
 bool g_CfgUtf8FixCvar = true;
 bool g_PickerNullGuardCvar = true;
+bool g_ServerInfoSplitCvar = true;
 bool g_JockeyShoveRescueCvar = true;
 bool g_ShoveLagCompCvar = true;
 
@@ -1477,6 +1535,189 @@ DETOUR_DECL_STATIC2(Anne_FindEntityClassForward, void *, void *, pPlayer, char *
     return DETOUR_STATIC_CALL(Anne_FindEntityClassForward)(pPlayer, classname);
 }
 
+#if !defined(_WIN32)
+bool IsValidEngineBfWrite(const EngineBfWrite *bw, int minBytes)
+{
+    if (!bw || !bw->m_pData)
+        return false;
+    if (bw->m_nDataBytes < minBytes || bw->m_nDataBytes > kServerInfoMaxSaneBufferBytes)
+        return false;
+    if (bw->m_nDataBits != bw->m_nDataBytes * 8)
+        return false;
+    if (bw->m_iCurBit < 0 || bw->m_iCurBit > bw->m_nDataBits)
+        return false;
+    return true;
+}
+
+void ResetEngineBfWrite(EngineBfWrite *bw)
+{
+    if (!bw || !bw->m_pData)
+        return;
+    int bytesWritten = (bw->m_iCurBit + 7) / 8;
+    int bytesToClear = std::min(bw->m_nDataBytes, bytesWritten + 4);
+    if (bytesToClear > 0)
+        std::memset(bw->m_pData, 0, static_cast<std::size_t>(bytesToClear));
+    bw->m_iCurBit = 0;
+    bw->m_bOverflow = false;
+}
+
+bool FlushNetChanReliableStream(void *netChan)
+{
+    if (!netChan || !g_FnCreateFragmentsFromBuffer)
+        return false;
+    auto *reliable = reinterpret_cast<EngineBfWrite *>(
+        static_cast<std::uint8_t *>(netChan) + kCNetChanReliableStreamOffset);
+    if (!IsValidEngineBfWrite(reliable, kServerInfoMinBufferBytes) || reliable->m_bOverflow)
+        return false;
+    if (reliable->m_iCurBit <= 0)
+        return true;
+    if (!g_FnCreateFragmentsFromBuffer(netChan, reliable, kFragNormalStream))
+        return false;
+    ResetEngineBfWrite(reliable);
+    return true;
+}
+
+// Engine fix: CBaseClient::SendServerInfo packs SVC_Print + SVC_ServerInfo + NET_Tick +
+// NET_SetConVar + all stringtable baselines + NET_SignonState into one 228,000-byte bf_write.
+// Custom maps lacking stringtable_dictionary.dct (e.g. l4d2_ic_2_1/l4d2_ic2_2) or oversized
+// maps (c5m1_waterfront_sndscape) exceed 228,000 bytes when writing the "Scenes" table,
+// triggering Host_Error("Overflow error writing string table baseline Scenes").
+// Flushing completed chunks into CNetChan's ordered FRAG_NORMAL_STREAM waiting list before the
+// buffer fills keeps every chunk within NET_MAX_PAYLOAD while remaining 100% stock-client safe.
+DETOUR_DECL_MEMBER0(Anne_CBaseClient_SendServerInfo, bool)
+{
+    if (!g_ServerInfoSplitCvar || !g_FnCreateFragmentsFromBuffer)
+        return DETOUR_MEMBER_CALL(Anne_CBaseClient_SendServerInfo)();
+
+    void *netChan = ReadField<void *>(this, kCBaseClientNetChannelOffset);
+    bool track = false;
+    if (netChan)
+    {
+        int remoteAddrType = ReadField<int>(netChan, kCNetChanRemoteAddrOffset);
+        auto *reliable = reinterpret_cast<EngineBfWrite *>(
+            static_cast<std::uint8_t *>(netChan) + kCNetChanReliableStreamOffset);
+        if (remoteAddrType != 0 && IsValidEngineBfWrite(reliable, kServerInfoMinBufferBytes))
+        {
+            if (reliable->m_iCurBit <= 0 || FlushNetChanReliableStream(netChan))
+                track = true;
+            else
+                ++g_Stats.errors;
+        }
+        else if (remoteAddrType != 0 && !g_ServerInfoLayoutWarned)
+        {
+            g_ServerInfoLayoutWarned = true;
+            ++g_Stats.errors;
+            smutils->LogError(myself, "Unexpected CNetChan layout in SendServerInfo; baseline split skipped");
+        }
+    }
+
+    if (!track)
+        return DETOUR_MEMBER_CALL(Anne_CBaseClient_SendServerInfo)();
+
+    ++g_Stats.serverInfoSplitCalls;
+    struct ScopeGuard
+    {
+        ServerInfoSplitContext prev;
+        explicit ScopeGuard(void *chan) : prev(g_ServerInfoSplitCtx)
+        {
+            g_ServerInfoSplitCtx = ServerInfoSplitContext{chan, 0, false};
+        }
+        ~ScopeGuard()
+        {
+            g_ServerInfoSplitCtx = prev;
+        }
+    } guard(netChan);
+
+    return DETOUR_MEMBER_CALL(Anne_CBaseClient_SendServerInfo)();
+}
+
+DETOUR_DECL_MEMBER1(Anne_SVC_CreateStringTable_WriteToBuffer, bool, void *, rawBuf)
+{
+    void *netChan = g_ServerInfoSplitCtx.netChan;
+    if (!netChan || !g_ServerInfoSplitCvar || !g_FnCreateFragmentsFromBuffer || !rawBuf)
+        return DETOUR_MEMBER_CALL(Anne_SVC_CreateStringTable_WriteToBuffer)(rawBuf);
+
+    auto *buf = static_cast<EngineBfWrite *>(rawBuf);
+    if (!IsValidEngineBfWrite(buf, kServerInfoMinBufferBytes) || buf->m_bOverflow ||
+        !buf->m_pDebugName || std::strcmp(buf->m_pDebugName, "SV_SendServerinfo->msg") != 0)
+    {
+        return DETOUR_MEMBER_CALL(Anne_SVC_CreateStringTable_WriteToBuffer)(rawBuf);
+    }
+
+    const char *tableName = ReadField<const char *>(this, kSvcCreateStringTableNameOffset);
+    const auto *dataOut = reinterpret_cast<const EngineBfWrite *>(
+        reinterpret_cast<const std::uint8_t *>(this) + kSvcCreateStringTableDataOutOffset);
+    if (!tableName || !IsValidEngineBfWrite(dataOut, 1))
+    {
+        if (!g_ServerInfoLayoutWarned)
+        {
+            g_ServerInfoLayoutWarned = true;
+            ++g_Stats.errors;
+            smutils->LogError(myself, "Unexpected SVC_CreateStringTable layout in WriteToBuffer; baseline split skipped");
+        }
+        return DETOUR_MEMBER_CALL(Anne_SVC_CreateStringTable_WriteToBuffer)(rawBuf);
+    }
+
+    int nameLen = 0;
+    while (nameLen < 255 && tableName[nameLen] != '\0')
+        ++nameLen;
+
+    const std::int64_t tableBits =
+        static_cast<std::int64_t>(kSvcCreateStringTableFixedHeaderBits) +
+        static_cast<std::int64_t>(nameLen + 1) * 8 +
+        static_cast<std::int64_t>(dataOut->m_iCurBit);
+    const std::int64_t headroomBits = static_cast<std::int64_t>(kServerInfoFlushHeadroomBytes) * 8;
+    const std::int64_t remainingBits =
+        static_cast<std::int64_t>(buf->m_nDataBits) - static_cast<std::int64_t>(buf->m_iCurBit);
+
+    if (buf->m_iCurBit > 0 && remainingBits < tableBits + headroomBits)
+    {
+        const std::uint32_t flushedBytes = static_cast<std::uint32_t>((buf->m_iCurBit + 7) / 8);
+        const std::uint32_t tableBytes = static_cast<std::uint32_t>((tableBits + 7) / 8);
+        if (FlushNetChanReliableStream(netChan) &&
+            g_FnCreateFragmentsFromBuffer(netChan, buf, kFragNormalStream))
+        {
+            ResetEngineBfWrite(buf);
+            g_ServerInfoSplitCtx.flushedBytes += flushedBytes;
+            ++g_Stats.serverInfoSplitFlushes;
+            if (!g_ServerInfoSplitCtx.flushedAny)
+            {
+                g_ServerInfoSplitCtx.flushedAny = true;
+                ++g_Stats.serverInfoSplitClients;
+            }
+            if (g_Stats.serverInfoSplitFlushes <= 32)
+            {
+                smutils->LogMessage(
+                    myself,
+                    "Split SendServerInfo before string table '%s' (flushed=%uB, nextTable=%uB, bufMax=%dB)",
+                    tableName,
+                    flushedBytes,
+                    tableBytes,
+                    buf->m_nDataBytes);
+            }
+        }
+        else
+        {
+            ++g_Stats.errors;
+            smutils->LogError(
+                myself,
+                "Failed to flush SendServerInfo fragment before string table '%s'",
+                tableName);
+        }
+    }
+
+    bool ok = DETOUR_MEMBER_CALL(Anne_SVC_CreateStringTable_WriteToBuffer)(rawBuf);
+    if (ok && buf->m_iCurBit >= 0)
+    {
+        const std::uint32_t totalBytes =
+            g_ServerInfoSplitCtx.flushedBytes + static_cast<std::uint32_t>((buf->m_iCurBit + 7) / 8);
+        if (totalBytes > g_Stats.serverInfoMaxBytes)
+            g_Stats.serverInfoMaxBytes = totalBytes;
+    }
+    return ok;
+}
+#endif
+
 // Solution 1 (part A): CTerrorWeapon::OnHit forwards shoves hitting a teammate pinned by a Hunter
 // or Charger (m_pounceAttacker/m_pummelAttacker) before checking z_gun_survivor_friend_push,
 // but omits m_jockeyAttacker (which sits after z_gun_survivor_friend_push == 0 and skips OnStunned).
@@ -2020,6 +2261,14 @@ void OnPickerNullGuardCvarChanged(IConVar *var, const char *, float)
     g_PickerNullGuardCvar = ref.GetInt() != 0;
 }
 
+void OnServerInfoSplitCvarChanged(IConVar *var, const char *, float)
+{
+    if (g_Unloading)
+        return;
+    ConVarRef ref(var);
+    g_ServerInfoSplitCvar = ref.GetInt() != 0;
+}
+
 void OnJockeyShoveRescueCvarChanged(IConVar *var, const char *, float)
 {
     if (g_Unloading)
@@ -2076,6 +2325,11 @@ ConVar g_CvPickerNullGuard(
     "Guard FindPickerEntityClass/FindPickerEntity/FindEntityClassForward against NULL CBasePlayer* (prevents console jockey crash).",
     true, 0.0f, true, 1.0f, OnPickerNullGuardCvarChanged);
 
+ConVar g_CvServerInfoSplit(
+    "anne_fixes_serverinfo_split", "1", FCVAR_NONE,
+    "Flush CBaseClient::SendServerInfo stringtable baselines across reliable fragments before the 228KB NET_MAX_PAYLOAD limit overflows.",
+    true, 0.0f, true, 1.0f, OnServerInfoSplitCvarChanged);
+
 ConVar g_CvJockeyShoveRescue(
     "anne_fixes_jockey_shove_rescue", "1", FCVAR_NONE,
     "Forward teammate shoves onto a riding Jockey (fixes z_gun_survivor_friend_push 0, airborne/off-angle teammate misses, and belt-item shoves).",
@@ -2095,6 +2349,7 @@ ConVar *const g_AllConVars[] = {
     &g_CvReliableSound,
     &g_CvCfgUtf8Fix,
     &g_CvPickerNullGuard,
+    &g_CvServerInfoSplit,
     &g_CvJockeyShoveRescue,
     &g_CvShoveLagComp,
 };
@@ -2195,7 +2450,7 @@ void Command_FixesStatus(const CCommand &)
         static_cast<unsigned long long>(g_Stats.reliableSoundSkipped));
 
     g_SMAPI->ConPrintf(
-        "[Anne Fixes] Engine cfg_utf8_fix(cvar=%d verified=%d patched=%d) picker_null_guard(cvar=%d detours=%d/%d/%d blocked=%llu)\n",
+        "[Anne Fixes] Engine cfg_utf8_fix(cvar=%d verified=%d patched=%d) picker_null_guard(cvar=%d detours=%d/%d/%d blocked=%llu) serverinfo_split(cvar=%d ready=%d detours=%d/%d calls=%llu clients=%llu flushes=%llu maxMsg=%u)\n",
         g_CfgUtf8FixCvar ? 1 : 0,
         g_ComParseLineVerified ? 1 : 0,
         g_ComParseLinePatched ? 1 : 0,
@@ -2203,7 +2458,19 @@ void Command_FixesStatus(const CCommand &)
         g_FindPickerEntityClassDetour ? 1 : 0,
         g_FindPickerEntityDetour ? 1 : 0,
         g_FindEntityClassForwardDetour ? 1 : 0,
-        static_cast<unsigned long long>(g_Stats.pickerNullBlocked));
+        static_cast<unsigned long long>(g_Stats.pickerNullBlocked),
+        g_ServerInfoSplitCvar ? 1 : 0,
+#if !defined(_WIN32)
+        (g_FnCreateFragmentsFromBuffer && g_SendServerInfoDetour && g_WriteStringTableToBufDetour) ? 1 : 0,
+#else
+        0,
+#endif
+        g_SendServerInfoDetour ? 1 : 0,
+        g_WriteStringTableToBufDetour ? 1 : 0,
+        static_cast<unsigned long long>(g_Stats.serverInfoSplitCalls),
+        static_cast<unsigned long long>(g_Stats.serverInfoSplitClients),
+        static_cast<unsigned long long>(g_Stats.serverInfoSplitFlushes),
+        static_cast<unsigned int>(g_Stats.serverInfoMaxBytes));
 
     g_SMAPI->ConPrintf(
         "[Anne Fixes] Shove jockey_rescue(cvar=%d detours=%d/%d hitOffs=%d onHit=%llu fallback=%llu) lagcomp(cvar=%d detours=%d/%d extended=%llu)\n",
@@ -3100,6 +3367,39 @@ bool CreateStartupDetours(char *error, size_t maxlength)
 
     InitComParseLinePatch();
 
+#if !defined(_WIN32)
+    // Engine fix: split SendServerInfo stringtable baselines across reliable fragment blocks.
+    void *sendServerInfoAddr = nullptr;
+    void *writeStringTableAddr = nullptr;
+    void *createFragmentsAddr = nullptr;
+    if (g_GameConfig->GetMemSig("CBaseClient::SendServerInfo", &sendServerInfoAddr) && sendServerInfoAddr &&
+        g_GameConfig->GetMemSig("SVC_CreateStringTable::WriteToBuffer", &writeStringTableAddr) && writeStringTableAddr &&
+        g_GameConfig->GetMemSig("CNetChan::CreateFragmentsFromBuffer", &createFragmentsAddr) && createFragmentsAddr)
+    {
+        g_FnCreateFragmentsFromBuffer = reinterpret_cast<FnCreateFragmentsFromBuffer>(createFragmentsAddr);
+        g_SendServerInfoDetour = DETOUR_CREATE_MEMBER(Anne_CBaseClient_SendServerInfo, sendServerInfoAddr);
+        g_WriteStringTableToBufDetour = DETOUR_CREATE_MEMBER(Anne_SVC_CreateStringTable_WriteToBuffer, writeStringTableAddr);
+        if (g_SendServerInfoDetour && g_WriteStringTableToBufDetour)
+        {
+            g_SendServerInfoDetour->EnableDetour();
+            g_WriteStringTableToBufDetour->EnableDetour();
+        }
+        else
+        {
+            DestroyDetour(g_WriteStringTableToBufDetour);
+            DestroyDetour(g_SendServerInfoDetour);
+            g_FnCreateFragmentsFromBuffer = nullptr;
+            ++g_Stats.errors;
+            smutils->LogError(myself, "Failed to create SendServerInfo baseline split detours; fix disabled");
+        }
+    }
+    else
+    {
+        ++g_Stats.errors;
+        smutils->LogError(myself, "Failed to resolve SendServerInfo/CreateStringTable/CreateFragmentsFromBuffer signatures; baseline split disabled");
+    }
+#endif
+
     return true;
 }
 } // namespace
@@ -3230,6 +3530,7 @@ bool AnneFixesExtension::SDK_OnLoad(char *error, size_t maxlength, bool late)
     g_ReliableSoundCvar = g_CvReliableSound.GetInt() != 0;
     g_CfgUtf8FixCvar = g_CvCfgUtf8Fix.GetInt() != 0;
     g_PickerNullGuardCvar = g_CvPickerNullGuard.GetInt() != 0;
+    g_ServerInfoSplitCvar = g_CvServerInfoSplit.GetInt() != 0;
     g_JockeyShoveRescueCvar = g_CvJockeyShoveRescue.GetInt() != 0;
     g_ShoveLagCompCvar = g_CvShoveLagComp.GetInt() != 0;
     SetComParseLinePatched(g_CfgUtf8FixCvar);
@@ -3321,6 +3622,13 @@ void AnneFixesExtension::SDK_OnUnload()
     DestroyDetour(g_FindEntityClassForwardDetour);
     DestroyDetour(g_FindPickerEntityDetour);
     DestroyDetour(g_FindPickerEntityClassDetour);
+    DestroyDetour(g_WriteStringTableToBufDetour);
+    DestroyDetour(g_SendServerInfoDetour);
+#if !defined(_WIN32)
+    g_FnCreateFragmentsFromBuffer = nullptr;
+    g_ServerInfoSplitCtx = {};
+    g_ServerInfoLayoutWarned = false;
+#endif
     DestroyDetour(g_VomitParticleSolidMaskDetour);
     DestroyDetour(g_VomitSolidMaskDetour);
     DestroyDetour(g_TestHitboxesDetour);

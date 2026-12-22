@@ -1589,3 +1589,8 @@
 
 - `extend/rpg.smx`：`!setch` / `sm_setch` を `args == 1` の厳格判定から `GetCmdArgString` による全体取得へ変更し、空白・区切り記号（`{}()':`）・半角/全角引用符を含む称号入力に対応した（外側の対応する引用符は自動除去）。また不正な制御文字を拒否し、最大 24 バイト（日本語・中国語で約 8 文字）の上限チェックを設けることで、UTF-8 多バイト文字の途中切断による文字化けや DB 保存失敗を防いだ。
 - `!setch` / `!unsetch` で `{lightgreen}` がそのまま表示されていた `ReplyToCommand` をすべて `CReplyToCommand`＋6 言語フレーズ（`rpg.phrases.txt`）へ置換し、`SetTags` のチャット称号バッファ拡張および DB・`l4d_stats` スコア読み込み完了チェックを追加した。
+
+### 2026年12月20日 辞書未同梱のカスタムマップ等で SendServerInfo の Scenes 文字列テーブルが溢れてクラッシュする問題を修正
+
+- `anne_fixes.ext.2.l4d2.so`（`1.4.0`）：Linux エンジン層の独立修正 `anne_fixes_serverinfo_split`（既定 `1`、実行時に `0` で即時無効化可能）を追加した。`CBaseClient::SendServerInfo()` と `SVC_CreateStringTable::WriteToBuffer()` をフックし、次の文字列テーブルと 4 KB の余白が単一バッファ上限 `228,000 B`（`NET_MAX_PAYLOAD`）を超える前に書き込み済みデータを `CNetChan` の信頼済みフラグメントキュー（`FRAG_NORMAL_STREAM`）へ順序通りにフラッシュしてバッファを再利用することで、`stringtable_dictionary.dct` を持たないカスタムマップ（`l4d2_ic_2_1`、`l4d2_ic2_2`、`PR2_Park_F` 等）や `c5m1_waterfront_sndscape` で発生する `Host_Error: Overflow error writing string table baseline Scenes` クラッシュを標準クライアント互換のまま解消した。
+- `sm_anne_fixes_status` に `serverinfo_split` の診断出力（`ready`、`detours`、`calls`、`clients`、`flushes`、`maxMsg`）を追加し、`anne_fixes.games.txt` と `docs/anne_fixes.md` を更新した。
