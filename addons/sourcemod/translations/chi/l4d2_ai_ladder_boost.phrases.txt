@@ -8,4 +8,8 @@
 	{
 		"chi"		"[梯子加速] %s 恢复原始速度"
 	}
+	"L4D2AILadderBoost_DebugTankMultiplier"
+	{
+		"chi"		"Tank 爬梯倍率: {1}x"
+	}
 }

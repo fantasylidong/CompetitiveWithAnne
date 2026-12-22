@@ -1606,3 +1606,7 @@
 ### 2026年12月20日 ai_jockey_2 のカスタム行動アンロード残留と高所反撃の急俯角を修正
 
 - `optional/AnneHappy/ai_jockey_2.smx`（`2026.12.20.1`）：カスタム行動 `AnneJockeyBait` に `OnCommandResume`（`NULL_STRING` 理由で `TryDone(RESULT_CRITICAL)`）を実装し、`OnPluginEnd` の `BOT_CMD_RESET` およびリロード時の孤立行動回収と合わせてアンロード時に行動が残留しないよう修正。反撃飛びつきの照準も目線基準へ変更し、高所からの急な下向き俯角を抑制した。
+
+### 2026年12月20日 l4d2_ai_ladder_boost の sm_ladder_debug に Tank はしご倍率と多言語翻訳を追加
+
+- `optional/AnneHappy/l4d2_ai_ladder_boost.smx`：`sm_ladder_debug` の出力に `Tank multiplier`（`l4d2_ladder_boost_tank_multiplier`）を追加した。

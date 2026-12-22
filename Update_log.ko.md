@@ -1606,3 +1606,7 @@
 ### 2026년 12월 20일 ai_jockey_2 커스텀 액션 언로드 잔류 및 고지대 반격 피치 수정
 
 - `optional/AnneHappy/ai_jockey_2.smx`(`2026.12.20.1`): 커스텀 액션 `AnneJockeyBait`에 `OnCommandResume`(`NULL_STRING` 사유로 `TryDone(RESULT_CRITICAL)` 반환)을 연결해 `OnPluginEnd`의 `BOT_CMD_RESET` 및 리로드 시 고아 액션 정리와 함께 플러그인 언로드 후에도 액션이 남지 않도록 수정했다. 또한 반격 덮치기 조준을 눈 위치 기준으로 바꾸고 높은 위치에서 아래로 과도하게 꺾이는 피치를 제한했다.
+
+### 2026년 12월 20일 l4d2_ai_ladder_boost sm_ladder_debug에 Tank 사다리 배율 및 다국어 번역 추가
+
+- `optional/AnneHappy/l4d2_ai_ladder_boost.smx`: `sm_ladder_debug` 출력에 `Tank multiplier`(`l4d2_ladder_boost_tank_multiplier`)를 추가했다.

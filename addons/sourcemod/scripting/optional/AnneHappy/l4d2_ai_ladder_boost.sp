@@ -1380,6 +1380,7 @@ public Action Command_LadderDebug(int client, int args)
     PrintToConsole(client, "Legacy PZ boost: ignored (AI only)");
     PrintToConsole(client, "Legacy multiplier: %.1fx", g_cvLegacyBoostMultiplier.FloatValue);
     PrintToConsole(client, "Tank boost: %s", g_cvTankLadderBoost.BoolValue ? "on" : "off");
+    PrintToConsole(client, "%T", "L4D2AILadderBoost_DebugTankMultiplier", client == 0 ? LANG_SERVER : client, g_cvTankLadderMultiplier.FloatValue);
     PrintToConsole(client, "Detection: %s", g_cvDetectionMethod.IntValue == 0 ? "threat+ray" : "fov+ray");
     PrintToConsole(client, "Cooldown: %.1fs", g_cvCooldownTime.FloatValue);
     PrintToConsole(client, "Realtime speed hook: ignored (AI uses timer)");

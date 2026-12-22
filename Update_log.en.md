@@ -1606,3 +1606,7 @@
 ### December 20, 2026 — Fix ai_jockey_2 custom action unload cleanup and elevated counter-pounce pitch
 
 - `optional/AnneHappy/ai_jockey_2.smx` (`2026.12.20.1`): hooked `OnCommandResume` on `AnneJockeyBait` (returning `TryDone(RESULT_CRITICAL)` with `NULL_STRING`) together with `BOT_CMD_RESET` in `OnPluginEnd` and orphan action cleanup on reload so unloading never leaves a Jockey stuck in a dead custom action; updated counter-pounce aiming to use eye positions and clamp downward pitch when above the survivor.
+
+### December 20, 2026 — Add localized Tank ladder multiplier output to sm_ladder_debug
+
+- `optional/AnneHappy/l4d2_ai_ladder_boost.smx`: added `Tank multiplier` (`l4d2_ladder_boost_tank_multiplier`) to `sm_ladder_debug` output.

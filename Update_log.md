@@ -2190,3 +2190,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月20日 修复 ai_jockey_2 卸载残留自定义行为与高处反扑俯角
 
 - `optional/AnneHappy/ai_jockey_2.smx`（`2026.12.20.1`）：为自定义 `AnneJockeyBait` 行为挂接 `OnCommandResume`（以 `NULL_STRING` 原因返回 `TryDone(RESULT_CRITICAL)`），配合 `OnPluginEnd` 的 `BOT_CMD_RESET` 与热载孤儿行为回收确保插件卸载后不会遗留挂起状态；同时将反扑瞄准改为基于双眼坐标并压平居高临下时的向下俯角，避免贴坡/高处反扑陡俯砸地。
+
+### 2026年12月20日 为 l4d2_ai_ladder_boost 调试输出补充 Tank 爬梯倍率与多语言翻译
+
+- `optional/AnneHappy/l4d2_ai_ladder_boost.smx`：`sm_ladder_debug` 输出补充 `Tank multiplier`（`l4d2_ladder_boost_tank_multiplier`）显示。

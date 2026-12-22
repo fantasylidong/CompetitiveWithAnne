@@ -8,4 +8,8 @@
 	{
 		"jp"		"[ラダー加速] %s 元の速度に戻す"
 	}
+	"L4D2AILadderBoost_DebugTankMultiplier"
+	{
+		"jp"		"Tank はしご倍率: {1}x"
+	}
 }
