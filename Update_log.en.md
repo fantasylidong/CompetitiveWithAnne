@@ -1598,3 +1598,7 @@
 ### December 20, 2026 — Fix specrates recheck state machine and baseline rate-floor guards
 
 - `specrates.smx` (`2.0.3-coop-bandwidth-relay`): split next-frame recheck and 0.5s cooldown retry tracking with a profile generation token so next-frame rechecks bypass cooldown to repair drift before `ratemonitor`'s 0.1s team-change check, explicit `force` updates are never swallowed, and `RateCheckRetried` resets cleanly across cooldown windows; restored lowered-floor guards in `CaptureBaselineNetVars` and `OnServerRateCvarChanged` (respecting actual server tickrate) so `!match` / `!rmatch` snapshots cannot pollute baseline values with `30` / `10000`, and guarded empty baseline strings plus cleared recheck flags in `RestoreServerRateFloor`.
+
+### December 20, 2026 — Fix RPG secondary-switch persistence rollback and unavailable-DB menu guard
+
+- `extend/rpg.smx` / `optional/l4d2_pickup.smx`: updated `SaveSecondarySwitch` to attempt non-blocking `ConnectDB(false)` before checking column availability, roll back `SecondarySwitch` on SQL errors with a save generation guard, and call `CloseDbConnection()` on connection-loss errors; guarded `L4D_RPG_OnStartingWeaponSelected` so the post-selection menu is skipped when DB persistence is unavailable while preserving default non-switching pickup behavior.

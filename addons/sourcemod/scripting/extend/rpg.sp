@@ -30,6 +30,7 @@ Handle db = INVALID_HANDLE;
 int g_iDbLoadRetryCount[MAXPLAYERS + 1];
 int g_iAuthLoadRetryCount[MAXPLAYERS + 1];
 int g_iDbLoadUserId[MAXPLAYERS + 1];
+int g_iSecondarySwitchSaveGen[MAXPLAYERS + 1];
 bool g_bDbLoadInFlight[MAXPLAYERS + 1];
 bool g_bAuthLoadRetryPending[MAXPLAYERS + 1];
 bool g_bLateLoad = false;
@@ -512,6 +513,7 @@ static void ResetRpgClient(int client)
 	g_iDbLoadRetryCount[client] = 0;
 	g_iAuthLoadRetryCount[client] = 0;
 	g_iDbLoadUserId[client] = 0;
+	g_iSecondarySwitchSaveGen[client]++;
 	g_bDbLoadInFlight[client] = false;
 	g_bAuthLoadRetryPending[client] = false;
 	g_bPendingGlowRetry[client] = false;
@@ -2070,33 +2072,63 @@ static int GetSecondarySwitch(int client)
 	return player[client].SecondarySwitch == 1 ? 1 : 0;
 }
 
+static bool CanPersistSecondarySwitch(int client)
+{
+	if (GetSecondarySwitch(client) < 0 || player[client].SecondarySwitch < 0)
+		return false;
+	if (db == INVALID_HANDLE && !ConnectDB(false))
+		return false;
+	return g_bMysqlSystemAvailable && g_bSecondarySwitchColumnAvailable;
+}
+
 static bool SaveSecondarySwitch(int client, bool enabled)
 {
-	if (GetSecondarySwitch(client) < 0 || player[client].SecondarySwitch < 0
-		|| !g_bMysqlSystemAvailable || !g_bSecondarySwitchColumnAvailable)
+	if (!CanPersistSecondarySwitch(client))
 		return false;
 
 	char steamId[64];
-	if (db == INVALID_HANDLE || !TryGetRpgSteamId(client, steamId, sizeof(steamId)))
+	if (!TryGetRpgSteamId(client, steamId, sizeof(steamId)))
 		return false;
+
+	int prevValue = player[client].SecondarySwitch;
+	int newValue = enabled ? 1 : 0;
+	int saveGen = ++g_iSecondarySwitchSaveGen[client];
+
+	DataPack pack = new DataPack();
+	pack.WriteCell(GetClientUserId(client));
+	pack.WriteCell(prevValue);
+	pack.WriteCell(saveGen);
 
 	char query[768];
 	BuildRpgRowInsert(client, steamId, query, sizeof(query));
-	Format(query, sizeof(query), "%s,PICKUP_SECONDARY=%d ON DUPLICATE KEY UPDATE PICKUP_SECONDARY=VALUES(PICKUP_SECONDARY)", query, enabled);
-	SQL_TQuery(db, SecondarySwitchSaved, query, GetClientUserId(client));
-	player[client].SecondarySwitch = enabled ? 1 : 0;
+	Format(query, sizeof(query), "%s,PICKUP_SECONDARY=%d ON DUPLICATE KEY UPDATE PICKUP_SECONDARY=VALUES(PICKUP_SECONDARY)", query, newValue);
+	SQL_TQuery(db, SecondarySwitchSaved, query, pack);
+	player[client].SecondarySwitch = newValue;
 	return true;
 }
 
-public void SecondarySwitchSaved(Handle owner, Handle hndl, const char[] error, any userid)
+public void SecondarySwitchSaved(Handle owner, Handle hndl, const char[] error, DataPack pack)
 {
-	if (hndl != null && error[0] == '\0')
+	pack.Reset();
+	int userid = pack.ReadCell();
+	int prevValue = pack.ReadCell();
+	int saveGen = pack.ReadCell();
+	delete pack;
+
+	if (hndl != INVALID_HANDLE && hndl != null && error[0] == '\0')
 		return;
 
 	LogError("[RPG] Failed to save secondary switch preference: %s", error);
+	if (IsDbConnectionLostError(error) && (db == INVALID_HANDLE || owner == db))
+		CloseDbConnection();
+
 	int client = GetClientOfUserId(userid);
 	if (IsValidClient(client))
+	{
+		if (g_iSecondarySwitchSaveGen[client] == saveGen)
+			player[client].SecondarySwitch = prevValue;
 		CPrintToChat(client, "%t", "RPG_SecondarySwitchSaveFailed");
+	}
 }
 
 public void ClientSaveToFileSave(int Client)
@@ -4023,7 +4055,7 @@ public int ability_back(Menu menu, MenuAction action, int param1, int param2)
 				CPrintToChat(param1, "%t", "RPG_MeleeWeaponSettingFailedExceeded");
 				return 0;
 			}
-			if (player[param1].ClientMelee > 0)
+			if (player[param1].ClientMelee > 0 && CanPersistSecondarySwitch(param1))
 			{
 				Call_StartForward(g_hOnStartingWeaponSelected);
 				Call_PushCell(param1);

@@ -2182,3 +2182,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月20日 修复 specrates 换档复查状态机与服务器基线污染
 
 - `specrates.smx`（`2.0.3-coop-bandwidth-relay`）：拆分下一帧复查与 0.5 秒冷却重试状态机并增加档位代数校验，使换档后的下一帧复查可绕过冷却及时修补漂移（抢在 `ratemonitor` 0.1 秒换队检查前生效）、不再吞掉显式强制更新，并修复冷却重试标记永久卡死的问题；同时恢复 `CaptureBaselineNetVars` 与 `OnServerRateCvarChanged` 对降底限值的防护（兼容实际服务器 tickrate），防止 `!match` / `!rmatch` 期间把 `30` / `10000` 误写为服务器基线，并在 `RestoreServerRateFloor` 中补充空串校验与复查状态清理。
+
+### 2026年12月20日 修复 RPG 副武器切换持久化重连回滚与无库菜单守卫
+
+- `extend/rpg.smx` / `optional/l4d2_pickup.smx`：`SaveSecondarySwitch` 改为先尝试非阻塞重连 `ConnectDB(false)` 再检查列可用性，SQL 保存失败时按写入代数回滚内存状态并在断连错误时释放失效句柄；数据库或字段不可用时不再触发 `L4D_RPG_OnStartingWeaponSelected` 弹出注定失败的切换菜单，仍保持有出门武器时默认不自动切换副武器的行为。

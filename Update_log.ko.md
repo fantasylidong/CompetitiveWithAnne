@@ -1598,3 +1598,7 @@
 ### 2026년 12월 20일 specrates 재확인 상태 머신 및 서버 기준값 오염 방지 수정
 
 - `specrates.smx`(`2.0.3-coop-bandwidth-relay`): 다음 프레임 재확인과 0.5초 쿨다운 재시도 상태 머신을 분리하고 세대 토큰을 추가해, 등급 전환 직후 다음 프레임 재확인이 쿨다운을 우회하여 `ratemonitor`의 0.1초 팀 변경 검사 전에 이탈을 보정하도록 수정하고 명시적 강제 갱신 무시와 재시도 플래그 영구 고착 문제를 해결했다. 또한 `CaptureBaselineNetVars`와 `OnServerRateCvarChanged`에 하한값 오염 방지(실제 서버 tickrate 반영)를 복원해 `!match` / `!rmatch` 중 `30` / `10000`이 서버 기준값을 덮어쓰지 않도록 했으며 `RestoreServerRateFloor`에 빈 문자열 가드와 재확인 상태 초기화를 추가했다.
+
+### 2026년 12월 20일 RPG 보조무기 전환 영속화 재연결 롤백 및 DB 불가 시 메뉴 가드 수정
+
+- `extend/rpg.smx` / `optional/l4d2_pickup.smx`: `SaveSecondarySwitch`가 컬럼 가능 여부 확인 전에 비차단 재연결 `ConnectDB(false)`를 먼저 시도하고, SQL 저장 실패 시 저장 세대 기준으로 메모리 값을 롤백하며 연결 유실 오류 시 `CloseDbConnection()`을 호출하도록 수정했다. DB 영속화가 불가할 때는 `L4D_RPG_OnStartingWeaponSelected`를 발생시키지 않아 실패가 확정된 메뉴 노출을 막으면서 시작 무기 보유 시 기본 비전환 동작을 유지했다.

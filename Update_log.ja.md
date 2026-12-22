@@ -1598,3 +1598,7 @@
 ### 2026年12月20日 specrates の再確認ステートマシンと基準値保護を修正
 
 - `specrates.smx`（`2.0.3-coop-bandwidth-relay`）：次フレーム再確認と 0.5 秒クールダウン再試行の状態管理を分離し世代番号を追加。段階変更直後の次フレーム再確認がクールダウンを回避して `ratemonitor` の 0.1 秒チーム変更チェック前にずれを修正できるようにし、明示的な強制更新の握りつぶしと再試行フラグの永久ロックを解消した。また `CaptureBaselineNetVars` と `OnServerRateCvarChanged` に下限値保護（実サーバー tickrate 対応）を復活させ、`!match` / `!rmatch` 時の `30` / `10000` による基準値汚染を防止し、`RestoreServerRateFloor` に空文字ガードと再確認状態リセットを追加した。
+
+### 2026年12月20日 RPG サブ武器切替永続化の再接続ロールバックと DB 未利用時メニュー制御を修正
+
+- `extend/rpg.smx` / `optional/l4d2_pickup.smx`：`SaveSecondarySwitch` で列判定より先に非ブロッキング再接続 `ConnectDB(false)` を試行し、SQL 失敗時は保存世代付きでメモリ値をロールバックし接続喪失エラー時に `CloseDbConnection()` を呼ぶよう修正。DB 永続化が利用できない場合は `L4D_RPG_OnStartingWeaponSelected` を発火せず失敗確定メニューを出さないようにし、初期武器所持時の既定（自動切替なし）挙動を維持した。

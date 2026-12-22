@@ -369,6 +369,9 @@ Action ChangeSecondaryFlags(int client, int args)
 
 public void L4D_RPG_OnStartingWeaponSelected(int client)
 {
+	if (client < 1 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return;
+
 	int pref = GetRpgSecondarySwitch(client);
 	if (pref < 0)
 		return;
