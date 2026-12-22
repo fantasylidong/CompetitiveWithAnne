@@ -1594,3 +1594,7 @@
 
 - `anne_fixes.ext.2.l4d2.so`(`1.4.0`): Linux 엔진 계층 독립 패치 `anne_fixes_serverinfo_split`(기본 `1`, 런타임에 `0`으로 즉시 전환 가능)를 추가했다. `CBaseClient::SendServerInfo()`와 `SVC_CreateStringTable::WriteToBuffer()` 경로에서 다음 문자열 테이블 베이스라인과 4 KB 여유 공간이 단일 버퍼 상한 `228,000 B`(`NET_MAX_PAYLOAD`)을 초과하기 전에 기존 기록 데이터를 `CNetChan`의 순차 신뢰 프래그먼트 큐(`FRAG_NORMAL_STREAM`)로 먼저 플러시하고 버퍼를 재사용함으로써, `stringtable_dictionary.dct`가 없는 커스텀 맵(`l4d2_ic_2_1`, `l4d2_ic2_2`, `PR2_Park_F` 등) 및 `c5m1_waterfront_sndscape`에서 발생하는 `Host_Error: Overflow error writing string table baseline Scenes` 크래시를 순정 클라이언트와 100% 호환되는 방식으로 근본 해결했다.
 - `sm_anne_fixes_status`에 `serverinfo_split` 진단 지표(`ready`, `detours`, `calls`, `clients`, `flushes`, `maxMsg`)를 추가하고 `anne_fixes.games.txt`와 `docs/anne_fixes.md`를 갱신했다.
+
+### 2026년 12월 20일 specrates 재확인 상태 머신 및 서버 기준값 오염 방지 수정
+
+- `specrates.smx`(`2.0.3-coop-bandwidth-relay`): 다음 프레임 재확인과 0.5초 쿨다운 재시도 상태 머신을 분리하고 세대 토큰을 추가해, 등급 전환 직후 다음 프레임 재확인이 쿨다운을 우회하여 `ratemonitor`의 0.1초 팀 변경 검사 전에 이탈을 보정하도록 수정하고 명시적 강제 갱신 무시와 재시도 플래그 영구 고착 문제를 해결했다. 또한 `CaptureBaselineNetVars`와 `OnServerRateCvarChanged`에 하한값 오염 방지(실제 서버 tickrate 반영)를 복원해 `!match` / `!rmatch` 중 `30` / `10000`이 서버 기준값을 덮어쓰지 않도록 했으며 `RestoreServerRateFloor`에 빈 문자열 가드와 재확인 상태 초기화를 추가했다.

@@ -19,7 +19,7 @@ native bool AnneStatusPrivacy_RequestRelayCheck(int client);
 // Optional plugin_manager.smx staged-load state query.
 native bool PM_IsStagedExecPending();
 
-#define PLUGIN_VERSION               "2.0.2-coop-bandwidth-relay"
+#define PLUGIN_VERSION               "2.0.3-coop-bandwidth-relay"
 #define RATE_REAPPLY_COOLDOWN        0.5
 #define RELAY_RECHECK_DELAY_SECONDS  8.0
 
@@ -44,8 +44,10 @@ enum struct Player
 	int         AppliedTick;
 	int         AppliedRate;
 	bool        IsApplying;
-	bool        RateCheckPending;
+	bool        FrameRecheckQueued;
+	bool        RetryTimerQueued;
 	bool        RateCheckRetried;
+	int         ProfileGen;
 }
 
 bool
@@ -287,6 +289,13 @@ public void OnMapStart()
 {
 	g_bUnloadingMatch = false;
 	g_bMatchLoadSettling = false;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		g_Players[i].FrameRecheckQueued = false;
+		g_Players[i].RetryTimerQueued = false;
+		g_Players[i].RateCheckRetried = false;
+		g_Players[i].ProfileGen++;
+	}
 	BindReadyCfgNameConVar();
 }
 
@@ -690,13 +699,17 @@ void ApplyServerDefaultSpectator(int client, bool force, bool refreshBounds = fa
 	ApplyRateProfile(client, defaultTick, GetFull100Rate(), force, refreshBounds);
 }
 
-void ApplyRateProfile(int client, int tick, int rateBytes, bool force, bool refreshBounds = false)
+void ApplyRateProfile(int client, int tick, int rateBytes, bool force, bool refreshBounds = false, bool fromRetryTimer = false)
 {
 	if (!IsValidClient(client) || tick <= 0 || rateBytes <= 0)
 		return;
 
+	float now = GetEngineTime();
+	if (now - g_Players[client].LastAdjusted >= RATE_REAPPLY_COOLDOWN)
+		g_Players[client].RateCheckRetried = false;
+
 	bool syncBounds = refreshBounds || g_Players[client].AppliedTick != tick || g_Players[client].AppliedRate != rateBytes;
-	if (!syncBounds && g_Players[client].RateCheckPending)
+	if (!force && !syncBounds && (g_Players[client].FrameRecheckQueued || g_Players[client].RetryTimerQueued))
 		return;
 
 	char current[16];
@@ -710,14 +723,16 @@ void ApplyRateProfile(int client, int tick, int rateBytes, bool force, bool refr
 	if (!syncBounds && !rateNeedsWrite && !cmdNeedsWrite && !updateNeedsWrite)
 		return;
 
-	// 真正换档不受冷却影响。相同目标仍未生效时，冷却后仅补查一次。
-	float now = GetEngineTime();
+	// 真正换档和显式强制写入不受冷却影响；冷却期内同档漂移仅排队一次 0.5s 补查。
 	if (!force && !syncBounds && now - g_Players[client].LastAdjusted < RATE_REAPPLY_COOLDOWN)
 	{
-		if (!g_Players[client].RateCheckRetried)
+		if (!g_Players[client].RetryTimerQueued && !g_Players[client].RateCheckRetried)
 		{
-			g_Players[client].RateCheckPending = true;
-			CreateTimer(RATE_REAPPLY_COOLDOWN, Timer_RecheckClientRate, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
+			g_Players[client].RetryTimerQueued = true;
+			DataPack pack;
+			CreateDataTimer(RATE_REAPPLY_COOLDOWN, Timer_RecheckClientRate, pack, TIMER_FLAG_NO_MAPCHANGE);
+			pack.WriteCell(GetClientUserId(client));
+			pack.WriteCell(g_Players[client].ProfileGen);
 		}
 		return;
 	}
@@ -730,6 +745,11 @@ void ApplyRateProfile(int client, int tick, int rateBytes, bool force, bool refr
 	g_Players[client].LastAdjusted = now;
 	g_Players[client].AppliedTick  = tick;
 	g_Players[client].AppliedRate  = rateBytes;
+	if (syncBounds)
+	{
+		g_Players[client].ProfileGen++;
+		g_Players[client].RetryTimerQueued = false;
+	}
 
 	// 全局复制可能覆盖个人上下限，即使此时 userinfo 仍与目标一致。
 	if (syncBounds)
@@ -751,38 +771,46 @@ void ApplyRateProfile(int client, int tick, int rateBytes, bool force, bool refr
 		SetClientInfo(client, "cl_updaterate", sTick);
 
 	g_Players[client].IsApplying = false;
-	g_Players[client].RateCheckRetried = false;
-	if (syncBounds && !g_Players[client].RateCheckPending)
+	g_Players[client].RateCheckRetried = fromRetryTimer;
+	if (syncBounds && !g_Players[client].FrameRecheckQueued)
 	{
-		g_Players[client].RateCheckPending = true;
+		g_Players[client].FrameRecheckQueued = true;
 		RequestFrame(Frame_RecheckClientRate, GetClientUserId(client));
 	}
 }
 
 void Frame_RecheckClientRate(int userid)
 {
-	RecheckClientRate(userid, false);
-}
-
-Action Timer_RecheckClientRate(Handle timer, int userid)
-{
-	RecheckClientRate(userid, true);
-	return Plugin_Stop;
-}
-
-void RecheckClientRate(int userid, bool retry)
-{
 	int client = GetClientOfUserId(userid);
-	if (!IsValidClient(client))
+	if (!IsValidClient(client) || !g_Players[client].FrameRecheckQueued)
 		return;
 
-	g_Players[client].RateCheckPending = false;
-	if (IsMatchTransitionInProgress())
+	g_Players[client].FrameRecheckQueued = false;
+	if (IsMatchTransitionInProgress() || g_Players[client].AppliedTick <= 0 || g_Players[client].AppliedRate <= 0)
 		return;
 
-	// 以当前档位为准，避免旧回调把快速换队的玩家写回上一档。
-	ApplyRateProfile(client, g_Players[client].AppliedTick, g_Players[client].AppliedRate, retry);
-	g_Players[client].RateCheckRetried = retry;
+	// 换档后的下一帧直接绕过冷却修补漂移，抢在 ratemonitor 0.1s 换队检查前生效；
+	// syncBounds 为 false，不会再次排入下一帧复查。
+	ApplyRateProfile(client, g_Players[client].AppliedTick, g_Players[client].AppliedRate, true, false, false);
+}
+
+Action Timer_RecheckClientRate(Handle timer, DataPack pack)
+{
+	pack.Reset();
+	int userid = pack.ReadCell();
+	int gen = pack.ReadCell();
+
+	int client = GetClientOfUserId(userid);
+	if (!IsValidClient(client) || gen != g_Players[client].ProfileGen)
+		return Plugin_Stop;
+
+	g_Players[client].RetryTimerQueued = false;
+	if (IsMatchTransitionInProgress() || g_Players[client].AppliedTick <= 0 || g_Players[client].AppliedRate <= 0)
+		return Plugin_Stop;
+
+	// 冷却窗口内的单次兜底补查：以当前档位为准，避免旧回调把快速换队的玩家写回上一档。
+	ApplyRateProfile(client, g_Players[client].AppliedTick, g_Players[client].AppliedRate, true, false, true);
+	return Plugin_Stop;
 }
 
 /* -------------------------- 战役 nb_update_frequency 动态控制 -------------------------- */
@@ -1005,11 +1033,23 @@ void BindReadyCfgNameConVar()
 
 /* -------------------------- 服务器底层速率底限管理 -------------------------- */
 
+int GetServerTickRateSafe()
+{
+	float interval = GetTickInterval();
+	if (interval <= 0.0)
+		return 100;
+
+	int tick = RoundToNearest(1.0 / interval);
+	return tick > 0 ? tick : 100;
+}
+
 void CaptureBaselineNetVars(bool allowRefreshFromExternal)
 {
 	if (g_bApplyingFloor)
 		return;
 
+	int serverTick = GetServerTickRateSafe();
+	bool isHighTickServer = serverTick > 30;
 	if (!g_bCapturedNetVars)
 	{
 		if (sv_mincmdrate != null)              sv_mincmdrate.GetString(g_sNetVars[0], sizeof(g_sNetVars[]));
@@ -1020,6 +1060,32 @@ void CaptureBaselineNetVars(bool allowRefreshFromExternal)
 		if (sv_maxrate != null)                 sv_maxrate.GetString(g_sNetVars[5], sizeof(g_sNetVars[]));
 		if (sv_client_min_interp_ratio != null) sv_client_min_interp_ratio.GetString(g_sNetVars[6], sizeof(g_sNetVars[]));
 		if (sv_client_max_interp_ratio != null) sv_client_max_interp_ratio.GetString(g_sNetVars[7], sizeof(g_sNetVars[]));
+
+		// 避免在已被降底限后的热重载或 !rmatch 恢复期间把 30 / 10000 误存为原始基线。
+		if (StringToInt(g_sNetVars[1]) <= 0)
+			IntToString(serverTick, g_sNetVars[1], sizeof(g_sNetVars[]));
+		if (StringToInt(g_sNetVars[3]) <= 0)
+			IntToString(serverTick, g_sNetVars[3], sizeof(g_sNetVars[]));
+
+		if (isHighTickServer)
+		{
+			int fallbackMinTick = serverTick > 100 ? 100 : serverTick;
+			int maxCmd = StringToInt(g_sNetVars[1]);
+			int maxUpd = StringToInt(g_sNetVars[3]);
+			int minCmdFallback = (maxCmd > 30 && maxCmd < fallbackMinTick) ? maxCmd : fallbackMinTick;
+			int minUpdFallback = (maxUpd > 30 && maxUpd < fallbackMinTick) ? maxUpd : fallbackMinTick;
+			int minRateFallback = fallbackMinTick * 1000;
+
+			if (StringToInt(g_sNetVars[0]) <= 30)
+				IntToString(minCmdFallback, g_sNetVars[0], sizeof(g_sNetVars[]));
+			if (StringToInt(g_sNetVars[2]) <= 30)
+				IntToString(minUpdFallback, g_sNetVars[2], sizeof(g_sNetVars[]));
+			if (StringToInt(g_sNetVars[4]) <= 10000)
+				IntToString(minRateFallback, g_sNetVars[4], sizeof(g_sNetVars[]));
+		}
+
+		if (g_sNetVars[5][0] == '\0' || StringToInt(g_sNetVars[5]) < 0)
+			IntToString(serverTick * 1000, g_sNetVars[5], sizeof(g_sNetVars[]));
 
 		g_bCapturedNetVars = true;
 		return;
@@ -1032,24 +1098,39 @@ void CaptureBaselineNetVars(bool allowRefreshFromExternal)
 	if (sv_mincmdrate != null)
 	{
 		sv_mincmdrate.GetString(buf, sizeof(buf));
-		if (StringToInt(buf) > 30) strcopy(g_sNetVars[0], sizeof(g_sNetVars[]), buf);
+		if (!isHighTickServer || StringToInt(buf) > 30)
+			strcopy(g_sNetVars[0], sizeof(g_sNetVars[]), buf);
 	}
 	if (sv_maxcmdrate != null)
-		sv_maxcmdrate.GetString(g_sNetVars[1], sizeof(g_sNetVars[]));
+	{
+		sv_maxcmdrate.GetString(buf, sizeof(buf));
+		if (StringToInt(buf) > 0)
+			strcopy(g_sNetVars[1], sizeof(g_sNetVars[]), buf);
+	}
 	if (sv_minupdaterate != null)
 	{
 		sv_minupdaterate.GetString(buf, sizeof(buf));
-		if (StringToInt(buf) > 30) strcopy(g_sNetVars[2], sizeof(g_sNetVars[]), buf);
+		if (!isHighTickServer || StringToInt(buf) > 30)
+			strcopy(g_sNetVars[2], sizeof(g_sNetVars[]), buf);
 	}
 	if (sv_maxupdaterate != null)
-		sv_maxupdaterate.GetString(g_sNetVars[3], sizeof(g_sNetVars[]));
+	{
+		sv_maxupdaterate.GetString(buf, sizeof(buf));
+		if (StringToInt(buf) > 0)
+			strcopy(g_sNetVars[3], sizeof(g_sNetVars[]), buf);
+	}
 	if (sv_minrate != null)
 	{
 		sv_minrate.GetString(buf, sizeof(buf));
-		if (StringToInt(buf) > 10000) strcopy(g_sNetVars[4], sizeof(g_sNetVars[]), buf);
+		if (!isHighTickServer || StringToInt(buf) > 10000)
+			strcopy(g_sNetVars[4], sizeof(g_sNetVars[]), buf);
 	}
 	if (sv_maxrate != null)
-		sv_maxrate.GetString(g_sNetVars[5], sizeof(g_sNetVars[]));
+	{
+		sv_maxrate.GetString(buf, sizeof(buf));
+		if (buf[0] != '\0' && StringToInt(buf) >= 0)
+			strcopy(g_sNetVars[5], sizeof(g_sNetVars[]), buf);
+	}
 }
 
 void ApplyServerRateFloor()
@@ -1081,18 +1162,23 @@ void RestoreServerRateFloor()
 		sv_minrate.SetString(g_sNetVars[4]);
 	g_bApplyingFloor = false;
 
-	// 全局上限本身没变，需撤销已下发的个人上下限。
+	// 全局上限本身没变，需撤销已下发的个人上下限，并清掉残留复查状态。
 	for (int i = 1; i <= MaxClients; i++)
 	{
+		g_Players[i].FrameRecheckQueued = false;
+		g_Players[i].RetryTimerQueued = false;
+		g_Players[i].RateCheckRetried = false;
+		g_Players[i].ProfileGen++;
+
 		if (!IsValidClient(i) || g_Players[i].AppliedTick == 0)
 			continue;
 
-		if (sv_mincmdrate != null)    sv_mincmdrate.ReplicateToClient(i, g_sNetVars[0]);
-		if (sv_maxcmdrate != null)    sv_maxcmdrate.ReplicateToClient(i, g_sNetVars[1]);
-		if (sv_minupdaterate != null) sv_minupdaterate.ReplicateToClient(i, g_sNetVars[2]);
-		if (sv_maxupdaterate != null) sv_maxupdaterate.ReplicateToClient(i, g_sNetVars[3]);
-		if (sv_minrate != null)       sv_minrate.ReplicateToClient(i, g_sNetVars[4]);
-		if (sv_maxrate != null)       sv_maxrate.ReplicateToClient(i, g_sNetVars[5]);
+		if (sv_mincmdrate != null && g_sNetVars[0][0] != '\0')    sv_mincmdrate.ReplicateToClient(i, g_sNetVars[0]);
+		if (sv_maxcmdrate != null && g_sNetVars[1][0] != '\0')    sv_maxcmdrate.ReplicateToClient(i, g_sNetVars[1]);
+		if (sv_minupdaterate != null && g_sNetVars[2][0] != '\0') sv_minupdaterate.ReplicateToClient(i, g_sNetVars[2]);
+		if (sv_maxupdaterate != null && g_sNetVars[3][0] != '\0') sv_maxupdaterate.ReplicateToClient(i, g_sNetVars[3]);
+		if (sv_minrate != null && g_sNetVars[4][0] != '\0')       sv_minrate.ReplicateToClient(i, g_sNetVars[4]);
+		if (sv_maxrate != null && g_sNetVars[5][0] != '\0')       sv_maxrate.ReplicateToClient(i, g_sNetVars[5]);
 		g_Players[i].AppliedTick = 0;
 		g_Players[i].AppliedRate = 0;
 	}
@@ -1103,18 +1189,38 @@ void OnServerRateCvarChanged(ConVar convar, const char[] oldValue, const char[] 
 	if (g_bApplyingFloor)
 		return;
 
+	int val = StringToInt(newValue);
+	bool isHighTickServer = GetServerTickRateSafe() > 30;
 	if (convar == sv_mincmdrate)
-		strcopy(g_sNetVars[0], sizeof(g_sNetVars[]), newValue);
+	{
+		if (!isHighTickServer || val > 30)
+			strcopy(g_sNetVars[0], sizeof(g_sNetVars[]), newValue);
+	}
 	else if (convar == sv_maxcmdrate)
-		strcopy(g_sNetVars[1], sizeof(g_sNetVars[]), newValue);
+	{
+		if (val > 0)
+			strcopy(g_sNetVars[1], sizeof(g_sNetVars[]), newValue);
+	}
 	else if (convar == sv_minupdaterate)
-		strcopy(g_sNetVars[2], sizeof(g_sNetVars[]), newValue);
+	{
+		if (!isHighTickServer || val > 30)
+			strcopy(g_sNetVars[2], sizeof(g_sNetVars[]), newValue);
+	}
 	else if (convar == sv_maxupdaterate)
-		strcopy(g_sNetVars[3], sizeof(g_sNetVars[]), newValue);
+	{
+		if (val > 0)
+			strcopy(g_sNetVars[3], sizeof(g_sNetVars[]), newValue);
+	}
 	else if (convar == sv_minrate)
-		strcopy(g_sNetVars[4], sizeof(g_sNetVars[]), newValue);
+	{
+		if (!isHighTickServer || val > 10000)
+			strcopy(g_sNetVars[4], sizeof(g_sNetVars[]), newValue);
+	}
 	else if (convar == sv_maxrate)
-		strcopy(g_sNetVars[5], sizeof(g_sNetVars[]), newValue);
+	{
+		if (newValue[0] != '\0' && val >= 0)
+			strcopy(g_sNetVars[5], sizeof(g_sNetVars[]), newValue);
+	}
 
 	QueuePolicyRefresh();
 }
@@ -1155,8 +1261,10 @@ void ResetPlayerState(int client)
 	g_Players[client].AppliedTick  = 0;
 	g_Players[client].AppliedRate  = 0;
 	g_Players[client].IsApplying   = false;
-	g_Players[client].RateCheckPending = false;
-	g_Players[client].RateCheckRetried = false;
+	g_Players[client].FrameRecheckQueued = false;
+	g_Players[client].RetryTimerQueued   = false;
+	g_Players[client].RateCheckRetried   = false;
+	g_Players[client].ProfileGen++;
 }
 
 void OnModeCvarChanged(ConVar convar, const char[] oldValue, const char[] newValue)

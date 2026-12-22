@@ -2178,3 +2178,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `anne_fixes.ext.2.l4d2.so`（`1.4.0`）：新增 Linux 引擎层独立修复 `anne_fixes_serverinfo_split`（默认开启，支持运行期热切 `0` 回退）。在 `CBaseClient::SendServerInfo()` 与 `SVC_CreateStringTable::WriteToBuffer()` 路径上，当待写入的字符串表基线加上 4 KB 余量即将超过单包 `228,000 B`（`NET_MAX_PAYLOAD`）上限时，先将已写入数据按严格顺序刷入 `CNetChan` 可靠分片队列（`FRAG_NORMAL_STREAM`）并清空复用缓冲区，从引擎层根治 `Host_Error: Overflow error writing string table baseline Scenes` 崩服（覆盖缺失 `stringtable_dictionary.dct` 的三方图如 `l4d2_ic_2_1`、`l4d2_ic2_2`、`PR2_Park_F` 以及官图 `c5m1_waterfront_sndscape`），且保持原版客户端 100% 兼容。
 - `sm_anne_fixes_status` 新增 `serverinfo_split` 状态与统计计数（`ready`、`detours`、`calls`、`clients`、`flushes`、`maxMsg`），并同步更新 `anne_fixes.games.txt` 与 `docs/anne_fixes.md`。
+
+### 2026年12月20日 修复 specrates 换档复查状态机与服务器基线污染
+
+- `specrates.smx`（`2.0.3-coop-bandwidth-relay`）：拆分下一帧复查与 0.5 秒冷却重试状态机并增加档位代数校验，使换档后的下一帧复查可绕过冷却及时修补漂移（抢在 `ratemonitor` 0.1 秒换队检查前生效）、不再吞掉显式强制更新，并修复冷却重试标记永久卡死的问题；同时恢复 `CaptureBaselineNetVars` 与 `OnServerRateCvarChanged` 对降底限值的防护（兼容实际服务器 tickrate），防止 `!match` / `!rmatch` 期间把 `30` / `10000` 误写为服务器基线，并在 `RestoreServerRateFloor` 中补充空串校验与复查状态清理。
