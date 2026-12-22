@@ -1615,3 +1615,7 @@
 
 - `fixes/l4d_fix_shove_duration.smx`(`1.4.1`): 인간 생존자가 0ms AI Hunter/Jockey와 접촉하기 전의 `IsShoving()` 지연 유예 계산을 `min(RTT, 100ms)/2 + min(Lerp, 50ms)`에서 전체 `min(RTT, 150ms) + min(Lerp, 100ms)`로 변경하고, 기본 보정값 `l4d_shove_duration_bot_base_grace`(기본값 `0.0`, 대전/ZoneMod 무영향)를 추가했으며 `l4d_shove_duration_bot_max_grace` 상한을 `0.30`으로 확대했다(`min(base + RTT + Lerp, max)`로 계산). 또한 시작 시 명시적으로 `SetBounds`를 호출해 핫 리로드 시에도 기존 ConVar 상한이 즉시 갱신되도록 했다.
 - `cfg/cfgogl/annehappy/shared_plugins.cfg` 및 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`: `l4d2_post_jockey_bot_grace`를 `0.0`으로 되돌려 AI Jockey를 밀칠 때 먼저 탑승 제압으로 판정된 뒤 곧바로 자력 해제되는 이질감을 없애고, `l4d_shove_duration_bot_base_grace 0.08`과 `l4d_shove_duration_bot_max_grace 0.20`(일반적인 40~50ms Ping / 10ms Lerp 환경에서 총 `0.33~0.34s`, 상한 `0.40s`)을 적용했으며 신규 ConVar를 모드 전환 자동 초기화 목록에 등록했다.
+
+### 2026년 12월 20일 `l4d_stats` Jockey 자력 해제 시 구출 점수 오집계 및 알림 수정
+
+- `extend/l4d_stats.smx`: `event_JockeyRelease`에 `Rescuer != Victim` 검사를 추가해 Jockey 탑승에서 스스로 벗어났을 때 `save_jockey_ride` / `award_jockey` 구출 점수가 지급되거나 자기 자신을 구출했다는 채팅 알림이 출력되지 않도록 수정했다.

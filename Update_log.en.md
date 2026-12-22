@@ -1615,3 +1615,7 @@
 
 - `fixes/l4d_fix_shove_duration.smx` (`1.4.1`): updated the pre-contact `IsShoving()` latency grace for human survivors against 0ms AI bot Hunters/Jockeys from `min(RTT, 100ms)/2 + min(lerp, 50ms)` to full `min(RTT, 150ms) + min(lerp, 100ms)`, added `l4d_shove_duration_bot_base_grace` (default `0.0`, keeping Versus/ZoneMod unchanged), raised the `l4d_shove_duration_bot_max_grace` upper bound to `0.30` (computed as `min(base + RTT + lerp, max)`), and explicitly called `SetBounds` on startup so live plugin reloads immediately update existing ConVar bounds.
 - `cfg/cfgogl/annehappy/shared_plugins.cfg` and `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`: reverted `l4d2_post_jockey_bot_grace` to `0.0` to eliminate the "briefly ridden then immediately self-rescued" feel when shoving AI Jockeys, configured `l4d_shove_duration_bot_base_grace 0.08` and `l4d_shove_duration_bot_max_grace 0.20` (yielding `0.33–0.34s` total `IsShoving()` for typical 40–50ms ping / 10ms lerp players, capped at `0.40s`), and registered the new ConVar for automatic mode-switch resets.
+
+### December 20, 2026 — Block Jockey self-rescue scoring and notice in `l4d_stats`
+
+- `extend/l4d_stats.smx`: added a `Rescuer != Victim` check in `event_JockeyRelease` so self-clears from a Jockey ride no longer award `save_jockey_ride` / `award_jockey` rescue points or print a self-rescue chat notice.

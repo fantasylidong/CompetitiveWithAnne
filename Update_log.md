@@ -2199,3 +2199,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `fixes/l4d_fix_shove_duration.smx`（`1.4.1`）：针对 0 延迟 AI Hunter/Jockey，将真人生还者的接触前 `IsShoving()` 延迟宽容由 `min(RTT, 100ms)/2 + min(Lerp, 50ms)` 调整为完整 `min(RTT, 150ms) + min(Lerp, 100ms)`，新增基础保底宽容 `l4d_shove_duration_bot_base_grace`（默认 `0.0`，对抗/ZoneMod 不受影响），将 `l4d_shove_duration_bot_max_grace` 可配上限放宽至 `0.30`（按 `min(base + RTT + Lerp, max)` 计算），并在启动时显式 `SetBounds` 以支持热重载即时更新上限。
 - `cfg/cfgogl/annehappy/shared_plugins.cfg` 与 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：将 `l4d2_post_jockey_bot_grace` 回调为 `0.0` 以彻底消除推击 AI Jockey 时“先判被控再自救”的割裂体感，同时设置 `l4d_shove_duration_bot_base_grace 0.08`、`l4d_shove_duration_bot_max_grace 0.20`（典型 40~50ms Ping / 10ms Lerp 玩家总 `IsShoving()` 窗口为 `0.33~0.34s`，高延迟封顶 `0.40s`），并将新增 ConVar 纳入切模式自动复位清单。
+
+### 2026年12月20日 修复 l4d_stats 中 Jockey 自救误计救人分与聊天提示
+
+- `extend/l4d_stats.smx`：`event_JockeyRelease` 补充 `Rescuer != Victim` 校验，禁止生还者从 Jockey 控制下自救时误计 `save_jockey_ride` / `award_jockey` 救人分并弹出救下自己的聊天提示。

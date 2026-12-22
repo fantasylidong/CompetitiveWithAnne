@@ -784,7 +784,7 @@ public Action:event_JockeyRelease(Handle:event, const String:name[], bool:dontBr
 	new Rescuer = GetClientOfUserId(GetEventInt(event, "rescuer"));
 	new Float:RideLength = GetEventFloat(event, "ride_length");
 
-	if (Rescuer > 0 && !IsClientBot(Rescuer) && IsClientInGame(Rescuer))
+	if (Rescuer > 0 && Rescuer != Victim && !IsClientBot(Rescuer) && IsClientInGame(Rescuer))
 	{
 		decl String:JockeyName[MAX_LINE_WIDTH], String:VictimName[MAX_LINE_WIDTH], String:RescuerName[MAX_LINE_WIDTH];
 		new Score = ModifyScoreDifficulty(GetConVarInt(cvar_JockeyRide), 2, 3, TEAM_SURVIVORS);
