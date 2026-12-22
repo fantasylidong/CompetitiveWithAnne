@@ -2203,3 +2203,9 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月20日 修复 l4d_stats 中 Jockey 自救误计救人分与聊天提示
 
 - `extend/l4d_stats.smx`：`event_JockeyRelease` 补充 `Rescuer != Victim` 校验，禁止生还者从 Jockey 控制下自救时误计 `save_jockey_ride` / `award_jockey` 救人分并弹出救下自己的聊天提示。
+
+### 2026年12月20日 新增诱敌黑板接口与 Hunter/Smoker 外圈发声游走、修复 Hunter 背后扑并恢复蹲伏低吼
+
+- `optional/AnneHappy/anne_ai_blackboard.smx`（`1.0.2`）、`ai_hunter_2.smx`、`ai_smoker3.smx`：新增 Anti-Bait 诱敌状态共享黑板接口（`AnneAI_SetLureState`、`AnneAI_ClearAllLure`、`AnneAI_IsLureActive`）并实现 Hunter/Smoker 在诱敌期间的外围游走与定时发声逻辑，供刷特诱敌阶段协同调用。
+- `cfg/cfgogl/{annehappy,annehappy_hardcore,annehappy_shotgun,alone,hunters}/shared_cvars.cfg` 与 `ai_hunter_2.smx`：Anne 系模式将 `z_pounce_silence_range` 由 `999999` 回调至引擎默认值 `500`，恢复蹲伏 Hunter 的正常低吼声音提示（对抗/ZoneMod 配置不变）。
+- `optional/AnneHappy/ai_hunter_2.smx`：修复 AI Hunter 背后/侧背盲扑——源码中 `ai_hunter_back_vision` 默认值由 `25` 改为 `0`，推击规避后撤的完整 `0.45s` 窗口内全程屏蔽扑击输入（原仅屏蔽前 `0.22s`），并在注入 `IN_ATTACK` 或改写 `m_queuedLunge` 轨迹向量时同步对齐 Hunter 朝向（保留正常反墙扑 `z_lunge_reflect`）。

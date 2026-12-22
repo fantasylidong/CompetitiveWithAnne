@@ -71,6 +71,12 @@
 #define CHASE_ANTI_RETREAT_MAX_DURATION				6.0
 #define CHASE_RETRY_COOLDOWN						0.8
 #define CHASE_CLAW_RANGE							85.0
+// 外围放声诱敌参数
+#define SMOKER_LURE_ATTACK_DIST						320.0
+#define SMOKER_LURE_INNER_DIST						450.0
+#define SMOKER_LURE_OUTER_DIST						900.0
+#define SMOKER_LURE_SOUND_INTERVAL					2.6
+#define SMOKER_LURE_SIDE_INTERVAL					1.8
 
 enum SmokerMoveCmdMode {
 	SMOKER_CMD_NONE = 0,
@@ -170,6 +176,10 @@ enum struct AiSmoker {
 	float	m_vecCoverGoal[3];			// AnneSmokerCover 掩体目标点
 	Address	m_pCoverLastArea;			// AnneSmokerCover 绕障上一次经过的 NavArea
 	Address	m_pCoverCurArea;			// AnneSmokerCover 当前所在 NavArea
+	float	m_flLureNextSound;			// 外围诱敌下次发声时间
+	float	m_flLureNextSideFlip;		// 外围诱敌下次换边时间
+	int		m_iLureSide;				// 外围诱敌横向游荡方向 (-1/1)
+	int		m_iLureSoundToggle;			// 外围诱敌声效轮换计数
 
 	void initData() {
 		this.m_iUserId = 0;
@@ -207,9 +217,14 @@ enum struct AiSmoker {
 		this.m_vecCoverGoal = NULL_VECTOR;
 		this.m_pCoverLastArea = Address_Null;
 		this.m_pCoverCurArea = Address_Null;
+		this.m_flLureNextSound = 0.0;
+		this.m_flLureNextSideFlip = 0.0;
+		this.m_iLureSide = 1;
+		this.m_iLureSoundToggle = 0;
 	}
 }
 AiSmoker g_AiSmokers[MAXPLAYERS + 1];
+bool g_bSmokerLureSoundsPrecached;
 
 // 跨帧切片撤离搜索状态（分散 18 方向选点 + A* + 可见性，消除单帧毛刺）
 RetreatSearchPhase g_eRetreatSearchPhase[MAXPLAYERS + 1];
@@ -380,7 +395,13 @@ public void OnPluginEnd() {
 	delete g_hSdkGetRunTopSpeed;
 }
 
+public void OnMapStart() {
+	g_bSmokerLureSoundsPrecached = false;
+	ensureSmokerLureSoundsPrecached();
+}
+
 public void OnMapEnd() {
+	g_bSmokerLureSoundsPrecached = false;
 	for (int i = 1; i <= MaxClients; i++) {
 		g_AiSmokers[i].initData();
 		g_hSmokerCoverAction[i] = INVALID_ACTION;
@@ -1362,6 +1383,15 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	bool onGround = IsClientOnGround(client);
 	bool smokerReady = isSmokerReadyToAttack(client);
 
+	// 外围放声诱敌模式（由 infected_control + 共享黑板下发）：
+	// 保持外围游荡放声吸引生还调位，生还贴近且直视时放行拉人，命中即结束诱敌并放行主力波。
+	if (AnneAI_IsLureActiveSafe(client)) {
+		if (!(smokerReady && visible && dist <= SMOKER_LURE_ATTACK_DIST)) {
+			applySmokerLureRoamCmd(client, pos, targetPos, dist, buttons, vel, angles);
+			return Plugin_Changed;
+		}
+	}
+
 	// 目标处于无敌帧时暂不吐舌，避免白白浪费舌头冷却
 	bool suppressedAttack = false;
 	if ((buttons & IN_ATTACK) && smokerReady && isSmokerTargetInvulnerable(target)) {
@@ -1397,6 +1427,89 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	// 是否允许拉人时视角转向背后
 	checkShouldBackVision(client);
 	return (cmdChangedButtons || forceAirPull || suppressedAttack) ? Plugin_Changed : bhopResult;
+}
+
+void ensureSmokerLureSoundsPrecached() {
+	if (g_bSmokerLureSoundsPrecached)
+		return;
+
+	PrecacheScriptSound("SmokerZombie.Recognize");
+	PrecacheScriptSound("SmokerZombie.Warn");
+	PrecacheScriptSound("SmokerZombie.Breathe");
+	g_bSmokerLureSoundsPrecached = true;
+}
+
+void applySmokerLureRoamCmd(int client, const float selfPos[3], const float targetPos[3],
+	float dist, int& buttons, float vel[3], const float angles[3]) {
+	buttons &= ~(IN_ATTACK | IN_ATTACK2 | IN_JUMP);
+
+	float now = GetGameTime();
+	if (now >= g_AiSmokers[client].m_flLureNextSound) {
+		ensureSmokerLureSoundsPrecached();
+		if ((g_AiSmokers[client].m_iLureSoundToggle & 1) == 0)
+			EmitGameSoundToAll("SmokerZombie.Recognize", client);
+		else if (!g_cvStopSmokerWarnSnd.BoolValue)
+			EmitGameSoundToAll("SmokerZombie.Warn", client);
+		else
+			EmitGameSoundToAll("SmokerZombie.Breathe", client);
+		g_AiSmokers[client].m_iLureSoundToggle++;
+		g_AiSmokers[client].m_flLureNextSound = now + SMOKER_LURE_SOUND_INTERVAL;
+	}
+
+	if (now >= g_AiSmokers[client].m_flLureNextSideFlip) {
+		if (g_AiSmokers[client].m_flLureNextSideFlip <= 0.0)
+			g_AiSmokers[client].m_iLureSide = (GetRandomInt(0, 1) == 0) ? -1 : 1;
+		else
+			g_AiSmokers[client].m_iLureSide = (g_AiSmokers[client].m_iLureSide >= 0) ? -1 : 1;
+		g_AiSmokers[client].m_flLureNextSideFlip = now + SMOKER_LURE_SIDE_INTERVAL;
+	}
+
+	if (dist > SMOKER_LURE_OUTER_DIST)
+		return;
+
+	float dx = targetPos[0] - selfPos[0];
+	float dy = targetPos[1] - selfPos[1];
+	float hLen = SquareRoot(dx * dx + dy * dy);
+	if (hLen <= 1.0)
+		return;
+	dx /= hLen;
+	dy /= hLen;
+
+	float sideSign = float(g_AiSmokers[client].m_iLureSide);
+	float sideX = -dy * sideSign;
+	float sideY =  dx * sideSign;
+	float moveX = sideX;
+	float moveY = sideY;
+	if (dist < SMOKER_LURE_INNER_DIST) {
+		moveX = -dx * 0.55 + sideX * 0.80;
+		moveY = -dy * 0.55 + sideY * 0.80;
+	}
+
+	float mLen = SquareRoot(moveX * moveX + moveY * moveY);
+	if (mLen <= 0.001)
+		return;
+	moveX /= mLen;
+	moveY /= mLen;
+
+	float flatAng[3], fwd[3], right[3];
+	flatAng[0] = 0.0;
+	flatAng[1] = angles[1];
+	flatAng[2] = 0.0;
+	GetAngleVectors(flatAng, fwd, right, NULL_VECTOR);
+
+	float fwdProj = moveX * fwd[0] + moveY * fwd[1];
+	float rightProj = moveX * right[0] + moveY * right[1];
+	vel[0] = fwdProj * 320.0;
+	vel[1] = rightProj * 320.0;
+	buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
+	if (fwdProj > 0.25)
+		buttons |= IN_FORWARD;
+	else if (fwdProj < -0.25)
+		buttons |= IN_BACK;
+	if (rightProj > 0.25)
+		buttons |= IN_MOVERIGHT;
+	else if (rightProj < -0.25)
+		buttons |= IN_MOVELEFT;
 }
 
 /**

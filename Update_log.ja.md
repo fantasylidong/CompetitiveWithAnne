@@ -1619,3 +1619,9 @@
 ### 2026年12月20日 `l4d_stats` における Jockey 自力解除時の救出ポイント誤計上を修正
 
 - `extend/l4d_stats.smx`：`event_JockeyRelease` に `Rescuer != Victim` の判定を追加し、Jockey の騎乗から自力で脱出した際に `save_jockey_ride` / `award_jockey` の救出ポイント加算や自分自身を救出した旨のチャット通知が行われないよう修正した。
+
+### 2026年12月20日 Anti-Bait 誘敵ブラックボードと Hunter/Smoker 外周徘徊を追加し、Hunter 背面飛びつき修正としゃがみうなり音を復旧
+
+- `optional/AnneHappy/anne_ai_blackboard.smx`（`1.0.2`）、`ai_hunter_2.smx`、`ai_smoker3.smx`：Anti-Bait 誘敵状態を共有するブラックボードネイティブ（`AnneAI_SetLureState`、`AnneAI_ClearAllLure`、`AnneAI_IsLureActive`）を追加し、誘敵フェーズ中の Hunter／Smoker による外周徘徊と発声挙動を実装した。
+- `cfg/cfgogl/{annehappy,annehappy_hardcore,annehappy_shotgun,alone,hunters}/shared_cvars.cfg` および `ai_hunter_2.smx`：Anne 系モードで `z_pounce_silence_range` を `999999` からエンジン既定の `500` へ戻し、しゃがみ Hunter の通常のうなり音ヒントを復旧した（対戦／ZoneMod は変更なし）。
+- `optional/AnneHappy/ai_hunter_2.smx`：AI Hunter の背面／盲目飛びつきを修正。`ai_hunter_back_vision` 既定値を `25` から `0` へ変更し、プッシュ回避後退の `0.45s` 全区間（従来 `0.22s`）で `IN_ATTACK` を遮断、さらに `IN_ATTACK` 注入時および `m_queuedLunge` 書き換え時に向きを目標／跳躍方向へ同期するようにした（通常の壁蹴り飛びつき `z_lunge_reflect` は維持）。

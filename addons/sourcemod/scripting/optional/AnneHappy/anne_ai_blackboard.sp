@@ -15,11 +15,12 @@
 #undef REQUIRE_PLUGIN
 #include <left4dhooks>
 
-#define PLUGIN_VERSION			"1.0.1"
+#define PLUGIN_VERSION			"1.0.2"
 #define GAMEDATA_NAME			"anne_ai_blackboard"
 #define LIBRARY_NAME			"anne_ai_blackboard"
 
 #define TEAM_SURVIVOR			2
+#define TEAM_INFECTED			3
 
 #define SAMPLE_INTERVAL			0.05		// 20Hz centralized survivor sampling
 #define VEL_EMA_TAU				0.12		// Smooth velocity time constant (seconds)
@@ -64,6 +65,10 @@ float g_fTeamAttackTime;
 float g_fTeamAttackPos[3];
 int   g_iTeamAttackVictimUserId;
 
+// Anti-bait perimeter lure probe state (userid-guarded with failsafe expiry)
+int   g_iLureUserId[MAXPLAYERS + 1];
+float g_fLureExpireTime[MAXPLAYERS + 1];
+
 public Plugin myinfo =
 {
 	name = "[L4D2] AnneHappy AI Blackboard",
@@ -92,6 +97,9 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("AnneAI_StartAbilityTimer",		Native_StartAbilityTimer);
 	CreateNative("AnneAI_EndCharge",				Native_EndCharge);
 	CreateNative("AnneAI_IsSurvivorInvulnerable",	Native_IsSurvivorInvulnerable);
+	CreateNative("AnneAI_SetLureState",				Native_SetLureState);
+	CreateNative("AnneAI_ClearAllLure",				Native_ClearAllLure);
+	CreateNative("AnneAI_IsLureActive",				Native_IsLureActive);
 
 	RegPluginLibrary(LIBRARY_NAME);
 	return APLRes_Success;
@@ -195,6 +203,7 @@ public void OnClientDisconnect(int client)
 		return;
 
 	ResetClientSample(client);
+	ClearClientLure(client);
 	if (g_iTeamAttackVictimUserId != 0 && GetClientOfUserId(g_iTeamAttackVictimUserId) == client)
 	{
 		g_iTeamAttackVictimUserId = 0;
@@ -210,7 +219,24 @@ void Event_PlayerStateReset(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if (client >= 1 && client <= MaxClients)
+	{
 		ResetClientSample(client);
+		ClearClientLure(client);
+	}
+}
+
+void ClearClientLure(int client)
+{
+	if (client < 1 || client > MaxClients)
+		return;
+	g_iLureUserId[client] = 0;
+	g_fLureExpireTime[client] = 0.0;
+}
+
+void ClearAllLureInternal()
+{
+	for (int i = 1; i <= MaxClients; i++)
+		ClearClientLure(i);
 }
 
 void ResetClientSample(int client)
@@ -255,6 +281,7 @@ void ResetAllState()
 	g_fLastSampleTime = 0.0;
 	for (int i = 1; i <= MaxClients; i++)
 		ResetClientSample(i);
+	ClearAllLureInternal();
 	ResetTeamAttack();
 }
 
@@ -734,6 +761,72 @@ int Native_IsSurvivorInvulnerable(Handle plugin, int numParams)
 	return IsSurvivorInvulnerableInternal(client);
 }
 
+int Native_SetLureState(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	bool active = view_as<bool>(GetNativeCell(2));
+	float maxDuration = view_as<float>(GetNativeCell(3));
+
+	if (client < 1 || client > MaxClients)
+		return 0;
+
+	if (!active || !IsClientInGame(client) || !IsPlayerAlive(client) || GetClientTeam(client) != TEAM_INFECTED)
+	{
+		ClearClientLure(client);
+		return 0;
+	}
+
+	if (maxDuration < 1.0) maxDuration = 1.0;
+	else if (maxDuration > 30.0) maxDuration = 30.0;
+
+	g_iLureUserId[client] = GetClientUserId(client);
+	g_fLureExpireTime[client] = GetGameTime() + maxDuration;
+	return 1;
+}
+
+int Native_ClearAllLure(Handle plugin, int numParams)
+{
+	ClearAllLureInternal();
+	return 0;
+}
+
+int Native_IsLureActive(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	return IsLureActiveInternal(client);
+}
+
+bool IsLureActiveInternal(int client)
+{
+	if (client < 1 || client > MaxClients)
+		return false;
+
+	int storedUid = g_iLureUserId[client];
+	if (storedUid == 0)
+		return false;
+
+	if (!IsClientInGame(client) || !IsPlayerAlive(client) || GetClientTeam(client) != TEAM_INFECTED)
+	{
+		ClearClientLure(client);
+		return false;
+	}
+
+	if (GetClientUserId(client) != storedUid)
+	{
+		ClearClientLure(client);
+		return false;
+	}
+
+	float now = GetGameTime();
+	if (g_fLureExpireTime[client] <= 0.0 || now >= g_fLureExpireTime[client])
+	{
+		ClearClientLure(client);
+		return false;
+	}
+
+	return true;
+}
+
 bool IsSurvivorInvulnerableInternal(int client)
 {
 	if (!IsAliveSurvivor(client))
@@ -761,9 +854,16 @@ bool IsSurvivorInvulnerableInternal(int client)
 // ====================================================================================================
 Action Cmd_Status(int client, int args)
 {
-	PrintStatusLine(client, "[anne_ai_blackboard] v%s coop_signal=%d sdk(StartTimer=%d EndCharge=%d IsInvuln=%d)",
+	int lureCount = 0;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsLureActiveInternal(i))
+			lureCount++;
+	}
+	PrintStatusLine(client, "[anne_ai_blackboard] v%s coop_signal=%d active_lures=%d sdk(StartTimer=%d EndCharge=%d IsInvuln=%d)",
 		PLUGIN_VERSION,
 		g_bCoopSignal ? 1 : 0,
+		lureCount,
 		g_hSDK_StartActivationTimer != null ? 1 : 0,
 		g_hSDK_EndCharge != null ? 1 : 0,
 		g_hSDK_IsInvulnerable != null ? 1 : 0);

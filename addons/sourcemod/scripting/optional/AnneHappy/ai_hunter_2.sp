@@ -73,8 +73,13 @@ public Plugin myinfo =
 // 原生 Actions OnShoved/OnStuck 反射窗口
 #define HUNTER_SHOVE_ARM_TTL    2.2
 #define HUNTER_SHOVE_EVADE_TIME 0.45
-#define HUNTER_SHOVE_DELAY_TIME 0.22
 #define HUNTER_STUCK_EVADE_TIME 0.45
+// 外围放声诱敌参数
+#define HUNTER_LURE_ATTACK_DIST    240.0
+#define HUNTER_LURE_INNER_DIST     420.0
+#define HUNTER_LURE_OUTER_DIST     850.0
+#define HUNTER_LURE_SOUND_INTERVAL 2.4
+#define HUNTER_LURE_SIDE_INTERVAL  1.8
 
 // ===== 基本 cvar =====
 ConVar
@@ -109,7 +114,6 @@ float
     g_fHunterShovedTime[MAXPLAYERS + 1],
     g_fHunterShoveArmExpire[MAXPLAYERS + 1],
     g_fHunterShoveEvadeUntil[MAXPLAYERS + 1],
-    g_fHunterShoveLungeDelayUntil[MAXPLAYERS + 1],
     g_fHunterStuckEvadeUntil[MAXPLAYERS + 1],
     g_fHunterStuckLastJump[MAXPLAYERS + 1],
     g_vecHunterShoveAway[MAXPLAYERS + 1][3];
@@ -120,7 +124,6 @@ ConVar
     g_hPounceReadyRange,
     g_hPounceLoftAngle,
     g_hPounceGiveUpRange,
-    g_hPounceSilenceRange,
     g_hCommitAttackRange,
     g_hLungePower,
     g_hLungeUp,
@@ -155,7 +158,16 @@ float
 
 int
     anglePounceCount[MAXPLAYERS + 1][2],
-    hunterCurrentTarget[MAXPLAYERS + 1];
+    hunterCurrentTarget[MAXPLAYERS + 1],
+    g_iHunterLureSide[MAXPLAYERS + 1] = { 1, ... },
+    g_iHunterLureSoundToggle[MAXPLAYERS + 1];
+
+float
+    g_fHunterLureNextSound[MAXPLAYERS + 1],
+    g_fHunterLureNextSideFlip[MAXPLAYERS + 1];
+
+bool
+    g_bHunterLureSoundsPrecached;
 
 // ===== 安全获取 CVar 的工具函数 =====
 static float CvarFloat(ConVar c, float defVal)
@@ -205,7 +217,7 @@ public void OnPluginStart()
     g_hNoSightPounceRangeLegacy = CreateConVar("ai_hunter_no_sign_pounce_range", "",
         "兼容旧名（非空时覆盖 ai_hunter_no_sight_pounce_range）", CVAR_FLAG);
 
-    g_hBackVision           = CreateConVar("ai_hunter_back_vision", "25",
+    g_hBackVision           = CreateConVar("ai_hunter_back_vision", "0",
         "hunter 在空中背对生还者视角的概率(%)，0=禁用", CVAR_FLAG, true, 0.0, true, 100.0);
 
     g_hMeleeFirst           = CreateConVar("ai_hunter_melee_first", "300.0,1000.0",
@@ -242,7 +254,6 @@ public void OnPluginStart()
     g_hPounceReadyRange    = FindConVar("hunter_pounce_ready_range");
     g_hPounceLoftAngle     = FindConVar("hunter_pounce_max_loft_angle");
     g_hPounceGiveUpRange   = FindConVar("hunter_leap_away_give_up_range");
-    g_hPounceSilenceRange  = FindConVar("z_pounce_silence_range");
     g_hCommitAttackRange   = FindConVar("hunter_committed_attack_range");
     g_hLungePower          = FindConVar("z_lunge_power");
     g_hLungeUp             = FindConVar("z_lunge_up");
@@ -273,8 +284,15 @@ public void OnPluginEnd()
     setCvarValue(false);
 }
 
+public void OnMapStart()
+{
+    g_bHunterLureSoundsPrecached = false;
+    ensureHunterLureSoundsPrecached();
+}
+
 public void OnMapEnd()
 {
+    g_bHunterLureSoundsPrecached = false;
     unhookAllHunterPounceAlign();
     resetCanLungeTime();
     AITargetVel_ResetAll();
@@ -351,13 +369,11 @@ void setCvarValue(bool set)
     {
         CvarSetFloatSafe(g_hPounceLoftAngle,     0.0);
         CvarSetFloatSafe(g_hPounceGiveUpRange,   0.0);
-        CvarSetFloatSafe(g_hPounceSilenceRange,  999999.0);
         return;
     }
     CvarRestoreSafe(g_hPounceReadyRange);
     CvarRestoreSafe(g_hPounceLoftAngle);
     CvarRestoreSafe(g_hPounceGiveUpRange);
-    CvarRestoreSafe(g_hPounceSilenceRange);
     CvarRestoreSafe(g_hCommitAttackRange);
 }
 
@@ -445,22 +461,31 @@ public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3
         if (gametime <= g_fHunterShoveArmExpire[hunter] && isHunterActionReflexEnabled())
         {
             g_fHunterShoveEvadeUntil[hunter] = gametime + HUNTER_SHOVE_EVADE_TIME;
-            g_fHunterShoveLungeDelayUntil[hunter] = gametime + HUNTER_SHOVE_DELAY_TIME;
         }
     }
     if (applyHunterShoveEvadeCmd(hunter, gametime, buttons, vel, angles))
     {
-        if (gametime < g_fHunterShoveLungeDelayUntil[hunter])
-        {
-            buttons &= ~IN_ATTACK;
-            hasQueuedLunge[hunter] = false;
-        }
+        // 被推背身撤退全程禁扑，防止 0.22s~0.45s 期间在背对生还者逃离姿态下直接起扑
+        buttons &= ~IN_ATTACK;
+        hasQueuedLunge[hunter] = false;
         return Plugin_Changed;
     }
     if (applyHunterStuckEvadeCmd(hunter, gametime, buttons, vel, angles))
     {
         hasQueuedLunge[hunter] = false;
         return Plugin_Changed;
+    }
+
+    // ===== 外围放声诱敌模式（由 infected_control + 共享黑板下发）=====
+    if (AnneAI_IsLureActiveSafe(hunter))
+    {
+        // 生还主动逼近至近身且可见时允许反扑，扑中将立即结束诱敌并放行主力波
+        if (!(hasSight && targetDistance <= HUNTER_LURE_ATTACK_DIST))
+        {
+            applyHunterLureRoamCmd(hunter, gametime, selfPos, targetPos, targetDistance, buttons, vel, angles);
+            hasQueuedLunge[hunter] = false;
+            return Plugin_Changed;
+        }
     }
 
     // ===== 无视野：允许“排队起扑”与“近身右键” =====
@@ -488,6 +513,7 @@ public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3
             }
             else if (gametime > canLungeTime[hunter])
             {
+                faceHunterTowardTarget(selfPos, targetPos, angles);
                 buttons |= IN_ATTACK;
                 hasQueuedLunge[hunter] = false;
             }
@@ -519,6 +545,7 @@ public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3
     }
     else if (canLungeTime[hunter] < gametime)
     {
+        faceHunterTowardTarget(selfPos, targetPos, angles);
         buttons |= IN_ATTACK;
         hasQueuedLunge[hunter] = false;
     }
@@ -637,6 +664,7 @@ public void hunterOnPounce(int hunter)
                 #endif
                 delete ray;
                 angleLunge(INVALID_CLIENT, INVALID_CLIENT, lungeEntity, GetRandomInt(0, 1) ? LUNGE_LEFT : LUNGE_RIGHT); // FIX: 函数名
+                syncHunterAnglesToQueuedLunge(hunter, lungeEntity);
                 return;
             }
         }
@@ -685,6 +713,7 @@ public void hunterOnPounce(int hunter)
         angleLunge(hunter, target, lungeEntity, float(angle));
         limitLungeVerticality(lungeEntity);
         enforceLungeCeilingClearance(hunter, selfPos, lungeEntity);
+        syncHunterAnglesToQueuedLunge(hunter, lungeEntity);
 
         #if DEBUG
             PrintToConsoleAll("[Ai-Hunter] 最终侧飞角度: %d°", angle);
@@ -694,6 +723,7 @@ public void hunterOnPounce(int hunter)
     {
         // 直扑/回退路径也做一次顶梁防撞校验，避免低天花板起扑撞顶打断
         enforceLungeCeilingClearance(hunter, selfPos, lungeEntity);
+        syncHunterAnglesToQueuedLunge(hunter, lungeEntity);
     }
 }
 
@@ -954,6 +984,7 @@ bool interceptLunge(int hunter, int target, int lungeEntity, bool canSide)
     }
 
     SetEntPropVector(lungeEntity, Prop_Send, "m_queuedLunge", queuedVec);
+    alignHunterAnglesToLunge(hunter, queuedVec);
     if (side != 0.0)
         anglePounceCount[hunter][side > 0.0 ? POUNCE_LEFT_IDX : POUNCE_RIGHT_IDX]++;
 
@@ -1011,6 +1042,47 @@ void angleLunge(int hunter, int target, int lungeEntity, float turnAngle)
     result[2] = lungeVec[2];
 
     SetEntPropVector(lungeEntity, Prop_Send, "m_queuedLunge", result);
+    if (isValidHunter(hunter))
+        alignHunterAnglesToLunge(hunter, result);
+}
+
+void faceHunterTowardTarget(const float selfPos[3], const float targetPos[3], float angles[3])
+{
+    if (CvarFloat(g_hBackVision, 0.0) > 0.0)
+        return;
+
+    float aimVec[3];
+    aimVec[0] = targetPos[0] - selfPos[0];
+    aimVec[1] = targetPos[1] - selfPos[1];
+    aimVec[2] = (targetPos[2] + INTERCEPT_AIM_HEIGHT) - (selfPos[2] + CROUCH_HEIGHT);
+    if (aimVec[0] * aimVec[0] + aimVec[1] * aimVec[1] <= 1.0)
+        return;
+
+    GetVectorAngles(aimVec, angles);
+    angles[2] = 0.0;
+}
+
+void alignHunterAnglesToLunge(int hunter, const float lungeVec[3])
+{
+    if (!isValidHunter(hunter) || CvarFloat(g_hBackVision, 0.0) > 0.0)
+        return;
+    if (lungeVec[0] * lungeVec[0] + lungeVec[1] * lungeVec[1] <= 1.0)
+        return;
+
+    float ang[3];
+    GetVectorAngles(lungeVec, ang);
+    ang[2] = 0.0;
+    TeleportEntity(hunter, NULL_VECTOR, ang, NULL_VECTOR);
+}
+
+void syncHunterAnglesToQueuedLunge(int hunter, int lungeEntity)
+{
+    if (!isValidHunter(hunter) || !IsValidEntity(lungeEntity) || !IsValidEdict(lungeEntity))
+        return;
+
+    float queued[3];
+    GetEntPropVector(lungeEntity, Prop_Send, "m_queuedLunge", queued);
+    alignHunterAnglesToLunge(hunter, queued);
 }
 
 // 改写后的随机函数：避免使用不存在的 Abs，并确保不会除以 0
@@ -1114,12 +1186,84 @@ void resetHunterClientState(int client)
     g_fHunterShovedTime[client] = 0.0;
     g_fHunterShoveArmExpire[client] = 0.0;
     g_fHunterShoveEvadeUntil[client] = 0.0;
-    g_fHunterShoveLungeDelayUntil[client] = 0.0;
     g_fHunterStuckEvadeUntil[client] = 0.0;
     g_fHunterStuckLastJump[client] = 0.0;
     g_vecHunterShoveAway[client][0] = 0.0;
     g_vecHunterShoveAway[client][1] = 0.0;
     g_vecHunterShoveAway[client][2] = 0.0;
+    g_fHunterLureNextSound[client] = 0.0;
+    g_fHunterLureNextSideFlip[client] = 0.0;
+    g_iHunterLureSide[client] = (GetRandomInt(0, 1) == 0) ? -1 : 1;
+    g_iHunterLureSoundToggle[client] = 0;
+}
+
+void ensureHunterLureSoundsPrecached()
+{
+    if (g_bHunterLureSoundsPrecached)
+        return;
+
+    PrecacheScriptSound("HunterZombie.Stalk");
+    PrecacheScriptSound("HunterZombie.Recognize");
+    g_bHunterLureSoundsPrecached = true;
+}
+
+void applyHunterLureRoamCmd(int hunter, float now, const float selfPos[3], const float targetPos[3],
+    float targetDist, int &buttons, float vel[3], const float angles[3])
+{
+    buttons &= ~(IN_ATTACK | IN_ATTACK2 | IN_JUMP);
+
+    if (now >= g_fHunterLureNextSound[hunter])
+    {
+        ensureHunterLureSoundsPrecached();
+        if ((g_iHunterLureSoundToggle[hunter] & 1) == 0)
+            EmitGameSoundToAll("HunterZombie.Stalk", hunter);
+        else
+            EmitGameSoundToAll("HunterZombie.Recognize", hunter);
+        g_iHunterLureSoundToggle[hunter]++;
+        g_fHunterLureNextSound[hunter] = now + HUNTER_LURE_SOUND_INTERVAL;
+    }
+
+    if (now >= g_fHunterLureNextSideFlip[hunter])
+    {
+        g_iHunterLureSide[hunter] = (g_iHunterLureSide[hunter] >= 0) ? -1 : 1;
+        g_fHunterLureNextSideFlip[hunter] = now + HUNTER_LURE_SIDE_INTERVAL;
+    }
+
+    if (targetDist > HUNTER_LURE_OUTER_DIST)
+        return;
+
+    float toTarget[3];
+    toTarget[0] = targetPos[0] - selfPos[0];
+    toTarget[1] = targetPos[1] - selfPos[1];
+    toTarget[2] = 0.0;
+    if (!normalizeHunterHoriz(toTarget))
+        return;
+
+    float sideSign = float(g_iHunterLureSide[hunter]);
+    float sideX = -toTarget[1] * sideSign;
+    float sideY =  toTarget[0] * sideSign;
+    float moveDir[3];
+    moveDir[2] = 0.0;
+
+    if (targetDist < HUNTER_LURE_INNER_DIST)
+    {
+        moveDir[0] = -toTarget[0] * 0.55 + sideX * 0.80;
+        moveDir[1] = -toTarget[1] * 0.55 + sideY * 0.80;
+        buttons &= ~IN_DUCK;
+    }
+    else
+    {
+        moveDir[0] = sideX;
+        moveDir[1] = sideY;
+        // 外围游走期间间歇蹲伏，配合默认 z_pounce_silence_range 触发原生蹲伏低吼声
+        if (FloatAbs(g_fHunterLureNextSideFlip[hunter] - now) <= (HUNTER_LURE_SIDE_INTERVAL * 0.5))
+            buttons |= IN_DUCK;
+        else
+            buttons &= ~IN_DUCK;
+    }
+
+    if (normalizeHunterHoriz(moveDir))
+        applyHunterWorldSteerCmd(moveDir, angles, buttons, vel);
 }
 
 void resetCanLungeTime()

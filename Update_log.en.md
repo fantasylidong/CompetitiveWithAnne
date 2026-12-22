@@ -1619,3 +1619,9 @@
 ### December 20, 2026 — Block Jockey self-rescue scoring and notice in `l4d_stats`
 
 - `extend/l4d_stats.smx`: added a `Rescuer != Victim` check in `event_JockeyRelease` so self-clears from a Jockey ride no longer award `save_jockey_ride` / `award_jockey` rescue points or print a self-rescue chat notice.
+
+### December 20, 2026 — Add Anti-Bait lure blackboard & Hunter/Smoker outer-roam behavior, fix Hunter back-pouncing, and restore crouch growl
+
+- `optional/AnneHappy/anne_ai_blackboard.smx` (`1.0.2`), `ai_hunter_2.smx`, `ai_smoker3.smx`: added shared Anti-Bait lure state natives (`AnneAI_SetLureState`, `AnneAI_ClearAllLure`, `AnneAI_IsLureActive`) and outer-perimeter roam/vocalization behavior for Hunter and Smoker probes during lure phases.
+- `cfg/cfgogl/{annehappy,annehappy_hardcore,annehappy_shotgun,alone,hunters}/shared_cvars.cfg` and `ai_hunter_2.smx`: restored `z_pounce_silence_range` from `999999` to the engine default `500` in Anne modes so crouching Hunters emit normal growl cues (Versus/ZoneMod unchanged).
+- `optional/AnneHappy/ai_hunter_2.smx`: fixed AI Hunter backward/blind pouncing by changing `ai_hunter_back_vision` default from `25` to `0`, blocking `IN_ATTACK` for the full `0.45s` shove-evade retreat window (up from `0.22s`), and aligning Hunter eye/body angles whenever `IN_ATTACK` is injected or `m_queuedLunge` is rewritten (preserving normal wall-pounce `z_lunge_reflect`).

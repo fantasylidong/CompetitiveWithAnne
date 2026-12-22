@@ -1619,3 +1619,9 @@
 ### 2026년 12월 20일 `l4d_stats` Jockey 자력 해제 시 구출 점수 오집계 및 알림 수정
 
 - `extend/l4d_stats.smx`: `event_JockeyRelease`에 `Rescuer != Victim` 검사를 추가해 Jockey 탑승에서 스스로 벗어났을 때 `save_jockey_ride` / `award_jockey` 구출 점수가 지급되거나 자기 자신을 구출했다는 채팅 알림이 출력되지 않도록 수정했다.
+
+### 2026년 12월 20일 Anti-Bait 유인 블랙보드·Hunter/Smoker 외곽 배회 추가, Hunter 등지고 덮치기 수정 및 웅크림 울음소리 복원
+
+- `optional/AnneHappy/anne_ai_blackboard.smx`(`1.0.2`), `ai_hunter_2.smx`, `ai_smoker3.smx`: Anti-Bait 유인 상태를 공유하는 블랙보드 네이티브(`AnneAI_SetLureState`, `AnneAI_ClearAllLure`, `AnneAI_IsLureActive`)를 추가하고 유인 페이즈 동안 Hunter/Smoker의 외곽 배회·발성 동작을 구현했다.
+- `cfg/cfgogl/{annehappy,annehappy_hardcore,annehappy_shotgun,alone,hunters}/shared_cvars.cfg` 및 `ai_hunter_2.smx`: Anne 계열 모드에서 `z_pounce_silence_range`를 `999999`에서 엔진 기본값 `500`으로 되돌려 웅크린 Hunter의 정상적인 울음소리 단서를 복원했다(대전/ZoneMod 설정 유지).
+- `optional/AnneHappy/ai_hunter_2.smx`: AI Hunter가 등을 돌린 채 덮치는 문제를 수정했다. `ai_hunter_back_vision` 기본값을 `25`에서 `0`으로 낮추고 밀치기 회피 후퇴 전체 `0.45s` 구간(기존 `0.22s`)에서 `IN_ATTACK`을 차단했으며, `IN_ATTACK` 주입 및 `m_queuedLunge` 덮어쓰기 시 시야/방향을 목표 및 도약 벡터에 정렬하도록 보강했다(정상적인 벽 반사 덮치기 `z_lunge_reflect`는 유지).
