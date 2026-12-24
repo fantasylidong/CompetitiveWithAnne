@@ -7,7 +7,7 @@
 
 // Threshold/batch diagnostics inspired by Ahri's 4.3.0 SMX (static analysis).
 // Deliberately no general prop/effect/projectile removal or forced map cleanup.
-#define PLUGIN_VERSION "1.1.0"
+#define PLUGIN_VERSION "1.2.0"
 #define MAX_EDICTS 2048
 #define MAX_BATCH 128
 
@@ -75,6 +75,7 @@ public void OnPluginStart()
     HookEvent("player_death", Event_Death, EventHookMode_Post);
     HookEvent("weapon_drop", Event_Drop);
     HookEvent("player_team", Event_PlayerTeam);
+    HookEvent("round_end", Event_RoundEnd);
 
     ResetTracking();
     for (int client = 1; client <= MaxClients; client++)
@@ -471,6 +472,83 @@ bool IsEligible(int entity, float now, const float playerPos[MAXPLAYERS + 1][3],
             return false;
     }
     return IsFarFromPlayerPositions(entity, playerPos, playerCount, distSq);
+}
+
+bool IsRoundEndFlushable(int entity)
+{
+    if (!IsNetworkEntity(entity) || EntRefToEntIndex(g_Refs[entity]) != entity)
+        return false;
+    CleanupKind kind = g_Kinds[entity];
+    if (kind == Cleanup_None || HasProtectedIdentity(entity, kind) || IsAttachedOrOwned(entity))
+        return false;
+    char classname[64];
+    GetEntityClassname(entity, classname, sizeof(classname));
+    if (kind == Cleanup_ItemBeam)
+        return StrEqual(classname, "beam_spotlight");
+    if (kind == Cleanup_DroppedWeapon)
+        return IsOrdinaryWeapon(classname);
+    if (kind == Cleanup_DeadCommon)
+    {
+        return StrEqual(classname, "infected") && HasEntProp(entity, Prop_Data, "m_lifeState")
+            && HasEntProp(entity, Prop_Data, "m_iHealth")
+            && GetEntProp(entity, Prop_Data, "m_lifeState") >= 2
+            && GetEntProp(entity, Prop_Data, "m_iHealth") <= 0;
+    }
+    return false;
+}
+
+int FlushTrackedForRoundEnd()
+{
+    if (!g_MapRunning || !g_Enable.BoolValue || g_TrackedCount <= 0)
+        return 0;
+
+    int refs[MAX_EDICTS], count = 0;
+    for (int pass = 0; pass < 3; pass++)
+    {
+        CleanupKind kind = pass == 0 ? Cleanup_ItemBeam : (pass == 1 ? Cleanup_DeadCommon : Cleanup_DroppedWeapon);
+        for (int i = 0; i < g_TrackedCount; i++)
+        {
+            int entity = g_TrackedList[i];
+            if (g_Kinds[entity] == kind && IsRoundEndFlushable(entity))
+                refs[count++] = g_Refs[entity];
+        }
+    }
+
+    if (count == 0)
+        return 0;
+
+    float now = GetGameTime();
+    char timestamp[32];
+    FormatTime(timestamp, sizeof(timestamp), "%m/%d/%Y - %H:%M:%S");
+    File logFile = OpenFile(g_LogPath, "a");
+    int flushed = 0;
+
+    for (int i = 0; i < count; i++)
+    {
+        int entity = EntRefToEntIndex(refs[i]);
+        if (!IsNetworkEntity(entity) || !IsRoundEndFlushable(entity))
+            continue;
+        char classname[64];
+        GetEntityClassname(entity, classname, sizeof(classname));
+        if (logFile != null)
+        {
+            WriteFileLine(logFile, "L %s: round_end flush ref=%d class=%s kind=%d age=%.1f",
+                timestamp, refs[i], classname, g_Kinds[entity], now - g_Since[entity]);
+        }
+        ForgetEntity(entity);
+        RemoveEntity(entity);
+        flushed++;
+    }
+
+    delete logFile;
+    g_QueuedCount = 0;
+    g_Cleaning = false;
+    return flushed;
+}
+
+void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
+{
+    FlushTrackedForRoundEnd();
 }
 
 int CountUsedEdicts()

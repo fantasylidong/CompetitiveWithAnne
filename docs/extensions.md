@@ -10,9 +10,9 @@
 
 | 扩展 | 版本 | 核心职责与修复内容 | 能否替代原插件 | 详细文档 |
 | --- | --- | --- | --- | --- |
-| **`anne_fixes`** | `1.2.0` | **引擎层独立修复**（Linux `COM_ParseLine` UTF-8 中文注释防截断 + `FindPicker*` 空玩家指针崩溃防护）+ **M1** 6 条 `PassServerEntityFilter` 碰撞规则聚合 + **M2** 火箭跳/开火位置/堵梯 + **M3** 呕吐 Hitbox + **可靠单播音效通道** | 独立替代 `.cfg` UTF-8 补丁与控制台 `jockey` 防崩插件；10 个伴生修复插件的热路径已原生接管（其中 4 个逻辑已 100% 覆盖、7 个仍有不可替代逻辑），**当前均须保留 `.smx`** 以按模式激活或提供配置/内存补丁 | [`docs/anne_fixes.md`](anne_fixes.md) |
+| **`anne_fixes`** | `1.5.0` | **7 项引擎层独立修复**（Linux `COM_ParseLine` UTF-8 中文注释防截断、`FindPicker*` 空指针防崩、`SendServerInfo` 基线分批防溢出、电锯 `Drop` 悬垂玩家指针防护、`ProcessMovement` 碰撞缓存跨阶段防护、推击队友转发解救 Jockey、100-tick 点按推击滞后补偿延续）+ **M1** 6 条 `PassServerEntityFilter` 碰撞规则聚合 + **M2** 火箭跳/开火位置/堵梯 + **M3** 呕吐 Hitbox + **可靠单播音效通道** | 7 项引擎层修复加载即生效（无需 `.smx`）；11 个伴生修复插件的热路径已原生接管，**当前均须保留 `.smx`** 以按模式激活或提供配置/内存补丁 | [`docs/anne_fixes.md`](anne_fixes.md) |
 | **`anne_nextbot`** | `1.4.1` | **3 项独立引擎守护**（`SurvivorBot::IsReachable` 空指针防崩、`SendUpdatedServerDetails` 1.5s 合并节流、跳过 Bot 冗余 `PostClientActive` 扫描）+ **NextBot 分兵种刷新调度** + **`PathFollower::Update` 唯一 Detour 与有界快照 Broker** + **C++ 路径前瞻与跳跃安全射线** | **Linux 下可完全独立替代 `duoren/IsReachable_Detour.smx`**（默认常驻不依赖注册）；`l4d2_npc_manager.smx` 与各特感 AI 插件仍须保留负责 ConVar 与业务决策 | [`docs/anne_nextbot.md`](anne_nextbot.md) |
-| **`anne_spawn_accel`** | `1.7.1` | 后台 2 线程有向 Nav 路网图构建与缓存、单目标/高台/全队/排除满员目标的刷点候选快照、单次 DropToGround 落点安全与 O(1) 可见性快筛、批量几何/TopK/路径缓存、**0.2s 双缓冲每生还者反向路网距离场**与**零射线伏击选点 / 动态战术代价 A*** | 纯算力/Native 加速扩展，**不替代完整 `.smx`**；为 `infected_control`、`l4d2_Anne_stuck_tank_teleport`、`l4d_target_override`、`ai_tank3` 替代主线程昂贵 SP 算力路径，缺扩展自动降级 | [`docs/anne_spawn_accel.md`](anne_spawn_accel.md) |
+| **`anne_spawn_accel`** | `1.7.2` | 后台 2 线程有向 Nav 路网图构建与缓存、单目标/高台/全队/排除满员目标的刷点候选快照、单次 DropToGround 落点安全与 O(1) 可见性快筛、批量几何/TopK/路径缓存、**0.2s 双缓冲每生还者反向路网距离场**与**零射线伏击选点 / 动态战术代价 A*** | 纯算力/Native 加速扩展，**不替代完整 `.smx`**；为 `infected_control`、`l4d2_Anne_stuck_tank_teleport`、`l4d_target_override`、`ai_tank3` 替代主线程昂贵 SP 算力路径，缺扩展自动降级 | [`docs/anne_spawn_accel.md`](anne_spawn_accel.md) |
 
 ---
 

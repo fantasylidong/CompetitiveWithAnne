@@ -20,6 +20,7 @@ def main():
         "IsNetworkEntity", "IsOrdinaryWeapon", "PruneTrackedCandidates",
         "HasProtectedIdentity", "IsAttachedOrOwned",
         "CollectProtectedPlayerPositions", "IsFarFromPlayerPositions", "IsEligible",
+        "IsRoundEndFlushable", "FlushTrackedForRoundEnd", "Event_RoundEnd",
         "CountUsedEdicts", "CleanupBatch", "VerifyPreviousBatch",
         "Timer_Check", "Command_Clean",
     ]
@@ -169,6 +170,8 @@ bool IsAttachedOrOwned(int entity);
 int CollectProtectedPlayerPositions(float positions[MAXPLAYERS+1][3]);
 bool IsFarFromPlayerPositions(int entity, const float positions[MAXPLAYERS+1][3], int playerCount, float distSq);
 bool IsEligible(int entity, float now, const float playerPos[MAXPLAYERS+1][3], int playerCount, float distSq);
+bool IsRoundEndFlushable(int entity);
+int FlushTrackedForRoundEnd();
 int CountUsedEdicts();
 int CleanupBatch(int budget);
 void VerifyPreviousBatch(int used);
@@ -343,6 +346,23 @@ int main() {
     assert(CleanupBatch(2)==1 && deletes.size()==1 && deletes[0]==100);
     OnMapEnd(); now=500; Timer_Check(0); assert(!g_MapRunning && g_QueuedCount==0 && g_TrackedCount==0 && g_Kinds[101]==Cleanup_None && !g_bWeaponHooked[1]);
     OnMapStart(); assert(g_MapRunning && !check_eligible(101,now));
+
+    // Round-end flush reclaims young/nearby unowned tracked leftovers before CleanUpMap(),
+    // while strictly preserving owned weapons, Hammer/named entities, and cascade-reused slots.
+    reset();
+    now=1;
+    create(100,"beam_spotlight","l4d_random_beam_item");
+    entities[100].origin[0]=10; // Close to survivor and age < 30s
+    create(101,"infected"); TrackEntity(101,Cleanup_DeadCommon); entities[101].origin[0]=20;
+    create(102,"weapon_rifle"); WeaponDropPost(1,102); entities[102].origin[0]=30;
+    create(103,"weapon_rifle_ak47"); WeaponDropPost(1,103); entities[103].weaponOwner=1; // Re-equipped / owned
+    create(104,"beam_spotlight","l4d_random_beam_item"); entities[104].hammer=77; // Map HammerID protected
+    Event_RoundEnd(Event{},"round_end",false);
+    assert(deletes.size()==3 && deletes[0]==100 && deletes[1]==101 && deletes[2]==102);
+    finish_deletes();
+    assert(entities[103].valid && entities[104].valid);
+    assert_compact_invariants();
+
     assert(!IsNetworkEntity(-1) && !IsNetworkEntity(1) && !IsNetworkEntity(2048));
     std::cout << "PASS: actual cleaner predicates, compact tracking, SpawnPost beams, idle fast-path, Team 2 hooks, batched log, provenance, reuse and lifecycle\n";
 }

@@ -2968,11 +2968,13 @@ bool CreateHat(int client, int index = -1, bool notify = true)
 
 	// Fix showing glow through walls, break glow inheritance by attaching hats to info_target.
 	// Method by "Marttt": https://forums.alliedmods.net/showpost.php?p=2737781&postcount=21
-	int target;
+	int target = -1;
 
 	if( g_bCvarWall )
 	{
 		target = CreateEntityByName("info_target");
+		if( target == -1 )
+			return false;
 		DispatchSpawn(target);
 	}
 
@@ -3035,6 +3037,8 @@ bool CreateHat(int client, int index = -1, bool notify = true)
 		return true;
 	}
 
+	if( target != -1 && IsValidEntity(target) )
+		RemoveEntity(target);
 	return false;
 }
 

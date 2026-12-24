@@ -111,6 +111,7 @@ public void OnPluginStart() {
 	HookEvent("player_hurt", Event_PlayerHurt, EventHookMode_Pre);
 
 	HookEvent("round_start", Event_Start);
+	HookEvent("round_end", Event_RoundEnd, EventHookMode_Pre);
 
 	// 开安全门 / 有人离开安全区时，其它插件会重新发放医疗包等物品，
 	// 必须抢在它们之前（Pre）让所有人结束跳舞，否则跳舞者的武器会被换掉
@@ -444,6 +445,10 @@ public void OnClientDisconnect(int client)
 			g_bEmoteCooldown[client] = false;
 		}
 	}
+	if (client > 0 && client <= MaxClients)
+	{
+		CleanupEmoteSoundEnt(client);
+	}
 	g_bHooked[client] = false;
 	g_bEmoteStateDirty[client] = false;
 	g_iSavedEffects[client] = 0;
@@ -483,10 +488,30 @@ public Action Event_PlayerHurt(Event event, const char[] name, bool dontBroadcas
 public Action Event_Start(Event event, const char[] name, bool dontBroadcast)
 {
 	for (int i = 1; i <= MaxClients; i++)
-            if (IsValidClient(i, false) && (g_bClientDancing[i] || g_bEmoteStateDirty[i])) {
-				TerminateEmote(i);
-				g_bClientDancing[i] = false;
-			}
+	{
+		if (IsValidClient(i, false) && (g_bClientDancing[i] || g_bEmoteStateDirty[i] || g_iEmoteEnt[i] != 0))
+		{
+			TerminateEmote(i);
+			g_bClientDancing[i] = false;
+		}
+		CleanupEmoteSoundEnt(i);
+	}
+
+	return Plugin_Continue;
+}
+
+public Action Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
+{
+	// info_target 属于引擎 s_TerrorPreserveEnts，必须在 CleanUpMap() 执行前主动销毁，避免团灭重启累积泄漏 edict
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsValidClient(i, false) && (g_bClientDancing[i] || g_bEmoteStateDirty[i] || g_iEmoteEnt[i] != 0))
+		{
+			TerminateEmote(i);
+			g_bClientDancing[i] = false;
+		}
+		CleanupEmoteSoundEnt(i);
+	}
 
 	return Plugin_Continue;
 }
@@ -612,6 +637,7 @@ Action CreateEmote(int client, const char[] anim1, const char[] anim2, const cha
 		SetEntProp(client, Prop_Send, "m_fEffects", GetEntProp(client, Prop_Send, "m_fEffects") | EMOTE_EFFECT_MASK);
 
 		//Sound
+		CleanupEmoteSoundEnt(client);
 
 		if (g_cvEmotesSounds.BoolValue && !StrEqual(soundName, "")) {
 			int EmoteSoundEnt = CreateEntityByName("info_target");
@@ -741,15 +767,33 @@ int GetEmoteActivator(int iEntRefDancer)
 	return 0;
 }
 
+void CleanupEmoteSoundEnt(int client)
+{
+	if (client <= 0 || client > MaxClients || !g_iEmoteSoundEnt[client])
+		return;
+
+	int iEmoteSoundEnt = EntRefToEntIndex(g_iEmoteSoundEnt[client]);
+	g_iEmoteSoundEnt[client] = 0;
+
+	if (iEmoteSoundEnt > MaxClients && iEmoteSoundEnt != INVALID_ENT_REFERENCE && IsValidEntity(iEmoteSoundEnt))
+	{
+		if (g_sEmoteSound[client][0] != '\0')
+			StopSound(iEmoteSoundEnt, SNDCHAN_AUTO, g_sEmoteSound[client]);
+		RemoveEntity(iEmoteSoundEnt);
+	}
+	g_sEmoteSound[client][0] = '\0';
+}
+
 void StopEmote(int client)
 {
 	if (!g_iEmoteEnt[client])
 	{
-		// 舞蹈实体已经不在了，但玩家状态可能还卡着，必须补一次恢复
+		// 舞蹈实体已经不在了，但玩家状态与 info_target 音源实体可能还残留，必须一并清理
 		if (g_bEmoteStateDirty[client])
 			RestoreEmoteState(client);
 
 		g_bClientDancing[client] = false;
+		CleanupEmoteSoundEnt(client);
 		return;
 	}
 
@@ -772,21 +816,7 @@ void StopEmote(int client)
 
 	g_iEmoteEnt[client] = 0;
 	g_bClientDancing[client] = false;
-
-	if (g_iEmoteSoundEnt[client])
-	{
-		int iEmoteSoundEnt = EntRefToEntIndex(g_iEmoteSoundEnt[client]);
-
-		if (!StrEqual(g_sEmoteSound[client], "") && iEmoteSoundEnt && iEmoteSoundEnt != INVALID_ENT_REFERENCE && IsValidEntity(iEmoteSoundEnt))
-		{
-			StopSound(iEmoteSoundEnt, SNDCHAN_AUTO, g_sEmoteSound[client]);
-			AcceptEntityInput(iEmoteSoundEnt, "Kill");
-			g_iEmoteSoundEnt[client] = 0;
-		} else
-		{
-			g_iEmoteSoundEnt[client] = 0;
-		}
-	}
+	CleanupEmoteSoundEnt(client);
 }
 
 void TerminateEmote(int client)
@@ -797,6 +827,7 @@ void TerminateEmote(int client)
 			RestoreEmoteState(client);
 
 		g_bClientDancing[client] = false;
+		CleanupEmoteSoundEnt(client);
 		return;
 	}
 
@@ -815,21 +846,7 @@ void TerminateEmote(int client)
 
 	g_iEmoteEnt[client] = 0;
 	g_bClientDancing[client] = false;
-
-	if (g_iEmoteSoundEnt[client])
-	{
-		int iEmoteSoundEnt = EntRefToEntIndex(g_iEmoteSoundEnt[client]);
-
-		if (!StrEqual(g_sEmoteSound[client], "") && iEmoteSoundEnt && iEmoteSoundEnt != INVALID_ENT_REFERENCE && IsValidEntity(iEmoteSoundEnt))
-		{
-			StopSound(iEmoteSoundEnt, SNDCHAN_AUTO, g_sEmoteSound[client]);
-			AcceptEntityInput(iEmoteSoundEnt, "Kill");
-			g_iEmoteSoundEnt[client] = 0;
-		} else
-		{
-			g_iEmoteSoundEnt[client] = 0;
-		}
-	}
+	CleanupEmoteSoundEnt(client);
 }
 
 void WeaponBlock(int client)

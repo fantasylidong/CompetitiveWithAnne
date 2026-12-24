@@ -2214,3 +2214,21 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `optional/AnneHappy/infected_control.smx`、`anne_ai_blackboard.smx`（`1.0.2`）、`ai_hunter_2.smx`、`ai_smoker3.smx`：取消反卡点（Anti-Bait）无限静默停刷，改为默认启用的 Hunter/Smoker 外圈发声诱敌机制（`inf_antibait_lure_enable 1`、`inf_antibait_lure_timeout 8.0`）。生还者原地抱团卡点到点时，先派出 `ceil(l4d_infected_limit / 4)` 只 Hunter/Smoker 在外围游走发声施压（受剩余 Hunter/Smoker 职业上限与至少保留 1 个主波名额约束；全牛或特感上限 ≤1 时跳过诱敌直接正常放波，绝不无限停刷）；诱敌特感在诱敌期豁免不可见超时传送，一旦生还者破阵拉散、推进、减员/受控、击伤/击杀/被诱敌特感控住或到达 `8.0s` 上限，立即放行本波剩余特感且不超总上限与波次职业上限。
 - `optional/AnneHappy/infected_control.smx` 与 `anne_spawn_accel`（`1.7.2`）：落点与卡模检测恢复 `MASK_PLAYERSOLID`（重新拦截 `CONTENTS_PLAYERCLIP` 屋顶/高台空气墙与剪辑顶面落点）并恢复 `env_player_blocker` 阻挡判定，使刷点池回归 12 月前 `26-08` 口径以抑制非预期屋顶空降，同时完整保留 12 月全部性能优化、单帧单刷节流、36u 最大落差上限、深水拦截及高台评分/连跳逻辑。
+
+### 2026年12月22日 修复 l4d_stats 中 Charger 自救误计救人分与聊天提示
+
+- `extend/l4d_stats.smx`：`event_ChargerKilled` 补充 `CarryVictim != Killer` 与 `PummelVictim != Killer` 校验，禁止生还者从 Charger 冲撞携带或捶地控制下自救时误计 `l4d_stats_chargercarry` / `l4d_stats_chargerplummel` 救人分与 `award_charger`（刀牛秒杀同时触发携带自救时仅保留 `l4d_stats_matador` / `award_matador`，不再叠加救人分），并消除捶地自救误弹救人提示；同时将捶地解救队友的聊天播报改为直接显示被救队友昵称，并在击杀与状态切换时清理 Charger 控人状态及校验客户端索引边界。
+
+### 2026年12月22日 标准 Anne 枪械按实战遥测与 `1.6°` 真人瞄准抖动模型重定强度与分工
+
+- `cfg/vote/weapon/AnneHappy.cfg`：结合近 14 天实战遥测、`1.6°` 真人瞄准抖动（跑打 `2.0°`）与 Linux 双环固定散射汇编机制，将标准 Anne 五把一级主武器严格校准在 2026-08 老 Anne 与冻结的老 Anne+ 天花板之间（在 `1.6°` 真人抖动与 `0°` 锁头双模型下，全距离全姿态曲线及加权输出均不超老 Anne+，对 Tank 持续输出全部落在 08 月老 Anne 与老 Anne+ 之间），明确各枪距离、姿态与装填节奏分工。
+- 消音冲锋枪：`damage` 保持 30（0–191u 引擎截断实伤 ≥28，完整覆盖近 5 米接扑圈的 9 枪秒杀 250 HP 特感断点）、`range` 1800 → 1750、`gainrange` 400 → 330、`rangemod` 0.87 → 0.835、`minstandspread` 0.80 → 0.82、`minduckspread` 0.55 → 0.56、`maxmovespread` 1.70 → 1.62、`reloadduration` 1.82 → 1.98、`tankdamagemult` 0.8217 → 0.835；统治 0–250u 近战爆发并在 300u 以外干净交棒。
+- Uzi：`damage` 保持 26（0–168u 保持截断 25 伤害，保住 2 枪 Boomer / 4 枪 Spitter / 10 枪 250 HP 特感阈值）、`rangemod` 0.95 → 0.89、`minstandspread` 0.72 → 0.82、`minduckspread` 0.45 → 0.58、`maxmovespread` 1.15 → 1.24、`spreadpershot` 0.13 → 0.14、`reloadduration` 1.70 → 1.78、`tankdamagemult` 0.89 → 0.875；领跑 250u+ 跑打机动与最快换弹，同时跑打曲线全程严格压在老 Anne+ 之下。
+- MP5：`damage` 保持 31、`cycletime` 保持 0.073、`rangemod` 0.93 → 0.915、`reloadduration` 2.60 → 2.70、`minstandspread` 0.48 → 0.50、`minduckspread` 0.27 → 0.30、`spreadpershot` 0.15 → 0.145、`spreaddecay` 6.0 → 5.5、`tankdamagemult` 0.8613 → 0.82；去掉被 `1.6°` 手抖稀释的溢出初扩，改以实伤保伤与换弹节奏在 `1.6°` 真人视角下实现 300–800u 站立/蹲伏持续输出全程领先 Uzi。
+- 木喷：保持 20 颗弹丸，`damage` 17 → 19、`scatterpitch/scatteryaw` 2.25 → 1.98、`rangemod` 0.72 → 0.55、`reloaddurationmult` 0.75 → 0.74、`tankdamagemult` 0.82 → 0.79；收紧外圈散射使 0–220u 近战单喷与持续输出高出铁喷约 8%–10%，装填比铁喷快 10.8%，230u 以外交棒给铁喷且综合加权不反超铁喷与老 Anne+。
+- 铁喷：`damage` 21 → 20、`bullets` 14 → 15（外圈由 5 颗补为正六边形对称 6 颗以降低大空隙漏弹方差）、`scatterpitch/scatteryaw` 1.75 → 1.72、`rangemod` 0.79 → 0.80、`reloaddurationmult` 0.84 → 0.82、`tankdamagemult` 0.85 → 0.83；全距离单喷实伤与持续输出均优于现服 12/19 版本并严格低于老 Anne+ 铁喷（18×17），稳固 230u 以外的中远距控场定位。AnneHappyPlus 配置保持不变。
+
+### 2026年12月22日 修复电锯掉落与旋转门推人悬垂指针崩服并加固回合重启实体回收
+
+- `anne_fixes`（`1.5.0`）：新增 `anne_fixes_chainsaw_drop_guard`（默认 `1`），在 `CChainsaw::Drop` 执行前后调用引擎 `CChainsaw::UpdateOwnerAndViewmodel()` 从安全句柄 `m_hOwner` 刷新并清零 `m_pPlayer` / `m_pViewModel`，修复前任持有人退服或临时 Bot 销毁后、未切出电锯再次掉落时在 `RumbleEffect` 中解引用悬垂玩家指针导致的 `SIGSEGV` 崩服；新增 `anne_fixes_tracelist_guard`（默认 `1`），在 `CGameMovement::ProcessMovement` 退出时立即 `Reset()` `m_pTraceListData` 并在 `CTerrorGameMovement::UnblockPusher` 期间屏蔽残留碰撞列表，修复旋转门/移动实体推人时误复用已销毁实体的悬垂裸指针崩溃。
+- `extend/anne_entity_cleaner.smx`（`1.2.0`）、`extend/fornite_l4d.smx`、`extend/l4d_hats.smx`：修复舞蹈插件 `info_target` 音源实体在提前返回、重复触发、空音频名与 `round_end` 时的跨回合泄漏（`info_target` 属于引擎 `s_TerrorPreserveEnts`，原逻辑在 `CleanUpMap()` 时不会被引擎回收），补齐帽子插件在高实体水位创建失败分支对临时 `info_target` 的清理，并在 `anne_entity_cleaner` 的 `round_end` 阶段立即回收已确认无主且非地图原生的追踪光柱、普感尸体与掉落武器，缓解 `c6m1_riverbank` 等高密度地图团灭重启时的 `ED_Alloc: no free edicts` 崩溃。

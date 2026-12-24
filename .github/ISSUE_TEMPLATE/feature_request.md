@@ -1,20 +1,19 @@
 ---
-name: Feature request
-about: Suggest an idea for this repository
-title: "[Request]"
+name: 功能建议 (Feature Request)
+about: 提出新玩法、特感 AI 优化、地图调整或工具链改进建议
+title: "[Request] "
 labels: ''
 assignees: ''
-
 ---
 
-**Is your feature request related to a problem? Please describe.**
-A clear and concise description of what the problem is. Ex. I'm always frustrated when [...]
+**需求背景 / 目前的痛点**
+描述你在游戏或服主运维过程中遇到的痛点，或为什么需要这项改动。
 
-**Describe the solution you'd like**
-A clear and concise description of what you want to happen.
+**期望的实现方案**
+清晰地描述你希望新增的功能、ConVar 开关或平衡性调整效果。
 
-**Describe alternatives you've considered**
-A clear and concise description of any alternative solutions or features you've considered.
+**适用模式范围**
+说明该建议适用于哪些模式（如仅限 `annehappy` 药役系列、战役系列、对抗模式或全局扩展）。
 
-**Additional context**
-Add any other context or screenshots about the feature request here.
+**备选方案与补充上下文**
+如有参考实现、数据对比或演示截图，请在此补充。

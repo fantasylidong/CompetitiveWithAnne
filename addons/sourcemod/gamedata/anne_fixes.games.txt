@@ -72,6 +72,26 @@
                 "library"   "engine"
                 "linux"     "@_ZN8CNetChan25CreateFragmentsFromBufferEP8bf_writei"
             }
+            "CChainsaw::Drop"
+            {
+                "library"   "server"
+                "linux"     "@_ZN9CChainsaw4DropERK6Vector"
+            }
+            "CChainsaw::UpdateOwnerAndViewmodel"
+            {
+                "library"   "server"
+                "linux"     "@_ZN9CChainsaw23UpdateOwnerAndViewmodelEv"
+            }
+            "CGameMovement::ProcessMovement"
+            {
+                "library"   "server"
+                "linux"     "@_ZN13CGameMovement15ProcessMovementEP11CBasePlayerP9CMoveData"
+            }
+            "CTerrorGameMovement::UnblockPusher"
+            {
+                "library"   "server"
+                "linux"     "@_ZN19CTerrorGameMovement13UnblockPusherEP11CBasePlayerP11CBaseEntity"
+            }
             "FindPickerEntityClass"
             {
                 "library"   "server"

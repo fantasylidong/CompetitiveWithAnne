@@ -148,6 +148,20 @@ struct ServerInfoSplitContext
     std::uint32_t flushedBytes = 0;
     bool flushedAny = false;
 };
+
+// Verified on Linux x86 L4D2 2.2.4.3 server_srv.so (build 9309):
+//   CChainsaw::m_pPlayer                 = +0x1804 (mov 0x1804(%ebx), %eax in Drop/UpdateOwnerAndViewmodel)
+//   CChainsaw::m_pViewModel              = +0x1808 (mov 0x1808(%ebx), %eax in UpdateOwnerAndViewmodel)
+//   CGameMovement::m_bProcessingMovement = +0x063d (movb $1/$0, 0x63d(%ebx) in ProcessMovement)
+//   CGameMovement::m_pTraceListData      = +0x07cc (mov 0x7cc(%ebx), %eax in SetupMovementBounds)
+//   ITraceListData::Reset()              = vtable slot 2 (+0x08: ~D1, ~D0, Reset)
+constexpr int kChainsawPlayerOffset = 0x1804;
+constexpr int kGameMovementProcessingOffset = 0x63d;
+constexpr int kGameMovementTraceListDataOffset = 0x7cc;
+constexpr int kTraceListDataResetVtableSlot = 2;
+
+using FnChainsawUpdateOwnerAndViewmodel = void (*)(void *chainsaw);
+using FnTraceListDataReset = void (*)(void *traceList);
 #endif
 
 struct AnneFixesStats
@@ -188,6 +202,12 @@ struct AnneFixesStats
     std::uint64_t serverInfoSplitClients = 0;
     std::uint64_t serverInfoSplitFlushes = 0;
     std::uint32_t serverInfoMaxBytes = 0;
+
+    std::uint64_t chainsawDropCalls = 0;
+    std::uint64_t chainsawDropResynced = 0;
+
+    std::uint64_t traceListResets = 0;
+    std::uint64_t unblockPusherGuarded = 0;
 
     std::uint64_t jockeyRescueOnHit = 0;
     std::uint64_t jockeyRescueSwingFallback = 0;
@@ -245,10 +265,14 @@ CDetour *g_FindPickerEntityDetour = nullptr;
 CDetour *g_FindEntityClassForwardDetour = nullptr;
 CDetour *g_SendServerInfoDetour = nullptr;
 CDetour *g_WriteStringTableToBufDetour = nullptr;
+CDetour *g_ChainsawDropDetour = nullptr;
+CDetour *g_ProcessMovementDetour = nullptr;
+CDetour *g_UnblockPusherDetour = nullptr;
 #if !defined(_WIN32)
 FnCreateFragmentsFromBuffer g_FnCreateFragmentsFromBuffer = nullptr;
 ServerInfoSplitContext g_ServerInfoSplitCtx{};
 bool g_ServerInfoLayoutWarned = false;
+FnChainsawUpdateOwnerAndViewmodel g_FnChainsawUpdateOwnerAndViewmodel = nullptr;
 #endif
 CDetour *g_WeaponOnHitDetour = nullptr;
 CDetour *g_TestSwingCollisionDetour = nullptr;
@@ -311,6 +335,8 @@ bool g_ReliableSoundCvar = true;
 bool g_CfgUtf8FixCvar = true;
 bool g_PickerNullGuardCvar = true;
 bool g_ServerInfoSplitCvar = true;
+bool g_ChainsawDropGuardCvar = true;
+bool g_TraceListGuardCvar = true;
 bool g_JockeyShoveRescueCvar = true;
 bool g_ShoveLagCompCvar = true;
 
@@ -1716,6 +1742,94 @@ DETOUR_DECL_MEMBER1(Anne_SVC_CreateStringTable_WriteToBuffer, bool, void *, rawB
     }
     return ok;
 }
+
+inline void ResetTraceListDataVirtual(void *traceList)
+{
+    if (!traceList)
+        return;
+    void **vtable = *reinterpret_cast<void ***>(traceList);
+    if (!vtable || !vtable[kTraceListDataResetVtableSlot])
+        return;
+    auto fn = reinterpret_cast<FnTraceListDataReset>(vtable[kTraceListDataResetVtableSlot]);
+    fn(traceList);
+}
+
+// Engine fix: CChainsaw caches a raw CTerrorPlayer* in m_pPlayer (+0x1804) that is only refreshed
+// inside CChainsaw::UpdateOwnerAndViewmodel() (called by Deploy/Holster, omitted by Drop) and is
+// never cleared when dropped. When a dropped chainsaw's previous owner disconnects or a temporary
+// bot is destroyed, and another survivor/bot picks up that chainsaw without deploying it (e.g.
+// l4d2_pickup blocking automatic secondary switch), a subsequent CChainsaw::Drop dereferences the
+// dangling m_pPlayer in RumbleEffect() and crashes. Calling UpdateOwnerAndViewmodel() pre-Drop
+// syncs m_pPlayer from the safe m_hOwner EHANDLE, and calling it again post-Drop zeroes both
+// m_pPlayer and m_pViewModel once CTerrorWeapon::Drop clears m_hOwner.
+DETOUR_DECL_MEMBER1(Anne_CChainsaw_Drop, void, const Vector *, vecVelocity)
+{
+    if (!g_ChainsawDropGuardCvar || !g_FnChainsawUpdateOwnerAndViewmodel)
+    {
+        DETOUR_MEMBER_CALL(Anne_CChainsaw_Drop)(vecVelocity);
+        return;
+    }
+
+    ++g_Stats.chainsawDropCalls;
+    void *prevCachedPlayer = ReadField<void *>(this, kChainsawPlayerOffset);
+    g_FnChainsawUpdateOwnerAndViewmodel(this);
+    if (ReadField<void *>(this, kChainsawPlayerOffset) != prevCachedPlayer)
+        ++g_Stats.chainsawDropResynced;
+
+    DETOUR_MEMBER_CALL(Anne_CChainsaw_Drop)(vecVelocity);
+
+    g_FnChainsawUpdateOwnerAndViewmodel(this);
+}
+
+// Engine fix: CGameMovement::SetupMovementBounds populates m_pTraceListData (+0x7cc) with raw
+// IHandleEntity* pointers around the moving player, but CGameMovement::ProcessMovement never resets
+// m_pTraceListData on exit. If an entity inside those cached bounds is freed during subsequent
+// entity Think simulation and a rotating door / pusher invokes CTerrorGameMovement::UnblockPusher,
+// GameMovementTraceHull reuses the stale m_pTraceListData and calls GetRefEHandle() on the freed
+// entity pointer. Resetting m_pTraceListData when ProcessMovement finishes and temporarily hiding
+// it across UnblockPusher forces clean real-time traces without disturbing nested bot door pushes.
+DETOUR_DECL_MEMBER2(Anne_CGameMovement_ProcessMovement, void, void *, pPlayer, void *, pMove)
+{
+    DETOUR_MEMBER_CALL(Anne_CGameMovement_ProcessMovement)(pPlayer, pMove);
+
+    if (!g_TraceListGuardCvar)
+        return;
+
+    if (ReadField<std::uint8_t>(this, kGameMovementProcessingOffset) == 0)
+    {
+        void *traceList = ReadField<void *>(this, kGameMovementTraceListDataOffset);
+        if (traceList)
+        {
+            ResetTraceListDataVirtual(traceList);
+            ++g_Stats.traceListResets;
+        }
+    }
+}
+
+DETOUR_DECL_MEMBER2(Anne_CTerrorGameMovement_UnblockPusher, void, void *, pPlayer, void *, pPusher)
+{
+    if (!g_TraceListGuardCvar)
+    {
+        DETOUR_MEMBER_CALL(Anne_CTerrorGameMovement_UnblockPusher)(pPlayer, pPusher);
+        return;
+    }
+
+    void *savedTraceList = ReadField<void *>(this, kGameMovementTraceListDataOffset);
+    if (savedTraceList)
+    {
+        WriteField<void *>(this, kGameMovementTraceListDataOffset, nullptr);
+        ++g_Stats.unblockPusherGuarded;
+    }
+
+    DETOUR_MEMBER_CALL(Anne_CTerrorGameMovement_UnblockPusher)(pPlayer, pPusher);
+
+    if (savedTraceList && ReadField<void *>(this, kGameMovementTraceListDataOffset) == nullptr)
+    {
+        if (ReadField<std::uint8_t>(this, kGameMovementProcessingOffset) == 0)
+            ResetTraceListDataVirtual(savedTraceList);
+        WriteField<void *>(this, kGameMovementTraceListDataOffset, savedTraceList);
+    }
+}
 #endif
 
 // Solution 1 (part A): CTerrorWeapon::OnHit forwards shoves hitting a teammate pinned by a Hunter
@@ -2269,6 +2383,22 @@ void OnServerInfoSplitCvarChanged(IConVar *var, const char *, float)
     g_ServerInfoSplitCvar = ref.GetInt() != 0;
 }
 
+void OnChainsawDropGuardCvarChanged(IConVar *var, const char *, float)
+{
+    if (g_Unloading)
+        return;
+    ConVarRef ref(var);
+    g_ChainsawDropGuardCvar = ref.GetInt() != 0;
+}
+
+void OnTraceListGuardCvarChanged(IConVar *var, const char *, float)
+{
+    if (g_Unloading)
+        return;
+    ConVarRef ref(var);
+    g_TraceListGuardCvar = ref.GetInt() != 0;
+}
+
 void OnJockeyShoveRescueCvarChanged(IConVar *var, const char *, float)
 {
     if (g_Unloading)
@@ -2330,6 +2460,16 @@ ConVar g_CvServerInfoSplit(
     "Flush CBaseClient::SendServerInfo stringtable baselines across reliable fragments before the 228KB NET_MAX_PAYLOAD limit overflows.",
     true, 0.0f, true, 1.0f, OnServerInfoSplitCvarChanged);
 
+ConVar g_CvChainsawDropGuard(
+    "anne_fixes_chainsaw_drop_guard", "1", FCVAR_NONE,
+    "Refresh CChainsaw::m_pPlayer from m_hOwner before Drop and clear it after Drop to prevent dangling player RumbleEffect crashes.",
+    true, 0.0f, true, 1.0f, OnChainsawDropGuardCvarChanged);
+
+ConVar g_CvTraceListGuard(
+    "anne_fixes_tracelist_guard", "1", FCVAR_NONE,
+    "Reset CGameMovement::m_pTraceListData on ProcessMovement exit and bypass stale cached entity pointers during UnblockPusher.",
+    true, 0.0f, true, 1.0f, OnTraceListGuardCvarChanged);
+
 ConVar g_CvJockeyShoveRescue(
     "anne_fixes_jockey_shove_rescue", "1", FCVAR_NONE,
     "Forward teammate shoves onto a riding Jockey (fixes z_gun_survivor_friend_push 0, airborne/off-angle teammate misses, and belt-item shoves).",
@@ -2350,6 +2490,8 @@ ConVar *const g_AllConVars[] = {
     &g_CvCfgUtf8Fix,
     &g_CvPickerNullGuard,
     &g_CvServerInfoSplit,
+    &g_CvChainsawDropGuard,
+    &g_CvTraceListGuard,
     &g_CvJockeyShoveRescue,
     &g_CvShoveLagComp,
 };
@@ -2450,7 +2592,7 @@ void Command_FixesStatus(const CCommand &)
         static_cast<unsigned long long>(g_Stats.reliableSoundSkipped));
 
     g_SMAPI->ConPrintf(
-        "[Anne Fixes] Engine cfg_utf8_fix(cvar=%d verified=%d patched=%d) picker_null_guard(cvar=%d detours=%d/%d/%d blocked=%llu) serverinfo_split(cvar=%d ready=%d detours=%d/%d calls=%llu clients=%llu flushes=%llu maxMsg=%u)\n",
+        "[Anne Fixes] Engine cfg_utf8_fix(cvar=%d verified=%d patched=%d) picker_null_guard(cvar=%d detours=%d/%d/%d blocked=%llu) serverinfo_split(cvar=%d ready=%d detours=%d/%d calls=%llu clients=%llu flushes=%llu maxMsg=%u) chainsaw_drop_guard(cvar=%d ready=%d detour=%d calls=%llu resynced=%llu) tracelist_guard(cvar=%d detours=%d/%d resets=%llu pusherGuarded=%llu)\n",
         g_CfgUtf8FixCvar ? 1 : 0,
         g_ComParseLineVerified ? 1 : 0,
         g_ComParseLinePatched ? 1 : 0,
@@ -2470,7 +2612,21 @@ void Command_FixesStatus(const CCommand &)
         static_cast<unsigned long long>(g_Stats.serverInfoSplitCalls),
         static_cast<unsigned long long>(g_Stats.serverInfoSplitClients),
         static_cast<unsigned long long>(g_Stats.serverInfoSplitFlushes),
-        static_cast<unsigned int>(g_Stats.serverInfoMaxBytes));
+        static_cast<unsigned int>(g_Stats.serverInfoMaxBytes),
+        g_ChainsawDropGuardCvar ? 1 : 0,
+#if !defined(_WIN32)
+        (g_FnChainsawUpdateOwnerAndViewmodel && g_ChainsawDropDetour) ? 1 : 0,
+#else
+        0,
+#endif
+        g_ChainsawDropDetour ? 1 : 0,
+        static_cast<unsigned long long>(g_Stats.chainsawDropCalls),
+        static_cast<unsigned long long>(g_Stats.chainsawDropResynced),
+        g_TraceListGuardCvar ? 1 : 0,
+        g_ProcessMovementDetour ? 1 : 0,
+        g_UnblockPusherDetour ? 1 : 0,
+        static_cast<unsigned long long>(g_Stats.traceListResets),
+        static_cast<unsigned long long>(g_Stats.unblockPusherGuarded));
 
     g_SMAPI->ConPrintf(
         "[Anne Fixes] Shove jockey_rescue(cvar=%d detours=%d/%d hitOffs=%d onHit=%llu fallback=%llu) lagcomp(cvar=%d detours=%d/%d extended=%llu)\n",
@@ -3398,6 +3554,58 @@ bool CreateStartupDetours(char *error, size_t maxlength)
         ++g_Stats.errors;
         smutils->LogError(myself, "Failed to resolve SendServerInfo/CreateStringTable/CreateFragmentsFromBuffer signatures; baseline split disabled");
     }
+
+    // Engine fix: sync/clear CChainsaw::m_pPlayer around CChainsaw::Drop to eliminate UAF RumbleEffect crashes.
+    void *chainsawDropAddr = nullptr;
+    void *chainsawUpdateOwnerAddr = nullptr;
+    if (g_GameConfig->GetMemSig("CChainsaw::Drop", &chainsawDropAddr) && chainsawDropAddr &&
+        g_GameConfig->GetMemSig("CChainsaw::UpdateOwnerAndViewmodel", &chainsawUpdateOwnerAddr) && chainsawUpdateOwnerAddr)
+    {
+        g_FnChainsawUpdateOwnerAndViewmodel = reinterpret_cast<FnChainsawUpdateOwnerAndViewmodel>(chainsawUpdateOwnerAddr);
+        g_ChainsawDropDetour = DETOUR_CREATE_MEMBER(Anne_CChainsaw_Drop, chainsawDropAddr);
+        if (g_ChainsawDropDetour)
+        {
+            g_ChainsawDropDetour->EnableDetour();
+        }
+        else
+        {
+            g_FnChainsawUpdateOwnerAndViewmodel = nullptr;
+            ++g_Stats.errors;
+            smutils->LogError(myself, "Failed to create CChainsaw::Drop detour; chainsaw drop guard disabled");
+        }
+    }
+    else
+    {
+        ++g_Stats.errors;
+        smutils->LogError(myself, "Failed to resolve CChainsaw::Drop/UpdateOwnerAndViewmodel signatures; chainsaw drop guard disabled");
+    }
+
+    // Engine fix: clear CGameMovement::m_pTraceListData on ProcessMovement exit and guard UnblockPusher.
+    void *processMovementAddr = nullptr;
+    void *unblockPusherAddr = nullptr;
+    if (g_GameConfig->GetMemSig("CGameMovement::ProcessMovement", &processMovementAddr) && processMovementAddr &&
+        g_GameConfig->GetMemSig("CTerrorGameMovement::UnblockPusher", &unblockPusherAddr) && unblockPusherAddr)
+    {
+        g_ProcessMovementDetour = DETOUR_CREATE_MEMBER(Anne_CGameMovement_ProcessMovement, processMovementAddr);
+        g_UnblockPusherDetour = DETOUR_CREATE_MEMBER(Anne_CTerrorGameMovement_UnblockPusher, unblockPusherAddr);
+        if (g_ProcessMovementDetour && g_UnblockPusherDetour)
+        {
+            g_ProcessMovementDetour->EnableDetour();
+            g_UnblockPusherDetour->EnableDetour();
+        }
+        else
+        {
+            DestroyDetour(g_UnblockPusherDetour);
+            DestroyDetour(g_ProcessMovementDetour);
+            ++g_Stats.errors;
+            smutils->LogError(myself, "Failed to create CGameMovement::ProcessMovement / UnblockPusher detours; tracelist guard disabled");
+        }
+    }
+    else
+    {
+        ++g_Stats.errors;
+        smutils->LogError(myself, "Failed to resolve CGameMovement::ProcessMovement / UnblockPusher signatures; tracelist guard disabled");
+    }
 #endif
 
     return true;
@@ -3531,6 +3739,8 @@ bool AnneFixesExtension::SDK_OnLoad(char *error, size_t maxlength, bool late)
     g_CfgUtf8FixCvar = g_CvCfgUtf8Fix.GetInt() != 0;
     g_PickerNullGuardCvar = g_CvPickerNullGuard.GetInt() != 0;
     g_ServerInfoSplitCvar = g_CvServerInfoSplit.GetInt() != 0;
+    g_ChainsawDropGuardCvar = g_CvChainsawDropGuard.GetInt() != 0;
+    g_TraceListGuardCvar = g_CvTraceListGuard.GetInt() != 0;
     g_JockeyShoveRescueCvar = g_CvJockeyShoveRescue.GetInt() != 0;
     g_ShoveLagCompCvar = g_CvShoveLagComp.GetInt() != 0;
     SetComParseLinePatched(g_CfgUtf8FixCvar);
@@ -3622,9 +3832,13 @@ void AnneFixesExtension::SDK_OnUnload()
     DestroyDetour(g_FindEntityClassForwardDetour);
     DestroyDetour(g_FindPickerEntityDetour);
     DestroyDetour(g_FindPickerEntityClassDetour);
+    DestroyDetour(g_UnblockPusherDetour);
+    DestroyDetour(g_ProcessMovementDetour);
+    DestroyDetour(g_ChainsawDropDetour);
     DestroyDetour(g_WriteStringTableToBufDetour);
     DestroyDetour(g_SendServerInfoDetour);
 #if !defined(_WIN32)
+    g_FnChainsawUpdateOwnerAndViewmodel = nullptr;
     g_FnCreateFragmentsFromBuffer = nullptr;
     g_ServerInfoSplitCtx = {};
     g_ServerInfoLayoutWarned = false;
