@@ -1648,3 +1648,8 @@
 
 - `anne_fixes`（`1.5.0`）：`anne_fixes_chainsaw_drop_guard`（既定値 `1`）を追加し、`CChainsaw::Drop` の前後でエンジンの `CChainsaw::UpdateOwnerAndViewmodel()` を呼び出して安全な `m_hOwner` ハンドルから `m_pPlayer` / `m_pViewModel` を再同期・ゼロクリアすることで、前の所有者の切断や一時 Bot 解放後に未展開のまま拾われたチェーンソーを再度ドロップした際、`RumbleEffect` が解放済みプレイヤーポインタを参照して `SIGSEGV` クラッシュする問題を根治した。あわせて `anne_fixes_tracelist_guard`（既定値 `1`）を追加し、`CGameMovement::ProcessMovement` 終了時に `m_pTraceListData` を即座に `Reset()` するとともに `CTerrorGameMovement::UnblockPusher` 中は残留キャッシュリストを遮断して、回転ドアや移動エンティティの押し出し処理が解放済み `IHandleEntity*` を再利用してクラッシュする問題を解消した。
 - `extend/anne_entity_cleaner.smx`（`1.2.0`）、`extend/fornite_l4d.smx`、`extend/l4d_hats.smx`：エモート音源の `info_target`（エンジンの `s_TerrorPreserveEnts` に含まれ `CleanUpMap()` で自動削除されない）が早期 return・連続実行・空サウンド名・`round_end` でリークしていた問題を修正し、高 edict 負荷時に帽子モデル生成が失敗した際の一時 `info_target` 解放を追加した。さらに `anne_entity_cleaner` の `round_end` で所有者なし・非マップ固有と検証済みの追跡ビーム・通常感染者死体・ドロップ武器を即時回収し、`c6m1_riverbank` など高密度マップでのラウンド再起動時 `ED_Alloc: no free edicts` クラッシュを抑止した。
+
+### 2026年12月25日 独立リポジトリ向けドキュメント体系の整備、完全版 `database.sql` への一本化、および拡張の重複ソース整理
+
+- メインの中国語版 `README.md` と英語版 `README.en.md` を再構成し、`docs/database.md`（完全版 `database.sql` による一括初期化、`databases.cfg` の分割定義、`anne_db` 接続ハブ解説）および `docs/dedicated_server_install.md`（Linux 専用サーバー構築ガイド）を追加。ゲーム内投票・世代別特殊感染者 AI アーカイブ仕様、Stripper `zonemod_anne` とカスタムマップ Nav 整合ルール、関連プロジェクト案内を追記し、`docs/ai_tank3_3d.html` のリンク切れを修正した。
+- データベース定義をルート直下の完全版 `database.sql` に一本化して冗長な `database/migrations/` ディレクトリを削除し、`extensions/anne_spawn_accel/anne_spawn_accel/` 配下にネストしていた旧ソースの重複コピーを削除した。

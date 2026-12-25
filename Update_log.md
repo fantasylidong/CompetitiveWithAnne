@@ -2232,3 +2232,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `anne_fixes`（`1.5.0`）：新增 `anne_fixes_chainsaw_drop_guard`（默认 `1`），在 `CChainsaw::Drop` 执行前后调用引擎 `CChainsaw::UpdateOwnerAndViewmodel()` 从安全句柄 `m_hOwner` 刷新并清零 `m_pPlayer` / `m_pViewModel`，修复前任持有人退服或临时 Bot 销毁后、未切出电锯再次掉落时在 `RumbleEffect` 中解引用悬垂玩家指针导致的 `SIGSEGV` 崩服；新增 `anne_fixes_tracelist_guard`（默认 `1`），在 `CGameMovement::ProcessMovement` 退出时立即 `Reset()` `m_pTraceListData` 并在 `CTerrorGameMovement::UnblockPusher` 期间屏蔽残留碰撞列表，修复旋转门/移动实体推人时误复用已销毁实体的悬垂裸指针崩溃。
 - `extend/anne_entity_cleaner.smx`（`1.2.0`）、`extend/fornite_l4d.smx`、`extend/l4d_hats.smx`：修复舞蹈插件 `info_target` 音源实体在提前返回、重复触发、空音频名与 `round_end` 时的跨回合泄漏（`info_target` 属于引擎 `s_TerrorPreserveEnts`，原逻辑在 `CleanUpMap()` 时不会被引擎回收），补齐帽子插件在高实体水位创建失败分支对临时 `info_target` 的清理，并在 `anne_entity_cleaner` 的 `round_end` 阶段立即回收已确认无主且非地图原生的追踪光柱、普感尸体与掉落武器，缓解 `c6m1_riverbank` 等高密度地图团灭重启时的 `ED_Alloc: no free edicts` 崩溃。
+
+### 2026年12月25日 整理独立仓库文档体系、数据库完整基线与扩展重复目录清理
+
+- 重构主 `README.md`（中文）与 `README.en.md`（英文），补充 `docs/database.md`（完整 `database.sql` 初始化、`databases.cfg` 分库规范与 `anne_db` 连接中枢说明）、`docs/dedicated_server_install.md`（Linux 独立服务器搭建指南）、游戏内投票与版本化特感 AI 归档说明、Stripper `zonemod_anne` 与第三方地图 Nav 适配规范及配套开源项目索引，并修复 `docs/ai_tank3_3d.html` 失效链接。
+- 统一以根目录完整 `database.sql` 作为唯一数据库表结构基线，移除冗余的 `database/migrations/` 历史增量迁移脚本目录，并清理 `extensions/anne_spawn_accel/anne_spawn_accel/` 下嵌套的重复旧源码副本。

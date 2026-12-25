@@ -64,7 +64,7 @@ sudo apt-get install -y libc6:i386 lib32gcc-s1 lib32stdc++6 lib32z1 libcurl4-gnu
 
 1. 前往本仓库 [**Releases 页面**](https://github.com/fantasylidong/CompetitiveWithAnne/releases) 选择合适的发布包：
    - **无外部 MySQL 开箱即用**：下载 `CompetitiveWithAnne-<日期>-nomysql.tar.gz`
-   - **完整功能（需自备 MySQL）**：下载 `CompetitiveWithAnne-<日期>.tar.gz`，并使用仓库根目录 [`database.sql`](../database.sql) 初始化数据库表结构。
+   - **完整功能（需自备 MySQL）**：下载 `CompetitiveWithAnne-<日期>.tar.gz`，并按 [`docs/database.md`](database.md) 使用仓库根目录 [`database.sql`](../database.sql) 初始化完整数据库表结构。
 
 2. 解压并覆盖到 L4D2 安装目录下的 `left4dead2/`：
    ```bash

@@ -1648,3 +1648,8 @@
 
 - `anne_fixes`(`1.5.0`): `anne_fixes_chainsaw_drop_guard`(기본값 `1`)를 추가해 `CChainsaw::Drop` 전후에 엔진의 `CChainsaw::UpdateOwnerAndViewmodel()`을 호출하여 안전한 `m_hOwner` 핸들 기준으로 `m_pPlayer` / `m_pViewModel`을 재동기화 및 초기화함으로써, 이전 소유자의 퇴장이나 임시 봇 해제 이후 꺼내지 않은 상태로 주운 전기톱을 다시 버릴 때 `RumbleEffect`에서 해제된 플레이어 포인터를 참조해 `SIGSEGV`로 서버가 크래시되던 문제를 해결했다. 또한 `anne_fixes_tracelist_guard`(기본값 `1`)를 추가해 `CGameMovement::ProcessMovement` 종료 시 즉시 `m_pTraceListData`를 `Reset()`하고 `CTerrorGameMovement::UnblockPusher` 실행 중 잔류 캐시 목록을 차단하여 회전문·이동 엔티티 밀침 과정에서 삭제된 `IHandleEntity*` 포인터를 재사용하던 크래시를 제거했다.
 - `extend/anne_entity_cleaner.smx`(`1.2.0`), `extend/fornite_l4d.smx`, `extend/l4d_hats.smx`: 감정표현 사운드용 `info_target`(엔진 `s_TerrorPreserveEnts`에 포함되어 `CleanUpMap()` 시 자동 제거되지 않음)이 조기 반환·연속 실행·빈 사운드 이름·`round_end`에서 누수되던 문제를 수정하고, 높은 edict 수위에서 모자 모델 생성 실패 시 임시 `info_target`을 정리하도록 보완했다. 아울러 `anne_entity_cleaner`의 `round_end` 단계에서 무소유·비맵 고유로 검증된 추적 광선, 일반 감염자 시체, 바닥 무기를 즉시 회수해 `c6m1_riverbank` 등 고밀도 맵의 라운드 재시작 시 발생하던 `ED_Alloc: no free edicts` 크래시를 완화했다.
+
+### 2026년 12월 25일 독립 저장소 문서 체계 정비, 전체 `database.sql` 단일 기준선 통합 및 중복 확장 디렉터리 정리
+
+- 메인 중국어 `README.md`와 영어 `README.en.md`를 재구성하고, `docs/database.md`(전체 `database.sql` 일괄 초기화, `databases.cfg` 섹션 구성 및 `anne_db` 연결 허브 안내)와 `docs/dedicated_server_install.md`(Linux 전용 서버 구축 가이드)를 추가했다. 인게임 투표 및 버전별 특수 감염자 AI 아카이브 구조, Stripper `zonemod_anne` 및 커스텀 맵 Nav 정합성 규칙, 관련 오픈소스 프로젝트 안내를 보강하고 `docs/ai_tank3_3d.html`의 깨진 링크를 수정했다.
+- 데이터베이스 스키마를 루트의 전체 `database.sql` 단일 기준선으로 통합하여 불필요한 `database/migrations/` 마이그레이션 디렉터리를 제거하고, `extensions/anne_spawn_accel/anne_spawn_accel/` 아래 중첩되어 있던 구버전 중복 소스 복사본을 삭제했다.
