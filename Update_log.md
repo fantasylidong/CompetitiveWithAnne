@@ -2236,7 +2236,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月24日 标准 Anne 一级武器改按节奏与代价分工
 
 - `cfg/vote/weapon/AnneHappy.cfg`：取代 12 月 22 日条目的一级主武器数值。平衡口径改为只约束总体强度介于 2026-08 老 Anne 与 Anne+ 之间，单项可以超过 Anne+，但须以其他短板抵偿；AnneHappyPlus 配置保持不变。使用该武器配置的 `annehappy`、`witchparty`、`allcharger` 模式同步生效。
-- 消音冲锋枪（近距爆发最快，弹匣小、远距衰减重）：`damage` 30 → 34、`clipsize` / `defclip` 50 → 40、`reloadduration` 1.98 → 2.10、`range` 1750 → 2000、`gainrange` 330 → 300、`rangemod` 0.835 → 0.80、`minstandspread` 0.82 → 0.80、`minduckspread` 0.56 → 0.55、`maxmovespread` 1.62 → 1.70、`tankdamagemult` 0.835 → 0.85；250 HP 特感 8 枪击杀覆盖到 135u、9 枪覆盖到 422u。
+- 消音冲锋枪（近距爆发最快，换弹慢、远距衰减重）：`damage` 30 → 34、`reloadduration` 1.98 → 2.60、`range` 1750 → 2000、`gainrange` 330 → 300、`rangemod` 0.835 → 0.80、`minstandspread` 0.82 → 0.80、`minduckspread` 0.56 → 0.55、`maxmovespread` 1.62 → 1.70、`tankdamagemult` 0.835 → 0.85；250 HP 特感 8 枪击杀覆盖到 135u、9 枪覆盖到 422u。
 - Uzi（跑打与最快换弹，单发与打克偏弱）：`damage` 保持 26、`reloadduration` 1.78 → 1.60、`rangemod` 0.89 → 0.92、`minstandspread` 0.82 → 0.90、`minduckspread` 0.58 → 0.80、`maxmovespread` 1.24 → 1.05、`spreadpershot` 0.14 → 0.13、`tankdamagemult` 0.875 → 0.80。
 - MP5（架点重弹与打克，跑打最差）：`damage` 31 → 38、`cycletime` 0.073 → 0.097、`reloadduration` 2.70 → 2.90、`range` 2000 → 2100、`gainrange` 480 → 600、`rangemod` 0.915 → 0.95、`minstandspread` 0.50 → 0.48、`minduckspread` 0.30 → 0.27、`maxmovespread` 2.20 → 2.60、`spreadpershot` 0.145 → 0.17、`spreaddecay` 5.5 → 6.0、`tankdamagemult` 0.82 → 0.88；250 HP 特感 7 枪击杀覆盖到 527u。
 - 木喷（贴脸容错高，远距衰减更重）：保持 20 颗弹丸，`damage` 19 → 22、`scatterpitch` / `scatteryaw` 1.98 → 2.40、`rangemod` 0.55 → 0.50、`reloaddurationmult` 0.74 → 0.78、`tankdamagemult` 0.79 → 0.72；100u 击杀 275 HP Jockey 需要的弹丸降至 15 颗。
