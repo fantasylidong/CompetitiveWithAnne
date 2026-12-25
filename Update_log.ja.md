@@ -1651,7 +1651,7 @@
 
 ### 2026年12月25日 標準 Anne の T1 武器をテンポと代償で役割分担
 
-- `cfg/vote/weapon/AnneHappy.cfg`：12 月 22 日の項目にある T1 主武器の数値を置き換える。バランス基準は総合的な強さを 2026 年 8 月版 Anne と Anne+ の間に収めることのみとし、他の弱点で相殺する限り個別の性能は Anne+ を超えてよい。AnneHappyPlus 設定は変更なし。特殊感染者の連続ジャンプが純入力方式になり接近が遅くなるのに合わせ、特殊感染者へのダメージを全体で約 1 割下げた。タンクの接近速度はほとんど変わらないため、対タンク火力はおおむね維持した。この武器設定を読み込む `annehappy`、`witchparty`、`allcharger` の各モードに反映される。
+- `cfg/vote/weapon/AnneHappy.cfg`：12 月 22 日の項目にある T1 主武器の数値を置き換える。バランス基準は総合的な強さを 2026 年 8 月版 Anne と Anne+ の間に収めることのみとし、他の弱点で相殺する限り個別の性能は Anne+ を超えてよい。AnneHappyPlus 設定は変更なし。特殊感染者の連続ジャンプが純入力方式になり接近が遅くなるのに合わせ、特殊感染者への総合的な持続火力を 12 月 19 日版より約 1 割低くした。タンクの接近速度はほとんど変わらないため、総合的な対タンク火力は 12 月 22 日版とほぼ同等とした。この武器設定を読み込む `annehappy`、`witchparty`、`allcharger` の各モードに反映される。
 - 消音 SMG（近距離の瞬間火力が最速、リロードが遅く遠距離減衰が大きい）：`damage` 30 → 31、`reloadduration` 1.98 → 2.40、`range` 1750 → 2000、`gainrange` 330 → 300、`rangemod` 0.835 → 0.80、`minstandspread` 0.82 → 0.80、`minduckspread` 0.56 → 0.55、`maxmovespread` 1.62 → 1.90、`tankdamagemult` 0.835 → 0.92。250 HP 特殊感染者を 225u まで 9 発、455u まで 10 発で撃破できる。
 - Uzi（移動射撃が最も安定し遠距離減衰が最小、単発火力は最低）：`damage` 26 → 23、`reloadduration` 1.78 → 1.70、`rangemod` 0.89 → 0.98、`minstandspread` 0.82 → 0.90、`minduckspread` 0.58 → 0.80、`maxmovespread` 1.24 → 0.90、`spreadpershot` 0.14 → 0.10、`tankdamagemult` 0.875 → 0.92。代償として Boomer 2 発・Spitter 4 発の撃破ラインを失う。
 - MP5（火力は標準的、立ち撃ちは高精度でしゃがみはさらに高精度、移動射撃は最も苦手）：`damage` 31 → 28、`cycletime` 0.073 → 0.075、`reloadduration` 2.70 → 2.40、`range` 2000 → 2200、`gainrange` 480 → 600、`rangemod` 0.915 → 0.94、`minstandspread` 0.50 → 0.30、`minduckspread` 0.30 → 0.10、`maxmovespread` 2.20 → 3.60、`spreadpershot` 0.145 → 0.08、`spreaddecay` 5.5 → 6.0、`tankdamagemult` 0.82 → 0.90。250 HP 特殊感染者を 780u まで 10 発で撃破できる。
