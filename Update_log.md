@@ -2033,20 +2033,218 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - AI 口水、胖子、牛和舌头在技能起手时复核难度与梯子状态。专家及以下禁止空中起手，5 档仅允许口水，6 档允许四种。口水地面起手后在出弹前暂停连跳，仍可落地补吐。保留合法高台下落和已发动的冲锋。
 - 舌头命中和持续拉人时检查实际受害者。实体同时挡住头部和胸部时无法抓住，已经抓住的会松开。露头的低掩体不会仅因挡胸而断舌。
 - 修复 AI 胖子近身时一直按住攻击却不喷的问题。目标仍可见、在近距离内且技能就绪时，若半秒仍未起喷，松开一帧再试。被推保护期、硬直和正常冷却期间不会补喷。
-- AI 口水、胖子、舌头、猴子、牛和 Tank 普通连跳时保留起跳惯性，按实测速度配合转头和 A/D 侧移，由引擎计算空中增速。难度影响摆幅、换向节奏和按键与转头的配合。原推力参数改为每跳增速上限，仍受职业限速、首跳比例和牛的转角限制。舌头和猴子的首跳比例默认 100%。
-- 开阔地连续起跳时交替选择左右落点，下降时根据实际横移收回横速。起跳前检查障碍、坡面和落脚处，侧跳受阻时尝试直跳，两条路线都不安全时保留惯性。Tank 会沿复核通过的追击方向回正，路线失效时停止本跳的主动摆动，被绕后时可刹车并落地转身。扑跃、冲锋和各档空中技能规则不变。
-- Tank 经过导航点时会继续检查前方可达的地面，减少落地断跳。直追时调整小幅摆头节奏，沿上坡提前接地时复核坡度和支撑。遇到跳跃空间不足的低顶会改为跑动，出棚后路线安全再起跳。
-- Tank 在安全路线起跳时就开始配合转头和 A/D 侧移，按收腿、站起和空中摩擦调整角度，下降时收回横速。难度仍影响换向节奏与落点宽度。每跳增速额度和引擎参数不变。
+
+### 2026年12月14日 标准 Anne 武器调整
+
+- Uzi、消音冲锋枪和 MP5 的基础伤害分别从 24、29、30 提高到 25、30、31，换弹时间分别缩短至 1.70、1.82、2.60 秒。下调三把枪对 Tank 的伤害倍率，使同距离单发伤害基本不变。
+- MP5 射击间隔缩短至 0.073 秒，蹲姿最小散布降至 0.27。MP5 和消音冲锋枪的散布恢复速度分别提高至 6.0 和 5.5。
+- 木喷和铁喷的装填时间倍率分别降至 0.75 和 0.84，单喷伤害不变。Anne+ 武器不变。
+
+### 2026年12月15日 修复模式切换时大批修复插件丢失
+
+- `plugin_manager.smx` 升级至 `1.2.1`：修复模式切换与自动加载期间在多 tick 追帧下连续塞入卸载/加载命令触发 8KB 命令缓冲区溢出，进而由 `command_buffer` 经 `ServerExecute` 将插件推迟至下一帧卸载，导致 `generalfixes.cfg`（如 `l4d2_ai_damagefix`、`l4d_skip_intro`、`l4d2_melee_damage_control`、`l4d2lib` 及依赖它们的插件）被跳过并随后卸载的问题。
+- 卸载与分批加载批次均收紧为每批 16 条，并通过 `Cbuf_Execute` 回执哨兵加 `RequestFrame` 严格按主机帧排空；卸载收尾阶段持续等待直至所有待卸载插件彻底退出后再启动加载或刷新，并附带看门狗与残留重试防卡死。
+
+### 2026年12月15日 修复战役刷特菜单依赖与插件管理器启动顺序防护
+
+- `optional/AnneHappy/spawn_vote_menu.smx` 升级至 `1.0.8`：将 `anne_cvar_shield` 声明改为可选依赖并补充 `LibraryExists` 校验，修复未加载 `anne_cvar_shield.smx` 的战役类模式（如 `coop`、`mutation4`）加载刷特投票菜单时因缺少必选依赖报错失败的问题。
+- `plugin_manager.smx` 升级至 `1.2.2`：提前在 `AskPluginLoad2` 初始化分批队列并为 `PM_PrepareMatchRestore`、`PM_ClearStagedCfgs`、`PM_QueueStagedCfg`、`PM_IsStagedExecPending` 补充空句柄防护，避免同步刷新或启动期间 `confoglcompmod.smx` 早于 `plugin_manager.smx` 执行 `OnPluginStart` 时触发 `Invalid Handle 0` 导致启动失败。
+
+### 2026年12月14日 刷特矩阵夹具视线校验与脚本同步
+
+- `disabled/test/anne_nav_wave_matrix.smx` 升级至 `1.4.1`：射线可见性校验与引擎、`infected_control` 及 `anne_spawn_accel` 对齐，改为使用 `MASK_L4D_VISION`、过滤普通感染者与 Witch，并按生还者 `m_fog.end` / `env_fog_controller` 雾距截断；`L4D2_IsVisibleToPlayer` 修正为传入 `VIS_MODIFIERS=7` 并同时校验头部与胸部，消除重雾官图上 `engineMask=0` 的假阳性违例。
+- `scripts/run_nav_wave_matrix.py`：`TEST_CVARS` 同步固定生产开关 `inf_spawn_accel_native_safety "1"`（对无该 ConVar 的旧版插件自动跳过），确保默认压测与看守狗重启恢复后均走原生安全校验路径。
+
+### 2026年12月15日 修复换图、过关与切模式阶段的扩展及多人插件炸服隐患
+
+- `anne_spawn_accel.ext`（`1.7.1`）：新增 `IServerGameDLL::LevelShutdown` 与 `LevelInit` 钩子，在换图销毁前与新图初始化前统一停止后台线程并清空 `CNavArea*` 元数据、路网图、距离场与路径缓存；`IsNavMetadataLive` 补充首/中/尾 `CNavArea*` 指针校验，并在 `RefreshBlockedSnapshot` 入口强制复检，消除同图重载或切模式卸载 `infected_control` 时的悬空指针段错误。
+- `anne_nextbot.ext`（`1.4.1`）：新增 `IServerGameDLL::LevelShutdown` 钩子，并在 `LevelShutdown` 与 `LevelInit` 同步清空 `g_BotCache`、`g_PathSnapshots` 及活动路径/重入状态，防止跨图残留失效 `INextBot*` 指针。
+- `duoren/l4d2_survivor_set_manager.smx`（`1.0.1`）：补齐 `OnMapEnd` 重置 `g_bMapReady` 并支持迟加载；在 `OnMapStart` 之前的预缓存阶段不再用上一张图或强制 `2` 覆盖 `GetSurvivorSet`/`FastGetSurvivorSet`，同时将两处静态函数 Detour 调用约定由 `THISCALL` 修正为 `CDECL`。
+- `duoren/l4d2_restart_equipment_manager.smx`（`1.0.1`）：补齐 `TRF_PlayerSaveData_Restore_Pre` 中 `pData` 空指针检查及玩家有效性与 `pThis` 防护，新增 `OnMapEnd` 清理残留的 `KeyValues*` 原始指针与重启标志，防止过关/换图或卸载时解引用失效地址。
+- `duoren/l4d2_survivor_identity_manager.smx`、`All_round_survivor_identity_select.smx`、`l4d2_survivor_identity_setleast.smx`：补齐全部 `SetEntityModel` 调用前的 `IsModelPrecached`/`PrecacheModel` 防护，避免换图角色同步时触发 `UTIL_SetModel` → `Sys_Error`。
+- `duoren/l4d_forcefinalestart_fix.smx`、`l4d2_cameo_isolation.smx`、`l4d2_survivor_slot_mirror.smx`：补齐 `OnMapEnd` 清理缓存的 `CNavArea*` 数组（加地图代次防旧帧回调）与临时 Detour 状态，并统一 `CTerrorPlayer::GetPlayerByCharacter`（`ReturnType_CBaseEntity`）和 `CTerrorPlayer::InputTeleportToSurvivorPosition`（`HookParamType_ObjectPtr`）的跨插件共享 Detour 签名。
+
+### 2026年12月15日 放宽特感刷点限制
+
+- 普通刷特和卡位传送恢复按三维距离判断高台刷点，取消脚下中心支撑和同层导航的额外检查。导航查找范围恢复到 120 单位，导演兜底不再额外寻路。生成和传送仍使用通过视线、碰撞和伤害区域检查的贴地坐标。
+
+### 2026年12月15日 收敛 AI Jockey 高跳起扑并补齐被推后非技能 jumpcap 拦截
+
+- `optional/AnneHappy/ai_jockey_2.smx`（`2026.12.15.1`）：
+  - 收敛高跳起扑（`ACTION_JUMP_HIGH`）：新增水平距离 `>= 130u`、高度优势 `<= 32u`、头顶 `56u` 实体净空及冷却/视野就绪校验；将人工抬仰角从 `-20° ~ -35°` 压低至 `-10° ~ -18°`，起跳前水平速度收敛至标准跑速 `275`，避免贴脸高抛砸头导致空中难以推掉。
+  - 补齐 AI Jockey 被推后的非技能 `jumpcap` 拦截：按 `l4d2_si_ability` 挂接 `CLeap::OnTouch`（缺失时优雅降级至 `L4D2_OnJockeyRide`），在 `ai_JockeyShovedCooldown` 抑制期内剥离 `IN_ATTACK`/`IN_JUMP` 并拦截所有接触骑乘，在 `max(ai_JockeyShovedCooldown, l4d2_jumpcap_block_time)`（默认 `3.0` 秒）内拦截非技能空中接触骑乘（`!m_isLeaping`）并禁止踩在生还者头顶直接发动 `CLeap`；垂直正上方被推时改按推击者水平朝向武装撤离方向，修复推中高扑 Jockey 后其停在头顶或硬直结束立刻非技能秒控的问题。
+- `fixes/l4d_fix_shove_duration.smx`（`1.1`）：补齐 `L4D2_OnJockeyRide_PostHandled` 回调，确保 `L4D2_OnJockeyRide` 被其他插件拦截时同样还原 `m_shovingTimer` 偏移，防止生还者推击计时器偏移泄漏。
+
+### 2026年12月15日 修复管理员强改重复角色导致 HUD/模型错乱与第一人称手模不刷新
+
+- `duoren/All_round_survivor_identity_select.smx`：
+  - 收紧管理员 `!csc` / `!admin` 改角色菜单规则，使其与玩家规则一致：遵守 `All_round_identity_repeat`（目标角色已被占用时改为与占用者互换，禁止强行制造多名相同角色导致左下角 HUD 错乱或血条消失）、遵守 `All_round_csm_safearea_only` 安全区限制与目标安全状态校验、禁止非 Root 管理员在旁观或感染者阵营操作生还者、遵守跨代权限且避免把受限跨代角色转嫁给非管理员、同级管理员免疫判定由 `>=` 收紧为严格 `>`、关闭改后自动循环弹窗并补齐 `LogAction` 审计日志。
+  - 修复换角后武器重装与 `optional/l4d2_pickup.smx` 的同帧冲突：当前手持武器改为下一帧清空 `m_hActiveWeapon` 后再重装部署，避免 `l4d2_pickup` 的同帧切枪锁拦截 `SetViewModel()` 导致第一人称手臂停留在旧角色。
+  - 换角写入 `m_survivorCharacter` 改为标准 4 字节宽度，并在换角时主动释放 `l4d2_survivor_identity_manager` 的新生儿角色保留锁。
+- `duoren/l4d2_survivor_identity_manager.smx`：修复 `Hook_SetCharacter_Post` 在新生儿安全网改写 `m_survivorCharacter` 时遗漏 `injected = true`（且未排除过关/复活/重开/救援室路径）导致身份与模型脱节的隐患，并导出 `L4D2_IdentityManager_ReleaseNewChar` 供选角插件释放新生儿锁定。
+- `extend/join.smx`：非 PVE / 对抗模式下的 `!csc` 换模同步禁止选择已被其他生还者占用的重复模型、禁止非 Root 管理员从旁观操作、补齐 `LogAction` 审计日志，并同步采用次帧重部署当前武器的方式避免与 `l4d2_pickup.smx` 冲突。
 
 ### 2026年12月15日 AI Jockey 骗推与反扑
 
 - Jockey 在追击和突袭时都能骗推。急停时只短暂侧移，拉开距离后即使低速或丢失视野也会重置本轮选择。被推冷却和骗推期间禁止原生起扑。插件卸载只解除自身施加的冻结。
 - 空推按实际挥推时长和冷却判断，推中其他特感也算命中。骗推结束后，Jockey 可在 0.35 秒内对原目标重试反扑，要求目标可见、可骑且技能就绪。共享协同信号排除环境伤害、普通友伤和生还者投掷的胆汁。
+- 普通连跳按当前水平速度和难度加速，不再强制补到 275。
+
+### 2026年12月15日 `anne_fixes` 1.3.0 修复推击队友解救 Jockey 遗漏与 100-tick 点按右键滞后补偿失效
+
+- `anne_fixes.ext` 升级至 `1.3.0`（同步更新 `anne_fixes.games.txt`、`anne_fixes.ext.2.l4d2.so` 与 `docs/anne_fixes.md`），新增两项默认常驻、支持运行期热切换的引擎层推击修复，不改动 `z_gun_survivor_friend_push 0` 或 AI Jockey 硬直范围：
+  - **推击队友转发解救 Jockey**（`anne_fixes_jockey_shove_rescue`，默认 `1`）：通过 `CTerrorWeapon::OnHit` 与 `CTerrorWeapon::TestSwingCollision` 双层原生 Detour，补齐原版引擎在 `z_gun_survivor_friend_push 0` 提前返回前遗漏 `m_jockeyAttacker` 转发，以及队友腾空（`GetGroundEntity() == NULL`）、偏离准星超 `18.2°`（`dot < 0.95`）或手持药丸/肾上腺素（`CBaseBeltItem::OnHit` 遇队友直接返回 `false`）导致无法通过队友身体推掉骑乘 Jockey 的问题；转发经虚表调用 `weapon->OnHit(tr, vecDir, true)` 完整触发 `OnStunned -> OnRideEnded`、`OnShovedBySurvivor` 与全部 `Left4DHooks` / SourceMod 插件转发，且不改变原扫掠中止返回值。
+  - **100-tick 点按右键推击滞后补偿延续**（`anne_fixes_shove_lagcomp`，默认 `1`）：通过 `CTerrorWeapon::DoSwing` 与 `CTerrorPlayer::WantsLagCompensationOnEntity` 原生 Detour，修复 100-tick 服务器下点按 M2 在松键 `5 ticks`（`50ms`）后滞后补偿提前失效（尚未扫掠至准星中心 `100ms`）的问题；仅在存活生还者执行 `DoSwing()` 栈帧内对已松开按键的只读 `CUserCmd` 副本补齐 `IN_ATTACK2`，同时完整保留原版引擎对骑乘态 `m_jockeyVictim != NULL` 的排除保护，离开 `DoSwing()` 立即还原，并在 `sm_anne_fixes_status` 中输出对应状态与命中计数。
+
+### 2026年12月16日 降低 AI 特感爬梯速度
+
+- 普通 AI 特感被生还者看见时及随后的 3 秒冷却期内，默认爬梯速度从 3.2 倍降至 2.5 倍。未被看见且冷却结束时，从 10 倍降至 4 倍。AI Tank 改用独立参数 `l4d2_ladder_boost_tank_multiplier`，默认仍为 3.2 倍。
+
+### 2026年12月16日 拾取副武器时的自动切换设置
+
+- 选好出门近战后，可以选择拾取近战、普通手枪或马格南时是否自动切换。已设置出门武器的玩家默认继续使用当前武器，也可用 `!secondary` 更改。选择会保存在 RPG 数据库中，使用同一数据库的服务器共享此设置。未设置或已取消出门武器时，沿用本服原有偏好。
+
+### 2026年12月17日 恢复 Jockey 空中扑击速度为原版默认值
+
+- 将 `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` 全 6 档难度（原 `700~900`）与 `cfg/vote/hard_on.cfg` 中的 `jockey_pounce_air_speed` 统一回调为 L4D2 原版默认值 `700`，减少高速飞扑下因网络延迟与插值造成的提前吸附乘骑体感。
+
+### 2026年12月17日 Anne 模式保留防滥用插件并增加 AI 特感推击延迟宽容
+
+- `fixes/l4d_fix_shove_duration.smx`（`1.2`）：新增 `l4d_shove_duration_bot_max_grace`（默认 `0.0`，对抗/ZoneMod 不受影响），开启时仅在真人生还者面对 0 延迟 AI Hunter/Jockey 接触瞬间，按 `min(Ping, 100ms) / 2 + min(Lerp, 50ms)`（且受该参数封顶）适度延展 `IsShoving()` 判定窗，并按玩家独立记录偏移量确保 `_Post`/`_PostHandled` 精确还原。
+- `fixes/l4d2_no_post_jockey_deadstops.smx`（`1.1`）：新增 `l4d2_post_jockey_bot_grace`（默认 `0.0`）与 `l4d2_post_jockey_bot_fov`（默认 `60.0`），开启时仅当真人生还者被骑前正视来袭 AI Jockey（视角在设定半角内），在 `min(min(Ping, 100ms) / 2 + min(Lerp, 50ms), l4d2_post_jockey_bot_grace)` 的极短窗口内放行已在扫掠的推击或刚抵达且未处于推击冷却的新按 `IN_ATTACK2`（通过 `L4D2_Jockey_EndRide` + `CTerrorPlayer::OnShovedBySurvivor` 完整解控、触发推击硬直与冷却并消耗本次推击惩罚），同时继续严格封堵背身/侧身和长按近战连推自救。
+- `cfg/cfgogl/annehappy/shared_plugins.cfg` 与 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：在全部 7 个 Anne 模式继续保留加载两项插件的前提下，设置 `l4d_shove_duration_bot_max_grace 0.10`、`l4d2_post_jockey_bot_grace 0.10`、`l4d2_post_jockey_bot_fov 60.0`，并纳入切模式自动复位清单。
+
+### 2026年12月17日 修复 Smoker 拉人频繁断舌与铁丝网/细柱误拦截
+
+- `optional/AnneHappy/l4d_air_abilities_patch.smx`：移除 `CTongue::UpdateBend` 持续拉扯阶段的每帧直线强断逻辑，恢复原版舌头绕弯与高台拉人机制，拉住后的折点与关门断舌交回引擎及 `fixes/l4d_tongue_bend_fix.smx` 处理。
+- 保留 `L4D_OnGrabWithTongue` 命中瞬间的防隔墙抓取校验，并将射线掩码由 `MASK_SOLID` 调整为 `CONTENTS_SOLID | CONTENTS_MOVEABLE | CONTENTS_WINDOW`（不再把 `CONTENTS_GRATE` 铁丝网/护栏视为实心墙），过滤空气墙、武器、投射物与碎片等非阻挡实体，同时补充受害者左右肩（±12u）与头部侧向（±8u）多点采样，避免细柱、栏杆、蹲姿或墙角露身时误吞舌头。
+
+### 2026年12月18日 修复开局配置回调提前预缓存导致的崩服问题
+
+- `duoren/All_round_survivor_identity_select.smx` 与 `extend/join.smx`：新增 `g_bMapStarted`（`OnMapStart` 置位、`OnMapEnd` 清零），防护 `OnConfigsExecuted` 与选角 ConVar 变更回调在 `CServerGameDLL::GameInit` 阶段（`LevelInit` / `OnMapStart` 尚未创建 `modelprecache` 字符串表前）提前调用 `PrecacheModel` 或查询任务配置而触发 `Host_Error` 崩服。
+- `duoren/l4d2_cameo_isolation.smx`（`1.0.4`）：同样补齐 `g_bMapStarted` 守卫，在地图尚未进入 `OnMapStart` 时跳过 `OnConfigsExecuted`、`Frame_DetectCameoMap`、`Frame_CleanStartPositions` 与 `GetMapSurvivorSet`，避免过早调用 `L4D2_GetSurvivorSetMap` / `L4D_IsMissionFinalMap` 触发异常。
+
+### 2026年12月18日 全局常驻速率控制、战役模式带宽分级限制与中转旁观限速
+
+- `specrates.smx`（`2.0-coop-bandwidth-relay`）：由 `optional/` 迁至插件根目录并加入 `cfg/sharedplugins.cfg` 全局常驻加载（覆盖全部模式及无 MatchMode 原版大厅），移除各模式 `shared_plugins.cfg` 中的重复加载。
+- 全部 PvE 战役模式（原版大厅、Anne 战役/写实/绝境、纯净系 `pure*`、Not0721 系列）对局内按积分与权限分级限速：非管理员 `< 10w` 分 `30tick`（`rate 30000`）、`10w ~ 100w` 分 `60tick`（`rate 60000`）、`≥ 100w` 分 `100tick`（`rate 100000`）；Anne 系列与传统对抗模式非管理员保持 `100tick`；全部模式管理员均为 `128tick`（`rate 128000`），同时同步下调服务器全局 `sv_minrate` 底限并在模式卸载/插件卸载时还原。
+- 战役模式不再加载 `optional/AnneHappy/l4d2_npc_manager.smx`（移除了 `coop`、`mutation4`、`purecoop` 对应插件行及 `purecoop.cfg` 中的 `nb_uf_*`），改由 `specrates.smx` 统一按对局中真实玩家动态调整 `nb_update_frequency`：仅当对局内存在管理员或积分 `≥ 10w` 的玩家时设为 `0.024`，否则（含高分/管理员仅在旁观席或空服）恢复引擎默认值 `0.1`；Anne 系列模式保持原有 `l4d2_npc_manager.smx` 配置不变。
+- 新增中转入口旁观限速联动：经 `Anne-compressor` 中转入口连接的非管理员旁观者统一限制为 `30tick`（`rate 10000`），管理员不受限制；同时修复 `!specrates` 仅限旁观席使用并尊重强制旁观与中转限速规则，补齐 6 语翻译。
+
+### 2026年12月18日 SourceBans++ 支持 IP 网段封禁与 Lilac 瞄准封禁策略收紧
+
+- `extend/sbpp_main.smx` 与 `extend/sbpp_checker.smx`：IP 封禁校验（连接拦截、封禁日志写入与历史查询）支持按 `ip IN (精确IP, /24 C段, /16 B段)` 走索引匹配，兼容单 IP 与 `/24`、`/16` 网段封禁；`sm_banip` 支持直接传入 `/24`、`/16` 或 `a.b.c.*` 并自动规范化入库，同时修复原 16 字节缓冲截断 CIDR 字符串的问题。
+- `extend/lilac.smx` 与 `cfg/sourcemod/lilac_config.cfg`：基于近 180 天线上回放数据收紧自动封禁阈值，在继续保留 `lilac_aimbot_single_evidence 0`（不因单一 `Angle-Repeat` 误封近距离急转身玩家）的前提下，将 `lilac_aimbot` 默认值由 `8` 降至 `5`、`lilac_aimlock` 默认值由 `10` 降至 `6`，新增 `lilac_aimbot_weak_snap_ban`（默认 `8`，10 分钟内连续同时命中 `Aim-Snap + Aim-Snap2` 即触发自瞄封禁），将非法变量（`CHEAT_CONVAR`）的默认封禁时长改为 1 个月（`43200` 分钟），并同步将 `cfg/sourcemod/lilac_config.cfg` 纳入仓库统一管理。
+
+### 2026年12月18日 SteamID 未验证阶段默认禁用非必需指令、聊天与语音
+
+- `extend/join.smx`（`1.9.5`）与 `cfg/sharedplugins.cfg`：将 `extend/join.smx` 加载顺序前移至业务插件及 `chatlog.smx` 之前，在保留换图 `userid` 已验证缓存和服务器离线降级保护的基础上，新增全局命令监听（`AddCommandListener("", ...)`）与 `OnClientSayCommand` 双层拦截。SteamID 未验证期间默认仅放行旁观操控及客户端连接/界面必需的引擎命令（`spec_*`、`jointeam 1/spectator`、`vmodenable`、`vban`、`closed_htmlpage`、`menu*` 等；`joingame` 拦截防顶 Bot 并在未分队时平稳切旁观），其余所有控制台/插件指令、聊天及语音均默认禁止（新增可调开关 `join_steam_auth_block_commands`、`join_steam_auth_block_chat`、`join_steam_auth_block_voice`，默认均为 `1`）。
+- 临时语音静音通过按位叠加 `VOICE_MUTED` 实现，并在 `player_team` 及 `sv_alltalk` 变更后补位以防被 `SpecListener.smx` 覆盖；验证通过、关闭开关或插件卸载时会自动恢复，且绝不误解 `BaseComm` / `SourceComms` 的正式禁麦。同时将 `join_steam_auth_timeout` 默认超时由 `60` 秒放宽至 `180` 秒（3 分钟）并改为从进入游戏（`OnClientPutInServer`）后起算、不再计入读图加载耗时，为拦截提示增加 3 秒冷却并同步更新 6 语种 `join.phrases.txt` 翻译。
+
+### 2026年12月18日 积分插件新增三方图白名单机制
+
+- `extend/l4d_stats.smx` 与 `addons/sourcemod/configs/l4d_stats_map_whitelist.cfg`：新增可配置的三方图过关积分白名单（`l4d_stats_map_whitelist_enable` 默认 `1`，支持 `l4d_stats_map_whitelist_file` 自定义路径、换图自动热重载以及服务端指令 `sm_stats_reload_map_whitelist` / `sm_stats_check_map_whitelist`），并将官方地图判定由前缀匹配收紧为 57 张 L4D2 官方战役地图精确集合。
+- 预置收录 ZoneMod 药抗三方图与 Anne 模式常用三方战役共 287 张地图：白名单内的三方图在普通章节过关（安全屋过关分、不惊动 Witch 分、不用 B 数奖励）及救援关通关时与官方地图享有同等积分资格；非白名单三方图不再发放普通章或救援关的团队过关分（移除此前三方普通章超过 5 分钟放行逻辑），但局内特感击杀、打克、救人等行为分以及地图计时与记录仍照常保留。
+
+### 2026年12月19日 修复切模式 CVar 泄漏、ZoneMod 武器配置标识与退回空闲重载私有插件
+
+- 归档历史 AI 引擎设置插件（11 个 `optional/AnneHappy/ai_versions/*/settings.smx` 及 `scripts/build_anne_ai_archive.py` 模板升级至 `1.1`）：新增 `LGO_OnMatchModeUnloaded()` 在 `confogl_resetcvars` 之前恢复并幂等去重，防止退出模式或切换至 `ZoneMod` 时 `OnPluginEnd()` 把缓存的 Anne 特感/Tank 引擎参数回写覆盖 Confogl 还原值（修复最多 24 项引擎 CVar 永久污染）。
+- `optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx`（`2026.08.13.2`）：在 `OnConfigsExecuted()` 增加 Confogl 匹配加载期守卫，推迟至 `LGO_OnMatchModeLoaded()` 之后再应用首轮难度，避免提前改写 `tongue_miss_delay` 等引擎 CVar 污染 Confogl 的进入前基线；同步将缺失的历史 AI 与动态难度引擎 CVar 及 `sgspread_*`（共 42 项）补入 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`（共 206 项），并在 `scripts/check_cfgogl_cvar_hygiene.py` 与 `scripts/check_anne_ai_archive.py` 补齐防回归校验。
+- `cfg/cfgogl/{zonemod,zonehunters,zoneretro,acemodrv,apex,deadman,eq,neomod,nextmod,pmelite}` 与 `cfg/vote/weapon/{zonemod,AnneHappy,AnneHappyPlus,Coop,ShotgunOnly}.cfg`：为全部竞技模式显式声明 `l4d2_player_attr_db_weapon_config`（消除 `ZoneMod` 武器统计记成 `default` 及被残留 `ZonemodWeapon=0` 误判的问题），并为 `vote/weapon/*.cfg` 补齐 `sm_cvar sgspread_*` 令局内中途切武器配置时霰弹散布立即生效。
+- `plugin_manager.smx`（`1.2.3`）：将 `pm_refresh_execcfg` 默认值扩展为 `anne_p.cfg;sourcemod/player_weapon_attrs_autoload.cfg`（文件存在时自动执行），修复 `sm_resetmatch` 退回空闲服后 `optional/AnneHappy/` 私有插件不再自动重载的问题。
+
+### 2026年12月19日 修复 specrates 在切入 Anne 模式时误关 l4d2_npc_manager 导致小僵尸与 Witch 卡顿
+
+- `specrates.smx`（`2.0.1-coop-bandwidth-relay`）：接入 `PM_IsStagedExecPending()` 与 `confogl_match_reloaded` / `confogl_match_change` 及 `LGO_OnMatchModeLoaded()` 后置稳态守卫，防止在 `plugin_manager` 分批加载插件、`confogl.cfg` 尚未切到 `versus` 前把加载中的 Anne 系列模式误判为 PvE 战役而强行设置 `nb_uf_onoff 0` 与 `nb_update_frequency 0.1`；同时记录本插件修改前的 `nb_uf_onoff` 与 `nb_update_frequency`，在退出战役限速策略、切入非战役模式或插件卸载时自动回调恢复（且不覆盖外部模式配置显式写入的新值）。
+- `cfg/cfgogl/{annehappy,annehappy_hardcore,annehappy_shotgun,alone,hunters,allcharger,witchparty}/shared_settings.cfg`：为全部 7 个 Anne 系列模式显式补齐 `confogl_addcvar nb_uf_onoff 1`，确保 `l4d2_npc_manager.smx` 的分类型更新频率调度始终生效。
+
+### 2026年12月19日 标准 Anne 武器微调（增强 Uzi 与木喷）
+
+- Uzi 基础伤害从 25 提高到 26，移动最大散布从 1.35 降至 1.15，对 Tank 伤害倍率从 0.8736 回调至 0.89，补齐跑打手感、对特感与对 Tank 输出短板。
+- 木喷纵横弹丸散布（`scatterpitch` / `scatteryaw`）从 2.50 收紧至 2.25，改善 0–160u 贴脸一枪秒杀稳定性；对 Tank 伤害倍率同步从 0.85 微调至 0.82 以避免打克输出溢出。消音冲锋枪、MP5、铁喷及 Anne+ 武器不变。
+
+### 2026年12月19日 修复 specrates 切模式和换队后的速率异常
+
+- `specrates.smx`（`2.0.2-coop-bandwidth-relay`）等待模式配置完成后统一刷新个人速率上下限，切换期间暂停手动调速。写实对抗和团队写实对抗沿用对抗档。卸载时还原服务器及个人速率上下限，并恢复插件接管的 NextBot 设置。
+- 换队后优先更新 `rate`，只写入有偏差的字段。换档后下一帧复查，仍有偏差时在冷却后再检查一次。
+- 战役低于 10 万分的玩家仍用 30 档，`rate` 从 30000 提至 60000 B/s，为尸潮等大快照预留带宽。战役其他分档、AnneHappy 系列、对抗和旁观档位保持不变。
+
+### 2026年12月20日 修复 `!setch` 自定义称号参数解析、颜色标签裸露与 UTF-8 截断问题
+
+- `extend/rpg.smx`：`!setch` / `sm_setch` 改为使用 `GetCmdArgString` 读取完整称号内容，不再因 `args != 1` 拒绝包含空格、符号（`{}()':`）或中英文引号的输入，并自动剥离外层成对中英文引号、拦截非法控制字符、限制上限为 24 字节（约 8 个汉字）以避免多字节 UTF-8 被截断后入库失败或显示乱码。
+- 将 `!setch` / `!unsetch` 中原样输出 `{lightgreen}` 的 `ReplyToCommand` 全部改为 `CReplyToCommand` 并接入 6 语种翻译（`rpg.phrases.txt`），同时放大 `SetTags` 聊天称号格式化缓冲并补齐数据库加载与 `l4d_stats` 积分就绪检查，避免未加载完成时误清或误拒称号。
+
+### 2026年12月20日 修复无字典三方图与大基线图触发 SendServerInfo Scenes 字符串表溢出崩溃
+
+- `anne_fixes.ext.2.l4d2.so`（`1.4.0`）：新增 Linux 引擎层独立修复 `anne_fixes_serverinfo_split`（默认开启，支持运行期热切 `0` 回退）。在 `CBaseClient::SendServerInfo()` 与 `SVC_CreateStringTable::WriteToBuffer()` 路径上，当待写入的字符串表基线加上 4 KB 余量即将超过单包 `228,000 B`（`NET_MAX_PAYLOAD`）上限时，先将已写入数据按严格顺序刷入 `CNetChan` 可靠分片队列（`FRAG_NORMAL_STREAM`）并清空复用缓冲区，从引擎层根治 `Host_Error: Overflow error writing string table baseline Scenes` 崩服（覆盖缺失 `stringtable_dictionary.dct` 的三方图如 `l4d2_ic_2_1`、`l4d2_ic2_2`、`PR2_Park_F` 以及官图 `c5m1_waterfront_sndscape`），且保持原版客户端 100% 兼容。
+- `sm_anne_fixes_status` 新增 `serverinfo_split` 状态与统计计数（`ready`、`detours`、`calls`、`clients`、`flushes`、`maxMsg`），并同步更新 `anne_fixes.games.txt` 与 `docs/anne_fixes.md`。
+
+### 2026年12月20日 修复 specrates 换档复查状态机与服务器基线污染
+
+- `specrates.smx`（`2.0.3-coop-bandwidth-relay`）：拆分下一帧复查与 0.5 秒冷却重试状态机并增加档位代数校验，使换档后的下一帧复查可绕过冷却及时修补漂移（抢在 `ratemonitor` 0.1 秒换队检查前生效）、不再吞掉显式强制更新，并修复冷却重试标记永久卡死的问题；同时恢复 `CaptureBaselineNetVars` 与 `OnServerRateCvarChanged` 对降底限值的防护（兼容实际服务器 tickrate），防止 `!match` / `!rmatch` 期间把 `30` / `10000` 误写为服务器基线，并在 `RestoreServerRateFloor` 中补充空串校验与复查状态清理。
+
+### 2026年12月20日 修复 RPG 副武器切换持久化重连回滚与无库菜单守卫
+
+- `extend/rpg.smx` / `optional/l4d2_pickup.smx`：`SaveSecondarySwitch` 改为先尝试非阻塞重连 `ConnectDB(false)` 再检查列可用性，SQL 保存失败时按写入代数回滚内存状态并在断连错误时释放失效句柄；数据库或字段不可用时不再触发 `L4D_RPG_OnStartingWeaponSelected` 弹出注定失败的切换菜单，仍保持有出门武器时默认不自动切换副武器的行为。
+
+### 2026年12月20日 修复 ai_jockey_2 卸载残留自定义行为与高处反扑俯角
+
+- `optional/AnneHappy/ai_jockey_2.smx`（`2026.12.20.1`）：为自定义 `AnneJockeyBait` 行为挂接 `OnCommandResume`（以 `NULL_STRING` 原因返回 `TryDone(RESULT_CRITICAL)`），配合 `OnPluginEnd` 的 `BOT_CMD_RESET` 与热载孤儿行为回收确保插件卸载后不会遗留挂起状态；同时将反扑瞄准改为基于双眼坐标并压平居高临下时的向下俯角，避免贴坡/高处反扑陡俯砸地。
+
+### 2026年12月20日 为 l4d2_ai_ladder_boost 调试输出补充 Tank 爬梯倍率与多语言翻译
+
+- `optional/AnneHappy/l4d2_ai_ladder_boost.smx`：`sm_ladder_debug` 输出补充 `Tank multiplier`（`l4d2_ladder_boost_tank_multiplier`）显示。
+
+### 2026年12月20日 关闭 Jockey 骑乘后事后宽容并提升接触前推击延迟宽容
+
+- `fixes/l4d_fix_shove_duration.smx`（`1.4.1`）：针对 0 延迟 AI Hunter/Jockey，将真人生还者的接触前 `IsShoving()` 延迟宽容由 `min(RTT, 100ms)/2 + min(Lerp, 50ms)` 调整为完整 `min(RTT, 150ms) + min(Lerp, 100ms)`，新增基础保底宽容 `l4d_shove_duration_bot_base_grace`（默认 `0.0`，对抗/ZoneMod 不受影响），将 `l4d_shove_duration_bot_max_grace` 可配上限放宽至 `0.30`（按 `min(base + RTT + Lerp, max)` 计算），并在启动时显式 `SetBounds` 以支持热重载即时更新上限。
+- `cfg/cfgogl/annehappy/shared_plugins.cfg` 与 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：将 `l4d2_post_jockey_bot_grace` 回调为 `0.0` 以彻底消除推击 AI Jockey 时“先判被控再自救”的割裂体感，同时设置 `l4d_shove_duration_bot_base_grace 0.08`、`l4d_shove_duration_bot_max_grace 0.20`（典型 40~50ms Ping / 10ms Lerp 玩家总 `IsShoving()` 窗口为 `0.33~0.34s`，高延迟封顶 `0.40s`），并将新增 ConVar 纳入切模式自动复位清单。
+
+### 2026年12月20日 修复 l4d_stats 中 Jockey 自救误计救人分与聊天提示
+
+- `extend/l4d_stats.smx`：`event_JockeyRelease` 补充 `Rescuer != Victim` 校验，禁止生还者从 Jockey 控制下自救时误计 `save_jockey_ride` / `award_jockey` 救人分并弹出救下自己的聊天提示。
+
+### 2026年12月20日 新增诱敌黑板接口与 Hunter/Smoker 外圈发声游走、修复 Hunter 背后扑并恢复蹲伏低吼
+
+- `optional/AnneHappy/anne_ai_blackboard.smx`（`1.0.2`）、`ai_hunter_2.smx`、`ai_smoker3.smx`：新增 Anti-Bait 诱敌状态共享黑板接口（`AnneAI_SetLureState`、`AnneAI_ClearAllLure`、`AnneAI_IsLureActive`）并实现 Hunter/Smoker 在诱敌期间的外围游走与定时发声逻辑，供刷特诱敌阶段协同调用。
+- `cfg/cfgogl/{annehappy,annehappy_hardcore,annehappy_shotgun,alone,hunters}/shared_cvars.cfg` 与 `ai_hunter_2.smx`：Anne 系模式将 `z_pounce_silence_range` 由 `999999` 回调至引擎默认值 `500`，恢复蹲伏 Hunter 的正常低吼声音提示（对抗/ZoneMod 配置不变）。
+- `optional/AnneHappy/ai_hunter_2.smx`：修复 AI Hunter 背后/侧背盲扑——源码中 `ai_hunter_back_vision` 默认值由 `25` 改为 `0`，推击规避后撤的完整 `0.45s` 窗口内全程屏蔽扑击输入（原仅屏蔽前 `0.22s`），并在注入 `IN_ATTACK` 或改写 `m_queuedLunge` 轨迹向量时同步对齐 Hunter 朝向（保留正常反墙扑 `z_lunge_reflect`）。
+
+### 2026年12月20日 停刷改 Hunter/Smoker 诱敌声东击西并使刷点池回归 `MASK_PLAYERSOLID`
+
+- `optional/AnneHappy/infected_control.smx`、`anne_ai_blackboard.smx`（`1.0.2`）、`ai_hunter_2.smx`、`ai_smoker3.smx`：取消反卡点（Anti-Bait）无限静默停刷，改为默认启用的 Hunter/Smoker 外圈发声诱敌机制（`inf_antibait_lure_enable 1`、`inf_antibait_lure_timeout 8.0`）。生还者原地抱团卡点到点时，先派出 `ceil(l4d_infected_limit / 4)` 只 Hunter/Smoker 在外围游走发声施压（受剩余 Hunter/Smoker 职业上限与至少保留 1 个主波名额约束；全牛或特感上限 ≤1 时跳过诱敌直接正常放波，绝不无限停刷）；诱敌特感在诱敌期豁免不可见超时传送，一旦生还者破阵拉散、推进、减员/受控、击伤/击杀/被诱敌特感控住或到达 `8.0s` 上限，立即放行本波剩余特感且不超总上限与波次职业上限。
+- `optional/AnneHappy/infected_control.smx` 与 `anne_spawn_accel`（`1.7.2`）：落点与卡模检测恢复 `MASK_PLAYERSOLID`（重新拦截 `CONTENTS_PLAYERCLIP` 屋顶/高台空气墙与剪辑顶面落点）并恢复 `env_player_blocker` 阻挡判定，使刷点池回归 12 月前 `26-08` 口径以抑制非预期屋顶空降，同时完整保留 12 月全部性能优化、单帧单刷节流、36u 最大落差上限、深水拦截及高台评分/连跳逻辑。
+
+### 2026年12月22日 修复 l4d_stats 中 Charger 自救误计救人分与聊天提示
+
+- `extend/l4d_stats.smx`：`event_ChargerKilled` 补充 `CarryVictim != Killer` 与 `PummelVictim != Killer` 校验，禁止生还者从 Charger 冲撞携带或捶地控制下自救时误计 `l4d_stats_chargercarry` / `l4d_stats_chargerplummel` 救人分与 `award_charger`（刀牛秒杀同时触发携带自救时仅保留 `l4d_stats_matador` / `award_matador`，不再叠加救人分），并消除捶地自救误弹救人提示；同时将捶地解救队友的聊天播报改为直接显示被救队友昵称，并在击杀与状态切换时清理 Charger 控人状态及校验客户端索引边界。
+
+### 2026年12月22日 标准 Anne 枪械按实战遥测与 `1.6°` 真人瞄准抖动模型重定强度与分工
+
+- `cfg/vote/weapon/AnneHappy.cfg`：结合近 14 天实战遥测、`1.6°` 真人瞄准抖动（跑打 `2.0°`）与 Linux 双环固定散射汇编机制，将标准 Anne 五把一级主武器严格校准在 2026-08 老 Anne 与冻结的老 Anne+ 天花板之间（在 `1.6°` 真人抖动与 `0°` 锁头双模型下，全距离全姿态曲线及加权输出均不超老 Anne+，对 Tank 持续输出全部落在 08 月老 Anne 与老 Anne+ 之间），明确各枪距离、姿态与装填节奏分工。
+- 消音冲锋枪：`damage` 保持 30（0–191u 引擎截断实伤 ≥28，完整覆盖近 5 米接扑圈的 9 枪秒杀 250 HP 特感断点）、`range` 1800 → 1750、`gainrange` 400 → 330、`rangemod` 0.87 → 0.835、`minstandspread` 0.80 → 0.82、`minduckspread` 0.55 → 0.56、`maxmovespread` 1.70 → 1.62、`reloadduration` 1.82 → 1.98、`tankdamagemult` 0.8217 → 0.835；统治 0–250u 近战爆发并在 300u 以外干净交棒。
+- Uzi：`damage` 保持 26（0–168u 保持截断 25 伤害，保住 2 枪 Boomer / 4 枪 Spitter / 10 枪 250 HP 特感阈值）、`rangemod` 0.95 → 0.89、`minstandspread` 0.72 → 0.82、`minduckspread` 0.45 → 0.58、`maxmovespread` 1.15 → 1.24、`spreadpershot` 0.13 → 0.14、`reloadduration` 1.70 → 1.78、`tankdamagemult` 0.89 → 0.875；领跑 250u+ 跑打机动与最快换弹，同时跑打曲线全程严格压在老 Anne+ 之下。
+- MP5：`damage` 保持 31、`cycletime` 保持 0.073、`rangemod` 0.93 → 0.915、`reloadduration` 2.60 → 2.70、`minstandspread` 0.48 → 0.50、`minduckspread` 0.27 → 0.30、`spreadpershot` 0.15 → 0.145、`spreaddecay` 6.0 → 5.5、`tankdamagemult` 0.8613 → 0.82；去掉被 `1.6°` 手抖稀释的溢出初扩，改以实伤保伤与换弹节奏在 `1.6°` 真人视角下实现 300–800u 站立/蹲伏持续输出全程领先 Uzi。
+- 木喷：保持 20 颗弹丸，`damage` 17 → 19、`scatterpitch/scatteryaw` 2.25 → 1.98、`rangemod` 0.72 → 0.55、`reloaddurationmult` 0.75 → 0.74、`tankdamagemult` 0.82 → 0.79；收紧外圈散射使 0–220u 近战单喷与持续输出高出铁喷约 8%–10%，装填比铁喷快 10.8%，230u 以外交棒给铁喷且综合加权不反超铁喷与老 Anne+。
+- 铁喷：`damage` 21 → 20、`bullets` 14 → 15（外圈由 5 颗补为正六边形对称 6 颗以降低大空隙漏弹方差）、`scatterpitch/scatteryaw` 1.75 → 1.72、`rangemod` 0.79 → 0.80、`reloaddurationmult` 0.84 → 0.82、`tankdamagemult` 0.85 → 0.83；全距离单喷实伤与持续输出均优于现服 12/19 版本并严格低于老 Anne+ 铁喷（18×17），稳固 230u 以外的中远距控场定位。AnneHappyPlus 配置保持不变。
+
+### 2026年12月22日 修复电锯掉落与旋转门推人悬垂指针崩服并加固回合重启实体回收
+
+- `anne_fixes`（`1.5.0`）：新增 `anne_fixes_chainsaw_drop_guard`（默认 `1`），在 `CChainsaw::Drop` 执行前后调用引擎 `CChainsaw::UpdateOwnerAndViewmodel()` 从安全句柄 `m_hOwner` 刷新并清零 `m_pPlayer` / `m_pViewModel`，修复前任持有人退服或临时 Bot 销毁后、未切出电锯再次掉落时在 `RumbleEffect` 中解引用悬垂玩家指针导致的 `SIGSEGV` 崩服；新增 `anne_fixes_tracelist_guard`（默认 `1`），在 `CGameMovement::ProcessMovement` 退出时立即 `Reset()` `m_pTraceListData` 并在 `CTerrorGameMovement::UnblockPusher` 期间屏蔽残留碰撞列表，修复旋转门/移动实体推人时误复用已销毁实体的悬垂裸指针崩溃。
+- `extend/anne_entity_cleaner.smx`（`1.2.0`）、`extend/fornite_l4d.smx`、`extend/l4d_hats.smx`：修复舞蹈插件 `info_target` 音源实体在提前返回、重复触发、空音频名与 `round_end` 时的跨回合泄漏（`info_target` 属于引擎 `s_TerrorPreserveEnts`，原逻辑在 `CleanUpMap()` 时不会被引擎回收），补齐帽子插件在高实体水位创建失败分支对临时 `info_target` 的清理，并在 `anne_entity_cleaner` 的 `round_end` 阶段立即回收已确认无主且非地图原生的追踪光柱、普感尸体与掉落武器，缓解 `c6m1_riverbank` 等高密度地图团灭重启时的 `ED_Alloc: no free edicts` 崩溃。
+
+### 2026年12月25日 整理独立仓库文档体系、数据库完整基线与扩展重复目录清理
+
+- 重构主 `README.md`（中文）与 `README.en.md`（英文），补充 `docs/database.md`（完整 `database.sql` 初始化、`databases.cfg` 分库规范与 `anne_db` 连接中枢说明）、`docs/dedicated_server_install.md`（Linux 独立服务器搭建指南）、游戏内投票与版本化特感 AI 归档说明、Stripper `zonemod_anne` 与第三方地图 Nav 适配规范及配套开源项目索引，并修复 `docs/ai_tank3_3d.html` 失效链接。
+- 统一以根目录完整 `database.sql` 作为唯一数据库表结构基线，移除冗余的 `database/migrations/` 历史增量迁移脚本目录，并清理 `extensions/anne_spawn_accel/anne_spawn_accel/` 下嵌套的重复旧源码副本。
+
+### 2026年12月25日 六特感纯按键连跳与残留写速清理
+
+- AI 口水、胖子、舌头、猴子、牛和 Tank 普通连跳时保留起跳惯性，按实测速度配合转头和 A/D 侧移，由引擎计算空中增速。难度影响摆幅、换向节奏和按键与转头的配合。原推力参数改为每跳增速上限，仍受职业限速、首跳比例和牛的转角限制。舌头和猴子的首跳比例默认 100%。
+- 开阔地连续起跳时交替选择左右落点，下降时根据实际横移收回横速。起跳前检查障碍、坡面和落脚处，侧跳受阻时尝试直跳，两条路线都不安全时保留惯性。Tank 会沿复核通过的追击方向回正，路线失效时停止本跳的主动摆动，被绕后时可刹车并落地转身。扑跃、冲锋和各档空中技能规则不变。
+- Tank 经过导航点时会继续检查前方可达的地面，减少落地断跳。直追时调整小幅摆头节奏，沿上坡提前接地时复核坡度和支撑。遇到跳跃空间不足的低顶会改为跑动，出棚后路线安全再起跳。
+- Tank 在安全路线起跳时就开始配合转头和 A/D 侧移，按收腿、站起和空中摩擦调整角度，下降时收回横速。难度仍影响换向节奏与落点宽度。每跳增速额度和引擎参数不变。
 - 后跳先按键后撤，最多尝试 0.4 秒。确认已向后移动、脚下和落点安全后才起跳。
-
-
-### 2026年12月20日 六特感纯输入连跳优化与残留写速清理
-
 - 统一优化 `ai_boomer_3`、`ai_spitter_3`、`ai_smoker3`、`ai_jockey_2`、`ai_charger3` 与 `ai_tank3` 的纯 PC 键鼠离散连跳系统：拆除旧版非 Tank 的空中早退空滑、换向耗尽停摆与 `vz <= -150` 提前停摆限制，全六职业统一启用连续窄带纯 A/D（`0/±450`）闭环、蹲起 1 帧 `m_flMaxspeed` 延迟补偿、精确最优投影与等速弧线控速；地面助跑与回退走位统一规范为 8 方向离散 `0/±450`，消除默认 `230` 输入对 Charger 与 Jockey 跑速的截断。
 - 移除公共 `AIPathMovement_AirInput` 中的 `TeleportEntity` 朝向改写，仅通过 `OnPlayerRunCmd` 命令视角按动态难度分层的拟真转角速度上限（`300–1140°/s`）平滑驱动 `AirMove`，修复 `|delta| > 60°` 整跳死锁并消除眼角污染导致的无视野自噬。
 - 全六职业正常开阔起跳统一取消 `IN_DUCK`/`IN_BACK` 并在起跳当帧进入 `AirInput`；接入 `player_jump` 事件确认与空中主动松跳，放宽落地续跳窗并改为超软顶时允许续跳走等速控速（避免落地被地面摩擦硬钳归零）；同步将 `dynamic_ai_difficulty.cfg` 中 Smoker 1–3 档 `ai_smoker3_bhop_min_speed` 由 `260/240/220` 下调至 `180`。
@@ -2054,7 +2252,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - 根据 100-tick 实服逐帧日志进一步消除残留掉速瓶颈：首跳初速门槛由 `0.85×m_flMaxspeed` 提高至 `0.97×m_flMaxspeed`（续跳保持 `0.70×`），上调 L4–L5 `sync` 至 `0.90–0.96` 并在 `AirInput` 增加前半球校验与跨 `Reset` 航线保留（彻底消除无视野眼角二次拦截与大偏角反推）；Charger 仅在空中偏航 `> 18°` 时扣减转向速度上限且空中 `enterPathWait` 不再误中断本跳；修复 Boomer 飞过旧航点后连续平飞与 Smoker 有视野横移/撤退时误传无视野导致 0 跳的问题；上调 `dynamic_ai_difficulty.cfg` 中 L4–L6 的 Charger/Tank 单跳额度、Boomer/Spitter/Charger/Tank 首跳比例及 Jockey 中远距起跳距离。
 - 完成 L1–L6 全六档纯 PC 键鼠连跳空中效率平滑分级：在 `ai_path_movement.inc` 新增 `AIPathMovement_GetAirGainScale()`（L1–L6 依次为 `0.38/0.54/0.72/0.88/1.00/1.00`，未启用动态难度默认 `0.92`）并同步标定 `AIPathMovement_GetYawRate()`（`300/400/560/840/1020/1140°/s`，默认 `900°/s`），全六档保持 100% 不断链与零空滑发呆，仅靠真实鼠标领跑角精度与拟真转角速度自然拉开速度梯度，L5 极限与 L6 音理均可吃满纯输入物理极限；同步平滑 `dynamic_ai_difficulty.cfg` 中 L1–L4 的首跳比例（`0.65/0.75/0.85/0.95`）与 Charger/Tank/Spitter/Jockey 单跳额度/软顶，并在 `scripts/check_si_bhop_purity.py` 扩展 6 职业 × 6 档全 36 组校准 100-tick 物理回归验证。
 
-### 2026年12月23日 连跳落点安全与 Charger 近身修复
+### 2026年12月25日 连跳落点安全、Charger 近身与 Tank 拐角修复
 
 - 修复胖子、口水、舌头、猴子和牛起跳时已判定转向目标不安全，空中却仍慢慢转向目标的问题。目标一侧没有安全落点时，本跳保持原来的惯性。Tank 仍在空中重新验路。
 - 修复 Charger 在空中进入博弈、锁定或冲锋准备后不再追踪目标的问题。现在会继续用转头和 A/D 侧移转向目标，不增加速度，仍受每跳转角上限限制。

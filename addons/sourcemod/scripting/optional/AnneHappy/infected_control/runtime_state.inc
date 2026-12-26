@@ -45,9 +45,14 @@ enum struct State
     bool   waveEngaged;
     bool   breachWavePending;
     bool   breachWaveActive;
+    bool   lureActive;
 
     int    totalSI;
     int    siQueueCount;
+    int    lurePlannedCount;
+    int    lurePendingSpawns;
+    int    lureSpawnedCount;
+    int    lureReleasedSpawnedCount;
     int    siAlive[SI_COUNT];
     int    siCap[SI_COUNT];
     int    siSpawnedThisWave[SI_COUNT];
@@ -66,6 +71,7 @@ enum struct State
     int    survIdx[MAX_SURVIVOR_SLOTS];
 
     float  lastWaveStartTime;
+    float  lureStartTime;
     float  unpauseDelay;
     float  lastWaveAvgFlow;
     float  spitterSpitTime[MAXPLAYERS+1];
@@ -74,6 +80,8 @@ enum struct State
     bool   teleReuseQueued[MAXPLAYERS+1];
     float  teleReuseQueuedAt[MAXPLAYERS+1];
     float  teleReusePathInvalidateUntil[MAXPLAYERS+1];
+    bool   lureInfected[MAXPLAYERS+1];
+    int    lureInfectedUserId[MAXPLAYERS+1];
     float  firstPressureSpawnTime;
 
     float  nextFrameThink;
@@ -92,10 +100,16 @@ enum struct State
         this.waveEngaged  = false;
         this.breachWavePending = false;
         this.breachWaveActive = false;
+        this.lureActive   = false;
         this.bLate        = false;
 
         this.siQueueCount = 0;
+        this.lurePlannedCount = 0;
+        this.lurePendingSpawns = 0;
+        this.lureSpawnedCount = 0;
+        this.lureReleasedSpawnedCount = 0;
         this.lastWaveStartTime = 0.0;
+        this.lureStartTime     = 0.0;
         this.unpauseDelay      = 0.0;
         this.lastWaveAvgFlow   = 0.0;
         this.totalSI           = 0;
@@ -119,6 +133,8 @@ enum struct State
             this.teleReuseQueued[i] = false;
             this.teleReuseQueuedAt[i] = 0.0;
             this.teleReusePathInvalidateUntil[i] = 0.0;
+            this.lureInfected[i] = false;
+            this.lureInfectedUserId[i] = 0;
         }
         for (int i = 0; i < SI_COUNT; i++)
         {

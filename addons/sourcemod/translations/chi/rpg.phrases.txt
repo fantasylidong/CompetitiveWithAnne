@@ -108,6 +108,10 @@
 	{
 		"chi"		"{lightgreen}你自己心里没有点B数吗?"
 	}
+	"RPG_SecondarySwitchSaveFailed"
+	{
+		"chi"		"{green}[RPG]{default} 拾取设置保存失败，请重试。"
+	}
 	"RPG_SurvivorPrefSaveFailed"
 	{
 		"chi"		"{green}[RPG]{default} 角色喜好保存失败，请重试。"
@@ -312,6 +316,10 @@
 	{
 		"chi"		"{green}您的出门近战武器设为撬棍"
 	}
+	"RPG_SetRandomMelee"
+	{
+		"chi"		"{green}您的出门近战武器已设为随机。"
+	}
 	"RPG_SetMeleeWeaponCricketBat"
 	{
 		"chi"		"{green}您的出门近战武器设为板球拍"
@@ -343,5 +351,38 @@
 	"RPG_TraitorCannotUseShop"
 	{
 		"chi"		"{green}[RPG]{default} 内鬼身份无法使用购买功能。"
+	}
+	"RPG_TitleInvalidClient"
+	{
+		"chi"		"{lightgreen}该指令仅可在游戏内使用。"
+	}
+	"RPG_TitleDataLoading"
+	{
+		"chi"		"{lightgreen}你的数据仍在加载中，请稍后再试。"
+	}
+	"RPG_TitleScoreRequired"
+	{
+		"chi"		"{lightgreen}你的积分小于 50w，不能自定义称号。"
+	}
+	"RPG_TitleUnsetScoreRequired"
+	{
+		"chi"		"{lightgreen}你的积分小于 50w，不能取消自定义称号。"
+	}
+	"RPG_SetchUsage"
+	{
+		"chi"		"{lightgreen}参数错误，使用方式为 !setch 你想要的称号名字"
+	}
+	"RPG_TitleInvalidLength"
+	{
+		"chi"		"{lightgreen}称号长度无效，不能为空。"
+	}
+	"RPG_TitleInvalidChars"
+	{
+		"chi"		"{lightgreen}称号包含非法控制字符，请重新输入。"
+	}
+	"RPG_TitleTooLong"
+	{
+		"#format"	"{1:d}"
+		"chi"		"{lightgreen}称号过长，最多支持 {1} 字节（约 8 个汉字）。"
 	}
 }

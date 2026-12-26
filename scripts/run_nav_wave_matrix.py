@@ -31,6 +31,7 @@ SI_CAP_CVARS = {
     for name in PROBE_CLASS_NAMES.values()
 }
 OPTIONAL_SI_CAP_CVARS = {name for name in SI_CAP_CVARS if name.startswith("inf_")}
+OPTIONAL_TEST_CVARS = OPTIONAL_SI_CAP_CVARS | {"inf_spawn_accel_native_safety"}
 
 
 OFFICIAL_MAPS = [
@@ -77,6 +78,7 @@ TEST_CVARS = {
     "inf_support_unlock_grace": "0.0",
     "inf_spawn_perf_stats": "1",
     "inf_DebugMode": "1",
+    "inf_spawn_accel_native_safety": "1",
     "inf_spawn_attempts_per_frame": "8",
     "inf_spawn_frame_budget_ms": "4.0",
     "inf_spawn_nav_candidates_per_slice": "512",
@@ -468,7 +470,7 @@ class MatrixRunner:
             self.rcon.command(
                 f'sm_cvar sv_password "{self.args.isolation_password}"')
         for name, value in TEST_CVARS.items():
-            if name in OPTIONAL_SI_CAP_CVARS and self.query_cvar(name) is None:
+            if name in OPTIONAL_TEST_CVARS and self.query_cvar(name) is None:
                 continue
             command = f'sm_cvar {name} "{value}"'
             response = self.rcon.command(command)

@@ -20,4 +20,16 @@
 	{
 		"zho"		"{green}[SpecRates]{default} 管理員（旁觀）已設定為 {lightgreen}100tick{default}。"
 	}
+	"Specrates_SpecRatesSpectatorOnly"
+	{
+		"zho"		"{green}[SpecRates]{default} 僅在旁觀席時可以使用此指令。"
+	}
+	"Specrates_SpecRatesForceSpecEnabled"
+	{
+		"zho"		"{green}[SpecRates]{default} 目前已開啟強制旁觀限速，僅允許 {lightgreen}30tick{default}。"
+	}
+	"Specrates_SpecRatesRelaySpectatorLimited"
+	{
+		"zho"		"{green}[SpecRates]{default} 經中轉入口連線時，旁觀僅允許 {lightgreen}30tick{default}。"
+	}
 }

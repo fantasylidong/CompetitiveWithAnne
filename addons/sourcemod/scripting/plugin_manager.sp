@@ -7,9 +7,12 @@
 #define REQUIRE_PLUGIN
 #include "confoglcompmod/includes/untracked_cvars.inc"
 
-#define PLUGIN_VERSION "1.2.0"
-#define UNLOAD_BATCH 32
-#define STAGED_LOAD_BATCH 24
+#define PLUGIN_VERSION "1.2.3"
+#define UNLOAD_BATCH 16
+#define STAGED_LOAD_BATCH 16
+#define MAX_UNLOAD_WAIT_FRAMES 60
+#define REISSUE_UNLOAD_WAIT_FRAME 20
+#define BATCH_ACK_TIMEOUT 3.0
 #define STAGED_CMD_MAXLEN 512
 #define STAGED_EXEC_MAX_DEPTH 8
 #define CVAR_NAME_MAXLEN 128
@@ -43,14 +46,22 @@ ConVar
 int g_iLastSvPure = -1;
 int g_iMatchSvPure = -1;
 
+Handle g_hAckWatchdog;
+
 int g_iNextUnload;
 int g_iNextStaged;
+int g_iBatchToken;
+int g_iExpectedAckToken;
+int g_iUnloadWaitFrames;
 bool
 	g_bUnloading = false,
 	g_bFinalizing = false,
 	g_bRefresh = false,
 	g_bInMatch = false,
-	g_bExecutingStaged = false;
+	g_bExecutingStaged = false,
+	g_bWaitingUnloadAck = false,
+	g_bWaitingStagedAck = false,
+	g_bReissuedUnload = false;
 
 public Plugin myinfo =
 {
@@ -61,8 +72,15 @@ public Plugin myinfo =
 	url = "https://github.com/SirPlease/L4D2-Competitive-Rework"
 };
 
+void EnsureStagedCmds()
+{
+	if (g_aStagedCmds == null)
+		g_aStagedCmds = new ArrayList(ByteCountToCells(STAGED_CMD_MAXLEN));
+}
+
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
 {
+	EnsureStagedCmds();
 	CreateNative("PM_GetMatchBaseline", Native_GetMatchBaseline);
 	CreateNative("PM_PrepareMatchRestore", Native_PrepareMatchRestore);
 	CreateNative("PM_ClearStagedCfgs", Native_ClearStagedCfgs);
@@ -75,7 +93,7 @@ public void OnPluginStart()
 {
 	g_aProtected = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
 	g_aUnloadQueue = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
-	g_aStagedCmds = new ArrayList(ByteCountToCells(STAGED_CMD_MAXLEN));
+	EnsureStagedCmds();
 	AddCommandListener(OnSvPure, "sv_pure");
 
 	g_cvCvarRestoreEnable = CreateConVar(
@@ -94,7 +112,7 @@ public void OnPluginStart()
 		FCVAR_NONE, true, -2.0, true, 2.0
 	);
 	g_cvRefreshExecCfg = CreateConVar(
-		"pm_refresh_execcfg", "anne_p.cfg",
+		"pm_refresh_execcfg", "anne_p.cfg;sourcemod/player_weapon_attrs_autoload.cfg",
 		"Optional semicolon-separated cfg files under cfg/ executed after sm plugins refresh when not switching match modes.",
 		FCVAR_NONE
 	);
@@ -115,9 +133,14 @@ public void OnPluginStart()
 	ServerCommand("exec protectedplugins.cfg");
 }
 
+public void OnPluginEnd()
+{
+	delete g_hAckWatchdog;
+}
+
 bool IsMatchBusy()
 {
-	return g_bInMatch || g_bUnloading || g_bFinalizing || g_bExecutingStaged || IsMatchModeLoadedSafe() || IsChangeMatchPending();
+	return g_bInMatch || g_bUnloading || g_bWaitingUnloadAck || g_bFinalizing || g_bExecutingStaged || g_bWaitingStagedAck || IsMatchModeLoadedSafe() || IsChangeMatchPending();
 }
 
 Action OnSvPure(int client, const char[] command, int args)
@@ -162,7 +185,7 @@ int Native_PrepareMatchRestore(Handle plugin, int numParams)
 		g_iMatchSvPure = GetNativeCell(2);
 		g_iLastSvPure = g_iMatchSvPure;
 	}
-	return g_cvCvarRestoreEnable.BoolValue && g_aBaseline != null;
+	return (g_cvCvarRestoreEnable == null || g_cvCvarRestoreEnable.BoolValue) && g_aBaseline != null;
 }
 
 int Native_ClearStagedCfgs(Handle plugin, int numParams)
@@ -170,6 +193,7 @@ int Native_ClearStagedCfgs(Handle plugin, int numParams)
 	if (g_bExecutingStaged)
 		return 0;
 
+	EnsureStagedCmds();
 	g_aStagedCmds.Clear();
 	g_iNextStaged = 0;
 	return 1;
@@ -183,13 +207,14 @@ int Native_QueueStagedCfg(Handle plugin, int numParams)
 	if (!sCfg[0] || g_bExecutingStaged)
 		return 0;
 
+	EnsureStagedCmds();
 	ExpandCfgIntoStagedQueue(sCfg, 0);
 	return 1;
 }
 
 int Native_IsStagedExecPending(Handle plugin, int numParams)
 {
-	return (g_bUnloading || g_iNextUnload > 0 || g_bExecutingStaged || g_iNextStaged < g_aStagedCmds.Length) ? 1 : 0;
+	return (g_bUnloading || g_bWaitingUnloadAck || g_iNextUnload > 0 || g_bExecutingStaged || g_bWaitingStagedAck || (g_aStagedCmds != null && g_iNextStaged < g_aStagedCmds.Length)) ? 1 : 0;
 }
 
 Action Cmd_UnloadPlugins(int args)
@@ -197,14 +222,29 @@ Action Cmd_UnloadPlugins(int args)
 	char sArg[16];
 	GetCmdArg(1, sArg, sizeof(sArg));
 
-	// "continue" and "finalize" are kept for backwards compatibility; normal flow uses RequestFrame.
+	if (StrEqual(sArg, "_ack", false))
+	{
+		char sTok[16];
+		GetCmdArg(2, sTok, sizeof(sTok));
+		HandleUnloadAck(StringToInt(sTok));
+		return Plugin_Handled;
+	}
+	if (StrEqual(sArg, "_staged_ack", false))
+	{
+		char sTok[16];
+		GetCmdArg(2, sTok, sizeof(sTok));
+		HandleStagedAck(StringToInt(sTok));
+		return Plugin_Handled;
+	}
+
+	// "continue" and "finalize" are kept for backwards compatibility; normal flow uses Cbuf ack + RequestFrame.
 	if (StrEqual(sArg, "continue", false))
 		UnloadNextBatch();
 	else if (StrEqual(sArg, "finalize", false))
 		FinalizeUnload();
 	else
 	{
-		if (g_bFinalizing || g_bUnloading || g_bExecutingStaged || g_iNextUnload > 0)
+		if (g_bFinalizing || g_bUnloading || g_bWaitingUnloadAck || g_bExecutingStaged || g_bWaitingStagedAck || g_iNextUnload > 0)
 			return Plugin_Handled;
 
 		bool entering = StrEqual(sArg, "match", false);
@@ -297,6 +337,11 @@ Action Cmd_DiffBaseline(int args)
 void StartUnload(bool bRefresh, bool entering)
 {
 	g_aUnloadQueue.Clear();
+	delete g_hAckWatchdog;
+	g_bWaitingUnloadAck = false;
+	g_bWaitingStagedAck = false;
+	g_iUnloadWaitFrames = 0;
+	g_bReissuedUnload = false;
 	if (!entering)
 	{
 		g_aStagedCmds.Clear();
@@ -324,22 +369,80 @@ void StartUnload(bool bRefresh, bool entering)
 	delete hIterator;
 	g_iNextUnload = g_aUnloadQueue.Length;
 
+	// Wait for Cbuf_Execute to drain load_unlock and any prior backlog (e.g., AutoExecConfig
+	// burst after sm plugins refresh) before queueing the first unload batch on the next host frame.
 	ServerCommand("sm plugins load_unlock");
-	UnloadNextBatch();
+	ArmUnloadAck();
 }
 
-void Frame_ContinueUnload(any data)
+void ArmUnloadAck()
 {
-	UnloadNextBatch();
+	g_bWaitingUnloadAck = true;
+	g_iExpectedAckToken = ++g_iBatchToken;
+	delete g_hAckWatchdog;
+	g_hAckWatchdog = CreateTimer(BATCH_ACK_TIMEOUT, Timer_UnloadAckWatchdog, g_iExpectedAckToken);
+	ServerCommand("pm_unload_plugins _ack %d", g_iExpectedAckToken);
+}
+
+void HandleUnloadAck(int token)
+{
+	if (!g_bWaitingUnloadAck || token != g_iExpectedAckToken)
+		return;
+
+	g_bWaitingUnloadAck = false;
+	delete g_hAckWatchdog;
+	RequestFrame(Frame_AfterUnloadAck);
+}
+
+Action Timer_UnloadAckWatchdog(Handle timer, int token)
+{
+	g_hAckWatchdog = null;
+	if (!g_bWaitingUnloadAck || token != g_iExpectedAckToken)
+		return Plugin_Stop;
+
+	LogError("[Plugin Manager] Timed out waiting for unload batch ack %d; continuing.", token);
+	g_bWaitingUnloadAck = false;
+	RequestFrame(Frame_AfterUnloadAck);
+	return Plugin_Stop;
+}
+
+void Frame_AfterUnloadAck(any data)
+{
+	if (!g_bUnloading || g_bWaitingUnloadAck)
+		return;
+
+	if (g_iNextUnload > 0)
+		UnloadNextBatch();
+	else if (g_bFinalizing)
+		FinalizeUnload();
+	else
+		CompleteMatchUnload();
+}
+
+void Frame_CompleteMatchUnload(any data)
+{
+	CompleteMatchUnload();
 }
 
 void Frame_FinalizeUnload(any data)
 {
-	FinalizeUnload(0);
+	FinalizeUnload();
 }
 
 void UnloadNextBatch()
 {
+	if (!g_bUnloading || g_bWaitingUnloadAck)
+		return;
+
+	if (g_iNextUnload <= 0)
+	{
+		if (g_bFinalizing)
+			FinalizeUnload();
+		else
+			CompleteMatchUnload();
+		return;
+	}
+
 	char sFilename[PLATFORM_MAX_PATH];
 
 	for (int i = 0; i < UNLOAD_BATCH && g_iNextUnload > 0; i++)
@@ -348,13 +451,10 @@ void UnloadNextBatch()
 		ServerCommand("sm plugins unload %s", sFilename);
 	}
 
-	// Yield a frame between batches so Linux SRCDS never hits its 5s SIGALRM watchdog.
-	if (g_iNextUnload > 0)
-		RequestFrame(Frame_ContinueUnload);
-	else if (g_bFinalizing)
-		RequestFrame(Frame_FinalizeUnload);
-	else
-		RequestFrame(CompleteMatchUnload, 0);
+	// Gate the next batch on Cbuf_Execute draining this batch, then yield one GameFrame
+	// so multi-tick _Host_RunFrame catchup bursts cannot overflow CCommandBuffer or trigger
+	// command_buffer ServerExecute() deferred unloads.
+	ArmUnloadAck();
 }
 
 bool HasPendingUnloadedPlugins(bool logRemaining)
@@ -377,23 +477,73 @@ bool HasPendingUnloadedPlugins(bool logRemaining)
 	return found;
 }
 
-void CompleteMatchUnload(any retry = 0)
+int RequeuePendingUnloads()
 {
-	if (!g_bUnloading || g_bFinalizing || g_iNextUnload > 0)
+	ArrayList remaining = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
+	Handle iterator = GetPluginIterator();
+	char filename[PLATFORM_MAX_PATH];
+	while (MorePlugins(iterator))
+	{
+		GetPluginFilename(ReadPlugin(iterator), filename, sizeof(filename));
+		if (g_aUnloadQueue.FindString(filename) != -1)
+			remaining.PushString(filename);
+	}
+	delete iterator;
+
+	g_aUnloadQueue.Clear();
+	for (int i = 0; i < remaining.Length; i++)
+	{
+		remaining.GetString(i, filename, sizeof(filename));
+		g_aUnloadQueue.PushString(filename);
+	}
+	delete remaining;
+
+	g_iNextUnload = g_aUnloadQueue.Length;
+	return g_iNextUnload;
+}
+
+// Returns true while still waiting for queued/deferred unloads to finish.
+bool WaitForPendingUnloads(bool isFinalize)
+{
+	if (!HasPendingUnloadedPlugins(false))
+		return false;
+
+	g_iUnloadWaitFrames++;
+	if (g_iUnloadWaitFrames == REISSUE_UNLOAD_WAIT_FRAME && !g_bReissuedUnload)
+	{
+		g_bReissuedUnload = true;
+		if (RequeuePendingUnloads() > 0)
+		{
+			UnloadNextBatch();
+			return true;
+		}
+		return false;
+	}
+
+	if (g_iUnloadWaitFrames < MAX_UNLOAD_WAIT_FRAMES)
+	{
+		RequestFrame(isFinalize ? Frame_FinalizeUnload : Frame_CompleteMatchUnload);
+		return true;
+	}
+
+	HasPendingUnloadedPlugins(true);
+	return false;
+}
+
+void CompleteMatchUnload()
+{
+	if (!g_bUnloading || g_bFinalizing || g_bWaitingUnloadAck || g_iNextUnload > 0)
 		return;
 
-	// command_buffer may defer a long unload command to the next frame on overflow.
-	if (HasPendingUnloadedPlugins(retry != 0))
-	{
-		if (!retry)
-		{
-			RequestFrame(CompleteMatchUnload, 1);
-			return;
-		}
-	}
+	// Never start loading match plugins while any unloaded plugin is still in memory
+	// (including SourceMod Plugin_Unloading deferred unloads).
+	if (WaitForPendingUnloads(false))
+		return;
 
 	g_aUnloadQueue.Clear();
 	g_bUnloading = false;
+	g_iUnloadWaitFrames = 0;
+	g_bReissuedUnload = false;
 
 	if (g_aStagedCmds.Length > 0)
 	{
@@ -403,6 +553,37 @@ void CompleteMatchUnload(any retry = 0)
 	}
 }
 
+void ArmStagedAck()
+{
+	g_bWaitingStagedAck = true;
+	g_iExpectedAckToken = ++g_iBatchToken;
+	delete g_hAckWatchdog;
+	g_hAckWatchdog = CreateTimer(BATCH_ACK_TIMEOUT, Timer_StagedAckWatchdog, g_iExpectedAckToken);
+	ServerCommand("pm_unload_plugins _staged_ack %d", g_iExpectedAckToken);
+}
+
+void HandleStagedAck(int token)
+{
+	if (!g_bWaitingStagedAck || token != g_iExpectedAckToken)
+		return;
+
+	g_bWaitingStagedAck = false;
+	delete g_hAckWatchdog;
+	RequestFrame(Frame_ExecNextStagedBatch);
+}
+
+Action Timer_StagedAckWatchdog(Handle timer, int token)
+{
+	g_hAckWatchdog = null;
+	if (!g_bWaitingStagedAck || token != g_iExpectedAckToken)
+		return Plugin_Stop;
+
+	LogError("[Plugin Manager] Timed out waiting for staged load batch ack %d; continuing.", token);
+	g_bWaitingStagedAck = false;
+	RequestFrame(Frame_ExecNextStagedBatch);
+	return Plugin_Stop;
+}
+
 void Frame_ExecNextStagedBatch(any data)
 {
 	ExecNextStagedBatch();
@@ -410,7 +591,7 @@ void Frame_ExecNextStagedBatch(any data)
 
 void ExecNextStagedBatch()
 {
-	if (!g_bExecutingStaged)
+	if (!g_bExecutingStaged || g_bWaitingStagedAck)
 		return;
 
 	if (g_iNextStaged >= g_aStagedCmds.Length)
@@ -418,6 +599,7 @@ void ExecNextStagedBatch()
 		g_aStagedCmds.Clear();
 		g_iNextStaged = 0;
 		g_bExecutingStaged = false;
+		delete g_hAckWatchdog;
 		return;
 	}
 
@@ -428,9 +610,9 @@ void ExecNextStagedBatch()
 		ServerCommand("%s", sCmd);
 	}
 
-	// Yield one frame even after the last batch so its queued ServerCommands finish
-	// before g_bExecutingStaged flips false and Confogl runs confogl.cfg.
-	RequestFrame(Frame_ExecNextStagedBatch);
+	// Gate the next batch on Cbuf_Execute draining this batch and yield one GameFrame
+	// even after the last batch so all queued ServerCommands finish before Confogl runs confogl.cfg.
+	ArmStagedAck();
 }
 
 void StripCfgComment(const char[] sRaw, char[] sOut, int iMaxLen)
@@ -552,22 +734,18 @@ void ExpandCfgIntoStagedQueue(const char[] sCfgRel, int depth)
 	delete hFile;
 }
 
-void FinalizeUnload(any retry = 0)
+void FinalizeUnload()
 {
-	if (!g_bFinalizing || g_iNextUnload > 0)
+	if (!g_bFinalizing || g_bWaitingUnloadAck || g_iNextUnload > 0)
 		return;
 
-	// command_buffer may defer a long unload command to the next frame on overflow.
-	if (HasPendingUnloadedPlugins(retry != 0))
-	{
-		if (!retry)
-		{
-			RequestFrame(FinalizeUnload, 1);
-			return;
-		}
-	}
+	if (WaitForPendingUnloads(true))
+		return;
+
 	g_aUnloadQueue.Clear();
 	g_bUnloading = false;
+	g_iUnloadWaitFrames = 0;
+	g_bReissuedUnload = false;
 
 	if (g_bInMatch && g_cvCvarRestoreEnable.BoolValue)
 		RestoreCvarBaseline();

@@ -16,4 +16,20 @@
 	{
 		"chi"		"{blue}[{default}物品切换{blue}] {default}拾取时切换为{olive}主武器{default}：{blue}开启"
 	}
+	"Secondary_Question"
+	{
+		"chi"		"拾取副武器后自动切换吗？"
+	}
+	"Secondary_Keep"
+	{
+		"chi"		"不切换，继续用当前武器"
+	}
+	"Secondary_Switch"
+	{
+		"chi"		"切换到新捡的副武器"
+	}
+	"Secondary_Unavailable"
+	{
+		"chi"		"暂时无法更改拾取设置，请稍后再试。"
+	}
 }

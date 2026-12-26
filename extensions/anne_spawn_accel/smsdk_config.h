@@ -3,7 +3,7 @@
 
 #define SMEXT_CONF_NAME          "Anne Spawn Accel"
 #define SMEXT_CONF_DESCRIPTION   "Directed Nav candidates, survivor distance field, tactical ambush/pathing, and traces"
-#define SMEXT_CONF_VERSION       "1.7.0"
+#define SMEXT_CONF_VERSION       "1.7.2"
 #define SMEXT_CONF_AUTHOR        "AnneHappy"
 #define SMEXT_CONF_URL           "https://github.com/morzlee/CompetitiveWithAnne"
 #define SMEXT_CONF_LOGTAG        "ANNE-SPAWN"

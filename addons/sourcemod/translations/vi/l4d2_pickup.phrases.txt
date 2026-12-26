@@ -16,4 +16,20 @@
 	{
 		"vi"		"{blue}[{default} chuyển đổi vật phẩm {blue}] {default} chuyển sang {olive} khi nhặt được Vũ khí chính {default}: {blue} đang bật"
 	}
+	"Secondary_Question"
+	{
+		"vi"		"Tự động chuyển sang vũ khí phụ khi nhặt?"
+	}
+	"Secondary_Keep"
+	{
+		"vi"		"Tiếp tục dùng vũ khí hiện tại"
+	}
+	"Secondary_Switch"
+	{
+		"vi"		"Chuyển sang vũ khí phụ vừa nhặt"
+	}
+	"Secondary_Unavailable"
+	{
+		"vi"		"Hiện không thể đổi tùy chọn nhặt vũ khí. Vui lòng thử lại sau."
+	}
 }

@@ -93,7 +93,8 @@ public Action:event_CampaignWin(Handle:event, const String:name[], bool:dontBroa
 		//return Plugin_Continue;
 	}
 
-	if(!CheckIsOfficalMap())return;
+	if (!Stats_IsScoreEligibleMap())
+		return;
 
 	new maxplayers = MaxClients;
 	for (new i = 1; i <= maxplayers; i++)
@@ -783,7 +784,7 @@ public Action:event_JockeyRelease(Handle:event, const String:name[], bool:dontBr
 	new Rescuer = GetClientOfUserId(GetEventInt(event, "rescuer"));
 	new Float:RideLength = GetEventFloat(event, "ride_length");
 
-	if (Rescuer > 0 && !IsClientBot(Rescuer) && IsClientInGame(Rescuer))
+	if (Rescuer > 0 && Rescuer != Victim && !IsClientBot(Rescuer) && IsClientInGame(Rescuer))
 	{
 		decl String:JockeyName[MAX_LINE_WIDTH], String:VictimName[MAX_LINE_WIDTH], String:RescuerName[MAX_LINE_WIDTH];
 		new Score = ModifyScoreDifficulty(GetConVarInt(cvar_JockeyRide), 2, 3, TEAM_SURVIVORS);
@@ -859,17 +860,34 @@ public Action:event_ChargerKilled(Handle:event, const String:name[], bool:dontBr
 		return Plugin_Continue;
 
 	new Charger = GetClientOfUserId(GetEventInt(event, "userid"));
+	if (Charger <= 0)
+		return Plugin_Continue;
+
 	decl String:KillerName[MAX_LINE_WIDTH];
 	new Score = 0;
 	new bool:IsMatador = GetEventBool(event, "melee") && GetEventBool(event, "charging");
+	new CarryVictim = ChargerCarryVictim[Charger];
+	new PummelVictim = ChargerPlummelVictim[Charger];
+	new SavedVictim = 0;
 
-	if (ChargerCarryVictim[Charger])
+	ChargerCarryVictim[Charger] = 0;
+	ChargerPlummelVictim[Charger] = 0;
+
+	if (CarryVictim > 0)
 	{
-		Score += ModifyScoreDifficulty(GetConVarInt(cvar_ChargerCarry), 2, 3, TEAM_SURVIVORS);
+		if (CarryVictim != Killer)
+		{
+			SavedVictim = CarryVictim;
+			Score += ModifyScoreDifficulty(GetConVarInt(cvar_ChargerCarry), 2, 3, TEAM_SURVIVORS);
+		}
 	}
-	else if (ChargerPlummelVictim[Charger])
+	else if (PummelVictim > 0)
 	{
-		Score += ModifyScoreDifficulty(GetConVarInt(cvar_ChargerPlummel), 2, 3, TEAM_SURVIVORS);
+		if (PummelVictim != Killer)
+		{
+			SavedVictim = PummelVictim;
+			Score += ModifyScoreDifficulty(GetConVarInt(cvar_ChargerPlummel), 2, 3, TEAM_SURVIVORS);
+		}
 	}
 
 	if (IsMatador)
@@ -879,8 +897,14 @@ public Action:event_ChargerKilled(Handle:event, const String:name[], bool:dontBr
 	}
 
 	decl String:ExtraSet[128];
-	Format(ExtraSet, sizeof(ExtraSet), ", award_charger = award_charger + 1%s", (IsMatador ? ", award_matador = award_matador + 1" : ""));
-	Stats_ApplyClientScore(Killer, Score, "charger_kill", "base=l4d_stats_chargercarry_or_pummel_or_matador,difficulty", ExtraSet, false, TEAM_SURVIVORS);
+	ExtraSet[0] = '\0';
+	if (SavedVictim > 0)
+		StrCat(ExtraSet, sizeof(ExtraSet), ", award_charger = award_charger + 1");
+	if (IsMatador)
+		StrCat(ExtraSet, sizeof(ExtraSet), ", award_matador = award_matador + 1");
+
+	if (Score > 0 || ExtraSet[0] != '\0')
+		Stats_ApplyClientScore(Killer, Score, "charger_kill", "base=l4d_stats_chargercarry_or_pummel_or_matador,difficulty", ExtraSet, false, TEAM_SURVIVORS);
 
 	if (Score <= 0)
 		return Plugin_Continue;
@@ -905,26 +929,32 @@ public Action:event_ChargerKilled(Handle:event, const String:name[], bool:dontBr
 		else
 		{
 			decl String:VictimName[MAX_LINE_WIDTH], String:ChargerName[MAX_LINE_WIDTH];
+			new bool:HasChargerName = IsClientConnected(Charger) && IsClientInGame(Charger);
 
-			GetClientName(Charger, ChargerName, sizeof(ChargerName));
+			if (HasChargerName)
+				GetClientName(Charger, ChargerName, sizeof(ChargerName));
+			else
+				ChargerName[0] = '\0';
 
-			if (ChargerCarryVictim[Charger] > 0 && (IsClientBot(ChargerCarryVictim[Charger]) || (IsClientConnected(ChargerCarryVictim[Charger]) && IsClientInGame(ChargerCarryVictim[Charger]))))
+			if (SavedVictim > 0 && IsClientConnected(SavedVictim) && IsClientInGame(SavedVictim))
 			{
-				GetClientName(ChargerCarryVictim[Charger], VictimName, sizeof(VictimName));
+				GetClientName(SavedVictim, VictimName, sizeof(VictimName));
 			}
 			else
 				VictimName[0] = '\0';
-			if (VictimName[0] != '\0' && StrEqual(KillerName, VictimName))
-				return Plugin_Continue;
 
 			if (Mode == 1 || Mode == 2)
 			{
-				decl String:VictimLabel[MAX_LINE_WIDTH];
+				decl String:VictimLabel[MAX_LINE_WIDTH], String:ChargerLabel[MAX_LINE_WIDTH];
 				if (VictimName[0] != '\0')
 					strcopy(VictimLabel, sizeof(VictimLabel), VictimName);
 				else
 					StatsFormatPhrase(Killer, VictimLabel, sizeof(VictimLabel), "L4DStats_ASurvivor");
-				StatsPrintToChat(Killer, "L4DStats_ChargerSaveSelf", VictimLabel, ChargerName, Score);
+				if (HasChargerName)
+					strcopy(ChargerLabel, sizeof(ChargerLabel), ChargerName);
+				else
+					Stats_FormatInfectedClass(Killer, INF_ID_CHARGER_L4D2, ChargerLabel, sizeof(ChargerLabel));
+				StatsPrintToChat(Killer, "L4DStats_ChargerSaveSelf", VictimLabel, ChargerLabel, Score);
 			}
 			else if (Mode == 3)
 			{
@@ -932,16 +962,22 @@ public Action:event_ChargerKilled(Handle:event, const String:name[], bool:dontBr
 				{
 					if (!IsClientConnected(i) || !IsClientInGame(i) || IsClientBot(i))
 						continue;
-					decl String:VictimLabel[MAX_LINE_WIDTH];
+					decl String:VictimLabel[MAX_LINE_WIDTH], String:ChargerLabel[MAX_LINE_WIDTH];
 					if (VictimName[0] != '\0')
 						strcopy(VictimLabel, sizeof(VictimLabel), VictimName);
 					else
 						StatsFormatPhrase(i, VictimLabel, sizeof(VictimLabel), "L4DStats_ASurvivor");
-					StatsPrintToChat(i, "L4DStats_ChargerSaveAll", KillerName, VictimLabel, ChargerName, Score);
+					if (HasChargerName)
+						strcopy(ChargerLabel, sizeof(ChargerLabel), ChargerName);
+					else
+						Stats_FormatInfectedClass(i, INF_ID_CHARGER_L4D2, ChargerLabel, sizeof(ChargerLabel));
+					StatsPrintToChat(i, "L4DStats_ChargerSaveAll", KillerName, VictimLabel, ChargerLabel, Score);
 				}
 			}
 		}
 	}
+
+	return Plugin_Continue;
 }
 
 public Action:event_ChargerCarryStart(Handle:event, const String:name[], bool:dontBroadcast)
@@ -952,10 +988,14 @@ public Action:event_ChargerCarryStart(Handle:event, const String:name[], bool:do
 	new Attacker = GetClientOfUserId(GetEventInt(event, "userid"));
 	new Victim = GetClientOfUserId(GetEventInt(event, "victim"));
 
+	if (Attacker <= 0 || Victim <= 0)
+		return;
+
 	PlayerCarried[Victim][0] = 1;
 	PlayerCarried[Victim][1] = Attacker;
 
 	ChargerCarryVictim[Attacker] = Victim;
+	ChargerPlummelVictim[Attacker] = 0;
 
 	if (IsClientBot(Attacker) || !IsClientConnected(Attacker) || !IsClientInGame(Attacker))
 		return;
@@ -1013,11 +1053,15 @@ public Action:event_ChargerPummelStart(Handle:event, const String:name[], bool:d
 		return;
 
 	new Attacker = GetClientOfUserId(GetEventInt(event, "userid"));
+	if (Attacker <= 0)
+		return;
 
 	// There is no delay on charger carry once the plummel starts
 	ChargerCarryVictim[Attacker] = 0;
 
 	new Victim = GetClientOfUserId(GetEventInt(event, "victim"));
+	if (Victim <= 0)
+		return;
 
 	PlayerPlummeled[Victim][0] = 1;
 	PlayerPlummeled[Victim][1] = Attacker;
@@ -1038,9 +1082,13 @@ public Action:event_ChargerPummelRelease(Handle:event, const String:name[], bool
 
 	if (Attacker == 0 || IsClientBot(Attacker) || !IsClientInGame(Attacker))
 	{
-		PlayerPlummeled[Victim][0] = 0;
-		PlayerPlummeled[Victim][1] = 0;
-		ChargerPlummelVictim[Attacker] = 0;
+		if (Victim > 0)
+		{
+			PlayerPlummeled[Victim][0] = 0;
+			PlayerPlummeled[Victim][1] = 0;
+		}
+		if (Attacker > 0)
+			ChargerPlummelVictim[Attacker] = 0;
 		return;
 	}
 

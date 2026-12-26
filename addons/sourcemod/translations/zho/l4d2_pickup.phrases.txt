@@ -16,4 +16,20 @@
 	{
 		"zho"		"{blue}[{default}ItemSwitch{blue}] {default}拾取時切換到 {olive}主要 {default}：{blue}ON"
 	}
+	"Secondary_Question"
+	{
+		"zho"		"撿起副武器後要自動切換嗎？"
+	}
+	"Secondary_Keep"
+	{
+		"zho"		"不切換，繼續使用目前的武器"
+	}
+	"Secondary_Switch"
+	{
+		"zho"		"切換到剛撿起的副武器"
+	}
+	"Secondary_Unavailable"
+	{
+		"zho"		"暫時無法變更拾取設定，請稍後再試。"
+	}
 }

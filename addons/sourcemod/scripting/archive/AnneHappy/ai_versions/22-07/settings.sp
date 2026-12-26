@@ -4,7 +4,7 @@
 #pragma newdecls required
 
 public Plugin myinfo = {
-    name = "Anne 22-07 AI engine settings", author = "Anne", version = "1.0",
+    name = "Anne 22-07 AI engine settings", author = "Anne", version = "1.1",
     description = "Apply historical engine values after Confogl and restore on unload"
 };
 
@@ -51,6 +51,8 @@ static const char g_Settings[][][64] = {
 };
 ConVar g_Handles[sizeof(g_Settings)];
 char g_Previous[sizeof(g_Settings)][128];
+bool g_bRestored = false;
+bool g_bMatchUnloading = false;
 
 public void OnPluginStart()
 {
@@ -67,24 +69,45 @@ public void OnPluginStart()
 public void OnConfigsExecuted()
 {
     // Confogl replays the current mode's values in this forward as well.
-    RequestFrame(ApplyAfterConfigs);
+    if (!g_bMatchUnloading)
+        RequestFrame(ApplyAfterConfigs);
 }
 
 public void ApplyAfterConfigs(any data)
 {
-    ApplySettings();
+    if (!g_bMatchUnloading)
+        ApplySettings();
 }
 
 void ApplySettings()
 {
+    if (g_bMatchUnloading)
+        return;
     for (int i = 0; i < sizeof(g_Settings); i++)
         if (g_Handles[i] != null && g_Settings[i][1][0] != '\0')
             g_Handles[i].SetString(g_Settings[i][1]);
 }
 
-public void OnPluginEnd()
+void RestoreSettings()
 {
+    if (g_bRestored)
+        return;
+    g_bRestored = true;
     for (int i = 0; i < sizeof(g_Settings); i++)
         if (g_Handles[i] != null)
             g_Handles[i].SetString(g_Previous[i]);
+}
+
+public void LGO_OnMatchModeUnloaded()
+{
+    // Restore before confogl_resetcvars runs so OnPluginEnd never overwrites
+    // Confogl's pre-match engine values with cached Anne values.
+    g_bMatchUnloading = true;
+    RestoreSettings();
+}
+
+public void OnPluginEnd()
+{
+    g_bMatchUnloading = true;
+    RestoreSettings();
 }

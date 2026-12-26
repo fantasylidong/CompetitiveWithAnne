@@ -373,6 +373,8 @@ def run_static_checks() -> dict[str, str]:
         "inf_antibait_isolate_dist": "1200.0",
         "inf_antibait_tank_pressure_dist": "1200.0",
         "inf_antibait_lowhp": "40",
+        "inf_antibait_lure_enable": "1",
+        "inf_antibait_lure_timeout": "8.0",
         "inf_max_spawns_per_frame": "1",
         "inf_spawn_perf_stats": "0",
         "inf_teleport_reuse_entity": "1",
@@ -490,6 +492,23 @@ def run_static_checks() -> dict[str, str]:
     if "gAB.Reset()" not in ab_event_fn or "AB_Off" not in ab_event_fn:
         raise AssertionError(
             "Anti-Bait event-bypass violated: AntiBait_OnEventPressureStarted must Reset() and enter AB_Off"
+        )
+
+    # Anti-Bait lure teleport exemption and MASK_PLAYERSOLID spawn-pool guard.
+    tp_mon_src = (IC_DIR / "teleport_monitor.inc").read_text(encoding="utf-8")
+    if "AntiBait_IsLureClient(" not in strip_comments_and_strings(tp_mon_src):
+        raise AssertionError(
+            "Anti-Bait lure violated: teleport_monitor.inc must exempt AntiBait_IsLureClient()"
+        )
+    vis_src = (IC_DIR / "visibility.inc").read_text(encoding="utf-8")
+    if "#define MASK_SPAWN_SOLID_IC MASK_PLAYERSOLID" not in vis_src:
+        raise AssertionError(
+            "Spawn pool violated: visibility.inc must define MASK_SPAWN_SOLID_IC MASK_PLAYERSOLID"
+        )
+    stuck_filter = re.sub(r"//.*", "", extract_function(vis_src, "TraceFilter_Stuck"))
+    if "env_player_blocker" in stuck_filter:
+        raise AssertionError(
+            "Spawn pool violated: TraceFilter_Stuck must not skip env_player_blocker"
         )
 
     return cvars
@@ -930,6 +949,8 @@ struct Config {{
     float fAntiBaitIsolateDist;
     float fAntiBaitTankPressureDist;
     int iAntiBaitLowHp;
+    bool bAntiBaitLureEnable;
+    float fAntiBaitLureTimeout;
     bool bAntiBaitDebug;
     float fSpawnMin;
 
@@ -1007,6 +1028,8 @@ struct Config {{
         fAntiBaitIsolateDist = {float(cvars["inf_antibait_isolate_dist"])}f;
         fAntiBaitTankPressureDist = {float(cvars["inf_antibait_tank_pressure_dist"])}f;
         iAntiBaitLowHp = {int(cvars["inf_antibait_lowhp"])};
+        bAntiBaitLureEnable = {"true" if int(cvars["inf_antibait_lure_enable"]) != 0 else "false"};
+        fAntiBaitLureTimeout = {float(cvars["inf_antibait_lure_timeout"])}f;
         bAntiBaitDebug = false;
         fSpawnMin = {float(cvars["inf_SpawnDistanceMin"])}f;
         iTraitorMaxSlots = {int(cvars["inf_traitor_max_slots"])};
@@ -1038,8 +1061,12 @@ struct State {{
     bool bLate = true;
     bool bPickRushMan = false;
     bool breachWaveActive = false;
+    bool lureActive = false;
     int totalSI = 0;
     int siQueueCount = 0;
+    int lurePlannedCount = 0;
+    int lureSpawnedCount = 0;
+    int lureReleasedSpawnedCount = 0;
     int siAlive[6]{{}};
     int waveIndex = 0;
     int lastSpawnSecs = 0;
@@ -1047,6 +1074,7 @@ struct State {{
     int targetSurvivor = 1;
     float spitterSpitTime[MAXPLAYERS + 1]{{}};
     float lastWaveStartTime = 0.0f;
+    float lureStartTime = 0.0f;
     float nextFrameThink = 0.0f;
     float nextQueueMaintain = 0.0f;
 }} gST;
@@ -1102,6 +1130,8 @@ std::vector<EventRecord> g_events;
 std::vector<std::string> g_perfLogs;
 std::vector<std::string> g_debugLogs;
 int g_startWaveCalls = 0;
+int g_lureStartCalls = 0;
+bool g_mockLureClassAvailable = true;
 int g_aiNormalSpawnAttempts = 0;
 int g_aiTeleportSpawnAttempts = 0;
 bool g_aiSpawnAttemptSucceeds = false;
@@ -1226,6 +1256,36 @@ void Traitor_OnFinalRefreshStarted() {{ g_events.push_back({{"Traitor_OnFinalRef
 bool WaveDecider_IsAntiBaitArmWindowOpen();
 void AntiBait_ClearRunner();
 void StartWave();
+int AntiBait_StartLurePhase(float now) {{
+    if (!g_mockLureClassAvailable || gCV.iSiLimit <= 1)
+        return 0;
+    int slotsLeft = gCV.iSiLimit - gST.totalSI;
+    if (slotsLeft <= 1)
+        return 0;
+    int want = (gCV.iSiLimit + 3) / 4;
+    if (want > slotsLeft - 1)
+        want = slotsLeft - 1;
+    if (want <= 0)
+        return 0;
+    g_lureStartCalls++;
+    gST.lureActive = true;
+    gST.lureStartTime = now;
+    gST.lurePlannedCount = want;
+    gST.lureSpawnedCount = 0;
+    gST.lureReleasedSpawnedCount = 0;
+    return want;
+}}
+void AntiBait_EndLurePhase(bool captureForWave) {{
+    gST.lureReleasedSpawnedCount = (captureForWave && gST.lureActive) ? gST.lureSpawnedCount : 0;
+    gST.lureActive = false;
+    gST.lureStartTime = 0.0f;
+    gST.lurePlannedCount = 0;
+    gST.lureSpawnedCount = 0;
+}}
+void AntiBait_OnLureUnpause(float pausedFor) {{
+    if (gST.lureActive && pausedFor > 0.0f)
+        gST.lureStartTime += pausedFor;
+}}
 void WaveSpawnReport_RecordCountdownStart(float now, const char* reason);
 void WaveSpawnReport_RecordAntiBaitHoldStart(float now);
 void WaveSpawnReport_RecordAntiBaitHoldClearCandidate(float now);
@@ -1378,6 +1438,8 @@ void ResetSimulation(float startTime = 100.0f) {
     g_perfLogs.clear();
     g_debugLogs.clear();
     g_startWaveCalls = 0;
+    g_lureStartCalls = 0;
+    g_mockLureClassAvailable = true;
     g_aiNormalSpawnAttempts = 0;
     g_aiTeleportSpawnAttempts = 0;
     g_aiSpawnAttemptSucceeds = false;
@@ -1675,40 +1737,112 @@ int main() {
     std::cout << "[PASS] (7) Deadline hold entry & 2.0s holdConfirm boundary\n";
 
     // ------------------------------------------------------------------
-    // (8) Intensive hold has NO maximum duration (+600s -> still WD_IntensiveCheck).
+    // (8) Lure phase replaces silent infinite hold:
+    //     - ceil(iSiLimit / 4) lure probes dispatched when camping at deadline.
+    //     - Hard timeout (default 8.0s) unconditionally releases remaining wave.
+    //     - Immediate release on WaveDecider_OnLureEngaged (lure hurt/killed/pin).
+    //     - Disabling lure or unavailable lure classes releases immediately (never infinite hold).
+    //     - Pause shifts lure timeout cleanly without premature release.
     // ------------------------------------------------------------------
-    ResetSimulation(100.0f);
-    StartFreshWave(6, 6);
-    TickAt(108.0f);
-    TickAt(120.0f);
-    TickAt(124.0f);
-    assert(WaveDecider_GetState() == WD_IntensiveCheck);
-    int callsBefore = g_startWaveCalls;
-    AdvanceSeconds(600, 1.0f);
-    assert(WaveDecider_GetState() == WD_IntensiveCheck);
-    assert(AntiBait_ShouldHoldWave());
-    assert(g_startWaveCalls == callsBefore);
-    std::cout << "[PASS] (8) Intensive hold has no max duration (+600s held)\n";
-
-    // ------------------------------------------------------------------
-    // (9) Progress (median flow or center dist), Tank pressure, or survivor
-    //     dead/incap/ledged/pinned/biled prevents hold entry at deadline AND
-    //     clears active hold after 2.0s; standing biled increments vulnerableCount
-    //     AND still counts toward activeCount/center/flowPcts.
-    // ------------------------------------------------------------------
-    auto enterHoldAt124 = [&]() {
+    auto enterLureAt124 = [&]() {
         ResetSimulation(100.0f);
         StartFreshWave(6, 6);
         TickAt(108.0f);
+        gST.totalSI = 0; // Previous wave cleared before deadline; all slots available
+        gST.siQueueCount = 0;
         TickAt(120.0f);
         TickAt(124.0f);
         assert(WaveDecider_GetState() == WD_IntensiveCheck);
+        assert(gST.lureActive);
         assert(g_startWaveCalls == 0);
+    };
+
+    // 8a: Default 6T dispatches ceil(6/4)=2 lures, holds until 8.0s timeout, then releases!
+    enterLureAt124();
+    assert(gST.lurePlannedCount == 2 && g_lureStartCalls == 1);
+    TickAt(131.99f);
+    assert(WaveDecider_GetState() == WD_IntensiveCheck && gST.lureActive && g_startWaveCalls == 0);
+    TickAt(132.0f);
+    assert(g_startWaveCalls == 1 && !gST.lureActive);
+
+    // 8b: Verify ceil(limit / 4) lure counts across SI limits (1T releases immediately; 4T->1, 8T->2, 10T->3, 16T->4)
+    {
+        const int limits[] = {1, 2, 4, 5, 6, 8, 9, 10, 12, 16};
+        const int expected[] = {0, 1, 1, 2, 2, 2, 3, 3, 3, 4};
+        for (size_t idx = 0; idx < std::size(limits); ++idx) {
+            ResetSimulation(100.0f);
+            gCV.iSiLimit = limits[idx];
+            StartFreshWave(limits[idx], limits[idx]);
+            TickAt(108.0f);
+            gST.totalSI = 0;
+            gST.siQueueCount = 0;
+            TickAt(120.0f);
+            TickAt(124.0f);
+            if (expected[idx] == 0) {
+                assert(g_startWaveCalls == 1 && !gST.lureActive);
+            } else {
+                assert(WaveDecider_GetState() == WD_IntensiveCheck);
+                assert(gST.lureActive && gST.lurePlannedCount == expected[idx]);
+            }
+        }
+    }
+
+    // 8c: Immediate release on lure engagement (hurt/killed/pin) with zero extra delay
+    enterLureAt124();
+    g_now = 125.5f;
+    assert(WaveDecider_OnLureEngaged("lure_damaged"));
+    assert(g_startWaveCalls == 1 && !gST.lureActive);
+
+    // 8d: Disabling lure or having no Hunter/Smoker classes available NEVER causes infinite hold
+    ResetSimulation(100.0f);
+    gCV.bAntiBaitLureEnable = false;
+    StartFreshWave(6, 6);
+    TickAt(108.0f);
+    gST.totalSI = 0;
+    gST.siQueueCount = 0;
+    TickAt(120.0f);
+    TickAt(124.0f);
+    assert(g_startWaveCalls == 1 && !gST.lureActive);
+
+    ResetSimulation(100.0f);
+    g_mockLureClassAvailable = false;
+    StartFreshWave(6, 6);
+    TickAt(108.0f);
+    gST.totalSI = 0;
+    gST.siQueueCount = 0;
+    TickAt(120.0f);
+    TickAt(124.0f);
+    assert(g_startWaveCalls == 1 && !gST.lureActive);
+
+    // 8e: Pause during lure phase shifts timeout cleanly
+    enterLureAt124();
+    g_now = 127.0f; // 3s into 8s lure
+    WaveDecider_OnPause();
+    g_inPause = true;
+    g_now = 137.0f; // paused for 10s
+    g_inPause = false;
+    WaveDecider_OnUnpause();
+    TickAt(141.99f); // 3 + 4.99 = 7.99s active (< 8.0s)
+    assert(WaveDecider_GetState() == WD_IntensiveCheck && g_startWaveCalls == 0);
+    TickAt(142.0f); // 8.0s active reached -> releases
+    assert(g_startWaveCalls == 1 && !gST.lureActive);
+    std::cout << "[PASS] (8) HT/Smoker lure ceil(limit/4), 8s timeout cap, instant engage release, pause shift, no infinite hold\n";
+
+    // ------------------------------------------------------------------
+    // (9) Progress (median flow or center dist), Tank pressure, formation change,
+    //     or survivor dead/incap/ledged/pinned/biled prevents lure entry at deadline
+    //     AND immediately releases active lure phase; standing biled increments
+    //     vulnerableCount AND still counts toward activeCount/center/flowPcts.
+    // ------------------------------------------------------------------
+    auto enterHoldAt124 = [&]() {
+        enterLureAt124();
     };
     auto setupArmedAt122 = [&]() {
         ResetSimulation(100.0f);
         StartFreshWave(6, 6);
         TickAt(108.0f);
+        gST.totalSI = 0;
+        gST.siQueueCount = 0;
         TickAt(120.0f);
         TickAt(122.0f);
         assert(WaveDecider_GetState() == WD_TimerRunning);
@@ -1716,18 +1850,17 @@ int main() {
         assert(AntiBait_ShouldHoldWave());
     };
 
-    // 9a: Standing biled survivor metrics + deadline prevention + active hold release (2.0s)
+    // 9a: Standing biled survivor metrics + deadline prevention + active lure release
     setupArmedAt122();
     // Place 3 survivors at (0,0,0) flow=10, and 1 standing biled survivor at (400,0,0) flow=12 (delta +2 < 4)
     g_clients[4].origin = {400.0f, 0.0f, 0.0f};
-    g_clients[4].flowPct = 12; // Wait: 10,10,10,12 -> median=10 (no flow progress), movedDist=100 < 1000
+    g_clients[4].flowPct = 12; // 10,10,10,12 -> median=10 (no flow progress), movedDist=100 < 1000
     g_clients[4].itTimer = 130.0f; // biled until t=130
     TickAt(123.0f);
     assert(gAB.vulnerableCount == 1);
     assert(gAB.activeCount == 4); // standing biled still counted!
     assert(gAB.lastMaxPct == 12); // flowPcts still includes biled survivor!
     assert(gAB.lastAvgPct == 11); // RoundToNearest((10+10+10+12)/4) = 11
-    // Direct check of center in AntiBait_GetProgressSnapshot: (0+0+0+400)/4 = 100.0
     {
         int aP{}, mP{}, medP{}, hi{}, act{}, vul{}, iso{}, grp{};
         float spr{}, avgN{};
@@ -1735,26 +1868,13 @@ int main() {
         assert(AntiBait_GetProgressSnapshot(aP, mP, medP, hi, spr, avgN, act, vul, iso, grp, ctr));
         assert(act == 4 && vul == 1 && Approx(ctr[0], 100.0f) && mP == 12);
     }
-    TickAt(124.0f); // deadline reached with biled survivor -> prevented hold entry!
+    TickAt(124.0f); // deadline reached with biled survivor -> prevented lure entry!
     assert(g_startWaveCalls == 1);
 
-    // Also test biled clears active hold after 2.0s releaseConfirm (and brief bile <2s does NOT clear)
     enterHoldAt124();
-    g_clients[2].itTimer = 126.5f; // expires before 2s if cleared early
-    TickAt(125.0f);
-    assert(WaveDecider_GetState() == WD_IntensiveCheck);
-    assert(Approx(gWD.holdReleaseSince, 125.0f));
-    TickAt(126.9f); // bile expired at 126.5 -> holdReleaseSince resets!
-    assert(WaveDecider_GetState() == WD_IntensiveCheck);
-    assert(Approx(gWD.holdReleaseSince, 0.0f));
-    // Now bile stays active for >=2.0s:
     g_clients[2].itTimer = 140.0f;
-    TickAt(127.0f);
-    assert(WaveDecider_GetState() == WD_IntensiveCheck && Approx(gWD.holdReleaseSince, 127.0f));
-    TickAt(128.99f);
-    assert(WaveDecider_GetState() == WD_IntensiveCheck && g_startWaveCalls == 0);
-    TickAt(129.0f);
-    assert(g_startWaveCalls == 1);
+    TickAt(125.0f); // biled during active lure -> immediate main-wave release!
+    assert(g_startWaveCalls == 1 && !gST.lureActive);
 
     // 9b: Progress by median flow delta (1 runner does not move lower-median; 3 movers do)
     setupArmedAt122();
@@ -1767,16 +1887,12 @@ int main() {
     TickAt(123.0f);
     assert(gAB.state == AB_Recover);
     TickAt(124.0f);
-    assert(g_startWaveCalls == 1); // prevented hold at deadline
+    assert(g_startWaveCalls == 1); // prevented lure at deadline
 
     enterHoldAt124();
     for (int i = 1; i <= 4; ++i) g_clients[i].flowPct = 14;
-    TickAt(125.0f);
-    assert(gAB.state == AB_Recover && WaveDecider_GetState() == WD_IntensiveCheck);
-    TickAt(126.99f);
-    assert(WaveDecider_GetState() == WD_IntensiveCheck && g_startWaveCalls == 0);
-    TickAt(127.0f);
-    assert(g_startWaveCalls == 1);
+    TickAt(125.0f); // progress during active lure -> immediate main-wave release!
+    assert(g_startWaveCalls == 1 && !gST.lureActive);
 
     // 9c: Progress by center distance (>= 1000u with 0 flow delta)
     setupArmedAt122();
@@ -1789,11 +1905,9 @@ int main() {
     enterHoldAt124();
     for (int i = 1; i <= 4; ++i) g_clients[i].origin = {1000.0f, 0.0f, 0.0f};
     TickAt(125.0f);
-    assert(WaveDecider_GetState() == WD_IntensiveCheck);
-    TickAt(127.0f);
-    assert(g_startWaveCalls == 1);
+    assert(g_startWaveCalls == 1 && !gST.lureActive);
 
-    // 9d: Tank pressure (distant Tank >1200u does NOT break hold; Tank <=1200u prevents/clears hold)
+    // 9d: Tank pressure (distant Tank >1200u does NOT break lure; Tank <=1200u prevents/clears lure)
     enterHoldAt124();
     g_clients[5].inGame = true; g_clients[5].alive = true; g_clients[5].team = TEAM_INFECTED;
     g_clients[5].zombieClass = ZC_TANK; g_clients[5].isGhost = false;
@@ -1802,11 +1916,7 @@ int main() {
     assert(WaveDecider_GetState() == WD_IntensiveCheck && gAB.state == AB_Pressure);
     g_clients[5].origin = {1200.0f, 0.0f, 0.0f}; // <=1200u -> Tank pressure!
     TickAt(126.0f);
-    assert(gAB.state == AB_Paused && WaveDecider_GetState() == WD_IntensiveCheck);
-    TickAt(127.99f);
-    assert(WaveDecider_GetState() == WD_IntensiveCheck && g_startWaveCalls == 0);
-    TickAt(128.0f);
-    assert(g_startWaveCalls == 1);
+    assert(g_startWaveCalls == 1 && !gST.lureActive);
 
     setupArmedAt122();
     g_clients[5].inGame = true; g_clients[5].alive = true; g_clients[5].team = TEAM_INFECTED;
@@ -1816,7 +1926,7 @@ int main() {
     TickAt(124.0f);
     assert(g_startWaveCalls == 1);
 
-    // 9e: Dead, Incap, Ledged, Pinned (each tested for BOTH deadline prevention and 2.0s hold clear)
+    // 9e: Dead, Incap, Ledged, Pinned (each tested for BOTH deadline prevention and immediate lure release)
     enum VulnKind { VK_Dead, VK_Incap, VK_Ledged, VK_Pinned };
     for (VulnKind vk : {VK_Dead, VK_Incap, VK_Ledged, VK_Pinned}) {
         auto applyVuln = [&](int c) {
@@ -1835,19 +1945,16 @@ int main() {
         enterHoldAt124();
         applyVuln(1);
         TickAt(125.0f);
-        assert(gAB.vulnerableCount == 1);
-        assert(WaveDecider_GetState() == WD_IntensiveCheck);
-        TickAt(126.99f);
-        assert(WaveDecider_GetState() == WD_IntensiveCheck && g_startWaveCalls == 0);
-        TickAt(127.0f);
-        assert(g_startWaveCalls == 1);
+        assert(g_startWaveCalls == 1 && !gST.lureActive);
     }
 
-    // 9f: Standalone 3+1 isolated-survivor check (spreadDist=1300 < 1500, isolatedCount==1):
-    // prevents hold entry at deadline AND releases active hold after spreadConfirm + releaseConfirm.
+    // 9f: Formation break (3+1 isolated / split >800u): prevents lure entry at deadline
+    //     AND immediately releases active lure when survivors split to check the lure sound!
     ResetSimulation(100.0f);
     StartFreshWave(6, 6);
     TickAt(108.0f);
+    gST.totalSI = 0;
+    gST.siQueueCount = 0;
     for (int i = 1; i <= 3; ++i) g_clients[i].origin = {-325.0f, 0.0f, 0.0f};
     g_clients[4].origin = {975.0f, 0.0f, 0.0f}; // dist=1300 (>=1200 isolateDist, <1500 teamDist), center=(0,0,0)
     TickAt(120.0f);
@@ -1859,19 +1966,10 @@ int main() {
     enterHoldAt124();
     for (int i = 1; i <= 3; ++i) g_clients[i].origin = {-325.0f, 0.0f, 0.0f};
     g_clients[4].origin = {975.0f, 0.0f, 0.0f};
-    TickAt(125.0f);
-    assert(gAB.isolatedCount == 1 && gAB.lastSpreadDist < 1500.0f);
-    assert(gAB.state == AB_Pressure && Approx(gAB.spreadSince, 125.0f));
-    TickAt(127.99f);
-    assert(gAB.state == AB_Pressure && WaveDecider_GetState() == WD_IntensiveCheck);
-    TickAt(128.0f); // spreadConfirm (3.0s) reached -> AB_Recover
-    assert(gAB.state == AB_Recover);
-    TickAt(129.99f);
-    assert(WaveDecider_GetState() == WD_IntensiveCheck && g_startWaveCalls == 0);
-    TickAt(130.0f); // releaseConfirm (2.0s) reached -> release!
-    assert(g_startWaveCalls == 1);
+    TickAt(125.0f); // teamHolding became false -> immediate main-wave release!
+    assert(g_startWaveCalls == 1 && !gST.lureActive);
 
-    std::cout << "[PASS] (9) Progress/Tank/dead/incap/ledged/pinned/biled/3+1-isolated prevent & release hold + biled metrics\n";
+    std::cout << "[PASS] (9) Progress/Tank/dead/incap/ledged/pinned/biled/formation-break prevent & release lure + biled metrics\n";
 
     // ------------------------------------------------------------------
     // (10) Low-HP no-meds pause & pause hierarchy (asserted via public AntiBait_Update / AB_Paused state)
@@ -1962,70 +2060,86 @@ int main() {
     std::cout << "[PASS] (10) AntiBait_IsTeamLowHpNoMeds + meds unpause + Tank/half-down/all-pinned pause at high HP\n";
 
     // ------------------------------------------------------------------
-    // (11) Spread confirmation (3.0s): brief 2.0s spread + regroup cancels spreadSince
-    //      without demoting AB_Pressure or resetting lastProgressTime; >=3.0s demotes
-    //      to AB_Recover without resetting lastProgressTime; flow failure does NOT
-    //      increment vulnerableCount and still counts for formation.
+    // (11) Flow failure immunity during lure, immediate lure release on split,
+    //      and pre-deadline spread confirmation (3.0s): brief 2.0s spread + regroup
+    //      cancels spreadSince without demoting AB_Pressure or resetting lastProgressTime;
+    //      >=3.0s demotes to AB_Recover without resetting lastProgressTime.
     // ------------------------------------------------------------------
     enterHoldAt124();
     float origProgressTime = gAB.lastProgressTime;
-    // Flow read failure on 1 survivor (and all 4) during hold:
+    // Flow read failure on 1 survivor (and all 4) during lure:
     g_clients[1].flowValid = false;
     TickAt(125.0f);
     assert(gAB.vulnerableCount == 0);
     assert(gAB.activeCount == 4);
     assert(gAB.teamHolding);
-    assert(WaveDecider_GetState() == WD_IntensiveCheck);
+    assert(WaveDecider_GetState() == WD_IntensiveCheck && gST.lureActive);
     for (int i = 1; i <= 4; ++i) g_clients[i].flowValid = false;
     TickAt(126.0f);
     assert(gAB.vulnerableCount == 0);
     assert(gAB.activeCount == 4);
     assert(gAB.lastMedianPct == -1);
-    assert(WaveDecider_GetState() == WD_IntensiveCheck);
+    assert(WaveDecider_GetState() == WD_IntensiveCheck && gST.lureActive);
     // Flow recovers -> must NOT reset lastProgressTime!
     for (int i = 1; i <= 4; ++i) g_clients[i].flowValid = true;
     TickAt(127.0f);
     assert(Approx(gAB.lastProgressTime, origProgressTime));
+    assert(WaveDecider_GetState() == WD_IntensiveCheck && gST.lureActive);
+
+    // Symmetrical spread during active lure -> breaks teamHolding and releases main wave immediately!
+    g_clients[1].origin = {-900.0f, 0.0f, 0.0f};
+    g_clients[2].origin = {-900.0f, 0.0f, 0.0f};
+    g_clients[3].origin = {900.0f, 0.0f, 0.0f};
+    g_clients[4].origin = {900.0f, 0.0f, 0.0f};
+    TickAt(128.0f);
+    assert(g_startWaveCalls == 1 && !gST.lureActive);
+
+    // Pre-deadline spread confirmation (3.0s) in anti_baiter.inc while WD_TimerRunning:
+    ResetSimulation(100.0f);
+    gCV.fSiInterval = 30.0f;
+    gCV.fAntiBaitArmBefore = 20.0f;
+    StartFreshWave(6, 6);
+    TickAt(108.0f);
+    assert(WaveDecider_GetState() == WD_TimerRunning);
+    TickAt(118.0f);
+    TickAt(120.0f);
+    assert(gAB.state == AB_Pressure);
+    origProgressTime = gAB.lastProgressTime;
 
     // Symmetrical spread around (0,0,0) so team center stays (0,0,0) (no distance progress!)
     g_clients[1].origin = {-900.0f, 0.0f, 0.0f};
     g_clients[2].origin = {-900.0f, 0.0f, 0.0f};
     g_clients[3].origin = {900.0f, 0.0f, 0.0f};
     g_clients[4].origin = {900.0f, 0.0f, 0.0f};
-    TickAt(128.0f);
+    TickAt(121.0f);
     assert(gAB.state == AB_Pressure);
-    assert(Approx(gAB.spreadSince, 128.0f));
+    assert(Approx(gAB.spreadSince, 121.0f));
     assert(AntiBait_ShouldHoldWave()); // still holding during confirmation!
-    TickAt(130.0f); // 2.0s < 3.0s -> still AB_Pressure
+    TickAt(123.0f); // 2.0s < 3.0s -> still AB_Pressure
     assert(gAB.state == AB_Pressure);
-    assert(Approx(gAB.spreadSince, 128.0f));
+    assert(Approx(gAB.spreadSince, 121.0f));
     assert(Approx(gAB.lastProgressTime, origProgressTime));
-    // Regroup at 130.5 -> cancels spreadSince without demoting or resetting lastProgressTime!
+    // Regroup at 123.5 -> cancels spreadSince without demoting or resetting lastProgressTime!
     for (int i = 1; i <= 4; ++i) g_clients[i].origin = {0.0f, 0.0f, 0.0f};
-    TickAt(130.5f);
+    TickAt(123.5f);
     assert(gAB.state == AB_Pressure);
     assert(Approx(gAB.spreadSince, 0.0f));
     assert(Approx(gAB.lastProgressTime, origProgressTime));
-    assert(WaveDecider_GetState() == WD_IntensiveCheck);
 
     // Sustained >= 3.0s spread -> demotes to AB_Recover WITHOUT resetting lastProgressTime!
     g_clients[1].origin = {-900.0f, 0.0f, 0.0f};
     g_clients[2].origin = {-900.0f, 0.0f, 0.0f};
     g_clients[3].origin = {900.0f, 0.0f, 0.0f};
     g_clients[4].origin = {900.0f, 0.0f, 0.0f};
-    TickAt(131.0f);
-    assert(Approx(gAB.spreadSince, 131.0f));
-    TickAt(133.9f);
+    TickAt(124.0f);
+    assert(Approx(gAB.spreadSince, 124.0f));
+    TickAt(126.9f);
     assert(gAB.state == AB_Pressure);
-    TickAt(134.0f); // 3.0s elapsed -> AB_Recover
+    TickAt(127.0f); // 3.0s elapsed -> AB_Recover
     assert(gAB.state == AB_Recover);
     assert(Approx(gAB.lastProgressTime, origProgressTime));
-    // Keep spread while release confirmation runs -> clears hold after 2.0s
-    TickAt(135.99f);
-    assert(WaveDecider_GetState() == WD_IntensiveCheck && g_startWaveCalls == 0);
-    TickAt(136.0f);
-    assert(g_startWaveCalls == 1);
-    std::cout << "[PASS] (11) Spread confirm (2s cancel vs 3s demote, no progress reset) & flow failure immunity\n";
+    assert(!AntiBait_ShouldHoldWave());
+    std::cout << "[PASS] (11) Spread confirm (2s cancel vs 3s demote, no progress reset), instant lure split & flow failure immunity\n";
 
     // ------------------------------------------------------------------
     // (12) Runtime check on traitor_mode.inc + OnGameFrame AI cap:
@@ -2135,7 +2249,7 @@ int main() {
     // ------------------------------------------------------------------
     // (13) & (14) Clearing WD_IntensiveCheck releases immediately (no extra 16s timer),
     //      timing callbacks fire in exact order with timestamps, and wave_spawn_report.inc
-    //      logs kill-phase, base-countdown, and Anti-Bait extension durations.
+    //      logs kill-phase, base-countdown, and Anti-Bait lure durations.
     // ------------------------------------------------------------------
     ResetSimulation(100.0f);
     g_autoRestartWaveOnStartWave = false; // Inspect exact state right at StartWave
@@ -2143,18 +2257,16 @@ int main() {
     // Kill phase runs 8.0s (100 -> 108)
     TickAt(108.0f);
     assert(WaveDecider_GetState() == WD_TimerRunning);
+    gST.totalSI = 0;
+    gST.siQueueCount = 0;
     // Base countdown runs 16.0s (108 -> 124), arming at 120
     TickAt(120.0f);
     TickAt(124.0f);
-    assert(WaveDecider_GetState() == WD_IntensiveCheck);
-    // Hold lasts 6.0s (124 -> 130), then progress starts clear candidate at 128 -> ends at 130
+    assert(WaveDecider_GetState() == WD_IntensiveCheck && gST.lureActive);
+    // Lure holds for 4.0s (124 -> 128), then survivors progress -> IMMEDIATE StartWave (no second 16s timer!)
     for (int i = 1; i <= 4; ++i) g_clients[i].flowPct = 15;
-    TickAt(128.0f); // Clear candidate starts at 128.0 (holdReleaseSince=128.0)
-    assert(WaveDecider_GetState() == WD_IntensiveCheck && g_startWaveCalls == 0);
-    TickAt(129.99f);
-    assert(WaveDecider_GetState() == WD_IntensiveCheck && g_startWaveCalls == 0);
-    TickAt(130.0f); // ReleaseConfirm=2.0s reached -> IMMEDIATE StartWave (no second 16s timer!)
-    assert(g_startWaveCalls == 1);
+    TickAt(128.0f);
+    assert(g_startWaveCalls == 1 && !gST.lureActive);
     assert(WaveDecider_GetState() == WD_Idle); // Reset inside ReleaseWave before StartWave re-enters
 
     auto findLog = [&](const std::string& needle, size_t startIdx = 0) -> size_t {
@@ -2168,10 +2280,9 @@ int main() {
     size_t idxBegin = findLog("[SpawnWave][Begin] wave=1");
     size_t idxCd = findLog("[SpawnWave][Timing] wave=1 event=countdown_start waveElapsedMs=8000.0", idxBegin + 1);
     size_t idxHoldStart = findLog("[SpawnWave][AntiBait] wave=1 event=hold_start waveElapsedMs=24000.0 countdownElapsedMs=16000.0", idxCd + 1);
-    size_t idxClearCand = findLog("[SpawnWave][AntiBait] wave=1 event=hold_clear_candidate extendedMs=4000.0 confirmMs=2000.0", idxHoldStart + 1);
-    size_t idxHoldEnd = findLog("[SpawnWave][AntiBait] wave=1 event=hold_release extendedMs=6000.0", idxClearCand + 1);
-    size_t idxSummary = findLog("[SpawnWave][Summary] state=final reason=next_wave wave=1 durationMs=30000.0 killPhaseMs=8000.0 countdownMs=16000.0 antiBaitExtendedMs=6000.0", idxHoldEnd + 1);
-    assert(idxBegin < idxCd && idxCd < idxHoldStart && idxHoldStart < idxClearCand && idxClearCand < idxHoldEnd && idxHoldEnd < idxSummary);
+    size_t idxHoldEnd = findLog("[SpawnWave][AntiBait] wave=1 event=hold_release extendedMs=4000.0", idxHoldStart + 1);
+    size_t idxSummary = findLog("[SpawnWave][Summary] state=final reason=next_wave wave=1 durationMs=28000.0 killPhaseMs=8000.0 countdownMs=16000.0 antiBaitExtendedMs=4000.0", idxHoldEnd + 1);
+    assert(idxBegin < idxCd && idxCd < idxHoldStart && idxHoldStart < idxHoldEnd && idxHoldEnd < idxSummary);
 
     // Ensure RecordCountdownStart fired ONLY ONCE before StartWave (no second 16s timer appended)
     int cdCount = 0;
@@ -2184,12 +2295,14 @@ int main() {
     ResetSimulation(100.0f);
     StartFreshWave(6, 6);
     TickAt(108.0f);
+    gST.totalSI = 0;
+    gST.siQueueCount = 0;
     TickAt(120.0f);
     TickAt(124.0f);
-    assert(WaveDecider_GetState() == WD_IntensiveCheck);
+    assert(WaveDecider_GetState() == WD_IntensiveCheck && gST.lureActive);
     g_eventBypass = true;
     TickAt(127.0f); // immediate release at 127.0
-    assert(g_startWaveCalls == 1);
+    assert(g_startWaveCalls == 1 && !gST.lureActive);
     findLog("[SpawnWave][AntiBait] wave=1 event=hold_release extendedMs=3000.0");
     findLog("killPhaseMs=8000.0 countdownMs=16000.0 antiBaitExtendedMs=3000.0");
 

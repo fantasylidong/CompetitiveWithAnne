@@ -20,4 +20,16 @@
 	{
 		"vi"		"{green}[SpecRates]{default} Quản trị viên (khán giả) đã được đặt thành {lightgreen}100tick{default}."
 	}
+	"Specrates_SpecRatesSpectatorOnly"
+	{
+		"vi"		"{green}[SpecRates]{default} Lệnh này chỉ có thể sử dụng khi đang xem."
+	}
+	"Specrates_SpecRatesForceSpecEnabled"
+	{
+		"vi"		"{green}[SpecRates]{default} Giới hạn tốc độ khán giả bắt buộc đang bật; chỉ cho phép {lightgreen}30tick{default}."
+	}
+	"Specrates_SpecRatesRelaySpectatorLimited"
+	{
+		"vi"		"{green}[SpecRates]{default} Khán giả kết nối qua cổng trung chuyển chỉ được phép {lightgreen}30tick{default}."
+	}
 }

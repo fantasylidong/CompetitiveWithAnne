@@ -16,4 +16,20 @@
 	{
 		"jp"		"{blue}[{default}ItemSwitch{blue}] {default}受け取り時に {olive} プライマリ {default} に切り替える: {blue}ON"
 	}
+	"Secondary_Question"
+	{
+		"jp"		"サブ武器を拾ったときに自動で持ち替えますか？"
+	}
+	"Secondary_Keep"
+	{
+		"jp"		"今の武器を使い続ける"
+	}
+	"Secondary_Switch"
+	{
+		"jp"		"拾ったサブ武器に持ち替える"
+	}
+	"Secondary_Unavailable"
+	{
+		"jp"		"今は拾得時の設定を変更できません。後でもう一度お試しください。"
+	}
 }

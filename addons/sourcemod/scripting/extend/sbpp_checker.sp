@@ -90,9 +90,10 @@ public OnClientAuthorized(client, const String:auth[])
     /* Do not check bots nor check player with lan steamid. */
     if (auth[0] == 'B' || auth[9] == 'L')
         return;
-    decl String:query[512], String:ip[30];
+    decl String:query[640], String:ip[32], String:ipMatch[128];
     GetClientIP(client, ip, sizeof(ip));
-    FormatEx(query, sizeof(query), "SELECT COUNT(bid) FROM %s_bans WHERE ((type = 0 AND authid REGEXP '^STEAM_[0-9]:%s$') OR (type = 1 AND ip = '%s')) UNION SELECT COUNT(bid) FROM %s_comms WHERE authid REGEXP '^STEAM_[0-9]:%s$'", g_DatabasePrefix, auth[8], ip, g_DatabasePrefix,auth[8]);
+    BuildIpBanSqlMatch(ip, "ip", ipMatch, sizeof(ipMatch));
+    FormatEx(query, sizeof(query), "SELECT COUNT(bid) FROM %s_bans WHERE ((type = 0 AND authid REGEXP '^STEAM_[0-9]:%s$') OR (type = 1 AND %s)) UNION SELECT COUNT(bid) FROM %s_comms WHERE authid REGEXP '^STEAM_[0-9]:%s$'", g_DatabasePrefix, auth[8], ipMatch, g_DatabasePrefix,auth[8]);
     SQL_TQuery(g_DB, OnConnectBanCheck, query, GetClientUserId(client), DBPrio_Low);
 }
 public OnConnectBanCheck(Handle:owner, Handle:hndl, const String:error[], any:userid)
@@ -157,9 +158,11 @@ public Action:OnListSourceBansCmd(client, args)
 		return Plugin_Handled;
 	}
 
-	decl String:query[1024], String:ip[30];
+	decl String:query[1024], String:ip[32], String:ipCol[32], String:ipMatch[160];
 	GetClientIP(target, ip, sizeof(ip));
-	FormatEx(query, sizeof(query), "SELECT created, %s_admins.user, ends, length, reason, RemoveType FROM %s_bans LEFT JOIN %s_admins ON %s_bans.aid = %s_admins.aid WHERE ((type = 0 AND %s_bans.authid REGEXP '^STEAM_[0-9]:%s$') OR (type = 1 AND ip = '%s')) AND ((length > '0' AND ends > UNIX_TIMESTAMP()) OR RemoveType IS NOT NULL)", g_DatabasePrefix, g_DatabasePrefix, g_DatabasePrefix, g_DatabasePrefix, g_DatabasePrefix, g_DatabasePrefix, auth[8], ip);
+	FormatEx(ipCol, sizeof(ipCol), "%s_bans.ip", g_DatabasePrefix);
+	BuildIpBanSqlMatch(ip, ipCol, ipMatch, sizeof(ipMatch));
+	FormatEx(query, sizeof(query), "SELECT created, %s_admins.user, ends, length, reason, RemoveType FROM %s_bans LEFT JOIN %s_admins ON %s_bans.aid = %s_admins.aid WHERE ((type = 0 AND %s_bans.authid REGEXP '^STEAM_[0-9]:%s$') OR (type = 1 AND %s)) AND ((length > '0' AND ends > UNIX_TIMESTAMP()) OR RemoveType IS NOT NULL)", g_DatabasePrefix, g_DatabasePrefix, g_DatabasePrefix, g_DatabasePrefix, g_DatabasePrefix, g_DatabasePrefix, auth[8], ipMatch);
 
 	decl String:targetName[MAX_NAME_LENGTH];
 	GetClientName(target, targetName, sizeof(targetName));
@@ -567,4 +570,62 @@ public SMCResult:ReadConfig_KeyValue(Handle:smc, const String:key[], const Strin
 public SMCResult:ReadConfig_EndSection(Handle:smc)
 {
 	return SMCParse_Continue;
+}
+
+static bool:ParseIpv4Octets(const String:ip[], octets[4])
+{
+	decl String:parts[5][16];
+	new count = ExplodeString(ip, ".", parts, sizeof(parts), sizeof(parts[]));
+	if (count != 4)
+	{
+		return false;
+	}
+	for (new i = 0; i < 4; i++)
+	{
+		new len = strlen(parts[i]);
+		if (len < 1 || len > 3)
+		{
+			return false;
+		}
+		for (new j = 0; j < len; j++)
+		{
+			if (parts[i][j] < '0' || parts[i][j] > '9')
+			{
+				return false;
+			}
+		}
+		new val = StringToInt(parts[i]);
+		if (val < 0 || val > 255)
+		{
+			return false;
+		}
+		octets[i] = val;
+	}
+	return true;
+}
+
+static BuildIpBanSqlMatch(const String:ip[], const String:col[], String:out[], maxlen)
+{
+	new octets[4];
+	if (ParseIpv4Octets(ip, octets))
+	{
+		FormatEx(out, maxlen,
+			"%s IN ('%d.%d.%d.%d', '%d.%d.%d.0/24', '%d.%d.0.0/16')",
+			col,
+			octets[0], octets[1], octets[2], octets[3],
+			octets[0], octets[1], octets[2],
+			octets[0], octets[1]);
+		return;
+	}
+
+	decl String:escaped[64];
+	if (g_DB != INVALID_HANDLE)
+	{
+		SQL_EscapeString(g_DB, ip, escaped, sizeof(escaped));
+	}
+	else
+	{
+		strcopy(escaped, sizeof(escaped), ip);
+	}
+	FormatEx(out, maxlen, "%s = '%s'", col, escaped);
 }

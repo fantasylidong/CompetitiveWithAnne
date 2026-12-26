@@ -1257,9 +1257,7 @@ stock bool IsThisRoundValid()
 }
 
 stock bool CheckIsOfficalMap(){
-	char mapname[256];
-	GetCurrentMap(mapname,sizeof(mapname));
-	if(( (mapname[0]=='c') && (mapname[2]=='m') &&(mapname[4]=='_'))||((mapname[0]=='c')&&(mapname[3]=='m')&&(mapname[5]=='_')))
-		return true;
-	return false;
+	char mapname[PLATFORM_MAX_PATH];
+	GetCurrentMap(mapname, sizeof(mapname));
+	return MapWhitelist_IsOfficialMapName(mapname);
 }

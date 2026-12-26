@@ -420,6 +420,9 @@ void MaintainSpawnQueueOnce(bool refreshCaps = true)
 
 void FillSpawnQueueToPendingBudget(bool refreshCaps = true)
 {
+    if (gST.lureActive)
+        return;
+
     if (gST.siQueueCount <= 0 || SpawnQueue_Length() >= gST.siQueueCount)
         return;
 

@@ -4,7 +4,7 @@
 #pragma newdecls required
 
 public Plugin myinfo = {
-    name = "Anne compat AI engine settings", author = "Anne", version = "1.0",
+    name = "Anne compat AI engine settings", author = "Anne", version = "1.1",
     description = "Apply historical engine values after Confogl and restore on unload"
 };
 
@@ -30,6 +30,8 @@ bool g_bSavedMaxZombies = false;
 int g_iOrigMaxZombies = 4;
 bool g_bOrigMaxZombiesHasUpper = false;
 float g_fOrigMaxZombiesUpper = 4.0;
+bool g_bRestored = false;
+bool g_bMatchUnloading = false;
 
 public void OnPluginStart()
 {
@@ -63,11 +65,14 @@ void HookSiLimitConVar()
 
 public void OnSiLimitChanged(ConVar convar, const char[] oldValue, const char[] newValue)
 {
-    SyncMaxPlayerZombies();
+    if (!g_bMatchUnloading)
+        SyncMaxPlayerZombies();
 }
 
 void SyncMaxPlayerZombies()
 {
+    if (g_bMatchUnloading)
+        return;
     HookSiLimitConVar();
     if (g_hMaxPlayerZombies == null || g_hSiLimit == null)
         return;
@@ -85,24 +90,32 @@ void SyncMaxPlayerZombies()
 public void OnConfigsExecuted()
 {
     // Confogl replays the current mode's values in this forward as well.
-    RequestFrame(ApplyAfterConfigs);
+    if (!g_bMatchUnloading)
+        RequestFrame(ApplyAfterConfigs);
 }
 
 public void ApplyAfterConfigs(any data)
 {
+    if (g_bMatchUnloading)
+        return;
     ApplySettings();
     SyncMaxPlayerZombies();
 }
 
 void ApplySettings()
 {
+    if (g_bMatchUnloading)
+        return;
     for (int i = 0; i < sizeof(g_Settings); i++)
         if (g_Handles[i] != null && g_Settings[i][1][0] != '\0')
             g_Handles[i].SetString(g_Settings[i][1]);
 }
 
-public void OnPluginEnd()
+void RestoreSettings()
 {
+    if (g_bRestored)
+        return;
+    g_bRestored = true;
     if (g_hSiLimit != null)
     {
         g_hSiLimit.RemoveChangeHook(OnSiLimitChanged);
@@ -117,4 +130,18 @@ public void OnPluginEnd()
     for (int i = 0; i < sizeof(g_Settings); i++)
         if (g_Handles[i] != null)
             g_Handles[i].SetString(g_Previous[i]);
+}
+
+public void LGO_OnMatchModeUnloaded()
+{
+    // Restore before confogl_resetcvars runs so OnPluginEnd never overwrites
+    // Confogl's pre-match engine values with cached Anne values.
+    g_bMatchUnloading = true;
+    RestoreSettings();
+}
+
+public void OnPluginEnd()
+{
+    g_bMatchUnloading = true;
+    RestoreSettings();
 }

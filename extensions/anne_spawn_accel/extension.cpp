@@ -22,6 +22,10 @@
 #include <utility>
 #include <vector>
 
+SH_DECL_HOOK0_void(IServerGameDLL, LevelShutdown, SH_NOATTRIB, 0);
+SH_DECL_HOOK6(IServerGameDLL, LevelInit, SH_NOATTRIB, 0, bool,
+              char const *, char const *, char const *, char const *, bool, bool);
+
 namespace
 {
 constexpr int kMaxSnapshotClients = 64;
@@ -324,7 +328,6 @@ float g_MinSurvivorFogEndSq = 0.0f;
 std::unordered_map<PathCacheKey, PathCacheBounds, PathCacheKeyHash> g_PathCache;
 int g_PathCacheEpoch = -1;
 int g_PhysicsBlockTypeOffset = -1;
-int g_PlayerBlockTypeOffset = -1;
 int g_FogEnableOffset = -1;
 int g_FogEndOffset = -1;
 int g_PlayerFogCtrlOffset = -1;
@@ -354,6 +357,10 @@ int g_EyeAngleYawOffset = -1;
 int g_ViewOffsetZOffset = -1;
 bool g_PlayerLookOffsetsResolved = false;
 bool g_GameFrameHookAdded = false;
+bool g_LevelShutdownHooked = false;
+bool g_LevelInitHooked = false;
+
+bool IsNavMetadataLive(const AnneNavGraphMetadata &metadata);
 
 AnneWorkerPool g_Workers;
 std::atomic<int> g_NavGraphState{kNavGraphIdle};
@@ -1890,6 +1897,9 @@ bool RefreshBlockedSnapshot(const AnneNavGraph &graph,
                             const AnneNavGraphMetadata &metadata,
                             int team, bool ignoreNavBlockers)
 {
+    if (!IsNavMetadataLive(metadata) || metadata.areaPointers.size() != graph.navIds.size())
+        return false;
+
     float now = gpGlobals ? gpGlobals->curtime : 0.0f;
     std::uint64_t generation = g_NavGraphGeneration.load();
     bool sameShape = g_BlockedSnapshotGeneration == generation
@@ -2507,26 +2517,23 @@ public:
         if (mode_ == Mode::Visibility)
             return std::strcmp(classname, "infected") != 0 && std::strcmp(classname, "witch") != 0;
 
-        bool isPhysicsBlocker = std::strcmp(classname, "env_physics_blocker") == 0;
-        bool isPlayerBlocker = !isPhysicsBlocker && std::strcmp(classname, "env_player_blocker") == 0;
-        if (!isPhysicsBlocker && !isPlayerBlocker)
+        // Only ignore non-SI-blocking env_physics_blocker; keep env_player_blocker
+        // solid so rooftop/ledge player blockers stay excluded from the spawn pool.
+        if (std::strcmp(classname, "env_physics_blocker") != 0)
             return true;
 
-        int &blockTypeOffset = isPhysicsBlocker
-            ? g_PhysicsBlockTypeOffset
-            : g_PlayerBlockTypeOffset;
-        if (blockTypeOffset < 0)
+        if (g_PhysicsBlockTypeOffset < 0)
         {
             sm_datatable_info_t info;
             datamap_t *map = gamehelpers->GetDataMap(entity);
             if (map && gamehelpers->FindDataMapInfo(map, "m_nBlockType", &info))
-                blockTypeOffset = info.actual_offset;
+                g_PhysicsBlockTypeOffset = info.actual_offset;
         }
 
-        if (blockTypeOffset < 0)
+        if (g_PhysicsBlockTypeOffset < 0)
             return true;
 
-        int blockType = ReadField<int>(entity, blockTypeOffset);
+        int blockType = ReadField<int>(entity, g_PhysicsBlockTypeOffset);
         return blockType != 1 && blockType != 2;
     }
 
@@ -2537,11 +2544,10 @@ private:
 SpawnTraceFilter g_VisibilityFilter(SpawnTraceFilter::Mode::Visibility);
 SpawnTraceFilter g_StuckFilter(SpawnTraceFilter::Mode::Stuck);
 
-// Exact L4D2 engine trace masks (terrorshared.h / bspflags.h):
-// MASK_ZOMBIESOLID = MASK_NPCSOLID | CONTENTS_IGNORE_GHOSTS (0x200)
-// MASK_L4D_VISION  = MASK_BLOCKLOS_AND_NPCS | CONTENTS_IGNORE_NODRAW_OPAQUE (0x2000)
-constexpr unsigned int kContentsIgnoreGhosts = 0x200u;
-constexpr unsigned int kMaskZombieSolid = MASK_NPCSOLID | kContentsIgnoreGhosts;
+// Keep MASK_PLAYERSOLID (includes CONTENTS_PLAYERCLIP) for spawn stuck/landing checks
+// so rooftop/ledge playerclips remain blocked like pre-2026-12 spawning, while still
+// using MASK_L4D_VISION for line-of-sight checks.
+constexpr unsigned int kMaskSpawnSolid = MASK_PLAYERSOLID;
 constexpr unsigned int kMaskL4DVision =
     MASK_BLOCKLOS_AND_NPCS | CONTENTS_IGNORE_NODRAW_OPAQUE;
 // VMT_DISREGARD_FOV (0x1) | VMT_DISREGARD_LIGHT (0x2) | VMT_DISREGARD_OBSCURED (0x4)
@@ -2648,10 +2654,10 @@ bool RayClear(const Vector &start, const Vector &end, unsigned int mask)
     return !trace.DidHit() || trace.fraction >= 0.99f;
 }
 
-// Mirrors CTerrorGameRules::GetPlayerSpawnSpot -> DropToGround with a bounded
-// drop window: a single downward Hull sweep with MASK_ZOMBIESOLID simultaneously
-// checks startsolid stuckness, rejects under-displacement fall-throughs (>36u)
-// and head-submerged liquid landings, and returns the exact ground landing coord.
+// Bounded DropToGround sweep with MASK_PLAYERSOLID: simultaneously checks
+// startsolid stuckness (including CONTENTS_PLAYERCLIP and env_player_blocker),
+// rejects under-displacement fall-throughs (>36u), clip-top landings, and
+// head-submerged liquid landings, and returns the exact ground landing coord.
 bool ResolveSpawnLanding(const Vector &position, Vector &landing)
 {
     if (!g_EngineTrace)
@@ -2663,9 +2669,17 @@ bool ResolveSpawnLanding(const Vector &position, Vector &landing)
     Ray_t ray;
     trace_t trace;
     ray.Init(position, end, mins, maxs);
-    g_EngineTrace->TraceRay(ray, kMaskZombieSolid, &g_StuckFilter, &trace);
+    g_EngineTrace->TraceRay(ray, kMaskSpawnSolid, &g_StuckFilter, &trace);
     if (trace.startsolid || trace.allsolid || trace.fraction >= 1.0f)
         return false;
+    if ((trace.contents & CONTENTS_PLAYERCLIP) != 0)
+        return false;
+    if (trace.m_pEnt && gamehelpers)
+    {
+        const char *hitCls = gamehelpers->GetEntityClassname(trace.m_pEnt);
+        if (hitCls && std::strcmp(hitCls, "env_player_blocker") == 0)
+            return false;
+    }
     landing = trace.endpos;
     Vector head(landing.x, landing.y, landing.z + 62.0f);
     if ((g_EngineTrace->GetPointContents(head) & kMaskDeepLiquid) != 0)
@@ -2864,13 +2878,18 @@ cell_t Native_NavGraphPump(IPluginContext *, const cell_t *params)
     return PublicNavGraphState();
 }
 
-cell_t Native_NavGraphStop(IPluginContext *, const cell_t *)
+void ResetPerMapNavState(bool clearSurvivorSnapshot)
 {
+    g_NavGraphState.store(kNavGraphIdle, std::memory_order_release);
     {
         std::lock_guard<std::mutex> lock(g_GraphMutex);
         g_NavGraphGeneration.fetch_add(1, std::memory_order_acq_rel);
         g_NavMetadata.reset();
         g_MainThreadNavGraph = nullptr;
+    }
+    g_Workers.Stop();
+    {
+        std::lock_guard<std::mutex> lock(g_GraphMutex);
         g_NavGraph.reset();
         g_PendingNavGraph.reset();
         g_NavCapture.reset();
@@ -2882,7 +2901,6 @@ cell_t Native_NavGraphStop(IPluginContext *, const cell_t *)
         g_NavUnknownAreaSamples.clear();
         g_DynamicNav = DynamicNavMonitor{};
     }
-    g_Workers.Stop();
     g_SurvivorFieldActive.store(-1, std::memory_order_release);
     g_SurvivorFieldInFlight.store(false, std::memory_order_release);
     g_SurvivorFieldSlots[0].Reset();
@@ -2890,7 +2908,30 @@ cell_t Native_NavGraphStop(IPluginContext *, const cell_t *)
     g_SurvivorFieldLastTriggerAt = 0.0;
     g_PathCache.clear();
     g_PathCacheEpoch = -1;
-    g_NavGraphState.store(kNavGraphIdle);
+    if (clearSurvivorSnapshot)
+    {
+        g_SurvivorCount = 0;
+        g_SurvivorSpatialKey = 0;
+        g_MinSurvivorFogEndSq = 0.0f;
+    }
+    g_NavGraphState.store(kNavGraphIdle, std::memory_order_release);
+}
+
+void OnLevelShutdown()
+{
+    ResetPerMapNavState(true);
+    RETURN_META(MRES_IGNORED);
+}
+
+bool OnLevelInit(char const *, char const *, char const *, char const *, bool, bool)
+{
+    ResetPerMapNavState(true);
+    RETURN_META_VALUE(MRES_IGNORED, true);
+}
+
+cell_t Native_NavGraphStop(IPluginContext *, const cell_t *)
+{
+    ResetPerMapNavState(false);
     return 0;
 }
 
@@ -4294,9 +4335,26 @@ bool IsNavMetadataLive(const AnneNavGraphMetadata &metadata)
         return false;
     void *areaList = ReadField<void *>(g_TheNavAreas, 0);
     int areaCount = ReadField<int>(g_TheNavAreas, g_NavAreasCountOffset);
-    return areaList &&
-           reinterpret_cast<std::uintptr_t>(areaList) == metadata.navAreasListPointer &&
-           static_cast<std::size_t>(areaCount) == metadata.areaPointers.size();
+    if (!areaList || areaCount <= 0 ||
+        reinterpret_cast<std::uintptr_t>(areaList) != metadata.navAreasListPointer ||
+        static_cast<std::size_t>(areaCount) != metadata.areaPointers.size())
+    {
+        return false;
+    }
+
+    auto *areas = reinterpret_cast<void *const *>(areaList);
+    const std::size_t count = metadata.areaPointers.size();
+    if (reinterpret_cast<std::uintptr_t>(areas[0]) != metadata.areaPointers.front() ||
+        reinterpret_cast<std::uintptr_t>(areas[count - 1]) != metadata.areaPointers.back())
+    {
+        return false;
+    }
+    if (count > 2 &&
+        reinterpret_cast<std::uintptr_t>(areas[count / 2]) != metadata.areaPointers[count / 2])
+    {
+        return false;
+    }
+    return true;
 }
 
 void EnsurePlayerLookOffsetsResolved()
@@ -5100,6 +5158,20 @@ bool AnneSpawnAccelExtension::SDK_OnLoad(char *error, size_t maxlength, bool)
         g_GameFrameHookAdded = true;
     }
 
+    if (gamedll)
+    {
+        if (!g_LevelShutdownHooked)
+        {
+            SH_ADD_HOOK(IServerGameDLL, LevelShutdown, gamedll, SH_STATIC(OnLevelShutdown), false);
+            g_LevelShutdownHooked = true;
+        }
+        if (!g_LevelInitHooked)
+        {
+            SH_ADD_HOOK(IServerGameDLL, LevelInit, gamedll, SH_STATIC(OnLevelInit), false);
+            g_LevelInitHooked = true;
+        }
+    }
+
     sharesys->AddNatives(myself, g_Natives);
     sharesys->RegisterLibrary(myself, "anne_spawn_accel");
     return true;
@@ -5107,46 +5179,26 @@ bool AnneSpawnAccelExtension::SDK_OnLoad(char *error, size_t maxlength, bool)
 
 void AnneSpawnAccelExtension::SDK_OnUnload()
 {
+    if (g_LevelInitHooked && gamedll)
+    {
+        SH_REMOVE_HOOK(IServerGameDLL, LevelInit, gamedll, SH_STATIC(OnLevelInit), false);
+        g_LevelInitHooked = false;
+    }
+    if (g_LevelShutdownHooked && gamedll)
+    {
+        SH_REMOVE_HOOK(IServerGameDLL, LevelShutdown, gamedll, SH_STATIC(OnLevelShutdown), false);
+        g_LevelShutdownHooked = false;
+    }
     if (smutils && g_GameFrameHookAdded)
     {
         smutils->RemoveGameFrameHook(OnGameFrame);
         g_GameFrameHookAdded = false;
     }
-    {
-        std::lock_guard<std::mutex> lock(g_GraphMutex);
-        g_NavGraphGeneration.fetch_add(1, std::memory_order_acq_rel);
-    }
-    g_Workers.Stop();
-    {
-        std::lock_guard<std::mutex> lock(g_GraphMutex);
-        g_NavMetadata.reset();
-        g_MainThreadNavGraph = nullptr;
-        g_NavGraph.reset();
-        g_PendingNavGraph.reset();
-        g_NavCapture.reset();
-        ClearReachabilityState();
-        g_NavGraphError.clear();
-        g_NavGraphForceRebuild = false;
-        g_NavGraphCacheHit = false;
-        g_NavUnknownAreaCount = 0;
-        g_NavUnknownAreaSamples.clear();
-        g_DynamicNav = DynamicNavMonitor{};
-    }
-    g_SurvivorFieldActive.store(-1, std::memory_order_release);
-    g_SurvivorFieldInFlight.store(false, std::memory_order_release);
-    g_SurvivorFieldSlots[0].Reset();
-    g_SurvivorFieldSlots[1].Reset();
-    g_SurvivorFieldLastTriggerAt = 0.0;
+    ResetPerMapNavState(true);
     g_SurvivorFieldRebuilds.store(0, std::memory_order_relaxed);
     g_SurvivorFieldLastBuildMs.store(0.0f, std::memory_order_relaxed);
     g_SurvivorFieldHits = 0;
     g_SurvivorFieldMisses = 0;
-    g_NavGraphState.store(kNavGraphIdle);
-    g_SurvivorCount = 0;
-    g_SurvivorSpatialKey = 0;
-    g_MinSurvivorFogEndSq = 0.0f;
-    g_PathCache.clear();
-    g_PathCacheEpoch = -1;
     g_IsVisibleToPlayer = nullptr;
     g_NavAreaBuildPath = nullptr;
     g_TheNavAreas = nullptr;
@@ -5154,7 +5206,6 @@ void AnneSpawnAccelExtension::SDK_OnUnload()
     g_StaticPropMgr = nullptr;
     gpGlobals = nullptr;
     g_PhysicsBlockTypeOffset = -1;
-    g_PlayerBlockTypeOffset = -1;
     g_FogEnableOffset = -1;
     g_FogEndOffset = -1;
     g_PlayerFogCtrlOffset = -1;

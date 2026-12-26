@@ -36,12 +36,6 @@ public void OnPluginStart()
 		LogMessage("Failed to detour \"CTongue::IsAbilityReadyToFire\". Smokers can still fire from ladders.");
 	delete data;
 
-	data = new GameData("l4d_tongue_bend_fix");
-	DynamicDetour bend = DynamicDetour.FromConf(data, "CTongue::UpdateBend");
-	delete data;
-	if (!bend || !bend.Enable(Hook_Post, DTR_TongueUpdateBend_Post))
-		SetFailState("Failed to detour CTongue::UpdateBend");
-
 	SetNeriPatches(gCvarNeriPatches.BoolValue);
 }
 
@@ -210,31 +204,110 @@ public Action L4D2_ActivateAbility_Charger(int client, int ability)
 	return CheckAirStart(client, "ai_charger3_air_charge");
 }
 
+// Solid walls, moving brushes, and unbroken windows; excludes CONTENTS_GRATE
+// (chainlink fences/railings/grates), CONTENTS_OPAQUE (non-solid foliage/LOS
+// blockers), and CONTENTS_MONSTER (players/NPCs).
+#define TONGUE_GRAB_MASK (CONTENTS_SOLID | CONTENTS_MOVEABLE | CONTENTS_WINDOW)
+
 bool TongueObstacle(int entity, int mask)
 {
+	if (entity == 0)
+		return true;
 	if (entity <= MaxClients)
-		return entity == 0;
-	char classname[32];
-	GetEntityClassname(entity, classname, sizeof(classname));
-	return !StrEqual(classname, "infected") && !StrEqual(classname, "witch");
-}
-
-// Test the actual victim, independent of cached AI sight and aim target.
-// A low railing must not break a tongue with an open line to the head.
-bool TongueBlocked(int smoker, int victim)
-{
-	float mouth[3], target[3];
-	GetClientEyePosition(smoker, mouth);
-	GetClientEyePosition(victim, target);
-	TR_TraceRayFilter(mouth, target, MASK_SOLID, RayType_EndPoint, TongueObstacle);
-	if (!TR_DidHit())
 		return false;
 
-	float origin[3];
+	// Ignore debris, dropped weapons, projectiles, and passable/non-solid groups.
+	if (HasEntProp(entity, Prop_Send, "m_CollisionGroup"))
+	{
+		switch (GetEntProp(entity, Prop_Send, "m_CollisionGroup"))
+		{
+			case 1, 2, 11, 13, 15, 16, 17:
+				return false;
+		}
+	}
+
+	char classname[32];
+	GetEntityClassname(entity, classname, sizeof(classname));
+	if (StrEqual(classname, "infected")
+		|| StrEqual(classname, "witch")
+		|| StrEqual(classname, "env_physics_blocker")
+		|| StrEqual(classname, "env_player_blocker")
+		|| StrEqual(classname, "func_playerinfected_clip")
+		|| StrEqual(classname, "func_playerghostinfected_clip")
+		|| StrEqual(classname, "tank_rock")
+		|| StrEqual(classname, "prop_ragdoll")
+		|| strncmp(classname, "weapon_", 7) == 0)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool TongueLineClear(const float start[3], const float end[3])
+{
+	TR_TraceRayFilter(start, end, TONGUE_GRAB_MASK, RayType_EndPoint, TongueObstacle);
+	return !TR_DidHit();
+}
+
+// Test multiple points on the actual victim at grab time, independent of cached
+// AI sight. Excludes grates and samples shoulders/head sides so thin poles,
+// railings, crouching, or peeking corners do not falsely swallow valid grabs.
+// Attached tongue bending/breaking is left to the engine and l4d_tongue_bend_fix.
+bool TongueBlocked(int smoker, int victim)
+{
+	float mouth[3], eye[3], origin[3], target[3];
+	GetClientEyePosition(smoker, mouth);
+	GetClientEyePosition(victim, eye);
+	if (TongueLineClear(mouth, eye))
+		return false;
+
 	GetClientAbsOrigin(victim, origin);
-	target[2] = origin[2] + (target[2] - origin[2]) * 0.6;
-	TR_TraceRayFilter(mouth, target, MASK_SOLID, RayType_EndPoint, TongueObstacle);
-	return TR_DidHit();
+	float height = eye[2] - origin[2];
+	float chestZ = height > 0.0 ? (origin[2] + height * 0.65) : eye[2];
+
+	target[0] = origin[0];
+	target[1] = origin[1];
+	target[2] = chestZ;
+	if (TongueLineClear(mouth, target))
+		return false;
+
+	float dx = origin[0] - mouth[0];
+	float dy = origin[1] - mouth[1];
+	float horizDist = SquareRoot(dx * dx + dy * dy);
+	if (horizDist > 1.0)
+	{
+		float perpX = -dy / horizDist;
+		float perpY = dx / horizDist;
+
+		// Lateral shoulder checks (within the 16u player hull) for thin poles / corner peeks.
+		target[0] = origin[0] + perpX * 12.0;
+		target[1] = origin[1] + perpY * 12.0;
+		target[2] = chestZ;
+		if (TongueLineClear(mouth, target))
+			return false;
+
+		target[0] = origin[0] - perpX * 12.0;
+		target[1] = origin[1] - perpY * 12.0;
+		target[2] = chestZ;
+		if (TongueLineClear(mouth, target))
+			return false;
+
+		// Lateral head checks for narrow vertical bars in front of low cover.
+		target[0] = eye[0] + perpX * 8.0;
+		target[1] = eye[1] + perpY * 8.0;
+		target[2] = eye[2];
+		if (TongueLineClear(mouth, target))
+			return false;
+
+		target[0] = eye[0] - perpX * 8.0;
+		target[1] = eye[1] - perpY * 8.0;
+		target[2] = eye[2];
+		if (TongueLineClear(mouth, target))
+			return false;
+	}
+
+	return true;
 }
 
 public Action L4D_OnGrabWithTongue(int victim, int attacker)
@@ -243,22 +316,6 @@ public Action L4D_OnGrabWithTongue(int victim, int attacker)
 		|| victim < 1 || victim > MaxClients || !IsClientInGame(victim))
 		return Plugin_Continue;
 	return TongueBlocked(attacker, victim) ? Plugin_Handled : Plugin_Continue;
-}
-
-// Let the engine transition out of the attached state and issue a single release.
-MRESReturn DTR_TongueUpdateBend_Post(int ability, DHookReturn result)
-{
-	int owner = GetEntPropEnt(ability, Prop_Send, "m_owner");
-	if (owner < 1 || owner > MaxClients || !IsClientInGame(owner))
-		return MRES_Ignored;
-	int victim = GetEntPropEnt(owner, Prop_Send, "m_tongueVictim");
-	if (victim < 1 || victim > MaxClients || !IsClientInGame(victim)
-		|| GetEntPropEnt(victim, Prop_Send, "m_tongueOwner") != owner
-		|| !TongueBlocked(owner, victim))
-		return MRES_Ignored;
-
-	result.Value = 1;
-	return MRES_Supercede;
 }
 
 // Vanilla roots a smoker whose tongue is out only by capping its run speed at 1.0 and stripping jump/duck

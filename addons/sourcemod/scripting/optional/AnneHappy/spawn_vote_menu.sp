@@ -7,10 +7,12 @@
 #include <builtinvotes>
 #include <builtinvotes_stocks>
 #include <colors>
+#undef REQUIRE_PLUGIN
 #include <anne_cvar_shield>
+#define REQUIRE_PLUGIN
 #include <anne_ai_version>
 
-#define PLUGIN_VERSION "1.0.7"
+#define PLUGIN_VERSION "1.0.8"
 #define VOTE_TIME 20
 #define MENU_TIME MENU_TIME_FOREVER
 #define SPAWN_MENU_UNSET -999999
@@ -411,7 +413,8 @@ bool IsAnyVersionedInfectedControlRunning()
 
 bool TryAuthorizeCvarShieldTarget(const char[] cvarName, int value)
 {
-	if (GetFeatureStatus(FeatureType_Native, "AnneCvarShield_AuthorizeTarget") != FeatureStatus_Available)
+	if (!LibraryExists("anne_cvar_shield")
+		|| GetFeatureStatus(FeatureType_Native, "AnneCvarShield_AuthorizeTarget") != FeatureStatus_Available)
 	{
 		return false;
 	}

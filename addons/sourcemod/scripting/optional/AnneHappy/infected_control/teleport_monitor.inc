@@ -101,6 +101,15 @@ Action Timer_TeleportTick(Handle timer)
             continue;
         }
 
+        // 外围诱敌窗口内的诱饵特感豁免卡位传送，避免游荡放声期间被误判卡位重传。
+        if (AntiBait_IsLureClient(c))
+        {
+            if (gST.teleReuseQueued[c])
+                TeleportReuse_CancelClient(c, "lure_exempt");
+            TeleportMonitor_ResetInvisibleTime(c);
+            continue;
+        }
+
         // 已在原地复用队列中等待找点的特感：防止重复入队/重复踢出，并监督失格取消与等待超时回退。
         if (gST.teleReuseQueued[c])
         {

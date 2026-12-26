@@ -8,4 +8,8 @@
 	{
 		"vi"		"[Tăng tốc thang] %s khôi phục tốc độ ban đầu"
 	}
+	"L4D2AILadderBoost_DebugTankMultiplier"
+	{
+		"vi"		"Hệ số thang Tank: {1}x"
+	}
 }

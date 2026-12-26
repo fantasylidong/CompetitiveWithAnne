@@ -6,7 +6,7 @@
 #include <sdkhooks>
 #include <left4dhooks>
 
-#define PLUGIN_VERSION "1.1.4"
+#define PLUGIN_VERSION "1.1.5"
 
 #define TEAM_SURVIVOR 2
 #define TEAM_INFECTED 3
@@ -43,6 +43,7 @@ ConVar g_cvDebugMode;
 ConVar g_cvAiLadderBoost;
 ConVar g_cvLegacyBoostMultiplier;
 ConVar g_cvTankLadderBoost;
+ConVar g_cvTankLadderMultiplier;
 ConVar g_cvClimbAnimBoost;
 ConVar g_cvSiClimbAnimRate;
 ConVar g_cvTankClimbAnimRate;
@@ -88,13 +89,14 @@ int g_iHasVisibleThreatsProp = -1;
 
 // Cached ConVar values to avoid repeated native reads on 100Hz think paths.
 bool g_bEnabled = true;
-float g_fSpeedMultiplier = 10.0;
+float g_fSpeedMultiplier = 4.0;
 int g_iDetectionMethod = 0;
 float g_fCooldownTime = 3.0;
 int g_iDebugMode = 0;
 bool g_bAiLadderBoost = true;
-float g_fLegacyBoostMultiplier = 3.2;
+float g_fLegacyBoostMultiplier = 2.5;
 bool g_bTankLadderBoost = true;
+float g_fTankLadderMultiplier = 3.2;
 bool g_bClimbAnimBoost = true;
 float g_fTankClimbAnimRate = 3.5;
 float g_fTankLowClimbAnimRate = 2.5;
@@ -117,7 +119,7 @@ public void OnPluginStart()
     LoadTranslations("l4d2_ai_ladder_boost.phrases");
 
     g_cvEnabled = CreateConVar("l4d2_ladder_boost_enabled", "1", "启用未被生还者看见时的AI特感爬梯加速 (0=禁用, 1=启用)", FCVAR_NONE, true, 0.0, true, 1.0);
-    g_cvSpeedMultiplier = CreateConVar("l4d2_ladder_boost_multiplier", "10.0", "未被看见时的爬梯速度倍数", FCVAR_NONE, true, 1.0, true, 20.0);
+    g_cvSpeedMultiplier = CreateConVar("l4d2_ladder_boost_multiplier", "4.0", "普通AI特感未被看见时的爬梯速度倍数", FCVAR_NONE, true, 1.0, true, 20.0);
     g_cvDetectionMethod = CreateConVar("l4d2_ladder_boost_detection", "0", "检测方法 (0=威胁感知+射线, 1=传统FOV+射线)", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvCooldownTime = CreateConVar("l4d2_ladder_boost_cooldown", "3.0", "被看见后禁用未视野加速的冷却时间(秒)", FCVAR_NONE, true, 1.0, true, 10.0);
     CreateConVar("l4d2_ladder_boost_use_sdkhook", "1", "兼容旧配置：已停用，AI特感固定使用Timer检测", FCVAR_NONE, true, 0.0, true, 1.0);
@@ -125,14 +127,15 @@ public void OnPluginStart()
 
     g_cvAiLadderBoost = CreateConVar("l4d2_ai_ladder_boost", "1", "兼容旧l4d2_si_ladder_booster：AI特感在梯子上固定加速", FCVAR_SPONLY, true, 0.0, true, 1.0);
     CreateConVar("l4d2_pz_ladder_boost", "0", "兼容旧l4d2_si_ladder_booster：已停用，真人特感不会获得加速", FCVAR_SPONLY, true, 0.0, true, 1.0);
-    g_cvLegacyBoostMultiplier = CreateConVar("l4d2_boost_multiplier", "3.2", "兼容旧l4d2_si_ladder_booster：固定爬梯加速倍数", FCVAR_SPONLY, true, 1.0, true, 10.0);
+    g_cvLegacyBoostMultiplier = CreateConVar("l4d2_boost_multiplier", "2.5", "普通AI特感的基础爬梯倍数，被看见及冷却期间使用", FCVAR_SPONLY, true, 1.0, true, 10.0);
     g_cvTankLadderBoost = CreateConVar("l4d2_ladder_boost_tank", "1", "是否允许该通用插件加速Tank爬梯", FCVAR_NONE, true, 0.0, true, 1.0);
+    g_cvTankLadderMultiplier = CreateConVar("l4d2_ladder_boost_tank_multiplier", "3.2", "AI Tank的固定爬梯速度倍数", FCVAR_NONE, true, 1.0, true, 10.0);
     g_cvClimbAnimBoost = CreateConVar("l4d2_climb_anim_boost", "1", "是否由该插件处理AI Tank翻越/爬小障碍动画加速", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvSiClimbAnimRate = CreateConVar("l4d2_si_climb_anim_rate", "3.2", "兼容旧配置：普通AI特感仅进行梯子移动加速，不再修改翻越动画速度", FCVAR_NONE, true, 0.0);
     g_cvTankClimbAnimRate = CreateConVar("l4d2_tank_climb_anim_rate", "3.5", "Tank 高翻越动画播放倍速（1.0=原速）", FCVAR_NONE, true, 0.0);
     g_cvTankLowClimbAnimRate = CreateConVar("l4d2_tank_low_climb_anim_rate", "2.5", "Tank 低翻越动画播放倍速（1.0=原速）", FCVAR_NONE, true, 0.0);
     g_cvTankLadderAnimRate = CreateConVar("l4d2_tank_ladder_anim_rate", "1.0", "Tank 梯子动画播放倍速；真实爬梯速度由 m_flLaggedMovementValue 控制", FCVAR_NONE, true, 0.0);
-    g_cvClampExitSpeed = CreateConVar("l4d2_ladder_boost_clamp_exit_speed", "1", "特感离开梯子时将水平速度限制到当前走路速度，防止10倍速度带出", FCVAR_NONE, true, 0.0, true, 1.0);
+    g_cvClampExitSpeed = CreateConVar("l4d2_ladder_boost_clamp_exit_speed", "1", "特感离开梯子时将水平速度限制到当前走路速度，防止爬梯加速带出", FCVAR_NONE, true, 0.0, true, 1.0);
 
     AutoExecConfig(true, "l4d2_infected_ladder_speed");
 
@@ -165,6 +168,7 @@ void HookBoostCvars()
     g_cvAiLadderBoost.AddChangeHook(OnConVarChanged);
     g_cvLegacyBoostMultiplier.AddChangeHook(OnConVarChanged);
     g_cvTankLadderBoost.AddChangeHook(OnConVarChanged);
+    g_cvTankLadderMultiplier.AddChangeHook(OnConVarChanged);
     g_cvClimbAnimBoost.AddChangeHook(OnConVarChanged);
     g_cvSiClimbAnimRate.AddChangeHook(OnConVarChanged);
     g_cvTankClimbAnimRate.AddChangeHook(OnConVarChanged);
@@ -183,6 +187,7 @@ void SyncConVarCache()
     g_bAiLadderBoost = g_cvAiLadderBoost.BoolValue;
     g_fLegacyBoostMultiplier = g_cvLegacyBoostMultiplier.FloatValue;
     g_bTankLadderBoost = g_cvTankLadderBoost.BoolValue;
+    g_fTankLadderMultiplier = g_cvTankLadderMultiplier.FloatValue;
     g_bClimbAnimBoost = g_cvClimbAnimBoost.BoolValue;
     g_fTankClimbAnimRate = g_cvTankClimbAnimRate.FloatValue;
     g_fTankLowClimbAnimRate = g_cvTankLowClimbAnimRate.FloatValue;
@@ -849,7 +854,7 @@ float GetDesiredBoostMultiplier(int client)
 
     if (tank && g_bTankLadderBoost)
     {
-        multiplier = MaxFloat(multiplier, g_fLegacyBoostMultiplier);
+        multiplier = MaxFloat(multiplier, g_fTankLadderMultiplier);
     }
 
     if (!tank && g_bAiLadderBoost)
@@ -1375,6 +1380,7 @@ public Action Command_LadderDebug(int client, int args)
     PrintToConsole(client, "Legacy PZ boost: ignored (AI only)");
     PrintToConsole(client, "Legacy multiplier: %.1fx", g_cvLegacyBoostMultiplier.FloatValue);
     PrintToConsole(client, "Tank boost: %s", g_cvTankLadderBoost.BoolValue ? "on" : "off");
+    PrintToConsole(client, "%T", "L4D2AILadderBoost_DebugTankMultiplier", client == 0 ? LANG_SERVER : client, g_cvTankLadderMultiplier.FloatValue);
     PrintToConsole(client, "Detection: %s", g_cvDetectionMethod.IntValue == 0 ? "threat+ray" : "fov+ray");
     PrintToConsole(client, "Cooldown: %.1fs", g_cvCooldownTime.FloatValue);
     PrintToConsole(client, "Realtime speed hook: ignored (AI uses timer)");

@@ -17,6 +17,7 @@
 */
 
 static int aimbot_detection[MAXPLAYERS + 1];
+static int aimbot_weak_snap_detection[MAXPLAYERS + 1];
 static int aimbot_autoshoot[MAXPLAYERS + 1];
 // 同一 tick 内同一攻击者只做一次瞄准检测（霰弹 / 穿透 / 爆炸一次打死多个目标时，
 // 旧版会对同一枪排多次检测，重复累计次数）。来自上游 1.7.4，按攻击者去重。
@@ -28,6 +29,7 @@ static float aimbot_weak_warn_time[MAXPLAYERS + 1];
 void lilac_aimbot_reset_client(int client)
 {
 	aimbot_detection[client] = 0;
+	aimbot_weak_snap_detection[client] = 0;
 	aimbot_autoshoot[client] = 0;
 	aimbot_timertick[client] = 0;
 	aimbot_weak_warn_time[client] = 0.0;
@@ -316,7 +318,8 @@ static void lilac_detected_aimbot(int client, float delta, float td, int flags)
 		return;
 
 	// 线上数据显示，大部分封禁完全由同一种证据（主要是 Angle-Repeat）重复累计而来，
-	// 药役里近距离急转身打特感很容易单独触发。默认单一证据只记录、提醒管理员，不计入封禁次数。
+	// 药役里近距离急转身打特感很容易单独触发。默认单一证据只记录、提醒管理员，不计入封禁次数；
+	// 但若 10 分钟内多次同时命中 Aim-Snap + Aim-Snap2（flags=12）的强甩枪特征，仍按独立高阈值封禁。
 	if (!icvar[CVAR_AIMBOT_SINGLE_EVIDENCE] && aimbot_evidence_kinds(flags, td) < 2) {
 		lilac_forward_client_cheat(client, CHEAT_AIMBOT);
 		float now = GetEngineTime();
@@ -332,6 +335,29 @@ static void lilac_detected_aimbot(int client, float delta, float td, int flags)
 			lilac_log(true, false);
 		}
 		database_log(client, "aimbot_weak", DATABASE_LOG_ONLY, float(flags), td);
+
+		if (icvar[CVAR_AIMBOT_WEAK_SNAP_BAN] >= AIMBOT_WEAK_SNAP_BAN_MIN
+			&& icvar[CVAR_AIMBOT] >= AIMBOT_BAN_MIN
+			&& (flags & (AIMBOT_FLAG_SNAP | AIMBOT_FLAG_SNAP2)) == (AIMBOT_FLAG_SNAP | AIMBOT_FLAG_SNAP2)) {
+			CreateTimer(600.0, timer_decrement_aimbot_weak_snap, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
+			if (++aimbot_weak_snap_detection[client] >= icvar[CVAR_AIMBOT_WEAK_SNAP_BAN]) {
+				if (icvar[CVAR_LOG]) {
+					lilac_log_setup_client(client);
+					Format(line, sizeof(line),
+						"%s was banned for Aimbot (Dual Aim-Snap: %d | Delta: %.0f | TotalDelta: %.0f).",
+						line, aimbot_weak_snap_detection[client], delta, td);
+
+					lilac_log(true);
+
+					if (icvar[CVAR_LOG_EXTRA])
+						lilac_log_extra(client);
+				}
+				database_log(client, "aimbot", DATABASE_BAN, float(flags), td);
+
+				playerinfo_banned_flags[client][CHEAT_AIMBOT] = true;
+				lilac_ban_client(client, CHEAT_AIMBOT);
+			}
+		}
 		return;
 	}
 
@@ -394,5 +420,17 @@ public Action timer_decrement_aimbot(Handle timer, int userid)
 
 	if (aimbot_detection[client] > 0)
 		aimbot_detection[client]--;
+	return Plugin_Stop;
+}
+
+public Action timer_decrement_aimbot_weak_snap(Handle timer, int userid)
+{
+	int client = GetClientOfUserId(userid);
+
+	if (!is_player_valid(client))
+		return Plugin_Stop;
+
+	if (aimbot_weak_snap_detection[client] > 0)
+		aimbot_weak_snap_detection[client]--;
 	return Plugin_Stop;
 }

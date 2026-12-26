@@ -67,7 +67,7 @@ public Plugin myinfo =
 	name 			= "Ai_Jockey 2.0 版本",
 	author 			= "Breezy，High Cookie，Standalone，Newteee，cravenge，Harry，Sorallll，PaimonQwQ，夜羽真白",
 	description 	= "觉得Ai猴子太弱了？ Try this！",
-	version 		= "2026.12.20",
+	version 		= "2026.12.25",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -230,11 +230,17 @@ public void OnPluginEnd()
 				if (leap != INVALID_ACTION)
 					__action_removelistener(leap, __action_processor_OnShoved, OnJockeyNativeShoved, false);
 			}
-			bool hasBait = g_hJockeyBaitAction[i] != INVALID_ACTION;
-			if (!hasBait && actionsReady)
-				hasBait = ActionsManager.GetAction(i, "AnneJockeyBait") != INVALID_ACTION;
-			if (hasBait && canCommand)
+			BehaviorAction bait = g_hJockeyBaitAction[i];
+			if (bait == INVALID_ACTION && actionsReady)
+				bait = ActionsManager.GetAction(i, "AnneJockeyBait");
+			if (bait != INVALID_ACTION && canCommand)
+			{
+				// 通过 BOT_CMD_RESET 同步触发 AnneJockeyBait_OnCommandResume -> TryDone(RESULT_CRITICAL)，
+				// 在插件卸载并移除监听者前把待执行的 DONE 结果写入 NextBot 行为树。
+				if (actionsReady)
+					bait.OnCommandResume = AnneJockeyBait_OnCommandResume;
 				L4D2_CommandABot(i, 0, BOT_CMD_RESET);
+			}
 		}
 		g_hJockeyBaitParent[i] = INVALID_ACTION;
 		ResetJockeyClientState(i);
@@ -519,6 +525,13 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 		AIPathMovement_NotifyGrounded(jockey, moveType == MOVETYPE_LADDER);
 	if (moveType != MOVETYPE_WALK || grounded || GetEntProp(jockey, Prop_Data, "m_nWaterLevel") > 1)
 		AIPathMovement_Reset(jockey);
+	// 本插件不再冻结 Jockey。被其他插件冻结时取消骗推并让出控制。
+	if (moveType == MOVETYPE_NONE)
+	{
+		CancelJockeyBait(jockey);
+		g_fJockeyStandBaitUntil[jockey] = 0.0;
+		return Plugin_Continue;
+	}
 	// 在梯子上，禁止跳与蹲
 	if (moveType == MOVETYPE_LADDER)
 	{
@@ -626,15 +639,21 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 				&& CanJockeyPunish(jockey, baitTarget))
 			{
 				float origin[3], aim[3];
-				GetClientAbsOrigin(jockey, origin);
-				GetClientAbsOrigin(baitTarget, aim);
+				GetClientEyePosition(jockey, origin);
+				GetClientEyePosition(baitTarget, aim);
 				SubtractVectors(aim, origin, aim);
-				// 高打低反扑不要低头砸地或撞台沿；低打高仍保留仰角对准目标。
+				// 居高临下反扑时压平向下俯角，避免按脚部/负 Z 陡俯砸地；低打高仍保留仰角对准目标。
 				if (aim[2] < 0.0)
 					aim[2] = 0.0;
 				if (AIPathMovement_GetHorizontalSpeed(aim) > 0.01)
 				{
 					GetVectorAngles(aim, angles);
+					if (angles[0] > 180.0)
+						angles[0] -= 360.0;
+					if (angles[0] < -45.0)
+						angles[0] = -45.0;
+					else if (angles[0] > 0.0)
+						angles[0] = 0.0;
 					angles[2] = 0.0;
 				}
 				g_iJockeyPunishTick[jockey] = GetGameTickCount();
@@ -1407,6 +1426,9 @@ void RefreshJockeyActionsAvailability(bool hookExisting = false)
 	g_bActionsExtReady =
 		GetFeatureStatus(FeatureType_Native, "ActionsManager.Create") == FeatureStatus_Available
 		&& GetFeatureStatus(FeatureType_Native, "BehaviorAction.SuspendFor") == FeatureStatus_Available
+		&& GetFeatureStatus(FeatureType_Native, "BehaviorAction.Continue") == FeatureStatus_Available
+		&& GetFeatureStatus(FeatureType_Native, "BehaviorAction.Done") == FeatureStatus_Available
+		&& GetFeatureStatus(FeatureType_Native, "BehaviorAction.TryDone") == FeatureStatus_Available
 		&& GetFeatureStatus(FeatureType_Native, "ActionsManager.GetAction") == FeatureStatus_Available
 		&& GetFeatureStatus(FeatureType_Native, "BehaviorAction.IsSuspended.get") == FeatureStatus_Available
 		&& GetFeatureStatus(FeatureType_Native, "__action_setlistener") == FeatureStatus_Available;
@@ -1421,6 +1443,13 @@ void RefreshJockeyActionsAvailability(bool hookExisting = false)
 			continue;
 		for (int k = 0; k < sizeof(names); k++)
 			OnActionCreated(ActionsManager.GetAction(i, names[k]), i, names[k]);
+		BehaviorAction orphanBait = ActionsManager.GetAction(i, "AnneJockeyBait");
+		if (orphanBait != INVALID_ACTION)
+		{
+			orphanBait.Update = AnneJockeyBait_Update;
+			orphanBait.OnEnd = AnneJockeyBait_OnEnd;
+			orphanBait.OnCommandResume = AnneJockeyBait_OnCommandResume;
+		}
 	}
 }
 
@@ -1767,6 +1796,7 @@ Action OnJockeyAttackUpdate(BehaviorAction action, int actor, float interval, Ac
 	sub.OnShoved = AnneJockeyBait_OnShoved;
 	sub.OnInjured = AnneJockeyBait_OnInjured;
 	sub.OnStuck = AnneJockeyBait_OnStuck;
+	sub.OnCommandResume = AnneJockeyBait_OnCommandResume;
 	action.SuspendFor(sub, "AnneJockeyBait");
 	return Plugin_Handled;
 }
@@ -1903,4 +1933,10 @@ Action AnneJockeyBait_OnStuck(BehaviorAction action, int actor, ActionDesiredRes
 	if (IsAiJockey(actor) && IsPlayerAlive(actor))
 		RecordJockeyStuck(actor);
 	return action.TryDone(RESULT_CRITICAL, "stuck");
+}
+
+Action AnneJockeyBait_OnCommandResume(BehaviorAction action, int actor, ActionDesiredResult result)
+{
+	// 使用默认 NULL_STRING 原因，避免插件卸载后悬挂插件内字符串指针。
+	return action.TryDone(RESULT_CRITICAL);
 }

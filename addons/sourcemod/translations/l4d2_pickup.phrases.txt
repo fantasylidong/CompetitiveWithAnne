@@ -16,4 +16,20 @@
 	{
 		"en"		"{blue}[{default}ItemSwitch{blue}] {default}Switch to {olive}Primary {default}on pick-up: {blue}ON"
 	}
+	"Secondary_Question"
+	{
+		"en"		"Switch automatically when you pick up a secondary weapon?"
+	}
+	"Secondary_Keep"
+	{
+		"en"		"Keep the current weapon"
+	}
+	"Secondary_Switch"
+	{
+		"en"		"Switch to the new secondary weapon"
+	}
+	"Secondary_Unavailable"
+	{
+		"en"		"Cannot change the pickup setting right now. Please try again."
+	}
 }

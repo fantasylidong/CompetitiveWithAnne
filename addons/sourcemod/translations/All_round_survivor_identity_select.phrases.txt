@@ -3,10 +3,11 @@
 	"AdminChanged"
 	{
 		"#format"	"{1:s},{2:s}"
-		"chi"	"管理员{green}{1}{olive}使用admin强行修改了{green}{2}{olive}的角色身份，出现异常游戏体验概不负责！"
-		"zho"	"管理員{green}{1}{olive}使用admin強行修改了{green}{2}{olive}的角色身份，出現異常遊戲體驗概不負責！"
-		"en"	"Admin {green}{1}{olive} forced a character change on {green}{2}{olive}. Abnormal gameplay may occur."
-		"jp"	"管理者 {green}{1}{olive} が {green}{2}{olive} のキャラクターを強制変更しました。異常な動作が発生する場合があります。"
+		"chi"	"管理员 {green}{1}{olive} 修改了 {green}{2}{olive} 的角色身份。"
+		"zho"	"管理員 {green}{1}{olive} 修改了 {green}{2}{olive} 的角色身份。"
+		"en"	"Admin {green}{1}{olive} changed {green}{2}{olive}'s survivor character."
+		"jp"	"管理者 {green}{1}{olive} が {green}{2}{olive} のキャラクターを変更しました。"
+		"ko"	"관리자 {green}{1}{olive}님이 {green}{2}{olive}님의 생존자 캐릭터를 변경했습니다."
 	}
 	"SafeZoneLock"
 	{
@@ -330,6 +331,22 @@
 		"en"	"You cannot change that target's character identity."
 		"jp"	"この対象のキャラクターを変更できません。"
 		"ko"	"해당 대상의 캐릭터를 변경할 수 없습니다."
+	}
+	"NoValidTargetAdmin"
+	{
+		"chi"	"当前没有可修改角色的生还者目标。"
+		"zho"	"目前沒有可修改角色的倖存者目標。"
+		"en"	"No eligible survivor targets are currently available."
+		"jp"	"現在キャラクターを変更できるサバイバー対象がいません。"
+		"ko"	"현재 캐릭터를 변경할 수 있는 생존자 대상이 없습니다."
+	}
+	"TargetBusyAdmin"
+	{
+		"chi"	"目标生还者（或被互换者）当前不处于安全可切换状态，操作已取消。"
+		"zho"	"目標倖存者（或被互換者）目前不處於安全可切換狀態，操作已取消。"
+		"en"	"The target survivor (or swap partner) is not in a safe state to switch right now."
+		"jp"	"対象サバイバー（または交換相手）が現在安全に切り替えられる状態ではないため、操作をキャンセルしました。"
+		"ko"	"대상 생존자(또는 교체 대상)가 현재 안전하게 전환할 수 없는 상태여서 작업이 취소되었습니다."
 	}
 
 	"PrefixHint"

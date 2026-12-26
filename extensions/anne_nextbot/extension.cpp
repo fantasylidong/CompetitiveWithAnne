@@ -10,6 +10,7 @@
 #include <string>
 
 SH_DECL_HOOK1_void(IServerGameDLL, GameFrame, SH_NOATTRIB, 0, bool);
+SH_DECL_HOOK0_void(IServerGameDLL, LevelShutdown, SH_NOATTRIB, 0);
 SH_DECL_HOOK6(IServerGameDLL, LevelInit, SH_NOATTRIB, 0, bool,
               char const *, char const *, char const *, char const *, bool, bool);
 
@@ -195,6 +196,7 @@ bool g_IsReachableCvarRegistered = false;
 bool g_ThrottleServerDetailsCvarRegistered = false;
 bool g_SkipBotPostClientActiveCvarRegistered = false;
 bool g_GameFrameHooked = false;
+bool g_LevelShutdownHooked = false;
 bool g_LevelInitHooked = false;
 bool g_ClientListenerRegistered = false;
 
@@ -728,13 +730,30 @@ void OnGameFrame(bool /*simulating*/)
     }
 }
 
-bool OnLevelInit(char const *, char const *, char const *, char const *, bool, bool)
+void ResetPerMapState()
 {
     g_MapRanPostClientActive = false;
+    g_ClientActiveDepth = 0;
+    g_SkipPostClientActivePending = false;
+    g_PostClientActiveLoadTypeOverridden = false;
+    g_ActivePathClient = -1;
+    g_ActivePathFollower = nullptr;
     g_ServerDetailsForceNext = true;
+    g_BotCache.fill(BotCacheEntry{});
     g_PathSnapshots.fill(ClientPathSnapshot{});
     g_LookAheadTraceTick.fill(-1);
     g_LookAheadTraceUsed.fill(0);
+}
+
+void OnLevelShutdown()
+{
+    ResetPerMapState();
+    RETURN_META(MRES_IGNORED);
+}
+
+bool OnLevelInit(char const *, char const *, char const *, char const *, bool, bool)
+{
+    ResetPerMapState();
     RETURN_META_VALUE(MRES_IGNORED, true);
 }
 
@@ -2062,6 +2081,8 @@ bool AnneNextBotExtension::SDK_OnLoad(char *error, size_t maxlength, bool late)
     {
         SH_ADD_HOOK(IServerGameDLL, GameFrame, gamedll, SH_STATIC(OnGameFrame), true);
         g_GameFrameHooked = true;
+        SH_ADD_HOOK(IServerGameDLL, LevelShutdown, gamedll, SH_STATIC(OnLevelShutdown), false);
+        g_LevelShutdownHooked = true;
         SH_ADD_HOOK(IServerGameDLL, LevelInit, gamedll, SH_STATIC(OnLevelInit), false);
         g_LevelInitHooked = true;
     }
@@ -2103,6 +2124,12 @@ void AnneNextBotExtension::SDK_OnUnload()
     {
         SH_REMOVE_HOOK(IServerGameDLL, LevelInit, gamedll, SH_STATIC(OnLevelInit), false);
         g_LevelInitHooked = false;
+    }
+
+    if (g_LevelShutdownHooked && gamedll)
+    {
+        SH_REMOVE_HOOK(IServerGameDLL, LevelShutdown, gamedll, SH_STATIC(OnLevelShutdown), false);
+        g_LevelShutdownHooked = false;
     }
 
     if (g_GameFrameHooked && gamedll)

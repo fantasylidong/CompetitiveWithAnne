@@ -370,6 +370,9 @@ void SetCharacterInfo(int client, int character, int modelIndex)
     if (EffectiveSet() == 1)
         character = ConvertToInternalCharacter(character);
 
+    if (modelIndex < 0 || modelIndex >= sizeof(g_sSurModels))
+        return;
+
     switch (GetClientTeam(client))
     {
         case 1:    // Idle spectator
@@ -378,6 +381,8 @@ void SetCharacterInfo(int client, int character, int modelIndex)
             if (iBot != 0)
             {
                 SetEntProp(iBot, Prop_Send, "m_survivorCharacter", character, 2);
+                if (!IsModelPrecached(g_sSurModels[modelIndex]))
+                    PrecacheModel(g_sSurModels[modelIndex], true);
                 SetEntityModel(iBot, g_sSurModels[modelIndex]);
                 ReEquipWeapons(iBot);
             }
@@ -385,6 +390,8 @@ void SetCharacterInfo(int client, int character, int modelIndex)
         case 2:    // Survivor
         {
             SetEntProp(client, Prop_Send, "m_survivorCharacter", character, 2);
+            if (!IsModelPrecached(g_sSurModels[modelIndex]))
+                PrecacheModel(g_sSurModels[modelIndex], true);
             SetEntityModel(client, g_sSurModels[modelIndex]);
 
             if (IsFakeClient(client))

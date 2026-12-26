@@ -210,15 +210,23 @@
 	}
 	"Join_SteamAuthPending"
 	{
-		"chi"		"{green}[Join]{default} 你的 SteamID 还没通过 Steam 验证，验证前只能旁观。一分钟内还没通过请重新连接。"
+		"chi"		"{green}[Join]{default} 你的 SteamID 还没通过 Steam 验证，验证前只能旁观，且无法使用指令、聊天和语音。若长时间仍未通过，请重新连接。"
 	}
 	"Join_SteamAuthPassed"
 	{
-		"chi"		"{green}[Join]{default} SteamID 已通过验证，现在可以加入队伍了。"
+		"chi"		"{green}[Join]{default} SteamID 已通过验证，现在可以加入队伍并正常使用指令、聊天和语音了。"
 	}
 	"Join_SteamAuthKick"
 	{
 		"chi"		"你的 SteamID 未能通过 Steam 验证，请重新连接。"
+	}
+	"Join_SteamAuthCmdBlocked"
+	{
+		"chi"		"{green}[Join]{default} 你的 SteamID 尚未通过 Steam 验证，暂不能使用指令，请等待验证通过或重新连接。"
+	}
+	"Join_SteamAuthChatBlocked"
+	{
+		"chi"		"{green}[Join]{default} 你的 SteamID 尚未通过 Steam 验证，暂不能聊天或语音，请等待验证通过或重新连接。"
 	}
 	"Join_PrefMenuEntry"
 	{
@@ -331,5 +339,13 @@
 	"Join_PrefNeedSurvivor"
 	{
 		"chi"		"{green}[Join]{default} 仅在生还者阵营存活且可自由行动时才能应用角色喜好（设置已保存，进队后自动生效）。"
+	}
+	"Join_ModelNeedSurvivor"
+	{
+		"chi"		"{green}[Join]{default} 必须在生还者阵营（或闲置在生还者 Bot 上）才能更换生还者模型。"
+	}
+	"Join_ModelAlreadyUsed"
+	{
+		"chi"		"{green}[Join]{default} 该角色模型已被其他生还者占用，禁止重复角色；如需互换请使用 !c。"
 	}
 }

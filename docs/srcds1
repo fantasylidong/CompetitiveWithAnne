@@ -1,0 +1,69 @@
+#!/bin/sh
+
+# CompetitiveWithAnne - Classic screen-based SRCDS management script
+# Update SRCDS_USER, DIR, IP, PORT, and SVNUM to match your host environment.
+
+SRCDS_USER="steam"
+PATH=/bin:/usr/bin:/sbin:/usr/sbin
+
+DIR=/home/$SRCDS_USER/Steam/steamapps/common/l4d2
+DAEMON="$DIR/srcds_run"
+
+# For 128+ Tickrate only, append: -frametime 0.037 -frametime_override 0.037
+# 100 Tickrate and below do not require frametime overrides.
+
+SVNUM=1
+IP=0.0.0.0
+PORT=27015
+NAME=L4D2_Server$SVNUM
+PARAMS="-game left4dead2 -ip $IP -port $PORT +sv_clockcorrection_msecs 20 -timeout 10 -tickrate 100 +map c1m1_hotel -maxplayers 32 +servercfgfile server$SVNUM.cfg"
+DESC="L4D2 Dedicated Server #$SVNUM on port $PORT"
+
+case "$1" in
+    start)
+        if su $SRCDS_USER -l -c "screen -ls" | grep -w "$NAME"; then
+            echo "$DESC: $NAME already started!"
+        else
+            echo "Starting $DESC: $NAME"
+            cd "$DIR" || exit 1
+            su $SRCDS_USER -l -c "screen -d -m -S $NAME $DAEMON $PARAMS"
+        fi
+        ;;
+
+    stop)
+        if su $SRCDS_USER -l -c "screen -ls" | grep -w "$NAME"; then
+            printf "Stopping %s: %s" "$DESC" "$NAME"
+            kill $(su $SRCDS_USER -l -c "screen -ls" | grep -w "$NAME" | awk -F . '{print $1}' | awk '{print $1}')
+            echo " ... done."
+        else
+            echo "Couldn't find a running $DESC"
+        fi
+        ;;
+
+    restart)
+        if su $SRCDS_USER -l -c "screen -ls" | grep -w "$NAME"; then
+            printf "Stopping %s: %s" "$DESC" "$NAME"
+            kill $(su $SRCDS_USER -l -c "screen -ls" | grep -w "$NAME" | awk -F . '{print $1}' | awk '{print $1}')
+            echo " ... done."
+        else
+            echo "Couldn't find a running $DESC"
+        fi
+        printf "Starting %s: %s" "$DESC" "$NAME"
+        cd "$DIR" || exit 1
+        su $SRCDS_USER -l -c "screen -d -m -S $NAME $DAEMON $PARAMS"
+        echo " ... done."
+        ;;
+
+    status)
+        ps aux | grep -v grep | grep srcds_r > /dev/null
+        CHECK=$?
+        [ $CHECK -eq 0 ] && echo "SRCDS is UP" || echo "SRCDS is DOWN"
+        ;;
+
+    *)
+        echo "Usage: $0 {start|stop|status|restart}"
+        exit 1
+        ;;
+esac
+
+exit 0

@@ -108,6 +108,10 @@
 	{
 		"zho"		"{lightgreen}你自己心裡沒有點B數嗎?"
 	}
+	"RPG_SecondarySwitchSaveFailed"
+	{
+		"zho"		"{green}[RPG]{default} 拾取設定儲存失敗，請重試。"
+	}
 	"RPG_SurvivorPrefSaveFailed"
 	{
 		"zho"		"{green}[RPG]{default} 角色喜好儲存失敗，請重試。"
@@ -312,6 +316,10 @@
 	{
 		"zho"		"{green}您的出門近戰武器設定為撬棍"
 	}
+	"RPG_SetRandomMelee"
+	{
+		"zho"		"{green}您的起始近戰武器已設為隨機。"
+	}
 	"RPG_SetMeleeWeaponCricketBat"
 	{
 		"zho"		"{green}您的出門近戰武器設定為板球拍"
@@ -343,5 +351,38 @@
 	"RPG_TraitorCannotUseShop"
 	{
 		"zho"		"{green}[RPG]{default} 內鬼身分無法使用購買功能。"
+	}
+	"RPG_TitleInvalidClient"
+	{
+		"zho"		"{lightgreen}該指令僅可在遊戲內使用。"
+	}
+	"RPG_TitleDataLoading"
+	{
+		"zho"		"{lightgreen}你的資料仍在載入中，請稍後再試。"
+	}
+	"RPG_TitleScoreRequired"
+	{
+		"zho"		"{lightgreen}你的積分小於 50w，不能自訂稱號。"
+	}
+	"RPG_TitleUnsetScoreRequired"
+	{
+		"zho"		"{lightgreen}你的積分小於 50w，不能取消自訂稱號。"
+	}
+	"RPG_SetchUsage"
+	{
+		"zho"		"{lightgreen}參數錯誤，使用方式為 !setch 你想要的稱號名字"
+	}
+	"RPG_TitleInvalidLength"
+	{
+		"zho"		"{lightgreen}稱號長度無效，不能為空。"
+	}
+	"RPG_TitleInvalidChars"
+	{
+		"zho"		"{lightgreen}稱號包含非法控制字元，請重新輸入。"
+	}
+	"RPG_TitleTooLong"
+	{
+		"#format"	"{1:d}"
+		"zho"		"{lightgreen}稱號過長，最多支援 {1} 位元組（約 8 個中文字）。"
 	}
 }

@@ -210,15 +210,23 @@
 	}
 	"Join_SteamAuthPending"
 	{
-		"vi"		"{green}[Join]{default} SteamID của bạn chưa được Steam xác minh. Trước khi xác minh bạn chỉ có thể xem. Nếu sau một phút vẫn chưa được, hãy kết nối lại."
+		"vi"		"{green}[Join]{default} SteamID của bạn chưa được Steam xác minh. Trước khi xác minh bạn chỉ có thể xem và tạm thời không thể dùng lệnh, trò chuyện hay nói chuyện. Nếu sau một lúc vẫn chưa được, hãy kết nối lại."
 	}
 	"Join_SteamAuthPassed"
 	{
-		"vi"		"{green}[Join]{default} SteamID đã được xác minh. Bây giờ bạn có thể vào đội."
+		"vi"		"{green}[Join]{default} SteamID đã được xác minh. Bây giờ bạn có thể vào đội và sử dụng lệnh, trò chuyện, giọng nói."
 	}
 	"Join_SteamAuthKick"
 	{
 		"vi"		"SteamID của bạn không được Steam xác minh. Vui lòng kết nối lại."
+	}
+	"Join_SteamAuthCmdBlocked"
+	{
+		"vi"		"{green}[Join]{default} SteamID của bạn chưa được Steam xác minh nên tạm thời không thể dùng lệnh. Vui lòng đợi xác minh hoặc kết nối lại."
+	}
+	"Join_SteamAuthChatBlocked"
+	{
+		"vi"		"{green}[Join]{default} SteamID của bạn chưa được Steam xác minh nên tạm thời không thể trò chuyện hoặc nói chuyện. Vui lòng đợi xác minh hoặc kết nối lại."
 	}
 	"Join_PrefMenuEntry"
 	{
@@ -331,5 +339,13 @@
 	"Join_PrefNeedSurvivor"
 	{
 		"vi"		"{green}[Join]{default} Chỉ có thể áp dụng khi còn sống và di chuyển tự do ở phe sống sót (cài đặt đã lưu và sẽ tự động áp dụng khi vào đội)."
+	}
+	"Join_ModelNeedSurvivor"
+	{
+		"vi"		"{green}[Join]{default} Bạn phải ở phe sống sót (hoặc đang treo máy trên bot sống sót) mới có thể đổi mẫu nhân vật."
+	}
+	"Join_ModelAlreadyUsed"
+	{
+		"vi"		"{green}[Join]{default} Mẫu nhân vật này đã có người khác dùng (cấm trùng nhân vật); hãy dùng !c để đổi chỗ."
 	}
 }

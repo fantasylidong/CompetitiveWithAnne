@@ -15,7 +15,7 @@
 #include <l4d_hats>
 #include <godframecontrol>
 #include <readyup>
-#define PLUGIN_VERSION "2.1.0"
+#define PLUGIN_VERSION "2.2.0"
 #define MAX_LINE_WIDTH 64
 #define DB_CONF_NAME  "rpg"
 #define RPG_DB_LOAD_RETRY_DELAY 2.0
@@ -23,22 +23,26 @@
 #define RPG_AUTH_LOAD_RETRY_MAX 10
 #define RPG_HAT_FIRST -2
 #define RPG_SURVIVOR_PREF_LEN 32
+#define RPG_CUSTOM_TAG_MAX_BYTES 24
 
 // 进行 MySQL 连接相关变量
 Handle db = INVALID_HANDLE;
 int g_iDbLoadRetryCount[MAXPLAYERS + 1];
 int g_iAuthLoadRetryCount[MAXPLAYERS + 1];
 int g_iDbLoadUserId[MAXPLAYERS + 1];
+int g_iSecondarySwitchSaveGen[MAXPLAYERS + 1];
 bool g_bDbLoadInFlight[MAXPLAYERS + 1];
 bool g_bAuthLoadRetryPending[MAXPLAYERS + 1];
 bool g_bLateLoad = false;
 bool g_bGuidePreferenceColumnAvailable = false;
 bool g_bHatPrefColumnAvailable = false;
 bool g_bSurvivorPrefColumnAvailable = false;
+bool g_bSecondarySwitchColumnAvailable = false;
 enum struct PlayerStruct{
 	int ClientPoints;
 	int ClientBlood;
 	int ClientMelee;
+	int SecondarySwitch; // -1 未读到该列，0 默认或关闭，1 开启
 	int ClientHat;
 	int ClientRecoil;
 	int GlowType;
@@ -139,7 +143,7 @@ public Plugin myinfo =
 	url = "http://sb.trygek.com"
 }
 
-Handle IsValid, IsUseBuy, g_hOnClientDataLoaded;
+Handle IsValid, IsUseBuy, g_hOnClientDataLoaded, g_hOnStartingWeaponSelected;
 //Startup
 // rpg.sp —— 在 AskPluginLoad2 里注册 Native（和你现有的三个一起）
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
@@ -149,6 +153,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
     IsValid = CreateGlobalForward("OnValidValveChange", ET_Ignore, Param_Cell);
     IsUseBuy = CreateGlobalForward("OnBuyValveChange", ET_Ignore, Param_Cell);
 	g_hOnClientDataLoaded = CreateGlobalForward("L4D_RPG_OnClientDataLoaded", ET_Ignore, Param_Cell);
+	g_hOnStartingWeaponSelected = CreateGlobalForward("L4D_RPG_OnStartingWeaponSelected", ET_Ignore, Param_Cell);
 
     CreateNative("L4D_RPG_GetValue",        Native_GetValue);
     CreateNative("L4D_RPG_GetGlobalValue",  Native_GetGlobalValue);
@@ -179,6 +184,8 @@ public any Native_SetValue(Handle plugin, int numParams)
 
     switch (view_as<TARGET_VALUE_INDEX>(option))
     {
+        case INDEX_SECONDARY_SWITCH:
+            return SaveSecondarySwitch(client, value != 0) ? 1 : -1;
         case INDEX_RECOIL:
         {
             player[client].ClientRecoil = value ? 1 : 0;
@@ -215,6 +222,7 @@ public any Native_GetValue(Handle plugin, int numParams)
 		case INDEX_POINTS:			return player[client].ClientPoints;
 		case INDEX_BLOOD:			return player[client].ClientBlood;
 		case INDEX_MELEE:			return player[client].ClientMelee;
+		case INDEX_SECONDARY_SWITCH: return GetSecondarySwitch(client);
 		case INDEX_HAT:				return player[client].ClientHat;
 		case INDEX_GLOW:			return player[client].GlowType;
 		case INDEX_SKIN:			return player[client].SkinType;
@@ -487,6 +495,7 @@ static void ResetRpgClient(int client)
 	player[client].ClientPoints = 500;
 	player[client].ClientBlood = 0;
 	player[client].ClientMelee = 0;
+	player[client].SecondarySwitch = -1;
 	player[client].ClientHat = 0;
 	player[client].ClientRecoil = 1;
 	player[client].GlowType = 0;
@@ -504,6 +513,7 @@ static void ResetRpgClient(int client)
 	g_iDbLoadRetryCount[client] = 0;
 	g_iAuthLoadRetryCount[client] = 0;
 	g_iDbLoadUserId[client] = 0;
+	g_iSecondarySwitchSaveGen[client]++;
 	g_bDbLoadInFlight[client] = false;
 	g_bAuthLoadRetryPending[client] = false;
 	g_bPendingGlowRetry[client] = false;
@@ -551,6 +561,8 @@ static bool BeginRpgClientLoad(int client)
 		StrCat(columns, sizeof(columns), ",HAT_ENABLED,HAT_VIEW_FIRST,HAT_VIEW_THIRD,HAT_SHOW_OTHERS");
 	if (g_bSurvivorPrefColumnAvailable)
 		StrCat(columns, sizeof(columns), ",SURVIVOR_PREF,SURVIVOR_PREF_FORCE");
+	if (g_bSecondarySwitchColumnAvailable)
+		StrCat(columns, sizeof(columns), ",PICKUP_SECONDARY");
 
 	char query[768];
 	SQL_FormatQuery(db, query, sizeof(query), "SELECT %s FROM RPG WHERE steamid = '%s'", columns, steamid);
@@ -586,6 +598,7 @@ static void RpgStartHumanClient(int client)
 
 	player[client].ClientFirstBuy = !IsStart;
 	g_bSurvivorPrefReady[client] = false;
+	player[client].SecondarySwitch = -1;
 	if (!g_bMysqlSystemAvailable)
 	{
 		player[client].DataLoaded = true;
@@ -1503,6 +1516,8 @@ bool ConnectDB(bool allowBlock = true)
 		{
 			LogError("[RPG] Survivor preference columns are unavailable; admin character preferences cannot be persisted.");
 		}
+		g_bSecondarySwitchColumnAvailable = EnsureRpgNullableTinyintColumn("PICKUP_SECONDARY",
+			"ALTER TABLE `RPG` ADD COLUMN `PICKUP_SECONDARY` TINYINT DEFAULT NULL AFTER `MELEE_DATA`");
 	}
 	else
 	{
@@ -1629,6 +1644,7 @@ void CloseDbConnection()
 	g_bGuidePreferenceColumnAvailable = false;
 	g_bHatPrefColumnAvailable = false;
 	g_bSurvivorPrefColumnAvailable = false;
+	g_bSecondarySwitchColumnAvailable = false;
 }
 
 public void SendSQLUpdate(char []query)
@@ -1802,8 +1818,11 @@ public Action CheckPlayer(Handle timer, any userid)
 	}
 
 	ApplyClientCosmetics(client);
-	if(g_bl4dstatsSystemAvailable && l4dstats_GetClientScore(client) < 500000 && !(CheckCommandAccess(client, "", ADMFLAG_SLAY)))
-		player[client].tags.ChatTag = NULL_STRING;
+	if (g_bl4dstatsSystemAvailable && l4dstats_IsClientScoreReady(client) != 0
+		&& l4dstats_GetClientScore(client) < 500000 && !(CheckCommandAccess(client, "", ADMFLAG_SLAY)))
+	{
+		player[client].tags.ChatTag[0] = '\0';
+	}
 	return Plugin_Stop;
 }
 
@@ -1954,24 +1973,27 @@ public void ClientSaveCreateCallback(Handle owner, Handle hndl, const char[] err
 
 public void ClientTagsSaveToFileSave(int Client)
 {
-    if (!IsValidClient(Client) || IsFakeClient(Client) || !g_bMysqlSystemAvailable || !player[Client].DataLoaded)
-        return;
+	if (!IsValidClient(Client) || IsFakeClient(Client))
+		return;
+
+	if (player[Client].tags.ChatTag[0] == '\0')
+		CReplyToCommand(Client, "%t", "RPG_TitleUnset");
+	else
+		CReplyToCommand(Client, "%t", "RPG_TitleUpdatedSuccessfullyNewTitle", player[Client].tags.ChatTag);
+
+	if (!g_bMysqlSystemAvailable || !player[Client].DataLoaded)
+		return;
 
 	if (db == INVALID_HANDLE && !ConnectDB(false))
 		return;
 
-    char SteamID[64];
+	char SteamID[64];
 	if (!TryGetRpgSteamId(Client, SteamID, sizeof(SteamID)))
 		return;
 
-    if (player[Client].tags.ChatTag[0] == '\0')
-        CPrintToChat(Client, "%t", "RPG_TitleUnset");
-    else
-        CPrintToChat(Client, "%t", "RPG_TitleUpdatedSuccessfullyNewTitle", player[Client].tags.ChatTag);
-
-    char query[512];
-    SQL_FormatQuery(db, query, sizeof(query), "UPDATE RPG SET CHATTAG='%s' WHERE steamid = '%s'", player[Client].tags.ChatTag, SteamID);
-    SendSQLUpdate(query);
+	char query[512];
+	SQL_FormatQuery(db, query, sizeof(query), "UPDATE RPG SET CHATTAG='%s' WHERE steamid = '%s'", player[Client].tags.ChatTag, SteamID);
+	SendSQLUpdate(query);
 }
 
 void ClientHatTypeSaveToFile(int client)
@@ -2040,6 +2062,73 @@ public void ClientSurvivorPrefSaved(Handle owner, Handle hndl, const char[] erro
 	int client = GetClientOfUserId(userid);
 	if (IsValidClient(client))
 		CPrintToChat(client, "%t", "RPG_SurvivorPrefSaveFailed");
+}
+
+static int GetSecondarySwitch(int client)
+{
+	if (!player[client].DataLoaded || player[client].ClientMelee < 1 || player[client].ClientMelee > 14)
+		return -1;
+	// 即使旧库暂时无法加列，有出门武器的玩家也默认不切换。
+	return player[client].SecondarySwitch == 1 ? 1 : 0;
+}
+
+static bool CanPersistSecondarySwitch(int client)
+{
+	if (GetSecondarySwitch(client) < 0 || player[client].SecondarySwitch < 0)
+		return false;
+	if (db == INVALID_HANDLE && !ConnectDB(false))
+		return false;
+	return g_bMysqlSystemAvailable && g_bSecondarySwitchColumnAvailable;
+}
+
+static bool SaveSecondarySwitch(int client, bool enabled)
+{
+	if (!CanPersistSecondarySwitch(client))
+		return false;
+
+	char steamId[64];
+	if (!TryGetRpgSteamId(client, steamId, sizeof(steamId)))
+		return false;
+
+	int prevValue = player[client].SecondarySwitch;
+	int newValue = enabled ? 1 : 0;
+	int saveGen = ++g_iSecondarySwitchSaveGen[client];
+
+	DataPack pack = new DataPack();
+	pack.WriteCell(GetClientUserId(client));
+	pack.WriteCell(prevValue);
+	pack.WriteCell(saveGen);
+
+	char query[768];
+	BuildRpgRowInsert(client, steamId, query, sizeof(query));
+	Format(query, sizeof(query), "%s,PICKUP_SECONDARY=%d ON DUPLICATE KEY UPDATE PICKUP_SECONDARY=VALUES(PICKUP_SECONDARY)", query, newValue);
+	SQL_TQuery(db, SecondarySwitchSaved, query, pack);
+	player[client].SecondarySwitch = newValue;
+	return true;
+}
+
+public void SecondarySwitchSaved(Handle owner, Handle hndl, const char[] error, DataPack pack)
+{
+	pack.Reset();
+	int userid = pack.ReadCell();
+	int prevValue = pack.ReadCell();
+	int saveGen = pack.ReadCell();
+	delete pack;
+
+	if (hndl != INVALID_HANDLE && hndl != null && error[0] == '\0')
+		return;
+
+	LogError("[RPG] Failed to save secondary switch preference: %s", error);
+	if (IsDbConnectionLostError(error) && (db == INVALID_HANDLE || owner == db))
+		CloseDbConnection();
+
+	int client = GetClientOfUserId(userid);
+	if (IsValidClient(client))
+	{
+		if (g_iSecondarySwitchSaveGen[client] == saveGen)
+			player[client].SecondarySwitch = prevValue;
+		CPrintToChat(client, "%t", "RPG_SecondarySwitchSaveFailed");
+	}
 }
 
 public void ClientSaveToFileSave(int Client)
@@ -2332,99 +2421,241 @@ public Action BuyPill(int client,int args)
 	return Plugin_Continue;
 }
 
-//佩戴自定义称号
-public Action ApplyTags(int client,int args)
+static void StripSingleOuterTagQuotes(char[] text, int maxlen)
 {
-	if(player[client].tags.ChatTag[0] != '\0')
-		SetTags(client,player[client].tags.ChatTag);
+	TrimString(text);
+	int len = strlen(text);
+	char inner[MAXLENGTH_NAME];
+
+	if (len >= 2)
+	{
+		if (text[0] == '"' && text[len - 1] == '"' && FindCharInString(text[1], '"') == len - 2)
+		{
+			text[len - 1] = '\0';
+			strcopy(inner, sizeof(inner), text[1]);
+			strcopy(text, maxlen, inner);
+			TrimString(text);
+			return;
+		}
+		if (text[0] == '\'' && text[len - 1] == '\'' && FindCharInString(text[1], '\'') == len - 2)
+		{
+			text[len - 1] = '\0';
+			strcopy(inner, sizeof(inner), text[1]);
+			strcopy(text, maxlen, inner);
+			TrimString(text);
+			return;
+		}
+	}
+
+	if (len >= 6)
+	{
+		if (strncmp(text, "\xE2\x80\x9C", 3) == 0 && strcmp(text[len - 3], "\xE2\x80\x9D") == 0
+			&& StrContains(text[3], "\xE2\x80\x9D") == len - 6)
+		{
+			text[len - 3] = '\0';
+			strcopy(inner, sizeof(inner), text[3]);
+			strcopy(text, maxlen, inner);
+			TrimString(text);
+			return;
+		}
+		if (strncmp(text, "\xE2\x80\x98", 3) == 0 && strcmp(text[len - 3], "\xE2\x80\x99") == 0
+			&& StrContains(text[3], "\xE2\x80\x99") == len - 6)
+		{
+			text[len - 3] = '\0';
+			strcopy(inner, sizeof(inner), text[3]);
+			strcopy(text, maxlen, inner);
+			TrimString(text);
+			return;
+		}
+	}
+}
+
+static bool HasInvalidTagControlChars(const char[] text)
+{
+	for (int i = 0; text[i] != '\0'; i++)
+	{
+		int c = text[i] & 0xFF;
+		if (c < 0x20 || c == 0x7F)
+			return true;
+	}
+	return false;
+}
+
+static void CopyUtf8SafeTruncated(char[] dest, int maxlen, const char[] src)
+{
+	if (maxlen <= 0)
+		return;
+
+	strcopy(dest, maxlen, src);
+	int len = strlen(dest);
+	if (len == 0 || strlen(src) < maxlen)
+		return;
+
+	int i = len - 1;
+	while (i > 0 && ((dest[i] & 0xC0) == 0x80))
+		i--;
+
+	int lead = dest[i] & 0xFF;
+	int charBytes = 1;
+	if ((lead & 0x80) == 0x00)
+		charBytes = 1;
+	else if ((lead & 0xE0) == 0xC0)
+		charBytes = 2;
+	else if ((lead & 0xF0) == 0xE0)
+		charBytes = 3;
+	else if ((lead & 0xF8) == 0xF0)
+		charBytes = 4;
+	else
+	{
+		dest[i] = '\0';
+		return;
+	}
+
+	if (i + charBytes > len)
+		dest[i] = '\0';
+}
+
+//佩戴自定义称号
+public Action ApplyTags(int client, int args)
+{
+	if (client == 0)
+	{
+		CReplyToCommand(client, "%t", "RPG_TitleInvalidClient");
+		return Plugin_Handled;
+	}
+	if (!IsValidClient(client) || IsFakeClient(client))
+		return Plugin_Handled;
+
+	if (player[client].tags.ChatTag[0] != '\0')
+		SetTags(client, player[client].tags.ChatTag);
 	else
 		CPrintToChat(client, "%t", "RPG_FirstUseSetchTitleName");
-	return Plugin_Continue;
+	return Plugin_Handled;
 }
 
 //设置称号指令
-public Action SetCH(int client,int args)
-{ 
-	if(!IsVaildClient(client)){return Plugin_Handled;}
-	if((g_bl4dstatsSystemAvailable && l4dstats_GetClientScore(client) < 500000 && !(CheckCommandAccess(client, "", ADMFLAG_SLAY))))
+public Action SetCH(int client, int args)
+{
+	if (client == 0)
 	{
-		ReplyToCommand(client,"你得积分小于50w，不能自定义称号");
+		CReplyToCommand(client, "%t", "RPG_TitleInvalidClient");
 		return Plugin_Handled;
 	}
-	if(args!=1){
-		ReplyToCommand(client,"{lightgreen}错误参数，使用方式为!setch \"你想要的称号名字\"");
+	if (!IsValidClient(client) || IsFakeClient(client))
+		return Plugin_Handled;
+
+	if (g_bl4dstatsSystemAvailable && !CheckCommandAccess(client, "", ADMFLAG_SLAY))
+	{
+		if (l4dstats_IsClientScoreReady(client) == 0)
+		{
+			CReplyToCommand(client, "%t", "RPG_TitleDataLoading");
+			return Plugin_Handled;
+		}
+		if (l4dstats_GetClientScore(client) < 500000)
+		{
+			CReplyToCommand(client, "%t", "RPG_TitleScoreRequired");
+			return Plugin_Handled;
+		}
+	}
+
+	char rawTag[MAXLENGTH_NAME];
+	GetCmdArgString(rawTag, sizeof(rawTag));
+	TrimString(rawTag);
+	if (rawTag[0] == '\0')
+	{
+		CReplyToCommand(client, "%t", "RPG_SetchUsage");
 		return Plugin_Handled;
 	}
-	if(!IsValidClient(client) || IsFakeClient(client))
+
+	StripSingleOuterTagQuotes(rawTag, sizeof(rawTag));
+	if (rawTag[0] == '\0')
 	{
-		ReplyToCommand(client,"{lightgreen}错误index");
+		CReplyToCommand(client, "%t", "RPG_TitleInvalidLength");
 		return Plugin_Handled;
 	}
-	GetCmdArg(1, player[client].tags.ChatTag, 24);
-	if(IsNullString(player[client].tags.ChatTag) || strlen(player[client].tags.ChatTag) == 0 || player[client].tags.ChatTag[0] == '\0')
+
+	if (HasInvalidTagControlChars(rawTag))
 	{
-		ReplyToCommand(client,"{lightgreen}错误名字长度");
- 		return Plugin_Handled;
+		CReplyToCommand(client, "%t", "RPG_TitleInvalidChars");
+		return Plugin_Handled;
 	}
-	SetTags(client,player[client].tags.ChatTag);
-    /*
-    char temp[32];
-    Format(temp,sizeof(temp),"<%s>",player[client].tags.ChatTag);
-    HexTags_SetClientTag(client, ScoreTag, temp);
-    Format(temp,sizeof(temp),"{green}<%s>",player[client].tags.ChatTag);
-	HexTags_SetClientTag(client, ChatTag, temp);
-    HexTags_SetClientTag(client, ChatColor, "{teamcolor}");
-    HexTags_SetClientTag(client, NameColor, "{lightgreen}");
-    */
+
+	if (strlen(rawTag) > RPG_CUSTOM_TAG_MAX_BYTES)
+	{
+		CReplyToCommand(client, "%t", "RPG_TitleTooLong", RPG_CUSTOM_TAG_MAX_BYTES);
+		return Plugin_Handled;
+	}
+
+	if (g_bMysqlSystemAvailable && !player[client].DataLoaded)
+	{
+		CReplyToCommand(client, "%t", "RPG_TitleDataLoading");
+		return Plugin_Handled;
+	}
+
+	strcopy(player[client].tags.ChatTag, sizeof(player[].tags.ChatTag), rawTag);
+	SetTags(client, player[client].tags.ChatTag);
 	ClientTagsSaveToFileSave(client);
-	return Plugin_Continue;
+	return Plugin_Handled;
 }
 
 //取消已设置称号指令
-public Action UnSetCH(int client,int args)
-{ 
-	if(!IsVaildClient(client)){return Plugin_Handled;}
-	if((g_bl4dstatsSystemAvailable && l4dstats_GetClientScore(client) < 500000 && !(CheckCommandAccess(client, "", ADMFLAG_SLAY))))
+public Action UnSetCH(int client, int args)
+{
+	if (client == 0)
 	{
-		ReplyToCommand(client,"你得积分小于50w，不能取消自定义称号");
+		CReplyToCommand(client, "%t", "RPG_TitleInvalidClient");
 		return Plugin_Handled;
 	}
-	if(!IsValidClient(client) || IsFakeClient(client))
+	if (!IsValidClient(client) || IsFakeClient(client))
+		return Plugin_Handled;
+
+	if (g_bl4dstatsSystemAvailable && !CheckCommandAccess(client, "", ADMFLAG_SLAY))
 	{
-		ReplyToCommand(client,"{lightgreen}错误index");
+		if (l4dstats_IsClientScoreReady(client) == 0)
+		{
+			CReplyToCommand(client, "%t", "RPG_TitleDataLoading");
+			return Plugin_Handled;
+		}
+		if (l4dstats_GetClientScore(client) < 500000)
+		{
+			CReplyToCommand(client, "%t", "RPG_TitleUnsetScoreRequired");
+			return Plugin_Handled;
+		}
+	}
+
+	if (g_bMysqlSystemAvailable && !player[client].DataLoaded)
+	{
+		CReplyToCommand(client, "%t", "RPG_TitleDataLoading");
 		return Plugin_Handled;
 	}
-	player[client].tags.ChatTag = NULL_STRING;
-	if(g_bHextagsSystemAvailable)HexTags_ResetClientTag(client);
-	//SetTags(client,player[client].tags.ChatTag);
-    /*
-    char temp[32];
-    Format(temp,sizeof(temp),"<%s>",player[client].tags.ChatTag);
-    HexTags_SetClientTag(client, ScoreTag, temp);
-    Format(temp,sizeof(temp),"{green}<%s>",player[client].tags.ChatTag);
-	HexTags_SetClientTag(client, ChatTag, temp);
-    HexTags_SetClientTag(client, ChatColor, "{teamcolor}");
-    HexTags_SetClientTag(client, NameColor, "{lightgreen}");
-    */
+
+	player[client].tags.ChatTag[0] = '\0';
+	if (g_bHextagsSystemAvailable)
+		HexTags_ResetClientTag(client);
 	ClientTagsSaveToFileSave(client);
-	return Plugin_Continue;
+	return Plugin_Handled;
 }
 
 public void SetTags(int client, char[] tagsname)
 {
-    if (!g_bHextagsSystemAvailable)
-    {
-        CPrintToChat(client, "%t", "RPG_TitleModuleNotEnabledTitle");
-        return;
-    }
-    char temp[32];
-    Format(temp, sizeof(temp), "<%s>", tagsname);
-    HexTags_SetClientTag(client, ScoreTag, temp);
+	if (!g_bHextagsSystemAvailable)
+	{
+		CPrintToChat(client, "%t", "RPG_TitleModuleNotEnabledTitle");
+		return;
+	}
 
-    Format(temp, sizeof(temp), "{green}<%s>", tagsname);
-    HexTags_SetClientTag(client, ChatTag, temp);
-    HexTags_SetClientTag(client, ChatColor, "{teamcolor}");
-    HexTags_SetClientTag(client, NameColor, "{lightgreen}");
+	char safeScoreName[30];
+	CopyUtf8SafeTruncated(safeScoreName, sizeof(safeScoreName), tagsname);
+
+	char scoreTag[32];
+	FormatEx(scoreTag, sizeof(scoreTag), "<%s>", safeScoreName);
+	HexTags_SetClientTag(client, ScoreTag, scoreTag);
+
+	char chatTag[MAXLENGTH_NAME];
+	FormatEx(chatTag, sizeof(chatTag), "{green}<%s>", tagsname);
+	HexTags_SetClientTag(client, ChatTag, chatTag);
+	HexTags_SetClientTag(client, ChatColor, "{teamcolor}");
+	HexTags_SetClientTag(client, NameColor, "{lightgreen}");
 }
 
 
@@ -2542,9 +2773,13 @@ public void ShowMelee(Handle owner, Handle hndl, const char []error, any data)
 	int survPrefCol, survForceCol;
 	g_bSurvivorPrefReady[client] = SQL_FieldNameToNum(hndl, "SURVIVOR_PREF", survPrefCol)
 		&& SQL_FieldNameToNum(hndl, "SURVIVOR_PREF_FORCE", survForceCol);
+	int switchCol;
+	player[client].SecondarySwitch = SQL_FieldNameToNum(hndl, "PICKUP_SECONDARY", switchCol) ? 0 : -1;
 
 	if (SQL_FetchRow(hndl))
 	{
+		if (player[client].SecondarySwitch >= 0 && !SQL_IsFieldNull(hndl, switchCol))
+			player[client].SecondarySwitch = SQL_FetchInt(hndl, switchCol) == 1 ? 1 : 0;
 		g_bHatTypeMysqlReady[client] = true;
  		player[client].ClientMelee = SQL_FetchInt(hndl, 0);
  		player[client].ClientBlood = SQL_FetchInt(hndl, 1);
@@ -2555,7 +2790,10 @@ public void ShowMelee(Handle owner, Handle hndl, const char []error, any data)
  		player[client].SkinType = SQL_FetchInt(hndl, 4);
 		player[client].ClientRecoil = SQL_FetchInt(hndl, 5);
 		FakeClientCommand(client, "sm_recoil %d", player[client].ClientRecoil);
-		SQL_FetchString(hndl, 6, player[client].tags.ChatTag, 24);
+		if (!SQL_IsFieldNull(hndl, 6))
+			SQL_FetchString(hndl, 6, player[client].tags.ChatTag, sizeof(player[].tags.ChatTag));
+		else
+			player[client].tags.ChatTag[0] = '\0';
 		player[client].AnneGuidePrompt = g_bGuidePreferenceColumnAvailable ? SQL_FetchInt(hndl, 7) : 1;
 
 		bool needPrefSave = false;
@@ -3678,7 +3916,7 @@ public int supply_back(Menu menu, MenuAction action, int param1, int param2)
 //创建购买菜单>>主菜单--技能界面
 public void ability(int client)
 {
-	if( IsVaildClient(client) )
+	if (IsValidClient(client) && !IsFakeClient(client) && player[client].DataLoaded)
 	{
 		char binfo[64];
 		Menu menu = new Menu(ability_back);
@@ -3738,7 +3976,8 @@ public int ability_back(Menu menu, MenuAction action, int param1, int param2)
 	{
 		case MenuAction_Select:
 		{
-			if (!CanUseShop(param1)) return 0;
+			if (!IsValidClient(param1) || IsFakeClient(param1) || !player[param1].DataLoaded || !CanUseShop(param1))
+				return 0;
 
 			char bitem[64];
 			menu.GetItem(param2, bitem, sizeof(bitem));
@@ -3806,7 +4045,7 @@ public int ability_back(Menu menu, MenuAction action, int param1, int param2)
 			}else if( StrEqual(bitem, "random_secondweapon") ){
 				player[param1].ClientMelee=14;
 				ClientSaveToFileSave(param1);
-				CPrintToChat(param1, "%t", "RPG_SetMeleeWeaponCricketBat");
+				CPrintToChat(param1, "%t", "RPG_SetRandomMelee");
 			}else if( StrEqual(bitem, "none") ){
 				player[param1].ClientMelee = 0;
 				ClientSaveToFileSave(param1);
@@ -3814,6 +4053,13 @@ public int ability_back(Menu menu, MenuAction action, int param1, int param2)
 			}else 
 			{
 				CPrintToChat(param1, "%t", "RPG_MeleeWeaponSettingFailedExceeded");
+				return 0;
+			}
+			if (player[param1].ClientMelee > 0 && CanPersistSecondarySwitch(param1))
+			{
+				Call_StartForward(g_hOnStartingWeaponSelected);
+				Call_PushCell(param1);
+				Call_Finish();
 			}
 		}
 		case MenuAction_End:

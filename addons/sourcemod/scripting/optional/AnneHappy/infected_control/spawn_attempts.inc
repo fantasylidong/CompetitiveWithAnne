@@ -47,28 +47,8 @@ static bool DirectorFallback_IsWithinTeamDistance(
         * DIRECTOR_FALLBACK_MAX_TEAM_DISTANCE;
 }
 
-static bool DirectorFallback_HasTeamPath(const float pos[3], int target)
-{
-    // 2000u 是全队最近直线距离上限。绕路按完整搜索范围核验，优先选定目标。
-    float range = gCV.fSpawnMax * NAV_PATH_DISTANCE_SCALE;
-    if (PathPenalty_NoBuild(pos, target, range, gCV.fSpawnMax) == 0.0)
-        return true;
-
-    for (int i = 1; i <= MaxClients; i++)
-    {
-        if (i == target || !IsValidSurvivor(i) || !IsPlayerAlive(i) || L4D_IsPlayerIncapacitated(i))
-            continue;
-        float eye[3];
-        GetClientEyePosition(i, eye);
-        if (GetVectorDistance(pos, eye) <= DIRECTOR_FALLBACK_MAX_TEAM_DISTANCE
-            && PathPenalty_NoBuild(pos, i, range, gCV.fSpawnMax) == 0.0)
-            return true;
-    }
-    return false;
-}
-
 static bool SpawnAttempts_IsFallbackPointSafeBeforeCreate(
-    float pos[3], bool teleportMode, int target, float &teamMinDistance)
+    float pos[3], bool teleportMode, float &teamMinDistance)
 {
     float directExclusion = FloatMax(
         NAV_CANDIDATE_TEAM_EXCLUSION, gCV.fSpawnMin);
@@ -80,9 +60,6 @@ static bool SpawnAttempts_IsFallbackPointSafeBeforeCreate(
     {
         return false;
     }
-
-    if (!PassMinSeparation(pos))
-        return false;
 
     Visibility_RefreshEyeSnapshot();
     int rayMode = GetEffectiveVisibilityRayMode();
@@ -98,15 +75,11 @@ static bool SpawnAttempts_IsFallbackPointSafeBeforeCreate(
     {
         return false;
     }
-    float landingMin = pos[2] - landingPos[2] > MAX_SAME_AREA_DROP_Z
-        ? requestExclusion : directExclusion;
     float landingDistance;
-    if (!Visibility_PassesLandingDistance(landingPos, landingMin)
-        || !DirectorFallback_IsWithinTeamDistance(landingPos, landingDistance)
+    if (!DirectorFallback_IsWithinTeamDistance(landingPos, landingDistance)
+        || landingDistance < directExclusion
         || !PassMinSeparation(landingPos)
-        || !Visibility_HasLandingSupport(landingPos)
-        || IsSpawnPointInHurtTrigger(landingPos)
-        || !DirectorFallback_HasTeamPath(landingPos, target))
+        || IsSpawnPointInHurtTrigger(landingPos))
         return false;
 
     pos = landingPos;
@@ -131,7 +104,7 @@ static bool FallbackDirectorPos(int zc, int target, int tries,
         && DirectorFallback_IsWithinTeamDistance(outPos, teamMinDistance);
     bool safePoint = withinDistance
         && SpawnAttempts_IsFallbackPointSafeBeforeCreate(
-            outPos, teleportMode, tgt, teamMinDistance);
+            outPos, teleportMode, teamMinDistance);
     if (apiHit && !withinDistance)
     {
         SpawnPerf_Log(
@@ -480,6 +453,7 @@ static void SpawnAttempts_CommitSpawn(
             gST.siQueueCount--;
         MarkWaveClassSpawned(zc);
         Tactical_OnClassSpawned(zc);
+        AntiBait_OnLureSpawnCommitted(client);
         gST.normalFallbackCycles[zc - 1] = 0;
         SpawnAttempts_ResetNormalProgress(zc);
     }

@@ -1,8 +1,6 @@
--- AnneHappy current MySQL schema bootstrap (MySQL 5.7+).
--- This file only creates shared tables required by the current plugins and NewAnneWeb.
--- NewAnneWeb-owned tables are initialized by NewAnneWeb/database/init.php.
--- Unused databases are excluded: `Anne` (deleted live 2026-08), `sourcebans`, `mycaiwu_prod`.
--- Organized 2026-08-29 against live primary (cwa-mysql57-cloud) SHOW CREATE TABLE.
+-- AnneHappy full MySQL schema baseline (MySQL 5.7+ / 8.0+).
+-- Single source of truth for all plugin-owned tables in `chat` and `l4d2stats` (no separate migration scripts are maintained; diff against your live schema when upgrading an older deployment).
+-- NewAnneWeb-owned tables are initialized separately by NewAnneWeb, and SourceBans++ (`sourcebans`) tables are initialized by the SourceBans++ web installer.
 
 SET NAMES utf8mb4;
 SET time_zone = '+00:00';
@@ -418,6 +416,7 @@ CREATE TABLE IF NOT EXISTS `player_mode_stats` (
 CREATE TABLE IF NOT EXISTS `RPG` (
   `steamid` varchar(255) CHARACTER SET utf8mb4 NOT NULL,
   `MELEE_DATA` int(10) NOT NULL DEFAULT '0',
+  `PICKUP_SECONDARY` tinyint(4) DEFAULT NULL,
   `BLOOD_DATA` int(10) NOT NULL DEFAULT '0',
   `HAT` int(10) NOT NULL DEFAULT '0',
   `HAT_ENABLED` tinyint(4) DEFAULT NULL,

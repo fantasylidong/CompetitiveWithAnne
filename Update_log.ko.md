@@ -1449,20 +1449,218 @@
 - AI 스피터, 부머, 차저, 스모커는 능력을 발동할 때 난이도 설정과 사다리 사용 여부를 다시 확인한다. 전문가 이하에서는 네 종류 모두 공중 발동이 금지된다. 5단계에서는 스피터만, 6단계에서는 네 종류 모두 공중 발동이 가능하다. 지상에서 발동한 스피터는 산성액을 뱉을 때까지 연속 점프를 멈추며 착지 시 다시 뱉을 수 있다. 정상적인 고지대 낙하와 이미 시작한 돌진은 유지된다.
 - 스모커의 혀가 닿을 때와 생존자를 끌어당기는 동안 실제 대상의 머리와 가슴이 모두 장애물에 가려지면 붙잡을 수 없으며, 이미 붙잡았다면 놓아준다. 머리가 보이는 낮은 엄폐물이 가슴만 가릴 때는 혀가 끊어지지 않는다.
 - AI 부머가 가까이에서 공격 버튼을 계속 누르고도 토하지 못하는 문제를 수정했다. 가까운 대상이 보이고 능력을 사용할 수 있는데도 0.5초 동안 토하지 못하면 한 프레임 동안 버튼을 놓았다가 다시 시도한다. 밀치기 후 보호 시간, 경직 및 정상 재사용 대기시간에는 다시 시도하지 않는다.
-- AI 스피터, 부머, 스모커, 자키, 차저, 탱크는 일반 연속 점프 시 이륙 순간의 관성을 유지한다. 실제 속도에 맞춰 시점 회전과 A/D 횡이동을 조합하고 공중 가속은 엔진이 계산한다. 난이도에 따라 좌우 이동 폭, 방향 전환 간격과 키 입력 및 회전의 동기화 정도가 달라진다. 기존 가속 설정은 점프당 속도 증가량의 상한으로 바뀌며 특수 감염자별 속도 제한, 첫 점프 비율과 차저의 회전 각도 제한도 적용된다. 스모커와 자키의 첫 점프 비율은 기본 100%다.
-- 탁 트인 곳에서는 좌우 착지 지점을 번갈아 선택하고 하강할 때 실제 횡이동 거리에 맞춰 횡속도를 줄인다. 점프 전 장애물, 경사와 발 디딜 곳을 확인하고 옆으로 뛸 수 없으면 직진을 시도한다. 두 경로가 모두 위험하면 관성을 유지한다. 탱크는 안전을 다시 확인한 추격 방향으로 돌아가고 경로가 유효하지 않으면 착지할 때까지 좌우 움직임을 멈춘다. 생존자가 뒤로 돌아가면 감속한 뒤 착지해 방향을 돌릴 수 있다. 덮치기, 돌진, 난이도별 공중 능력 발동 규칙은 그대로 유지된다.
-- 탱크는 경로 지점을 지날 때 다음에 도달할 수 있는 지면을 확인해 착지 직후 연속 점프가 끊기는 현상을 줄인다. 직선 추격 시 짧은 좌우 전환 간격을 조정하고 오르막에서 일찍 착지하면 경사와 발판을 확인한다. 천장이 낮은 구간은 달려서 통과하고 안전하게 뛸 공간이 생기면 점프를 재개한다.
-- 탱크는 안전한 경로에서 점프하는 순간부터 시선과 A/D 입력을 맞추고 웅크리기, 일어서기, 공중 마찰에 따라 각도를 조절한다. 하강할 때는 횡속도를 줄인다. 방향 전환 주기와 착지 폭은 여전히 난이도에 따라 달라진다. 점프당 가속 허용량과 엔진 설정은 그대로 유지한다.
+
+### 2026년 12월 14일 표준 Anne 무기 조정
+
+- Uzi, 소음 기관단총, MP5의 기본 피해량을 각각 24, 29, 30에서 25, 30, 31로 높이고 재장전 시간을 1.70초, 1.82초, 2.60초로 단축했다. 탱크 대상 피해 배율을 낮춰 같은 거리에서 한 발당 피해량은 거의 그대로 유지했다.
+- MP5의 발사 간격을 0.073초로 줄이고 앉은 자세의 최소 탄 퍼짐을 0.27로 낮췄다. 탄 퍼짐 회복 속도는 MP5가 6.0, 소음 기관단총이 5.5로 증가했다.
+- 펌프 샷건과 크롬 샷건의 장전 시간 배율을 각각 0.75와 0.84로 낮췄다. 한 발당 피해량과 Anne+ 무기 설정은 그대로 유지했다.
+
+### 2026년 12월 15일 모드 전환 시 다수의 수정 플러그인 누락 문제 수정
+
+- `plugin_manager.smx`를 `1.2.1`로 업데이트: 모드 전환 및 자동 로드 중 멀티 틱 따라잡기 프레임에서 언로드/로드 명령이 8KB 명령 버퍼를 초과해 `command_buffer`의 `ServerExecute()`가 호출되고, 이로 인해 SourceMod가 언로드를 다음 프레임으로 미루면서 `generalfixes.cfg`의 플러그인(`l4d2_ai_damagefix`, `l4d_skip_intro`, `l4d2_melee_damage_control`, `l4d2lib` 및 의존 플러그인)이 이미 로드됨으로 건너뛰어진 뒤 언로드되던 경쟁 상태를 수정했다.
+- 언로드 및 단계적 로드 배치를 각 16개로 줄이고 `Cbuf_Execute` 확인 명령과 `RequestFrame`으로 호스트 프레임마다 확실히 비우도록 변경했다. 언로드 마무리 단계에서는 대상 플러그인이 모두 완전히 해제될 때까지 대기한 뒤 로드 또는 새로고침을 시작하며, 타임아웃 감시와 1회 재전송 안전장치를 추가했다.
+
+### 2026년 12월 15일 캠페인 스폰 투표 선택 의존성 및 Plugin Manager 시작 순서 방어 수정
+
+- `optional/AnneHappy/spawn_vote_menu.smx`를 `1.0.8`로 업데이트: `anne_cvar_shield`를 선택 의존성으로 전환하고 `LibraryExists` 검사를 보강해, `anne_cvar_shield.smx`를 로드하지 않는 캠페인 계열 모드(`coop`, `mutation4` 등)에서 필수 플러그인 누락으로 로드가 실패하던 문제를 수정했다.
+- `plugin_manager.smx`를 `1.2.2`로 업데이트: 단계적 실행 큐를 `AskPluginLoad2`에서 초기화하고 `PM_PrepareMatchRestore`, `PM_ClearStagedCfgs`, `PM_QueueStagedCfg`, `PM_IsStagedExecPending`에 빈 핸들 검사를 추가해, 동시 새로고침이나 초기 기동 중 `confoglcompmod.smx`가 `plugin_manager.smx`보다 먼저 `OnPluginStart`를 실행할 때 `Invalid Handle 0` 오류로 로드에 실패하지 않도록 했다.
+
+### 2026년 12월 14일 스폰 행렬 픽스처 가시성 판정 및 실행 스크립트 동기화
+
+- `disabled/test/anne_nav_wave_matrix.smx`를 `1.4.1`로 업데이트했다. 레이 가시성 검사를 L4D2 엔진·`infected_control`·`anne_spawn_accel`과 일치시켜 `MASK_L4D_VISION`을 사용하고, 트레이스 필터에서 일반 감염자와 Witch를 제외하며, 각 생존자의 `m_fog.end` / `env_fog_controller` 안개 거리 밖은 차단하도록 변경했다. 또한 `L4D2_IsVisibleToPlayer`에 `VIS_MODIFIERS=7`을 전달해 머리와 가슴을 모두 검사하도록 바로잡아 짙은 안개 공식 맵에서 발생하던 `engineMask=0` 오탐을 없앴다.
+- `scripts/run_nav_wave_matrix.py`: `TEST_CVARS`에 운영 설정 `inf_spawn_accel_native_safety "1"`을 고정(해당 ConVar가 없는 구버전 플러그인에서는 자동 건너뜀)해 기본 실행과 워치독 재시작 복구 후 모두 네이티브 안전 검사 경로를 타도록 맞췄다.
+
+### 2026년 12월 15일 맵 전환·스테이지 이동·모드 전환 시 네이티브 확장 및 다인 플러그인 크래시 위험 수정
+
+- `anne_spawn_accel.ext`(`1.7.1`): `IServerGameDLL::LevelShutdown`과 `LevelInit` 훅을 추가해 맵 해제 직전과 새 맵 로드 직전에 워커 스레드를 중지하고 `CNavArea*` 메타데이터·내비 그래프·거리장·경로 캐시를 일괄 초기화하도록 수정했다. 또한 `IsNavMetadataLive`에 첫/중간/마지막 `CNavArea*` 포인터 검증을 추가하고 `RefreshBlockedSnapshot` 진입 시 검사를 강제해, 동일 맵 재로드나 모드 전환 중 `infected_control` 언로드 시 발생하던 댕글링 포인터 크래시를 차단했다.
+- `anne_nextbot.ext`(`1.4.1`): `IServerGameDLL::LevelShutdown` 훅을 추가하고 `LevelShutdown`과 `LevelInit` 모두에서 `g_BotCache`, `g_PathSnapshots`, 활성 경로 및 재진입 상태를 초기화해 맵 전환 후 오래된 `INextBot*` 포인터가 남지 않도록 했다.
+- `duoren/l4d2_survivor_set_manager.smx`(`1.0.1`): `OnMapEnd`를 추가해 `g_bMapReady`를 초기화(중간 로드도 지원)하고, `OnMapStart` 이전 프리캐시 단계에서 `GetSurvivorSet`/`FastGetSurvivorSet`가 이전 맵 값이나 강제 `2`를 반환하지 않도록 수정했으며, 두 정적 함수 Detour의 호출 규약을 `THISCALL`에서 `CDECL`로 바로잡았다.
+- `duoren/l4d2_restart_equipment_manager.smx`(`1.0.1`): `TRF_PlayerSaveData_Restore_Pre`의 누락된 `pData` 널 포인터 검사와 클라이언트/포인터 유효성 검사를 보강하고, `OnMapEnd`에서 엔진 원본 `KeyValues*` 포인터와 재시작 상태를 정리해 맵 전환·플러그인 언로드 시 해제된 메모리 접근을 방지했다.
+- `duoren/l4d2_survivor_identity_manager.smx`·`All_round_survivor_identity_select.smx`·`l4d2_survivor_identity_setleast.smx`: 모든 `SetEntityModel` 호출 전에 `IsModelPrecached`/`PrecacheModel` 보호를 추가해 맵 전환 중 `UTIL_SetModel` → `Sys_Error` 크래시를 예방했다.
+- `duoren/l4d_forcefinalestart_fix.smx`·`l4d2_cameo_isolation.smx`·`l4d2_survivor_slot_mirror.smx`: `OnMapEnd`에서 캐시된 `CNavArea*` 배열(지연 복원 프레임의 맵 세대 검증 포함)과 임시 Detour 상태를 정리하고, 다수 플러그인이 공유하는 `CTerrorPlayer::GetPlayerByCharacter`(`ReturnType_CBaseEntity`) 및 `CTerrorPlayer::InputTeleportToSurvivorPosition`(`HookParamType_ObjectPtr`)의 Detour 시그니처를 통일했다.
+
+### 2026년 12월 15일 특수 감염자 생성 위치 제한 완화
+
+- 일반 생성과 끼임 해소용 순간이동에서 높은 지점까지의 거리를 다시 3차원으로 계산합니다. 발밑 중앙에 지지면이 있는지, 같은 높이에 내비게이션 영역이 있는지 확인하는 추가 검사를 없앴습니다. 내비게이션 탐색 범위를 120유닛으로 복원하고 디렉터가 대체 생성 위치를 찾을 때 추가로 수행하던 경로 검사를 없앴습니다. 생성과 순간이동에는 계속해서 시야, 충돌, 피해 구역 검사를 통과한 지면 좌표를 사용합니다.
+
+### 2026년 12월 15일 AI Jockey 하이 점프 수렴 및 밀치기 후 비스킬 jumpcap 차단 보강
+
+- `optional/AnneHappy/ai_jockey_2.smx`(`2026.12.15.1`):
+  - 하이 점프(`ACTION_JUMP_HIGH`) 수렴: 목표와의 수평 거리 `>= 130u`, 고도 우위 `<= 32u`, 머리 위 `56u` 천장 여유 공간 및 쿨타임·시야 준비 검사를 추가하고, 인위적 상향 각도를 `-20° ~ -35°`에서 `-10° ~ -18°`로 낮추며 도약 직전 수평 속도도 기본 이동 속도 `275`로 수렴시켜 근거리 수직 낙하로 공중 밀치기가 잘 안 먹히던 문제를 완화했다.
+  - AI Jockey 밀치기 후 비스킬 `jumpcap` 차단 보강: `l4d2_si_ability`를 통해 `CLeap::OnTouch`를 후킹(게임데이터 누락 시 `L4D2_OnJockeyRide`로 안전 폴백)하여 `ai_JockeyShovedCooldown` 억제 구간에는 `IN_ATTACK`/`IN_JUMP` 제거와 모든 접촉 탑승을 차단하고, `max(ai_JockeyShovedCooldown, l4d2_jumpcap_block_time)`(기본 `3.0`초) 구간에는 비스킬 공중 접촉 탑승(`!m_isLeaping`)과 생존자 머리 위에 올라탄 상태에서의 `CLeap` 발동을 차단했다. 또한 정면 바로 위에서 수직으로 밀쳐졌을 때 밀친 생존자의 수평 시선 방향으로 회피 벡터를 보완해, 밀쳐낸 직후 머리 위에 머물거나 경직 종료 즉시 비스킬로 다시 탑승하던 문제를 수정했다.
+- `fixes/l4d_fix_shove_duration.smx`(`1.1`): `L4D2_OnJockeyRide_PostHandled` 콜백을 추가해 다른 플러그인이 `L4D2_OnJockeyRide`를 차단한 경우에도 `m_shovingTimer` 오프셋을 정상 복원하도록 보완했다.
+
+### 2026년 12월 15일 관리자 중복 캐릭터 강제 변경으로 인한 HUD/모델 불일치 및 1인칭 팔 모델 미갱신 수정
+
+- `duoren/All_round_survivor_identity_select.smx`:
+  - 관리자의 `!csc` / `!admin` 캐릭터 변경 메뉴에도 일반 플레이어와 동일한 규칙을 적용했다: `All_round_identity_repeat`를 준수해 이미 사용 중인 캐릭터를 선택하면 중복 생성 대신 보유자와 교체(좌측 하단 HUD 어긋남 및 체력 표시 사라짐 방지), `All_round_csm_safearea_only` 안전구역 제한 및 대상 상태 검증 적용, 비-Root 관리자의 관전/감염자 진영에서의 조작 차단, 크로스 세대 제한 준수 및 일반 플레이어에게 제한된 세대 캐릭터가 넘어가지 않도록 보호, 관리자 간 면역 비교를 `>=`에서 엄격한 `>`로 강화, 변경 후 자동 메뉴 재호출 제거 및 `LogAction` 감사 로그 기록 추가.
+  - 캐릭터 변경 후 무기 재장착과 `optional/l4d2_pickup.smx`의 동일 프레임 충돌을 수정했다: 현재 들고 있는 무기는 다음 프레임에서 `m_hActiveWeapon`을 비운 뒤 재장착하도록 변경해 `l4d2_pickup`의 동일 프레임 전환 차단이 `SetViewModel()`을 막아 1인칭 팔 모델이 이전 캐릭터로 남던 문제를 해결했다.
+  - `m_survivorCharacter` 쓰기를 표준 4바이트 폭으로 통일하고 수동 변경 시 `l4d2_survivor_identity_manager`의 신규 스폰 예약을 해제하도록 연동했다.
+- `duoren/l4d2_survivor_identity_manager.smx`: `Hook_SetCharacter_Post`에서 `g_iNewChar`로 `m_survivorCharacter`를 되쓸 때 `injected = true`가 누락되고 전환/부활/리스폰/구조 경로가 제외되지 않아 캐릭터와 모델이 어긋날 수 있던 문제를 수정하고 `L4D2_IdentityManager_ReleaseNewChar` 네이티브를 노출했다.
+- `extend/join.smx`: 비-PVE / 대전 모드의 `!csc`에서도 중복 모델 선택 금지, 비-Root 관전자 조작 차단, `LogAction` 감사 로그를 적용하고 `l4d2_pickup.smx` 충돌 방지를 위한 다음 프레임 현재 무기 재장착 로직을 동일하게 반영했다.
 
 ### 2026년 12월 15일 AI 자키의 밀치기 유도와 반격
 
 - 자키는 추격과 돌격 중 모두 밀치기를 유도한다. 급정지할 때는 잠깐만 옆으로 움직인다. 거리가 충분히 벌어지면 속도가 느리거나 시야에서 벗어나도 행동 선택을 초기화한다. 밀치기 유도 중이거나 밀린 뒤 재사용 대기시간이 남아 있으면 엔진의 도약을 차단한다. 플러그인을 내릴 때는 직접 적용한 이동 정지만 해제한다.
 - 밀치기의 실제 동작 시간과 재사용 대기시간으로 헛손질을 판단하며 다른 특수 감염자를 밀쳐도 적중으로 처리한다. 자키는 밀치기 유도 후 0.35초 동안 원래 대상이 보이고 올라탈 수 있으며 능력이 준비됐을 때 반격을 다시 시도한다. 환경 피해, 일반 아군 오사, 생존자가 던진 담즙 병은 협공 신호에서 제외한다.
+- 일반 연속 점프는 현재 수평 속도와 난이도에 따라 가속하며 속도를 강제로 275까지 올리지 않는다.
+
+### 2026년 12월 15일 `anne_fixes` 1.3.0 아군 밀치기 Jockey 구조 누락 및 100-tick 우클릭 단타 랙 보상 끊김 수정
+
+- `anne_fixes.ext`를 `1.3.0`으로 업데이트(`anne_fixes.games.txt`, `anne_fixes.ext.2.l4d2.so`, `docs/anne_fixes.md` 동기화)하고, `z_gun_survivor_friend_push 0`이나 AI Jockey 경직 반경을 바꾸지 않으면서 런타임에 즉시 전환할 수 있는 독립 엔진 계층 밀치기 수정 2건을 추가했다:
+  - **아군 밀치기 시 탑승 Jockey 구조 전달**(`anne_fixes_jockey_shove_rescue`, 기본 `1`): `CTerrorWeapon::OnHit` 및 `CTerrorWeapon::TestSwingCollision` 이중 네이티브 Detour를 통해, 엔진이 `z_gun_survivor_friend_push 0` 조기 반환 이전에 `m_jockeyAttacker` 전달을 누락하던 문제와 탑승당한 아군이 공중(`GetGroundEntity() == NULL`)이거나 조준 각도 `18.2°` 밖(`dot < 0.95`), 또는 진통제/아드레날린을 든 상태(`CBaseBeltItem::OnHit`가 아군에게 바로 `false` 반환)일 때 아군 몸을 통해 Jockey를 밀어내지 못하던 문제를 수정했다. 가상 함수 `weapon->OnHit(tr, vecDir, true)`로 탑승 중인 Jockey에게 전달해 `OnStunned -> OnRideEnded`, `OnShovedBySurvivor` 및 모든 `Left4DHooks` / SourceMod 포워드를 정상 호출하며 기존 스윙 중단 반환값은 변경하지 않는다.
+  - **100-tick 우클릭 단타 밀치기 랙 보상 유지**(`anne_fixes_shove_lagcomp`, 기본 `1`): `CTerrorWeapon::DoSwing` 및 `CTerrorPlayer::WantsLagCompensationOnEntity` 네이티브 Detour를 통해, 100-tick 서버에서 우클릭을 짧게 눌렀다 뗄 때 `5 ticks`(`50ms`, `0.2`초 밀치기 스윕이 조준 중앙 `100ms`에 도달하기 전) 만에 랙 보상이 끊기던 문제를 수정했다. 생존 중인 생존자가 `DoSwing()`을 실행하는 동안에만 키가 해제된 읽기 전용 `CUserCmd` 복사본에 `IN_ATTACK2`를 보완하고, 탑승 상태 `m_jockeyVictim != NULL`에 대한 엔진 기본 제외 보호는 그대로 유지하며 `DoSwing()` 종료 시 즉시 복원하고 `sm_anne_fixes_status`에서 상태와 카운터를 확인할 수 있도록 했다.
+
+### 2026년 12월 16일 AI 특수 감염자의 사다리 이동 속도 하향
+
+- 일반 AI 특수 감염자가 생존자에게 보일 때와 이후 3초의 재사용 대기시간 동안 사다리 이동 속도의 기본값을 3.2배에서 2.5배로 낮췄습니다. 재사용 대기시간이 끝나고 생존자에게 보이지 않을 때는 10배에서 4배로 낮췄습니다. AI Tank는 별도 설정인 `l4d2_ladder_boost_tank_multiplier`를 사용하며 기본값은 3.2배로 유지됩니다.
+
+### 2026년 12월 16일 보조 무기를 주울 때 자동 전환 설정
+
+- 시작 무기를 선택한 뒤 근접 무기, 권총 또는 매그넘을 주울 때 자동으로 전환할지 선택할 수 있습니다. 시작 무기를 설정한 플레이어는 기본적으로 현재 무기를 계속 사용합니다. `!secondary`로도 변경할 수 있습니다. 설정은 RPG 데이터베이스에 저장되며 같은 데이터베이스를 쓰는 서버 간에 공유됩니다. 시작 무기를 설정하지 않았거나 설정을 해제하면 기존 서버별 설정이 적용됩니다.
+
+### 2026년 12월 17일 Jockey 공중 도약 속도를 바닐라 기본값으로 복원
+
+- `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg`의 전체 6단계 난이도(기존 `700`~`900`)와 `cfg/vote/hard_on.cfg`의 `jockey_pounce_air_speed`를 L4D2 바닐라 기본값 `700`으로 통일해, 고속 도약 중 네트워크 지연과 보간으로 인해 머리 위에 닿기 전에 미리 빨려 들어가 탑승 판정이 나는 체감을 완화했습니다.
+
+### 2026년 12월 17일 Anne 모드에서 악용 방지 플러그인을 유지하며 AI 특수 감염자 대상 밀치기 지연 유예 추가
+
+- `fixes/l4d_fix_shove_duration.smx`(`1.2`): `l4d_shove_duration_bot_max_grace`(기본값 `0.0`, 대전/ZoneMod 무영향)를 추가해, 활성화 시 인간 생존자가 0ms AI Hunter/Jockey와 접촉하는 순간에 한해 `min(min(RTT, 100ms)/2 + min(Lerp, 50ms), l4d_shove_duration_bot_max_grace)`만큼 `IsShoving()` 판정 창을 보완하고 클라이언트별 오프셋 저장으로 `_Post`/`_PostHandled` 복원을 정확히 보장한다.
+- `fixes/l4d2_no_post_jockey_deadstops.smx`(`1.1`): `l4d2_post_jockey_bot_grace`(기본값 `0.0`)와 `l4d2_post_jockey_bot_fov`(기본값 `60.0`)를 추가해, 활성화 시 인간 생존자가 탑승 직전 다가오는 AI Jockey를 설정 반각 안에서 정면으로 보고 있었을 때만 `min(min(RTT, 100ms)/2 + min(Lerp, 50ms), l4d2_post_jockey_bot_grace)`의 짧은 창 내에서 이미 진행 중인 밀치기 또는 쿨타임이 아닌 신규 `IN_ATTACK2` 입력을 허용한다. `L4D2_Jockey_EndRide`와 `CTerrorPlayer::OnShovedBySurvivor`로 정상 해제 및 경직을 적용하고 일반 밀치기 쿨타임/페널티를 소모하며, 등과 측면 탑승이나 M2 누름 유지 자력 탈출 악용은 계속 차단한다.
+- `cfg/cfgogl/annehappy/shared_plugins.cfg` 및 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`: 전체 7개 Anne 모드에서 두 플러그인 로드를 유지한 채 `l4d_shove_duration_bot_max_grace 0.10`, `l4d2_post_jockey_bot_grace 0.10`, `l4d2_post_jockey_bot_fov 60.0`을 적용하고 모드 전환 자동 초기화 목록에 등록했다.
+
+### 2026년 12월 17일 Smoker 혀 빈번 끊김 및 철조망·가는 기둥 오차단 수정
+
+- `optional/AnneHappy/l4d_air_abilities_patch.smx`: `CTongue::UpdateBend`의 매 틱 직선 강제 끊기 훅을 제거해 바닐라 혀 꺾임(벤드) 및 고지대 끌어당기기 동작을 복원하고, 포획 후 꺾임·문 끼임 끊김 처리는 엔진과 `fixes/l4d_tongue_bend_fix.smx`에 맡기도록 변경했다.
+- `L4D_OnGrabWithTongue` 적중 순간의 벽 관통 포획 차단은 유지하되, 트레이스 마스크를 `MASK_SOLID`에서 `CONTENTS_SOLID | CONTENTS_MOVEABLE | CONTENTS_WINDOW`로 변경해 `CONTENTS_GRATE`(철조망·난간)를 제외하고, 클립 차단기·무기·투사체·파편 등 비차단 엔티티를 필터링하며, 좌우 어깨(±12u)와 머리 측면(±8u) 다점 샘플링을 추가해 가는 기둥·난간·앉기·모서리 노출 시 정상 포획이 씹히지 않도록 개선했다.
+
+### 2026년 12월 18일 OnConfigsExecuted 조기 프리캐시로 인한 서버 크래시 수정
+
+- `duoren/All_round_survivor_identity_select.smx` 및 `extend/join.smx`: `g_bMapStarted`(`OnMapStart`에서 설정, `OnMapEnd`에서 해제)를 추가해 `OnConfigsExecuted`와 캐릭터 선택 ConVar 변경 콜백을 보호함으로써, `CServerGameDLL::GameInit` 단계(`LevelInit`/`OnMapStart`에서 `modelprecache` 문자열 테이블이 생성되기 전)에 `PrecacheModel`이나 미션 정보 조회가 조기 호출되어 `Host_Error` 크래시가 발생하는 문제를 방지했다.
+- `duoren/l4d2_cameo_isolation.smx`(`1.0.4`): 동일하게 `OnConfigsExecuted`, `Frame_DetectCameoMap`, `Frame_CleanStartPositions`, `GetMapSurvivorSet`에 `g_bMapStarted` 가드를 추가해 `OnMapStart` 이전의 `L4D2_GetSurvivorSetMap`/`L4D_IsMissionFinalMap` 호출 예외를 방지했다.
+
+### 2026년 12월 18일 specrates 전역 상주화, PvE 캠페인 대역폭 단계별 제한 및 중계 관전 속도 제한
+
+- `specrates.smx`(`2.0-coop-bandwidth-relay`): `optional/`에서 플러그인 루트로 이동하고 `cfg/sharedplugins.cfg`에 등록해 전체 모드 및 MatchMode 미적용 기본 로비에서 전역 상주 로드되도록 변경했으며, 각 모드 `shared_plugins.cfg`의 중복 로드를 제거했다.
+- 전체 PvE 캠페인 모드(기본 로비, Anne Coop/Realism/Mutation4, Pure 계열, Not0721 계열)의 대국 중 클라이언트 속도를 점수·권한 기준으로 단계 제한한다. 비관리자는 `10만`점 미만 `30tick`(`rate 30000`), `10만`~`100만`점 미만 `60tick`(`rate 60000`), `100만`점 이상 `100tick`(`rate 100000`)을 적용하며, Anne 계열과 대전 모드의 비관리자는 `100tick`, 관리자는 모든 모드에서 `128tick`(`rate 128000`)을 유지한다. 서버 전역 `sv_minrate` 하한도 함께 조정하고 언로드·모드 해제 시 원래 기준값으로 복원한다.
+- PvE 캠페인 설정(`coop`, `mutation4`, `purecoop` 및 `purecoop.cfg`의 `nb_uf_*`)에서 `optional/AnneHappy/l4d2_npc_manager.smx` 로드를 제거하고(Anne 계열 설정은 유지), `specrates.smx`가 대국 중인 실제 플레이어 기준으로 `nb_update_frequency`를 동적 관리하도록 변경했다. 대국 팀에 관리자 또는 `10만`점 이상 플레이어가 있을 때만 `0.024`로 올리고, 그렇지 않은 경우(관전석에만 있거나 빈 서버 포함) 기본값 `0.1`로 복원한다.
+- 중계 입구 관전 제한을 추가해 `Anne-compressor` 중계 입구로 접속한 비관리자 관전자를 `30tick`(`rate 10000`)으로 제한한다(관리자는 예외). `!specrates`의 관전 전용·강제 제한·중계 제한 검사를 보강하고 6개 언어 번역을 갱신했다.
+
+### 2026년 12월 18일 SourceBans++ IP 대역(CIDR) 밴 지원 및 Lilac 에임 밴 기준 강화
+
+- `extend/sbpp_main.smx` 및 `extend/sbpp_checker.smx`: IP 밴 검증, banlog 기록, 이력 조회를 인덱스를 타는 `ip IN (정확 IP, /24, /16)` 매칭으로 확장해 단일 IP뿐 아니라 `/24`·`/16` 대역 밴을 지원한다. `sm_banip`에서도 `/24`·`/16`·`a.b.c.*` 입력을 정규화해 안전하게 저장하며 기존 16바이트 버퍼로 인한 CIDR 문자열 잘림 문제를 수정했다.
+- `extend/lilac.smx` 및 `cfg/sourcemod/lilac_config.cfg`: 최근 180일 실서버 탐지 기록 재생 결과를 바탕으로 자동 밴 임계치를 조정했다. 근거리 급회전에 따른 단일 근거 `Angle-Repeat` 오밴을 막는 `lilac_aimbot_single_evidence 0`은 유지하면서 기본 `lilac_aimbot`을 `8`에서 `5`로, `lilac_aimlock`을 `10`에서 `6`으로 낮추고, 10분 내 `Aim-Snap + Aim-Snap2` 동시 탐지 누적 시 밴하는 `lilac_aimbot_weak_snap_ban`(기본값 `8`)을 추가했으며, 비정상 ConVar(`CHEAT_CONVAR`) 기본 밴 기간을 1개월(`43200`분)로 변경하고 `cfg/sourcemod/lilac_config.cfg`를 저장소 관리에 포함했다.
+
+### 2026년 12월 18일 SteamID 미인증 상태의 비필수 명령어·채팅·음성 기본 차단
+
+- `extend/join.smx`(`1.9.5`) 및 `cfg/sharedplugins.cfg`: `extend/join.smx` 로드 순서를 일반 플러그인과 `chatlog.smx` 앞으로 앞당기고, 맵 전환 시 `userid` 인증 캐시와 서버 Steam 오프라인 보호를 유지하면서 전역 `AddCommandListener("", ...)` 및 `OnClientSayCommand` 이중 차단을 추가했다. SteamID 인증 완료 전에는 관전 조작 및 클라이언트 연결/UI 필수 엔진 명령(`spec_*`, `jointeam 1/spectator`, `vmodenable`, `vban`, `closed_htmlpage`, `menu*` 등; `joingame`은 차단하되 미배정 상태면 관전으로 안전 이동)만 허용하며, 그 외 모든 콘솔·플러그인 명령, 채팅, 음성을 기본 차단한다(`join_steam_auth_block_commands`, `join_steam_auth_block_chat`, `join_steam_auth_block_voice`, 모두 기본값 `1`).
+- 임시 음성 뮤트는 비트 단위 `VOICE_MUTED`로 적용하며 `player_team` 및 `sv_alltalk` 변경 후 재동기화해 `SpecListener.smx`가 덮어쓰지 않도록 했다. 인증 완료·설정 해제·플러그인 언로드 시 `BaseComm`/`SourceComms`의 정식 뮤트 상태가 아닐 때만 해제하며, 기본 `join_steam_auth_timeout`을 `60`초에서 `180`초(3분)로 늘리고 `OnClientPutInServer` 시점부터 계산해 맵 로딩 시간을 제외했다. 아울러 3초 안내 쿨다운 추가와 6개 언어 `join.phrases.txt` 번역을 갱신했다.
+
+### 2026년 12월 18일 포인트 플러그인 커스텀 맵 화이트리스트 기능 추가
+
+- `extend/l4d_stats.smx` 및 `addons/sourcemod/configs/l4d_stats_map_whitelist.cfg`: 설정 가능한 커스텀 맵 클리어 점수 화이트리스트를 추가했다(`l4d_stats_map_whitelist_enable` 기본값 `1`, `l4d_stats_map_whitelist_file` 경로 지정, 맵 변경 시 자동 리로드 및 서버 명령 `sm_stats_reload_map_whitelist` / `sm_stats_check_map_whitelist` 지원). 또한 공식 맵 판정을 접두사 검사에서 L4D2 공식 캠페인 57개 맵 정확 일치 방식으로 강화했다.
+- ZoneMod 대전용 커스텀 맵과 Anne 모드 커스텀 캠페인 총 287개 맵을 기본 수록했다. 화이트리스트에 포함된 커스텀 맵은 일반 챕터 클리어(세이프룸 클리어, 위치 미도발, B 상점 미사용 보너스) 및 피날레 클리어 시 공식 맵과 동일한 점수 자격을 받으며, 화이트리스트 외 커스텀 맵은 일반 챕터와 피날레 팀 클리어 점수를 지급하지 않는다(기존 5분 초과 예외 제거). 다만 특수 감염자 처치·탱크 처치·구조 등 라운드 내 개인/전투 점수와 맵 타이밍·기록은 기존과 동일하게 유지된다.
+
+### 2026년 12월 19일 모드 전환 CVar 오염, ZoneMod 무기 설정 식별 및 대기 복귀 시 사설 플러그인 재로드 수정
+
+- 아카이브 과거 AI 엔진 설정 플러그인(11개 `optional/AnneHappy/ai_versions/*/settings.smx` 및 `scripts/build_anne_ai_archive.py` 템플릿 `1.1`로 갱신): `confogl_resetcvars` 실행 전에 멱등 복원하는 `LGO_OnMatchModeUnloaded()`를 추가해, 모드 종료나 `ZoneMod` 전환 시 `OnPluginEnd()`가 캐시된 Anne 특수 감염자/탱크 엔진 값을 Confogl 복원값 위에 다시 덮어쓰는 문제(최대 24개 엔진 CVar 영구 오염)를 수정했다.
+- `optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx`(`2026.08.13.2`): Confogl 매치 로드가 진행 중인 동안 `OnConfigsExecuted()`의 최초 난이도 적용을 보류하고 `LGO_OnMatchModeLoaded()` 이후로 지연해 `tongue_miss_delay` 등이 Confogl의 매치 전 기준값을 오염시키지 않도록 수정했다. 아울러 누락된 과거 AI·동적 난이도 엔진 CVar 및 `sgspread_*`(총 42개)를 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`(총 206개)에 보강하고 `scripts/check_cfgogl_cvar_hygiene.py`와 `scripts/check_anne_ai_archive.py`에 회귀 검증을 추가했다.
+- `cfg/cfgogl/{zonemod,zonehunters,zoneretro,acemodrv,apex,deadman,eq,neomod,nextmod,pmelite}` 및 `cfg/vote/weapon/{zonemod,AnneHappy,AnneHappyPlus,Coop,ShotgunOnly}.cfg`: 모든 대전 모드에 `l4d2_player_attr_db_weapon_config`를 명시 선언해 `ZoneMod` 통계가 `default`로 기록되거나 잔여 `ZonemodWeapon=0`으로 오판되는 문제를 방지하고, `vote/weapon/*.cfg`에 `sm_cvar sgspread_*`를 병기해 대국 중 무기 설정 전환 시에도 산탄 분산이 즉시 반영되도록 했다.
+- `plugin_manager.smx`(`1.2.3`): `pm_refresh_execcfg` 기본값을 `anne_p.cfg;sourcemod/player_weapon_attrs_autoload.cfg`(파일 존재 시 자동 실행)로 확장해 `sm_resetmatch`로 대기 상태에 복귀할 때 `optional/AnneHappy/` 사설 플러그인이 다시 로드되지 않고 누락되는 문제를 수정했다.
+
+### 2026년 12월 19일 Anne 모드 진입 시 specrates가 l4d2_npc_manager를 잘못 비활성화해 일반 좀비·Witch가 끊기는 문제 수정
+
+- `specrates.smx`(`2.0.1-coop-bandwidth-relay`): `PM_IsStagedExecPending()`, `confogl_match_reloaded`, `confogl_match_change` 및 `LGO_OnMatchModeLoaded()` 직후 1프레임 안정화 가드를 추가해, `plugin_manager` 단계적 로드 중(`confogl.cfg`가 `mp_gamemode`를 `versus`로 바꾸기 전) Anne 계열 모드를 PvE 캠페인으로 오판해 `nb_uf_onoff 0`과 `nb_update_frequency 0.1`을 강제 설정하던 문제를 수정했다. 또한 변경 전 `nb_uf_onoff` 및 `nb_update_frequency` 값을 기록해 PvE 제한 정책 해제·타 모드 전환·플러그인 언로드 시 자동 복원하도록 했다(타 모드가 명시적으로 설정한 값은 덮어쓰지 않음).
+- `cfg/cfgogl/{annehappy,annehappy_hardcore,annehappy_shotgun,alone,hunters,allcharger,witchparty}/shared_settings.cfg`: 전체 7개 Anne 계열 모드에 `confogl_addcvar nb_uf_onoff 1`을 명시 추가해 `l4d2_npc_manager.smx`의 NPC별 갱신 빈도 스케줄링이 항상 유지되도록 보강했다.
+
+### 2026년 12월 19일 표준 Anne 무기 미세 조정 (Uzi 및 펌프 샷건 상향)
+
+- Uzi의 기본 피해량을 25에서 26으로 높이고 이동 시 최대 탄 퍼짐(`maxmovespread`)을 1.35에서 1.15로 줄였으며, 탱크 대상 피해 배율을 0.8736에서 0.89로 상향해 이동 사격 안정성과 특수 감염자·탱크 화력 부족을 보완했다.
+- 펌프 샷건의 종횡 산탄 분산(`scatterpitch` / `scatteryaw`)을 2.50에서 2.25로 좁혀 0–160u 근접 원샷 안정성을 높였고, 탱크 화력이 과도하게 치솟지 않도록 탱크 피해 배율을 0.85에서 0.82로 소폭 조정했다. 소음 기관단총, MP5, 크롬 샷건 및 Anne+ 무기 설정은 유지했다.
+
+### 2026년 12월 19일 모드 및 팀 변경 후 specrates 속도 오류 수정
+
+- `specrates.smx`(`2.0.2-coop-bandwidth-relay`)는 모드 전환 중 수동 속도 변경을 중단하고 설정 로드가 끝나면 개인별 속도 상한과 하한을 다시 전송한다. 리얼리즘 대전과 팀 리얼리즘 대전에는 대전 설정을 적용한다. 언로드 시 서버와 클라이언트의 속도 제한 및 플러그인이 관리하던 NextBot 설정을 복원한다.
+- 팀을 바꾸면 `rate`를 먼저 갱신하고 목표와 다른 항목만 수정한다. 등급 변경 다음 프레임에 확인하고 차이가 남으면 대기 시간 후 한 번 더 확인한다.
+- 캠페인 10만 점 미만 구간은 30tick을 유지한다. 좀비 무리가 몰릴 때 큰 스냅샷을 전송할 여유를 두기 위해 `rate`를 30000에서 60000 B/s로 높였다. 캠페인 다른 구간과 AnneHappy 계열, 대전, 관전 설정은 그대로 유지한다.
+
+### 2026년 12월 20일 `!setch` 사용자 지정 칭호 인수 파싱, 색상 태그 원문 노출 및 UTF-8 절단 문제 수정
+
+- `extend/rpg.smx`: `!setch` / `sm_setch`가 `args == 1` 제한 대신 `GetCmdArgString`으로 전체 칭호 문자열을 읽도록 변경해 공백, 토큰 분리 기호(`{}()':`), 영문/전각 따옴표가 포함된 입력을 정상 처리하도록 수정했다(바깥쪽 짝이 맞는 따옴표는 자동 제거). 또한 비정상 제어 문자를 차단하고 최대 24바이트(한글 약 8자) 제한을 명시해 UTF-8 멀티바이트 문자가 중간에서 잘려 깨지거나 DB 저장에 실패하는 문제를 방지했다.
+- `!setch` / `!unsetch`에서 `{lightgreen}` 문자가 그대로 출력되던 `ReplyToCommand`를 모두 6개 언어 번역(`rpg.phrases.txt`) 기반 `CReplyToCommand`로 교체하고, `SetTags` 채팅 칭호 버퍼 확장 및 RPG DB/`l4d_stats` 점수 로드 완료 가드를 추가했다.
+
+### 2026년 12월 20일 문자열 사전 누락 커스텀 맵 등의 SendServerInfo Scenes 테이블 오버플로우 크래시 수정
+
+- `anne_fixes.ext.2.l4d2.so`(`1.4.0`): Linux 엔진 계층 독립 패치 `anne_fixes_serverinfo_split`(기본 `1`, 런타임에 `0`으로 즉시 전환 가능)를 추가했다. `CBaseClient::SendServerInfo()`와 `SVC_CreateStringTable::WriteToBuffer()` 경로에서 다음 문자열 테이블 베이스라인과 4 KB 여유 공간이 단일 버퍼 상한 `228,000 B`(`NET_MAX_PAYLOAD`)을 초과하기 전에 기존 기록 데이터를 `CNetChan`의 순차 신뢰 프래그먼트 큐(`FRAG_NORMAL_STREAM`)로 먼저 플러시하고 버퍼를 재사용함으로써, `stringtable_dictionary.dct`가 없는 커스텀 맵(`l4d2_ic_2_1`, `l4d2_ic2_2`, `PR2_Park_F` 등) 및 `c5m1_waterfront_sndscape`에서 발생하는 `Host_Error: Overflow error writing string table baseline Scenes` 크래시를 순정 클라이언트와 100% 호환되는 방식으로 근본 해결했다.
+- `sm_anne_fixes_status`에 `serverinfo_split` 진단 지표(`ready`, `detours`, `calls`, `clients`, `flushes`, `maxMsg`)를 추가하고 `anne_fixes.games.txt`와 `docs/anne_fixes.md`를 갱신했다.
+
+### 2026년 12월 20일 specrates 재확인 상태 머신 및 서버 기준값 오염 방지 수정
+
+- `specrates.smx`(`2.0.3-coop-bandwidth-relay`): 다음 프레임 재확인과 0.5초 쿨다운 재시도 상태 머신을 분리하고 세대 토큰을 추가해, 등급 전환 직후 다음 프레임 재확인이 쿨다운을 우회하여 `ratemonitor`의 0.1초 팀 변경 검사 전에 이탈을 보정하도록 수정하고 명시적 강제 갱신 무시와 재시도 플래그 영구 고착 문제를 해결했다. 또한 `CaptureBaselineNetVars`와 `OnServerRateCvarChanged`에 하한값 오염 방지(실제 서버 tickrate 반영)를 복원해 `!match` / `!rmatch` 중 `30` / `10000`이 서버 기준값을 덮어쓰지 않도록 했으며 `RestoreServerRateFloor`에 빈 문자열 가드와 재확인 상태 초기화를 추가했다.
+
+### 2026년 12월 20일 RPG 보조무기 전환 영속화 재연결 롤백 및 DB 불가 시 메뉴 가드 수정
+
+- `extend/rpg.smx` / `optional/l4d2_pickup.smx`: `SaveSecondarySwitch`가 컬럼 가능 여부 확인 전에 비차단 재연결 `ConnectDB(false)`를 먼저 시도하고, SQL 저장 실패 시 저장 세대 기준으로 메모리 값을 롤백하며 연결 유실 오류 시 `CloseDbConnection()`을 호출하도록 수정했다. DB 영속화가 불가할 때는 `L4D_RPG_OnStartingWeaponSelected`를 발생시키지 않아 실패가 확정된 메뉴 노출을 막으면서 시작 무기 보유 시 기본 비전환 동작을 유지했다.
+
+### 2026년 12월 20일 ai_jockey_2 커스텀 액션 언로드 잔류 및 고지대 반격 피치 수정
+
+- `optional/AnneHappy/ai_jockey_2.smx`(`2026.12.20.1`): 커스텀 액션 `AnneJockeyBait`에 `OnCommandResume`(`NULL_STRING` 사유로 `TryDone(RESULT_CRITICAL)` 반환)을 연결해 `OnPluginEnd`의 `BOT_CMD_RESET` 및 리로드 시 고아 액션 정리와 함께 플러그인 언로드 후에도 액션이 남지 않도록 수정했다. 또한 반격 덮치기 조준을 눈 위치 기준으로 바꾸고 높은 위치에서 아래로 과도하게 꺾이는 피치를 제한했다.
+
+### 2026년 12월 20일 l4d2_ai_ladder_boost sm_ladder_debug에 Tank 사다리 배율 및 다국어 번역 추가
+
+- `optional/AnneHappy/l4d2_ai_ladder_boost.smx`: `sm_ladder_debug` 출력에 `Tank multiplier`(`l4d2_ladder_boost_tank_multiplier`)를 추가했다.
+
+### 2026년 12월 20일 Jockey 탑승 후 사후 유예 비활성화 및 접촉 전 밀치기 지연 유예 확대
+
+- `fixes/l4d_fix_shove_duration.smx`(`1.4.1`): 인간 생존자가 0ms AI Hunter/Jockey와 접촉하기 전의 `IsShoving()` 지연 유예 계산을 `min(RTT, 100ms)/2 + min(Lerp, 50ms)`에서 전체 `min(RTT, 150ms) + min(Lerp, 100ms)`로 변경하고, 기본 보정값 `l4d_shove_duration_bot_base_grace`(기본값 `0.0`, 대전/ZoneMod 무영향)를 추가했으며 `l4d_shove_duration_bot_max_grace` 상한을 `0.30`으로 확대했다(`min(base + RTT + Lerp, max)`로 계산). 또한 시작 시 명시적으로 `SetBounds`를 호출해 핫 리로드 시에도 기존 ConVar 상한이 즉시 갱신되도록 했다.
+- `cfg/cfgogl/annehappy/shared_plugins.cfg` 및 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`: `l4d2_post_jockey_bot_grace`를 `0.0`으로 되돌려 AI Jockey를 밀칠 때 먼저 탑승 제압으로 판정된 뒤 곧바로 자력 해제되는 이질감을 없애고, `l4d_shove_duration_bot_base_grace 0.08`과 `l4d_shove_duration_bot_max_grace 0.20`(일반적인 40~50ms Ping / 10ms Lerp 환경에서 총 `0.33~0.34s`, 상한 `0.40s`)을 적용했으며 신규 ConVar를 모드 전환 자동 초기화 목록에 등록했다.
+
+### 2026년 12월 20일 `l4d_stats` Jockey 자력 해제 시 구출 점수 오집계 및 알림 수정
+
+- `extend/l4d_stats.smx`: `event_JockeyRelease`에 `Rescuer != Victim` 검사를 추가해 Jockey 탑승에서 스스로 벗어났을 때 `save_jockey_ride` / `award_jockey` 구출 점수가 지급되거나 자기 자신을 구출했다는 채팅 알림이 출력되지 않도록 수정했다.
+
+### 2026년 12월 20일 Anti-Bait 유인 블랙보드·Hunter/Smoker 외곽 배회 추가, Hunter 등지고 덮치기 수정 및 웅크림 울음소리 복원
+
+- `optional/AnneHappy/anne_ai_blackboard.smx`(`1.0.2`), `ai_hunter_2.smx`, `ai_smoker3.smx`: Anti-Bait 유인 상태를 공유하는 블랙보드 네이티브(`AnneAI_SetLureState`, `AnneAI_ClearAllLure`, `AnneAI_IsLureActive`)를 추가하고 유인 페이즈 동안 Hunter/Smoker의 외곽 배회·발성 동작을 구현했다.
+- `cfg/cfgogl/{annehappy,annehappy_hardcore,annehappy_shotgun,alone,hunters}/shared_cvars.cfg` 및 `ai_hunter_2.smx`: Anne 계열 모드에서 `z_pounce_silence_range`를 `999999`에서 엔진 기본값 `500`으로 되돌려 웅크린 Hunter의 정상적인 울음소리 단서를 복원했다(대전/ZoneMod 설정 유지).
+- `optional/AnneHappy/ai_hunter_2.smx`: AI Hunter가 등을 돌린 채 덮치는 문제를 수정했다. `ai_hunter_back_vision` 기본값을 `25`에서 `0`으로 낮추고 밀치기 회피 후퇴 전체 `0.45s` 구간(기존 `0.22s`)에서 `IN_ATTACK`을 차단했으며, `IN_ATTACK` 주입 및 `m_queuedLunge` 덮어쓰기 시 시야/방향을 목표 및 도약 벡터에 정렬하도록 보강했다(정상적인 벽 반사 덮치기 `z_lunge_reflect`는 유지).
+
+### 2026년 12월 20일 Anti-Bait 무한 대기를 HT/Smoker 유인 방출로 전환하고 `MASK_PLAYERSOLID` 스폰 범위 복원
+
+- `optional/AnneHappy/infected_control.smx`, `anne_ai_blackboard.smx`(`1.0.2`), `ai_hunter_2.smx`, `ai_smoker3.smx`: Anti-Bait의 무음 무한 스폰 대기를 폐지하고 기본 활성화된 Hunter/Smoker 외곽 배회·발성 유인 페이즈(`inf_antibait_lure_enable 1`, `inf_antibait_lure_timeout 8.0`)로 교체했다. 생존자가 제자리 밀집 대기 상태로 웨이브 기한에 도달하면 먼저 `ceil(l4d_infected_limit / 4)`마리의 Hunter/Smoker를 선발 투입해 외곽에서 소리로 압박한다(남은 Hunter/Smoker 병과 상한 및 본대용 최소 1슬롯 예약 제약 적용; `AllCharger`나 상한 1 이하 등 가용 불가 시 대기 없이 즉시 본대 출격). 유인 개체는 비가시 타임아웃 텔레포트에서 제외되며, 생존자의 진형 붕괴·전진·취약 상태·유인 개체 피격/처치/제압 또는 `8.0s` 상한 도달 시 즉시 잔여 웨이브를 방출한다(총 상한 및 웨이브 병과 상한 미초과).
+- `optional/AnneHappy/infected_control.smx` 및 `anne_spawn_accel`(`1.7.2`): 착지·끼임 검사에 `MASK_PLAYERSOLID`(`CONTENTS_PLAYERCLIP` 지붕·고지대 및 클립 상면 착지 차단)와 `env_player_blocker` 차단을 복원해 스폰 후보 풀을 12월 이전 `26-08` 기준으로 되돌려 과도한 지붕 강하를 억제했다. 12월의 모든 성능 최적화, 프레임당 1체 생성 제한, 36u 낙차 상한, 깊은 수면 차단, 고지대 점수/연속 점프 로직은 그대로 유지한다.
+
+### 2026년 12월 22일 `l4d_stats` Charger 자력 해제 시 구출 점수 오집계 및 알림 수정
+
+- `extend/l4d_stats.smx`: `event_ChargerKilled`에 `CarryVictim != Killer` 및 `PummelVictim != Killer` 검사를 추가해 Charger의 돌진 운반(Carry)이나 내려치기(Pummel)에서 스스로 벗어났을 때 `l4d_stats_chargercarry` / `l4d_stats_chargerplummel` 구출 점수와 `award_charger`가 오지급되지 않도록 수정했다(근접 즉사 반격과 동시에 운반 자력 해제가 겹칠 때도 `l4d_stats_matador` / `award_matador`만 지급하고 구출 점수를 중복 합산하지 않음). 아울러 Pummel 자력 해제 시 구출 채팅 알림이 출력되던 문제를 제거하고, 팀원을 Pummel에서 구출할 때 피구출자 닉네임을 표시하도록 보완했으며 처치·상태 전환 시 Charger 제압 대상 초기화 및 클라이언트 인덱스 경계 검사를 추가했다.
+
+### 2026년 12월 22일 실전 텔레메트리 및 `1.6°` 조준 흔들림 모델 기반 표준 Anne 총기 재조정
+
+- `cfg/vote/weapon/AnneHappy.cfg`: 최근 14일 실전 텔레메트리, `1.6°` 인간 조준 흔들림(이동 사격 시 `2.0°`) 모델, Linux 고정 2링 산탄 어셈블리 배치를 반영해 표준 Anne 1티어 주무기 5종을 2026년 8월 Anne과 동결된 구 Anne+ 상한 사이(`1.6°` 조준 흔들림과 `0°` 무오차 두 모델 모두 전 거리와 전 자세에서 구 Anne+ 미만, 360u 대 Tank 지속 DPS 역시 모두 2026년 8월 Anne과 구 Anne+ 사이)로 엄격히 재조정했다.
+- 소음 기관단총: `damage` 30 유지(0–191u 정수 버림 후 28 이상 피해를 유지해 약 5m 근접 저지권 전역에서 250 HP 특수 감염자 9발 처치 분기점 확보), `range` 1800 → 1750, `gainrange` 400 → 330, `rangemod` 0.87 → 0.835, `minstandspread` 0.80 → 0.82, `minduckspread` 0.55 → 0.56, `maxmovespread` 1.70 → 1.62, `reloadduration` 1.82 → 1.98, `tankdamagemult` 0.8217 → 0.835. 0–250u 근접 폭발력을 주도하고 300u 이후에는 깔끔하게 역할을 넘긴다.
+- Uzi: `damage` 26 유지(0–168u 실효 25 피해를 유지해 Boomer 2발 / Spitter 4발 / 250 HP 특수 감염자 10발 분기점 확보), `rangemod` 0.95 → 0.89, `minstandspread` 0.72 → 0.82, `minduckspread` 0.45 → 0.58, `maxmovespread` 1.15 → 1.24, `spreadpershot` 0.13 → 0.14, `reloadduration` 1.70 → 1.78, `tankdamagemult` 0.89 → 0.875. 구 Anne+ 곡선을 전혀 넘지 않는 범위에서 250u 이후 이동 사격과 최단 재장전을 맡는다.
+- MP5: `damage` 31 및 `cycletime` 0.073 유지, `rangemod` 0.93 → 0.915, `reloadduration` 2.60 → 2.70, `minstandspread` 0.48 → 0.50, `minduckspread` 0.27 → 0.30, `spreadpershot` 0.15 → 0.145, `spreaddecay` 6.0 → 5.5, `tankdamagemult` 0.8613 → 0.82. `1.6°` 손떨림에 희석되는 과잉 초탄 정밀도를 실피해 유지력과 재장전 속도로 전환해 실전 조준 기준에서도 300–800u 서기/앉기 지속 DPS가 Uzi를 일관되게 앞서도록 조정했다.
+- 펌프 샷건: 20펠릿을 유지하고 `damage` 17 → 19, `scatterpitch/scatteryaw` 2.25 → 1.98, `rangemod` 0.72 → 0.55, `reloaddurationmult` 0.75 → 0.74, `tankdamagemult` 0.82 → 0.79. 0–220u 근거리 단발 및 지속 화력이 크롬보다 약 8%–10% 높고 재장전도 10.8% 빠르며, 230u 이후는 크롬에 넘기고 종합 출력이 크롬이나 구 Anne+를 넘지 않도록 했다.
+- 크롬 샷건: `damage` 21 → 20, `bullets` 14 → 15(외곽 링을 정육각형 대칭 6발로 늘려 탄막 빈틈 편차를 완화), `scatterpitch/scatteryaw` 1.75 → 1.72, `rangemod` 0.79 → 0.80, `reloaddurationmult` 0.84 → 0.82, `tankdamagemult` 0.85 → 0.83. 모든 거리에서 현행 12/19 크롬보다 단발 및 지속 화력이 높으면서도 구 Anne+ 크롬(18×17) 미만으로 유지해 230u 이후 중원거리 제어 역할을 확립했다. AnneHappyPlus 설정은 변경하지 않았다.
+
+### 2026년 12월 22일 전기톱 드롭·회전문 밀침 댕글링 포인터 크래시 수정 및 라운드 재시작 edict 회수 강화
+
+- `anne_fixes`(`1.5.0`): `anne_fixes_chainsaw_drop_guard`(기본값 `1`)를 추가해 `CChainsaw::Drop` 전후에 엔진의 `CChainsaw::UpdateOwnerAndViewmodel()`을 호출하여 안전한 `m_hOwner` 핸들 기준으로 `m_pPlayer` / `m_pViewModel`을 재동기화 및 초기화함으로써, 이전 소유자의 퇴장이나 임시 봇 해제 이후 꺼내지 않은 상태로 주운 전기톱을 다시 버릴 때 `RumbleEffect`에서 해제된 플레이어 포인터를 참조해 `SIGSEGV`로 서버가 크래시되던 문제를 해결했다. 또한 `anne_fixes_tracelist_guard`(기본값 `1`)를 추가해 `CGameMovement::ProcessMovement` 종료 시 즉시 `m_pTraceListData`를 `Reset()`하고 `CTerrorGameMovement::UnblockPusher` 실행 중 잔류 캐시 목록을 차단하여 회전문·이동 엔티티 밀침 과정에서 삭제된 `IHandleEntity*` 포인터를 재사용하던 크래시를 제거했다.
+- `extend/anne_entity_cleaner.smx`(`1.2.0`), `extend/fornite_l4d.smx`, `extend/l4d_hats.smx`: 감정표현 사운드용 `info_target`(엔진 `s_TerrorPreserveEnts`에 포함되어 `CleanUpMap()` 시 자동 제거되지 않음)이 조기 반환·연속 실행·빈 사운드 이름·`round_end`에서 누수되던 문제를 수정하고, 높은 edict 수위에서 모자 모델 생성 실패 시 임시 `info_target`을 정리하도록 보완했다. 아울러 `anne_entity_cleaner`의 `round_end` 단계에서 무소유·비맵 고유로 검증된 추적 광선, 일반 감염자 시체, 바닥 무기를 즉시 회수해 `c6m1_riverbank` 등 고밀도 맵의 라운드 재시작 시 발생하던 `ED_Alloc: no free edicts` 크래시를 완화했다.
+
+### 2026년 12월 25일 독립 저장소 문서 체계 정비, 전체 `database.sql` 단일 기준선 통합 및 중복 확장 디렉터리 정리
+
+- 메인 중국어 `README.md`와 영어 `README.en.md`를 재구성하고, `docs/database.md`(전체 `database.sql` 일괄 초기화, `databases.cfg` 섹션 구성 및 `anne_db` 연결 허브 안내)와 `docs/dedicated_server_install.md`(Linux 전용 서버 구축 가이드)를 추가했다. 인게임 투표 및 버전별 특수 감염자 AI 아카이브 구조, Stripper `zonemod_anne` 및 커스텀 맵 Nav 정합성 규칙, 관련 오픈소스 프로젝트 안내를 보강하고 `docs/ai_tank3_3d.html`의 깨진 링크를 수정했다.
+- 데이터베이스 스키마를 루트의 전체 `database.sql` 단일 기준선으로 통합하여 불필요한 `database/migrations/` 마이그레이션 디렉터리를 제거하고, `extensions/anne_spawn_accel/anne_spawn_accel/` 아래 중첩되어 있던 구버전 중복 소스 복사본을 삭제했다.
+
+### 2026년 12월 25일 6종 특감 순수 입력 연속 점프 최적화 및 잔여 속도 덮어쓰기 정리
+
+- AI 스피터, 부머, 스모커, 자키, 차저, 탱크는 일반 연속 점프 시 이륙 순간의 관성을 유지한다. 실제 속도에 맞춰 시점 회전과 A/D 횡이동을 조합하고 공중 가속은 엔진이 계산한다. 난이도에 따라 좌우 이동 폭, 방향 전환 간격과 키 입력 및 회전의 동기화 정도가 달라진다. 기존 가속 설정은 점프당 속도 증가량의 상한으로 바뀌며 특수 감염자별 속도 제한, 첫 점프 비율과 차저의 회전 각도 제한도 적용된다. 스모커와 자키의 첫 점프 비율은 기본 100%다.
+- 탁 트인 곳에서는 좌우 착지 지점을 번갈아 선택하고 하강할 때 실제 횡이동 거리에 맞춰 횡속도를 줄인다. 점프 전 장애물, 경사와 발 디딜 곳을 확인하고 옆으로 뛸 수 없으면 직진을 시도한다. 두 경로가 모두 위험하면 관성을 유지한다. 탱크는 안전을 다시 확인한 추격 방향으로 돌아가고 경로가 유효하지 않으면 착지할 때까지 좌우 움직임을 멈춘다. 생존자가 뒤로 돌아가면 감속한 뒤 착지해 방향을 돌릴 수 있다. 덮치기, 돌진, 난이도별 공중 능력 발동 규칙은 그대로 유지된다.
+- 탱크는 경로 지점을 지날 때 다음에 도달할 수 있는 지면을 확인해 착지 직후 연속 점프가 끊기는 현상을 줄인다. 직선 추격 시 짧은 좌우 전환 간격을 조정하고 오르막에서 일찍 착지하면 경사와 발판을 확인한다. 천장이 낮은 구간은 달려서 통과하고 안전하게 뛸 공간이 생기면 점프를 재개한다.
+- 탱크는 안전한 경로에서 점프하는 순간부터 시선과 A/D 입력을 맞추고 웅크리기, 일어서기, 공중 마찰에 따라 각도를 조절한다. 하강할 때는 횡속도를 줄인다. 방향 전환 주기와 착지 폭은 여전히 난이도에 따라 달라진다. 점프당 가속 허용량과 엔진 설정은 그대로 유지한다.
 - 뒤로 점프할 때는 이동 키로 최대 0.4초 동안 물러난다. 실제로 뒤로 움직이고 발밑과 착지 지점이 안전할 때만 점프한다.
-
-
-### 2026년 12월 20일 6종 특감 순수 입력 연속 점프 최적화 및 잔여 속도 덮어쓰기 정리
-
 - `ai_boomer_3`, `ai_spitter_3`, `ai_smoker3`, `ai_jockey_2`, `ai_charger3`, `ai_tank3`의 순수 PC 키보드/마우스 이산 입력 연속 점프를 통합 최적화했습니다. 기존 비-탱크 직업의 공중 공회전 조기 종료, 전환 횟수 소진 정지, `vz <= -150` 조기 정지를 제거하고 6종 모두에 연속 협대역 순수 A/D(`0/±450`) 제어, 앉기/서기 1틱 `m_flMaxspeed` 지연 보정, 최적 투영각 및 등속 선회 제어를 적용했습니다. 지상 도움닫기와 폴백 이동도 8방향 이산 `0/±450`으로 통일해 Charger(250)와 Jockey(275)의 달리기 속도 잘림을 해소했습니다.
 - 공용 `AIPathMovement_AirInput`의 `TeleportEntity` 시선 덮어쓰기를 제거하고, 동적 난이도별 자연스러운 회전 속도 상한(`300–1140 deg/s`) 내에서 `OnPlayerRunCmd` 명령 각도만으로 `AirMove`를 구동해 `|delta| > 60°` 전체 점프 교착과 시선 오염으로 인한 무시아 자가 거부를 해결했습니다.
 - 6종 모두 일반 개활지 이륙 시 `IN_DUCK`과 `IN_BACK`을 해제하고 이륙 프레임부터 `AirInput`을 실행하도록 개선했습니다. `player_jump` 이벤트 확인과 공중 점프 키 해제를 추가하고 착지 연속 점프 허용 창을 완화했으며, 속도 상한 초과 시 착지 강제 감속 대신 등속 선회로 유지하도록 수정했습니다. 또한 `dynamic_ai_difficulty.cfg`의 Smoker 1–3단계 `ai_smoker3_bhop_min_speed`를 `260/240/220`에서 `180`으로 낮췄습니다.
@@ -1470,7 +1668,7 @@
 - 100-tick 실서버 프레임 로그 분석에서 확인된 잔여 감속 병목을 해소했습니다. 첫 점프 최소 속도 비율을 `0.85`에서 `0.97×m_flMaxspeed`로 높이고(연속 착지 점프는 `0.70×` 유지) 4–5단계 `sync`를 `0.90–0.96`으로 상향했으며, 전반구 판정과 리셋을 넘어 유지되는 직전 항로 저장을 추가해 무시아 시선 이중 거부와 큰 편각 역추진을 차단했습니다. Charger는 실제 공중 선회가 `18°`를 넘을 때만 상한을 감산하고 공중 `enterPathWait`가 점프를 중단하지 않도록 수정했습니다. 또한 Boomer가 지난 경로점 이후 공회전하던 버그와 Smoker가 시야 내 횡이동/후퇴 중 무시아 오판으로 점프하지 못하던 버그를 수정하고, `dynamic_ai_difficulty.cfg`의 4–6단계 Charger/Tank 가속 허용량·첫 점프 비율 및 Jockey 연속 점프 시작 거리를 상향했습니다.
 - L1–L6 전 6단계 순수 PC 키보드/마우스 공중 가속 효율을 매끄럽게 계층화했습니다. `ai_path_movement.inc`에 `AIPathMovement_GetAirGainScale()`(L1–L6 기준 `0.38/0.54/0.72/0.88/1.00/1.00`, 동적 난이도 비활성 시 기본 `0.92`)을 추가하고 `AIPathMovement_GetYawRate()`를 `300/400/560/840/1020/1140 deg/s`(기본 `900 deg/s`)로 정렬해, 모든 단계에서 100% 연속 점프 유지와 공회전 제로를 지키면서 실제 마우스 리드 각도 정밀도와 회전 속도만으로 자연스러운 속도 계단을 만들고 L5 극한과 L6 음리 모두 순수 입력 물리 한계에 도달하도록 했습니다. 함께 `dynamic_ai_difficulty.cfg`의 L1–L4 첫 점프 비율(`0.65/0.75/0.85/0.95`)과 Charger/Tank/Spitter/Jockey 허용 가속량·소프트 상한을 완만하게 조정했으며, `scripts/check_si_bhop_purity.py`를 6종 × 6단계(총 36개 조합) 100-tick 물리 회귀 검증으로 확장했습니다.
 
-### 2026년 12월 23일 연속 점프 착지 안전성 및 Charger 근접 동작 수정
+### 2026년 12월 25일 연속 점프 착지 안전성, Charger 근접 동작 및 Tank 모퉁이 수정
 
 - Boomer, Spitter, Smoker, Jockey, Charger가 이륙할 때 목표 방향 회전을 위험하다고 판정하고도 공중에서 목표 쪽으로 조금씩 도는 문제를 수정했습니다. 목표 쪽에 안전한 착지점이 없으면 해당 점프는 원래 관성을 유지합니다. Tank는 계속 공중에서 경로를 다시 확인합니다.
 - Charger가 공중에서 견제, 고정, 돌진 준비 상태로 들어가면 목표를 더 이상 추적하지 않는 문제를 수정했습니다. 시선 회전과 A/D 측면 이동으로 목표를 향해 계속 돌며, 속도는 늘지 않고 점프당 회전 상한도 유지됩니다.

@@ -27,6 +27,12 @@ native bool CTerrorPlayerRoundRespawn(int client);
 #define TERROR_NAV_RESCUE_VEHICLE (1 << 15)
 #define TERROR_NAV_RESCUE_CLOSET  (1 << 16)
 
+// Align probe visibility checks with L4D2 engine / infected_control / anne_spawn_accel:
+// MASK_L4D_VISION = MASK_BLOCKLOS_AND_NPCS | CONTENTS_IGNORE_NODRAW_OPAQUE
+#define MASK_L4D_VISION_MATRIX (CONTENTS_SOLID | CONTENTS_MOVEABLE | 0x40 | CONTENTS_MONSTER | CONTENTS_IGNORE_NODRAW_OPAQUE)
+// VMT_DISREGARD_FOV (0x1) | VMT_DISREGARD_LIGHT (0x2) | VMT_DISREGARD_OBSCURED (0x4)
+#define VIS_MODIFIERS_MATRIX 7
+
 ArrayList g_NavAreas;
 char g_CurrentMap[64];
 bool g_HasTargetPosition[MAXPLAYERS + 1];
@@ -63,6 +69,12 @@ Handle g_GetMaxPlayerZombies;
 Handle g_CapGuard;
 int g_CapGuardRetries;
 bool g_CapsApplied;
+bool g_bFogOffsetsResolved;
+int g_iFogEnableOffset = -1;
+int g_iFogEndOffset = -1;
+int g_iPlayerFogCtrlOffset = -1;
+int g_iCtrlFogEnableOffset = -1;
+int g_iCtrlFogEndOffset = -1;
 
 static const char g_CapCvars[][] = {
     "z_smoker_limit", "z_boomer_limit", "z_hunter_limit",
@@ -92,7 +104,7 @@ public Plugin myinfo =
     name = "Anne Nav Wave Matrix Probe",
     author = "AnneHappy",
     description = "Positions survivor bots at raw-flow checkpoints for spawn matrix tests",
-    version = "1.4.0",
+    version = "1.4.1",
     url = "https://github.com/morzlee/CompetitiveWithAnne"
 };
 
@@ -426,6 +438,76 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
         TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
+static void MatrixEnsureFogOffsetsResolved()
+{
+    if (g_bFogOffsetsResolved)
+        return;
+    g_bFogOffsetsResolved = true;
+
+    int enableOff = FindSendPropInfo("CTerrorPlayer", "m_fog.enable");
+    int endOff = FindSendPropInfo("CTerrorPlayer", "m_fog.end");
+    if (enableOff > 0 && endOff > 0)
+    {
+        g_iFogEnableOffset = enableOff;
+        g_iFogEndOffset = endOff;
+    }
+
+    int ctrlOff = FindSendPropInfo("CTerrorPlayer", "m_PlayerFog.m_hCtrl");
+    int ctrlEnableOff = FindSendPropInfo("CFogController", "m_fog.enable");
+    int ctrlEndOff = FindSendPropInfo("CFogController", "m_fog.end");
+    if (ctrlOff > 0 && ctrlEnableOff > 0 && ctrlEndOff > 0)
+    {
+        g_iPlayerFogCtrlOffset = ctrlOff;
+        g_iCtrlFogEnableOffset = ctrlEnableOff;
+        g_iCtrlFogEndOffset = ctrlEndOff;
+    }
+}
+
+static float MatrixReadFogEndSqFromFields(int entity, int enableOff, int endOff)
+{
+    if (entity <= 0 || !IsValidEntity(entity) || enableOff <= 0 || endOff <= 0)
+        return 0.0;
+    if (GetEntData(entity, enableOff, 1) == 0)
+        return 0.0;
+    float fogEnd = GetEntDataFloat(entity, endOff);
+    if (fogEnd <= 0.0)
+        return 0.0;
+    return fogEnd * fogEnd;
+}
+
+static float MatrixReadSurvivorFogEndSq(int client)
+{
+    MatrixEnsureFogOffsetsResolved();
+    if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+        return 0.0;
+
+    float fogEndSq = MatrixReadFogEndSqFromFields(
+        client, g_iFogEnableOffset, g_iFogEndOffset);
+    if (fogEndSq > 0.0)
+        return fogEndSq;
+
+    if (g_iPlayerFogCtrlOffset > 0
+        && g_iCtrlFogEnableOffset > 0
+        && g_iCtrlFogEndOffset > 0)
+    {
+        int ctrl = GetEntDataEnt2(client, g_iPlayerFogCtrlOffset);
+        if (ctrl > MaxClients && IsValidEntity(ctrl))
+        {
+            static char cls[32];
+            GetEntityClassname(ctrl, cls, sizeof(cls));
+            if (strcmp(cls, "env_fog_controller") == 0)
+            {
+                fogEndSq = MatrixReadFogEndSqFromFields(
+                    ctrl, g_iCtrlFogEnableOffset, g_iCtrlFogEndOffset);
+                if (fogEndSq > 0.0)
+                    return fogEndSq;
+            }
+        }
+    }
+
+    return 0.0;
+}
+
 bool FinalizeVisibilityCheck(int client)
 {
     if (client <= 0 || !IsClientInGame(client)
@@ -461,14 +543,22 @@ bool FinalizeVisibilityCheck(int client)
         head[2] += 62.0;
         chest = origin;
         chest[2] += 32.0;
-        Handle trace = TR_TraceRayFilterEx(
-            eyes, head, MASK_VISIBLE & MASK_SHOT,
-            RayType_EndPoint, MatrixTraceFilter);
-        if (!TR_DidHit(trace) || TR_GetFraction(trace) >= 0.99)
-            rayVisibleMask |= 1 << controlledSlot;
-        delete trace;
+
+        float fogEndSq = MatrixReadSurvivorFogEndSq(survivor);
+        if (fogEndSq <= 0.0 || GetVectorDistance(eyes, head, true) < fogEndSq)
+        {
+            Handle trace = TR_TraceRayFilterEx(
+                eyes, head, MASK_L4D_VISION_MATRIX,
+                RayType_EndPoint, MatrixTraceFilter);
+            if (!TR_DidHit(trace) || TR_GetFraction(trace) >= 0.99)
+                rayVisibleMask |= 1 << controlledSlot;
+            delete trace;
+        }
+
         if (L4D2_IsVisibleToPlayer(
-                survivor, TEAM_SURVIVOR, TEAM_INFECTED, 0, chest))
+                survivor, TEAM_SURVIVOR, VIS_MODIFIERS_MATRIX, 0, head)
+            || L4D2_IsVisibleToPlayer(
+                survivor, TEAM_SURVIVOR, VIS_MODIFIERS_MATRIX, 0, chest))
         {
             engineVisibleMask |= 1 << controlledSlot;
         }
@@ -611,7 +701,15 @@ public Action Timer_RecordProbeSpawn(Handle timer, any userid)
 
 public bool MatrixTraceFilter(int entity, int contentsMask)
 {
-    return entity > MaxClients && IsValidEntity(entity);
+    if (entity <= MaxClients || !IsValidEntity(entity))
+        return false;
+
+    static char classname[32];
+    GetEntityClassname(entity, classname, sizeof(classname));
+    if (strcmp(classname, "infected") == 0 || strcmp(classname, "witch") == 0)
+        return false;
+
+    return true;
 }
 
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)

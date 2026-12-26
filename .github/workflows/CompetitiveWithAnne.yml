@@ -12,7 +12,7 @@ on:
   push:
     paths:
       - 'README.md'
-      - 'README-*.md'
+      - 'README.*.md'
       - 'Update_log.md'
       - 'Update_log.*.md'
     branches:

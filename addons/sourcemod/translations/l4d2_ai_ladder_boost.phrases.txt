@@ -8,4 +8,9 @@
 	{
 		"en"		"[Ladder acceleration] %s restore original speed"
 	}
+	"L4D2AILadderBoost_DebugTankMultiplier"
+	{
+		"#format"	"{1:.1f}"
+		"en"		"Tank multiplier: {1}x"
+	}
 }

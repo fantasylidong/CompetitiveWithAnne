@@ -92,6 +92,29 @@ native bool AnneAI_EndCharge(int ability);
  */
 native bool AnneAI_IsSurvivorInvulnerable(int client);
 
+/**
+ * Marks or clears an AI special infected as an active anti-bait perimeter lure probe.
+ * Automatically expires after maxDuration seconds as a failsafe against plugin reload.
+ *
+ * @param client       Infected client index.
+ * @param active       True to enter lure mode, false to exit lure mode.
+ * @param maxDuration  Failsafe maximum lure lifetime in seconds (clamped to [1.0, 30.0]).
+ */
+native void AnneAI_SetLureState(int client, bool active, float maxDuration = 12.0);
+
+/**
+ * Clears lure mode for all infected clients immediately.
+ */
+native void AnneAI_ClearAllLure();
+
+/**
+ * Checks whether an infected client is currently in active anti-bait perimeter lure mode.
+ *
+ * @param client    Infected client index.
+ * @return          True if actively lurking as a lure probe, false otherwise.
+ */
+native bool AnneAI_IsLureActive(int client);
+
 public SharedPlugin __pl_anne_ai_blackboard =
 {
 	name = ANNE_AI_BLACKBOARD_LIBRARY,
@@ -114,6 +137,9 @@ public void __pl_anne_ai_blackboard_SetNTVOptional()
 	MarkNativeAsOptional("AnneAI_StartAbilityTimer");
 	MarkNativeAsOptional("AnneAI_EndCharge");
 	MarkNativeAsOptional("AnneAI_IsSurvivorInvulnerable");
+	MarkNativeAsOptional("AnneAI_SetLureState");
+	MarkNativeAsOptional("AnneAI_ClearAllLure");
+	MarkNativeAsOptional("AnneAI_IsLureActive");
 }
 #endif
 
@@ -264,6 +290,34 @@ stock bool AnneAI_IsSurvivorInvulnerableSafe(int client)
 		&& GetFeatureStatus(FeatureType_Native, "AnneAI_IsSurvivorInvulnerable") == FeatureStatus_Available)
 	{
 		return AnneAI_IsSurvivorInvulnerable(client);
+	}
+	return false;
+}
+
+stock void AnneAI_SetLureStateSafe(int client, bool active, float maxDuration = 12.0)
+{
+	if (LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+		&& GetFeatureStatus(FeatureType_Native, "AnneAI_SetLureState") == FeatureStatus_Available)
+	{
+		AnneAI_SetLureState(client, active, maxDuration);
+	}
+}
+
+stock void AnneAI_ClearAllLureSafe()
+{
+	if (LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+		&& GetFeatureStatus(FeatureType_Native, "AnneAI_ClearAllLure") == FeatureStatus_Available)
+	{
+		AnneAI_ClearAllLure();
+	}
+}
+
+stock bool AnneAI_IsLureActiveSafe(int client)
+{
+	if (LibraryExists(ANNE_AI_BLACKBOARD_LIBRARY)
+		&& GetFeatureStatus(FeatureType_Native, "AnneAI_IsLureActive") == FeatureStatus_Available)
+	{
+		return AnneAI_IsLureActive(client);
 	}
 	return false;
 }

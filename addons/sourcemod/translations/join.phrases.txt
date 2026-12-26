@@ -346,15 +346,23 @@
 	}
 	"Join_SteamAuthPending"
 	{
-		"en"		"{green}[Join]{default} Your SteamID has not been verified by Steam yet. You can only spectate until it is. If it does not clear within a minute, reconnect."
+		"en"		"{green}[Join]{default} Your SteamID has not been verified by Steam yet. You can only spectate, and commands, chat, and voice are disabled until it is. If it still does not clear after a while, reconnect."
 	}
 	"Join_SteamAuthPassed"
 	{
-		"en"		"{green}[Join]{default} Your SteamID has been verified. You can now join a team."
+		"en"		"{green}[Join]{default} Your SteamID has been verified. You can now join a team and use commands, chat, and voice."
 	}
 	"Join_SteamAuthKick"
 	{
 		"en"		"Your SteamID could not be verified by Steam. Please reconnect."
+	}
+	"Join_SteamAuthCmdBlocked"
+	{
+		"en"		"{green}[Join]{default} Your SteamID has not been verified by Steam yet. Commands are disabled until verification completes, or reconnect."
+	}
+	"Join_SteamAuthChatBlocked"
+	{
+		"en"		"{green}[Join]{default} Your SteamID has not been verified by Steam yet. Chat and voice are disabled until verification completes, or reconnect."
 	}
 	"Join_PrefMenuEntry"
 	{
@@ -479,5 +487,13 @@
 	"Join_PrefNeedSurvivor"
 	{
 		"en"		"{green}[Join]{default} Character preferences can only be applied while alive and able to move freely as a survivor (settings are saved and will apply automatically on join)."
+	}
+	"Join_ModelNeedSurvivor"
+	{
+		"en"		"{green}[Join]{default} You must be on the survivor team (or idle on a survivor bot) to change survivor models."
+	}
+	"Join_ModelAlreadyUsed"
+	{
+		"en"		"{green}[Join]{default} That survivor model is already in use by another survivor. Duplicate characters are disabled; use !c to swap instead."
 	}
 }

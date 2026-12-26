@@ -8,4 +8,8 @@
 	{
 		"ko"		"[사다리 가속] %s 원래 속도 복원"
 	}
+	"L4D2AILadderBoost_DebugTankMultiplier"
+	{
+		"ko"		"Tank 사다리 배율: {1}x"
+	}
 }
