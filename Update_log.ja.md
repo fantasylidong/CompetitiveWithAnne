@@ -1674,3 +1674,9 @@
 - Charger が空中で駆け引き、ロック、突進準備の状態に入ると目標を追わなくなる問題を修正しました。視点の旋回と A/D の横移動で目標へ曲がり続けます。速度は増えず、1 ジャンプごとの旋回上限も維持されます。
 - Charger が近距離で速度不足のとき、接近、駆け引き、ロック、突進準備を繰り返し切り替える問題を修正しました。目標へ直進して突進距離に入ります。近接武器を持つ相手への直進は最長 1.5 秒で、その後は駆け引きに戻ります。
 - Tank が回り道を連続ジャンプで進むとき、曲がり角を行き過ぎて引き返す問題を修正しました。離陸前に予想着地点を経路と照合し、大きく外れる場合は曲がり角を走って抜けてからジャンプします。直線の追跡には影響しません。
+
+### 2026年12月25日 退室時の自動再起動タイマー破棄、マップ切替時のアンロード中断ロック、および空サーバー休眠によるハートビート欠落の修正
+
+- `cfg/protectedplugins.cfg` および `plugin_manager.smx`（`1.2.4`）の既定保護リストに `linux_auto_restart.smx` を追加し、最後のプレイヤーが切断した際に `confogl_off.cfg` から実行される `pm_unload_plugins refresh` が `linux_auto_restart.smx` をアンロードして直前に起動した 30 秒後の空サーバー自動再起動タイマーを破棄してしまう問題を修正しました。
+- `plugin_manager.smx`（`1.2.4`）に `OnMapEnd` / `OnMapStart` でのマップ切替中断リカバリを追加しました。フレーム分割アンロードまたは分割ロードの途中でマップ切替が発生して `RequestFrame` が破棄された場合、遷移フラグをリセットしたうえで次マップ開始時に `sm plugins load_unlock`、`sm plugins refresh`、`pm_refresh_execcfg` を実行し、サーバーが 30〜50 個の半端なプラグイン状態（`confoglcompmod`、`linux_auto_restart`、`l4d_player_count_unload_mode`、`l4d_stats` 欠落）のまま永久に固まる不具合を解消しました。
+- `cfg/server.cfg` に `sm_cvar sv_hibernate_when_empty 0` を追加し、`plugin_manager.smx`（`1.2.4`）と `extend/l4d_player_count_unload_mode.smx`（`1.1.4`）でも `sv_hibernate_when_empty = 0` を維持するとともに、コールドスタート時に `SteamWorks_GetPublicIP` より先に DB 接続が完了していた場合は `SteamWorks_SteamServersConnected` 直後に初回 `l4d_server_status` を即時書き込むようにし、空サーバー休眠によるハートビート停止と Web 稼働サーバー総数からの脱落を防止しました。

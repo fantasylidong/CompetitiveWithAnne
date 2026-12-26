@@ -1674,3 +1674,9 @@
 - Charger가 공중에서 견제, 고정, 돌진 준비 상태로 들어가면 목표를 더 이상 추적하지 않는 문제를 수정했습니다. 시선 회전과 A/D 측면 이동으로 목표를 향해 계속 돌며, 속도는 늘지 않고 점프당 회전 상한도 유지됩니다.
 - Charger가 가까이 있지만 속도가 부족할 때 접근, 견제, 고정, 돌진 준비 상태를 반복해서 오가는 문제를 수정했습니다. 이제 목표를 향해 곧장 달려 돌진 거리 안으로 들어갑니다. 근접 무기를 든 목표에게는 최대 1.5초만 직진한 뒤 다시 견제합니다.
 - Tank가 우회로를 연속 점프로 지날 때 모퉁이를 지나쳤다가 되돌아오는 문제를 수정했습니다. 이륙 전에 예상 착지점을 경로와 비교하고, 크게 벗어나면 모퉁이를 달려서 지난 뒤 점프합니다. 직선 추격에는 영향이 없습니다.
+
+### 2026년 12월 25일 빈 서버 자동 재시작 타이머 해제, 맵 전환 중 언로드 중단 고착 및 절전 하트비트 누락 수정
+
+- `cfg/protectedplugins.cfg`와 `plugin_manager.smx`(`1.2.4`) 기본 보호 목록에 `linux_auto_restart.smx`를 추가하여, 마지막 플레이어가 퇴장할 때 `confogl_off.cfg`의 `pm_unload_plugins refresh`가 `linux_auto_restart.smx`를 언로드하면서 방금 시작된 30초 빈 서버 자동 재시작 타이머까지 소멸시키던 문제를 수정했습니다.
+- `plugin_manager.smx`(`1.2.4`)에 `OnMapEnd` / `OnMapStart` 맵 전환 중단 복구 로직을 추가했습니다. 프레임 분할 언로드 또는 분할 로드 도중 맵이 바뀌어 예약된 `RequestFrame`이 유실되면 전환 상태를 초기화하고 다음 맵 시작 시 `sm plugins load_unlock`, `sm plugins refresh`, `pm_refresh_execcfg`를 실행하여, 서버가 30~50개 플러그인만 남은 반쪽 상태(`confoglcompmod`, `linux_auto_restart`, `l4d_player_count_unload_mode`, `l4d_stats` 누락)로 영구 고착되던 문제를 해결했습니다.
+- `cfg/server.cfg`에 `sm_cvar sv_hibernate_when_empty 0`을 추가하고 `plugin_manager.smx`(`1.2.4`)와 `extend/l4d_player_count_unload_mode.smx`(`1.1.4`)에서 `sv_hibernate_when_empty = 0`을 유지하도록 했으며, 콜드 스타트 시 `SteamWorks_GetPublicIP` 준비보다 DB 연결이 먼저 완료된 경우 `SteamWorks_SteamServersConnected` 직후 즉시 최초 `l4d_server_status`를 기록하도록 개선하여 빈 서버 절전으로 인한 하트비트 중단과 웹 온라인 서버 총수 누락을 방지했습니다.
