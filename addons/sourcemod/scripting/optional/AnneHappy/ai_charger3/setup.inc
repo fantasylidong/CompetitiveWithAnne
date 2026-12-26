@@ -235,8 +235,8 @@ enum struct AiCharger {
 	bool m_bAirTakeoffDirValid;			// 本次离地的起跳方向是否已经登记
 	float m_vecAirTakeoffDir[3];		// 本次离地的起跳水平方向 (单位向量), 空中转向预算以它为基准
 	float m_flAirTurnDeviation;			// 本次 (落地后为上一次) 离地期间空中修正偏离起跳方向的最大角度
-	float m_flLastHopTurn;				// 最近一次起跳计入加速度折算的总转角 (起跳改向 + 落地跳时上一跳的空中偏转)
-	float m_flLastHopImpulseScale;		// 最近一次起跳的加速度折算系数 1 - θ / 90, 仅用于日志
+	float m_flLastHopTurn;				// 最近一次起跳改向角
+	float m_flLastHopImpulseScale;		// 最近一次起跳的侧移额度系数 1 - θ / 90
 
 	float m_flPathWaitStart;			// Charger 开始等待下一次 RePath 的时间
 	float m_flLastPathInvalidateTime;	// Charger 上次 Path 人为失效时间

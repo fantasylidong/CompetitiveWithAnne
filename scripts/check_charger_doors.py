@@ -2,10 +2,11 @@
 """Exercise the actual Charger door handler with engine/trace stubs (requires c++)."""
 
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
-from check_ai_landing_path import cpp, function
+from check_ai_landing_path import AI, cpp, function
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +21,8 @@ def main():
     assert command.index(interception) < command.index(".update(buttons, vel, angles)")
     bodies = function(source, "chargerDoorTraceFilter").replace("any client", "int client")
     bodies += "\n" + function(source, "tryClawBlockingDoor")
-    harness = r'''
+    key_speed = re.search(r"#define AI_PATH_MOVEMENT_KEY_SPEED .+", (AI / "ai_path_movement.inc").read_text()).group()
+    harness = key_speed + r'''
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -161,7 +163,7 @@ int main() {
     // Nav movement can differ from aim. Turning must preserve its world direction.
     reset(); entities[0].pos = {0,40,64}; move = {0,-220,0};
     run(true, move, angles);
-    assert(std::abs(angles[1] - 90) < 0.001f && move[0] == 220 && move[1] == 0);
+    assert(std::abs(angles[1] - 90) < 0.001f && move[0] == AI_PATH_MOVEMENT_KEY_SPEED && move[1] == 0);
     reset(); entities[0].pos = {40,0,64}; move = {}; angles = {45,0,20};
     run(true, move, angles); assert(angles[0] == 0 && angles[2] == 0);
     std::cout << "Charger door regression checks passed\n";

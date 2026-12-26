@@ -288,25 +288,15 @@ bool Path_AcquireTraceBudget(int client)
     return true;
 }
 
-// 深下落候选仅供地面起跳验证使用；空中前瞻仍保持原来的小落差限制。
-bool Path_GetLookAhead(int client, const float pos[3], float maxDist, int maxDepth, float out[3], bool allowDrop = false)
+// 已经走过当前段一半以上时从下一段开始，避免把身后的点当成前方路线。读不到路线返回 -1
+int Path_FirstAheadIndex(int client, const float pos[3], int end, int maxDepth)
 {
-    if (!g_TankPath[client].fresh)
-        return false;
-
-    if (maxDepth < 1)
-        maxDepth = 1;
-    int end = g_TankPath[client].currentIndex + maxDepth * 2 + 1;
-    if (end > g_TankPath[client].count)
-        end = g_TankPath[client].count;
-
-    // 已经走过当前段一半以上时从下一段开始，避免把身后的点当成前瞻点
     int start = g_TankPath[client].currentIndex;
     float currentGoal[3], nextGoal[3];
     int segmentType;
     Address navArea;
     if (!Path_ReadSegment(client, start, currentGoal, segmentType, navArea))
-        return false;
+        return -1;
     for (int depth = 0; depth < maxDepth && start + 1 < end; depth++)
     {
         if (!Path_ReadSegment(client, start + 1, nextGoal, segmentType, navArea))
@@ -321,6 +311,100 @@ bool Path_GetLookAhead(int client, const float pos[3], float maxDist, int maxDep
         start++;
         currentGoal = nextGoal;
     }
+    return start;
+}
+
+// 空中只能小幅转向，拐角前按惯性起跳会冲过头再折返。沿路线量出预计落点偏离多远，
+// 偏离过大时返回 false，先跑过拐角再起跳。直追时路线几乎是直的，或到目标的直线没有障碍，
+// 偏离只是导航点抖动或路线跟不上移动目标，不算拐角。
+bool Path_HopFollowsRoute(int client, const float pos[3], const float velocity[3], const float heading[3], float airTime, int maxDepth,
+    bool direct, const float targetPos[3])
+{
+    int end = g_TankPath[client].currentIndex + PATH_SCAN_MAX_SEGMENTS;
+    if (end > g_TankPath[client].count)
+        end = g_TankPath[client].count;
+    int start = Path_FirstAheadIndex(client, pos, end, maxDepth);
+    if (start < 0)
+        return true;
+
+    float turn = AIPathMovement_VectorAngle(velocity, heading, true);
+    if (turn > PATH_CORNER_TURN_DEG)
+        turn = PATH_CORNER_TURN_DEG;
+    if (velocity[0] * heading[1] - velocity[1] * heading[0] < 0.0)
+        turn = -turn;
+    float cosine = Cosine(DegToRad(turn)), sine = Sine(DegToRad(turn));
+    float landingX = pos[0] + (velocity[0] * cosine - velocity[1] * sine) * airTime;
+    float landingY = pos[1] + (velocity[0] * sine + velocity[1] * cosine) * airTime;
+    float checkDist = AIPathMovement_GetHorizontalSpeed(velocity) * airTime + PATH_CORNER_MAX_MISS;
+
+    float previous[3], goal[3];
+    previous = pos;
+    float travelled = 0.0;
+    int segmentType;
+    Address navArea;
+    for (int index = start; index < end; index++)
+    {
+        if (!Path_ReadSegment(client, index, goal, segmentType, navArea))
+            break;
+
+        float dx = goal[0] - previous[0], dy = goal[1] - previous[1];
+        float lengthSquared = dx * dx + dy * dy;
+        if (lengthSquared > 0.01)
+        {
+            if (travelled <= checkDist)
+            {
+                // 路线终点之后按最后一段的方向延长，跳过终点不算拐角。
+                float along = ((landingX - previous[0]) * dx + (landingY - previous[1]) * dy) / lengthSquared;
+                if (along < 0.0)
+                    along = 0.0;
+                else if (along > 1.0 && index < end - 1)
+                    along = 1.0;
+                float missX = landingX - previous[0] - dx * along, missY = landingY - previous[1] - dy * along;
+                if (missX * missX + missY * missY <= PATH_CORNER_MAX_MISS * PATH_CORNER_MAX_MISS)
+                    return true;
+            }
+            else if (!direct)
+            {
+                return false;
+            }
+            travelled += SquareRoot(lengthSquared);
+        }
+        previous = goal;
+    }
+    return direct && (travelled <= AIPathMovement_GetDistance2D(pos, previous) * PATH_DIRECT_MAX_DETOUR ||
+        Path_IsStraightRunClear(client, pos, targetPos));
+}
+
+bool Path_IsStraightRunClear(int client, const float pos[3], const float targetPos[3])
+{
+    float traceStart[3], traceEnd[3];
+    traceStart = pos;
+    traceEnd = targetPos;
+    traceStart[2] += HULL_CENTER_HEIGHT;
+    traceEnd[2] += HULL_CENTER_HEIGHT;
+    Handle trace = TR_TraceHullFilterEx(traceStart, traceEnd, {-16.0, -16.0, -16.0}, {16.0, 16.0, 16.0}, MASK_PLAYERSOLID, AIPathMovement_TraceFilter, client);
+    bool clear = !TR_DidHit(trace);
+    delete trace;
+    return clear;
+}
+
+// 深下落候选仅供地面起跳验证使用；空中前瞻仍保持原来的小落差限制。
+bool Path_GetLookAhead(int client, const float pos[3], float maxDist, int maxDepth, float out[3], bool allowDrop = false)
+{
+    if (!g_TankPath[client].fresh)
+        return false;
+
+    if (maxDepth < 1)
+        maxDepth = 1;
+    int end = g_TankPath[client].currentIndex + maxDepth * 2 + 1;
+    if (end > g_TankPath[client].count)
+        end = g_TankPath[client].count;
+
+    int start = Path_FirstAheadIndex(client, pos, end, maxDepth);
+    if (start < 0)
+        return false;
+    int segmentType;
+    Address navArea;
 
     int candidates[PATH_LOOKAHEAD_MAX_CANDIDATES];
     int candidateCount;
@@ -340,9 +424,12 @@ bool Path_GetLookAhead(int client, const float pos[3], float maxDist, int maxDep
             break;
 
         float dist = AIPathMovement_GetDistance2D(pos, goal);
-        if (dist > maxDist && candidateCount > 0)
+        // 刚越过导航点时，它可能过近或已在侧后方。也检查第一个跨过前瞻距离的普通地面点，
+        // 仍从近到远做可达性检查，遇到遮挡就停，不跨过特殊路径段。
+        if (dist > maxDist && index > start && type != AnneNextBotPathSegment_OnGround)
             break;
-        candidates[candidateCount++] = index;
+        if (dist >= PATH_LOOKAHEAD_MIN_GOAL_DIST)
+            candidates[candidateCount++] = index;
         previousGoal = goal;
         if (dist >= maxDist)
             break;
@@ -356,8 +443,6 @@ bool Path_GetLookAhead(int client, const float pos[3], float maxDist, int maxDep
     for (int i = 0; i < candidateCount; i++)
     {
         if (!Path_ReadSegment(client, candidates[i], goal, segmentType, navArea))
-            continue;
-        if (AIPathMovement_GetDistance2D(pos, goal) < PATH_LOOKAHEAD_MIN_GOAL_DIST)
             continue;
         if (!Path_AcquireTraceBudget(client))
             break;

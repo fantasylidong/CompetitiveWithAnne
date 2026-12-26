@@ -93,7 +93,7 @@ stock Action StateBait_OnUpdate(int client, int& buttons, float vel[3], float an
     * 进行空中速度修正, 避免 Charger 飞过目标
     */
     if (threatType != Threat_Melee && !isOnGround && visible) {
-        airLineCorrected = preserveAirChargeLine(client, target, visible, buttons, ang);
+        airLineCorrected = preserveAirChargeLine(client, target, visible, buttons, vel, ang);
     }
 
     // ============================================================
@@ -167,7 +167,7 @@ stock Action StateBait_OnUpdate(int client, int& buttons, float vel[3], float an
         watchers = isAnySurvivorWatchingCharger(client, target, g_cvTargetWatchMaxDeg.FloatValue);
 
         // handleMeleeThreat 的返回值为 Plugin_Changed 表示执行了后跳动作, 需要结束这一帧
-        resAction = handleMeleeThreat(client, target, dist, visible, isWatching, watchers, buttons, ang);
+        resAction = handleMeleeThreat(client, target, dist, visible, isWatching, watchers, buttons, vel, ang);
         if (resAction != Plugin_Continue)
             return resAction;
         /*
@@ -271,8 +271,8 @@ Action maintainMeleeBaitDistance(int client, int target, float dist, bool visibl
     orbiting = g_cvMeleeBaitOrbit != null && g_cvMeleeBaitOrbit.BoolValue;
 
     /*
-    * 死区内且没开绕圈: 开启 AnneChargerBait 时走原生 ILocomotion::FaceTowards 自然停驻不覆写速度；
-    * 开关为 0 时回退原有逐帧衰减滑停
+    * 死区内且没开绕圈: 开启 AnneChargerBait 时走原生 ILocomotion::FaceTowards 自然停驻；
+    * 开关为 0 时使用纯松键输入交由引擎自然摩擦停驻，严禁写入实体速度。
     */
     if (moveSign == BAIT_RETREAT_NONE && !orbiting) {
         if (isChargerActionBaitEnabled()) {
@@ -282,9 +282,6 @@ Action maintainMeleeBaitDistance(int client, int target, float dist, bool visibl
         buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
         cmdVel[0] = 0.0;
         cmdVel[1] = 0.0;
-        currentVel[0] *= BAIT_MOVE_DEADZONE_DAMP;
-        currentVel[1] *= BAIT_MOVE_DEADZONE_DAMP;
-        TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, currentVel);
         return Plugin_Changed;
     }
 
@@ -314,7 +311,7 @@ Action maintainMeleeBaitDistance(int client, int target, float dist, bool visibl
             resetBaitMoveControl(client);
 
             /*
-            * 本来就是要站住的 (只是想顺便绕两步), 那就老老实实站住并衰减速度
+            * 本来就是要站住的 (只是想顺便绕两步), 那就老老实实松键站住交给地面摩擦停驻
             * 这里如果把控制权交回原生寻路, PathFollower 会直接把 Charger 往目标身上送, 然后触发紧急后跳, 反而更抖
             */
             if (moveSign == BAIT_RETREAT_NONE) {
@@ -325,9 +322,6 @@ Action maintainMeleeBaitDistance(int client, int target, float dist, bool visibl
                 buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
                 cmdVel[0] = 0.0;
                 cmdVel[1] = 0.0;
-                currentVel[0] *= BAIT_MOVE_DEADZONE_DAMP;
-                currentVel[1] *= BAIT_MOVE_DEADZONE_DAMP;
-                TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, currentVel);
                 return Plugin_Changed;
             }
 
@@ -364,12 +358,16 @@ Action maintainMeleeBaitDistance(int client, int target, float dist, bool visibl
         return Plugin_Continue;
     }
 
-    buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
-    cmdVel[0] = 0.0;
-    cmdVel[1] = 0.0;
-    desiredVel[2] = currentVel[2];
-    alignChargerFacingWithMovement(client, desiredVel, ang);
-    TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, desiredVel);
+    // action_bait=0 回退路径：使用纯 PC 键鼠 8 方向离散输入移动，严禁写速度。
+    float baitDir[3];
+    baitDir = desiredVel;
+    if (AIPathMovement_NormalizeHorizontal(baitDir))
+        AIPathMovement_MoveInput(buttons, cmdVel, ang, baitDir);
+    else {
+        buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
+        cmdVel[0] = 0.0;
+        cmdVel[1] = 0.0;
+    }
 
     g_AiChargers[client].m_BhopType = BhopType_None;
     g_AiChargers[client].m_flLastHopSpeed = 0.0;
@@ -629,7 +627,7 @@ bool shouldExitBaitState(int client, int target, float dist, bool visible, Targe
 * @param watchers 正在看着 Charger 的人数
 * @return void
 **/
-Action handleMeleeThreat(int client, int target, float dist, bool visible, bool isWatching, int watchers, int& buttons, float ang[3]) {
+Action handleMeleeThreat(int client, int target, float dist, bool visible, bool isWatching, int watchers, int& buttons, float vel[3], float ang[3]) {
     static int health;
     health = GetEntProp(client, Prop_Data, "m_iHealth");
 
@@ -660,7 +658,7 @@ Action handleMeleeThreat(int client, int target, float dist, bool visible, bool 
     */
     if (IsClientOnGround(client) && isMeleeStalemateTimedOut(client)) {
         static Action escalation;
-        escalation = escalateMeleeStalemate(client, target, dist, meleeRange, buttons, ang);
+        escalation = escalateMeleeStalemate(client, target, dist, meleeRange, buttons, vel, ang);
         if (escalation != Plugin_Continue)
             return escalation;
     }
@@ -695,7 +693,7 @@ Action handleMeleeThreat(int client, int target, float dist, bool visible, bool 
     // 无法冲锋时, 目标主动进入 baitZoneMin 或已经过近才尝试后跳
     if (targetPressing || emergencyClose) {
         static Action backhopResult;
-        backhopResult = performBackwardBhop(client, target, visible, buttons, ang);
+        backhopResult = performBackwardBhop(client, target, visible, buttons, vel, ang);
         if (backhopResult != Plugin_Continue)
             return backhopResult;
     }
@@ -833,7 +831,7 @@ bool isMeleeTargetInSwingRecovery(int target) {
 * @param meleeRange 目标近战武器的攻击距离
 * @return Action
 **/
-Action escalateMeleeStalemate(int client, int target, float dist, float meleeRange, int& buttons, float ang[3]) {
+Action escalateMeleeStalemate(int client, int target, float dist, float meleeRange, int& buttons, float cmdVel[3], float ang[3]) {
     /*
     * 技能还在 CD 只是 "现在还撞不了", 不是 "撞不过去"
     * 这时候正确的做法就是保持距离等技能: 既不该往里顶去白挨一刀 (顶进去也没东西可打), 也不该因为 CD 就把人换了
@@ -843,7 +841,7 @@ Action escalateMeleeStalemate(int client, int target, float dist, float meleeRan
 
     if (g_AiChargers[client].m_iStalemateFeints < MELEE_STALEMATE_FEINT_LIMIT) {
         static Action feintResult;
-        feintResult = performMeleeFeint(client, target, dist, meleeRange, buttons, ang);
+        feintResult = performMeleeFeint(client, target, dist, meleeRange, buttons, cmdVel, ang);
         if (feintResult != Plugin_Continue)
             return feintResult;
     }
@@ -878,7 +876,7 @@ Action escalateMeleeStalemate(int client, int target, float dist, float meleeRan
 * 这样 "进一步退一步" 变成有节奏、有目的的假动作, 目标被逼出刀挥空后 shouldChargeInMeleeBait 会立刻抓后摇冲锋
 * @return Action
 **/
-Action performMeleeFeint(int client, int target, float dist, float meleeRange, int& buttons, float ang[3]) {
+Action performMeleeFeint(int client, int target, float dist, float meleeRange, int& buttons, float cmdVel[3], float ang[3]) {
     static float now, feintDoneDist;
     now = GetGameTime();
     feintDoneDist = getMeleeEmergencyDist(meleeRange, g_cvMeleeBaitZoneMinRange.FloatValue);
@@ -894,7 +892,7 @@ Action performMeleeFeint(int client, int target, float dist, float meleeRange, i
             return Plugin_Continue;
         }
 
-        return pressTowardMeleeTarget(client, target, buttons, ang);
+        return pressTowardMeleeTarget(client, target, buttons, cmdVel, ang);
     }
 
     if (now < g_AiChargers[client].m_flStalemateFeintCooldown)
@@ -908,17 +906,17 @@ Action performMeleeFeint(int client, int target, float dist, float meleeRange, i
     g_AiChargers[client].m_flStalemateFeintUntil = now + MELEE_FEINT_WINDOW;
     resetBaitMoveControl(client);
     stateLog.debugAll("Charger (%N) melee stalemate: starting feint toward target (%N), dist %.2f", client, target, dist);
-    return pressTowardMeleeTarget(client, target, buttons, ang);
+    return pressTowardMeleeTarget(client, target, buttons, cmdVel, ang);
 }
 
 /**
 * 沿直线朝目标顶进, 落点不安全时不接管移动
 **/
-Action pressTowardMeleeTarget(int client, int target, int& buttons, float ang[3]) {
+Action pressTowardMeleeTarget(int client, int target, int& buttons, float cmdVel[3], float ang[3]) {
     if (!IsClientOnGround(client))
         return Plugin_Continue;
 
-    static float pos[3], targetPos[3], dir[3], desiredVel[3], currentVel[3];
+    static float pos[3], targetPos[3], dir[3], desiredVel[3];
     GetClientAbsOrigin(client, pos);
     GetClientAbsOrigin(target, targetPos);
     MakeVectorFromPoints(pos, targetPos, dir);
@@ -943,13 +941,8 @@ Action pressTowardMeleeTarget(int client, int target, int& buttons, float ang[3]
         return Plugin_Changed;
     }
 
-    GetEntPropVector(client, Prop_Data, "m_vecAbsVelocity", currentVel);
-    desiredVel[2] = currentVel[2];
-
-    buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
     buttons &= ~(IN_ATTACK | IN_ATTACK2);
-    alignChargerFacingWithMovement(client, desiredVel, ang);
-    TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, desiredVel);
+    AIPathMovement_MoveInput(buttons, cmdVel, ang, dir);
 
     g_AiChargers[client].m_BhopType = BhopType_None;
     g_AiChargers[client].m_flLastHopSpeed = 0.0;
@@ -961,12 +954,12 @@ Action pressTowardMeleeTarget(int client, int target, int& buttons, float ang[3]
 * 改动前: 严格沿 target -> Charger 方向起跳, 叠加连跳加速度, 空中转身背对玩家, 落地立刻还能再跳, 观感像被弹飞
 * 改动后 (参考引擎 CTerrorMeleeWeapon::TestMeleeSwingCollision: 挥砍是从眼睛沿挥砍弧做 melee_range 射线扫描, 横向错开比纯后退更能离开扫描弧):
 *   1. 方向在正后方基础上随机偏 BAIT_BACKHOP_SIDE_MIN_DEG ~ BAIT_BACKHOP_SIDE_MAX_DEG, 优先沿当前绕圈方向, 不安全再换另一侧, 最后才退回正后方
-*   2. 水平速度 = 跑速 × BAIT_BACKHOP_SPEED_RATIO, 不再叠加连跳加速度
+*   2. 先按方向键后撤，有足够后退惯性且实际路线安全才起跳
 *   3. 起跳和空中都正对目标, 不转身
 *   4. 落地后 BAIT_BACKHOP_COOLDOWN 内不再后跳, 交给地面距离控制
 * @return Action
 **/
-Action performBackwardBhop(int client, int target, bool visible, int& buttons, float ang[3]) {
+Action performBackwardBhop(int client, int target, bool visible, int& buttons, float vel[3], float ang[3]) {
     if (!IsClientOnGround(client) || !allowToBhop(client))
         return Plugin_Continue;
     if (GetGameTime() < g_AiChargers[client].m_flBaitBackhopReadyAt)
@@ -1024,6 +1017,19 @@ Action performBackwardBhop(int client, int target, bool visible, int& buttons, f
         return Plugin_Continue;
     }
 
+    float current[3];
+    GetEntPropVector(client, Prop_Data, "m_vecVelocity", current);
+    if (!AIPathMovement_NormalizeHorizontal(hopVel))
+        return Plugin_Continue;
+    faceDir = vBack;
+    NegateVector(faceDir);
+    alignChargerFacingWithMovement(client, faceDir, ang);
+    buttons &= ~(IN_ATTACK | IN_ATTACK2 | IN_JUMP);
+    AIPathMovement_MoveInput(buttons, vel, ang, hopVel);
+    if (GetVectorDotProduct(current, hopVel) < hopSpeed || (GetClientButtons(client) & IN_JUMP)
+        || !nextTickPosCheck(client, current, visible))
+        return Plugin_Changed;
+
     stateLog.debugAll("Charger (%N) bait to holding melee target (%N), performing diagonal backstep hop, speed %.2f, side %d",
         client, target, hopSpeed, g_AiChargers[client].m_iBaitOrbitDir);
     g_AiChargers[client].m_bBaitBackhopPending = true;
@@ -1032,14 +1038,7 @@ Action performBackwardBhop(int client, int target, bool visible, int& buttons, f
     ZeroVector(g_AiChargers[client].m_vecAirCorrGoal);
     g_AiChargers[client].m_AirStrafe.init();
 
-    // 只按跳跃, 不带前进键: 速度由下面直接给出, 身体正对目标
-    buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_ATTACK | IN_ATTACK2);
     buttons |= IN_JUMP;
-    faceDir = vBack;
-    NegateVector(faceDir);
-    alignChargerFacingWithMovement(client, faceDir, ang);
-    hopVel[2] = 0.0;
-    TeleportEntity(client, NULL_VECTOR, ang, hopVel);
     AIPathMovement_MarkHopStart(client);
     g_AiChargers[client].m_flLastAirVecModifyTime = GetEngineTime();
     return Plugin_Changed;

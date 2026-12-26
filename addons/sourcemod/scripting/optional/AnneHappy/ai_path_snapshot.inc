@@ -209,7 +209,7 @@ bool AIPathSnapshot_DropClear(int client, const float start[3], const float goal
     return !g_AIPathDropHurt;
 }
 
-// 续跳从当前脚点起算。用限速后的实际水平速度验算，沿导航上沿出发，不朝生还者改向。
+// 续跳从当前脚点起算。用当前真实水平速度验算，沿导航上沿出发，不朝生还者改向。
 bool AIPathSnapshot_DropHopSafe(int client, const float pos[3], AIPathSnapshotSegment edge,
     AIPathSnapshotSegment landing, const float target[3], const float velocity[3], float gravity, float lift, float stamina)
 {
@@ -307,7 +307,9 @@ bool AIPathSnapshot_MoveDrop(int client, AIPathSnapshotSegment edge, AIPathSnaps
     float gravity = AIPathMovement_GetGravity() * (gravityScale == 0.0 ? 1.0 : gravityScale);
     if (gravity <= 0.0)
         return false;
-    if (AIPathMovement_GetHorizontalSpeed(hopVelocity) > 0.0 && !(GetClientButtons(client) & IN_JUMP))
+    if (AIPathMovement_GetHorizontalSpeed(hopVelocity) > 0.0 &&
+        !(GetClientButtons(client) & IN_JUMP) &&
+        !(GetEntProp(client, Prop_Data, "m_nOldButtons") & IN_JUMP))
     {
         float eye[3], facing[3];
         GetClientEyePosition(client, eye);
@@ -319,17 +321,18 @@ bool AIPathSnapshot_MoveDrop(int client, AIPathSnapshotSegment edge, AIPathSnaps
             AIPathSnapshot_DropHopSafe(client, pos, edge, landing, target, hopVelocity, gravity, lift,
                 GetEntPropFloat(client, Prop_Send, "m_flStamina")))
         {
-            // 只提交普通连跳的水平速度，垂直起跳由引擎处理。空中不回头追已经越过的上沿。
-            float launch[3];
-            GetEntPropVector(client, Prop_Data, "m_vecAbsVelocity", launch);
-            launch[0] = hopVelocity[0];
-            launch[1] = hopVelocity[1];
-            AIPathMovement_AlignFacing(launch, angles);
-            buttons &= ~(IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_LEFT | IN_RIGHT);
-            buttons |= IN_FORWARD | IN_JUMP | IN_DUCK;
-            vel[0] = input;
-            vel[1] = 0.0;
-            TeleportEntity(client, NULL_VECTOR, angles, launch);
+            // 按真实惯性验算高台下落。按人类拟真转向速度对齐并用离散键位起跳，不改写实体速度。
+            float desiredYaw = RadToDeg(ArcTangent2(hopVelocity[1], hopVelocity[0]));
+            float deltaYaw = AIPathMovement_NormalizeYaw(desiredYaw - angles[1]);
+            float stepYaw = AIPathMovement_GetYawRate() * GetTickInterval();
+            if (deltaYaw > stepYaw)
+                deltaYaw = stepYaw;
+            else if (deltaYaw < -stepYaw)
+                deltaYaw = -stepYaw;
+            angles[1] = AIPathMovement_NormalizeYaw(angles[1] + deltaYaw);
+            buttons &= ~(IN_DUCK | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_LEFT | IN_RIGHT);
+            AIPathMovement_MoveInput(buttons, vel, angles, hopVelocity);
+            buttons |= IN_JUMP;
             AIPathMovement_MarkHopStart(client);
             return true;
         }
@@ -342,16 +345,8 @@ bool AIPathSnapshot_MoveDrop(int client, AIPathSnapshotSegment edge, AIPathSnaps
         return false;
     }
 
-    float yaw[3], fwd[3], right[3];
-    yaw[1] = angles[1];
-    GetAngleVectors(yaw, fwd, right, NULL_VECTOR);
-    vel[0] = input * GetVectorDotProduct(dir, fwd);
-    vel[1] = input * GetVectorDotProduct(dir, right);
-    buttons &= ~(IN_JUMP | IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
-    if (FloatAbs(vel[0]) > 0.25 * input)
-        buttons |= (vel[0] > 0.0) ? IN_FORWARD : IN_BACK;
-    if (FloatAbs(vel[1]) > 0.25 * input)
-        buttons |= (vel[1] > 0.0) ? IN_MOVERIGHT : IN_MOVELEFT;
+    buttons &= ~IN_JUMP;
+    AIPathMovement_MoveInput(buttons, vel, angles, dir);
     return true;
 }
 

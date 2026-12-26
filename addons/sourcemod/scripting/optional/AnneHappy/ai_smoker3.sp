@@ -9,6 +9,7 @@
 #include <treeutil>
 #include <logger2>
 #include <actions>
+#include "ai_path_movement.inc"
 #undef REQUIRE_PLUGIN
 #include <l4d_target_override>
 #include <anne_ai_blackboard>
@@ -22,9 +23,7 @@
 // 将插件日志前缀改成自己插件的日志前缀
 #define PLUGIN_PREFIX "Ai-Smoker3"
 
-#define GAMEDATA "l4d2_ai_smoker3"
 #define LOCO_GAMEDATA "l4d2_ai_charger3"
-#define SIG_GET_RUN_TOP_SPEED						"CTerrorPlayer::GetRunTopSpeed"
 
 #define ACT_NAME_TONGUE_VICTIM						"SmokerTongueVictim"
 #define ACT_NAME_RETREAT							"SmokerRetreatToCover"
@@ -88,6 +87,7 @@ ConVar
 	g_cvPluginName,
 	g_cvEnableBhop,
 	g_cvBhopImpulse,
+	g_cvBhopFirstHopRatio,
 	g_cvBhopNoVision,
 	g_cvBhopMinSpeed,
 	g_cvBhopMaxSpeed,
@@ -122,7 +122,6 @@ bool
 Logger log;
 
 Handle
-	g_hSdkGetRunTopSpeed,
 	g_hSdkMyNextBotPointer,
 	g_hSdkGetLocomotion,
 	g_hSdkLocoApproach,
@@ -253,7 +252,7 @@ public Plugin myinfo =
 	name 			= "Ai-Smoker 3.0",
 	author 			= "夜羽真白",
 	description 	= "Ai-Smoker 增强 3.0 版本",
-	version 		= "1.0.1.8",
+	version 		= "1.0.1.9",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -263,8 +262,9 @@ public void OnPluginStart() {
 	g_cvEnableBhop = CreateConVar("ai_smoker3_bhop", "1", "是否允许Smoker进行连跳操作", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// Smoker can continue to bhop when he has no target survivor's sight
 	g_cvBhopNoVision = CreateConVar("ai_smoker3_bhop_no_vision", "1", "是否允许无目标视野情况下进行连跳操作", CVAR_FLAGS, true, 0.0, true, 1.0);
-	// used to control the speed acceleration during Smoker each jump from the ground
-	g_cvBhopImpulse = CreateConVar("ai_SmokerBhopSpeed", "120", "连跳加速度", CVAR_FLAGS, true, 0.0);
+	// Smoker air-strafe allowance above running speed
+	g_cvBhopImpulse = CreateConVar("ai_SmokerBhopSpeed", "120", "普通连跳每跳可通过空中侧移积累的速度上限，受最高速度和落点安全限制", CVAR_FLAGS, true, 0.0);
+	g_cvBhopFirstHopRatio = CreateConVar("ai_smoker3_bhop_first_hop_ratio", "1.0", "从跑动直接起跳时的空中增速额度比例，0=只转向，1=与落地接跳相同", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// when Smoker's speed is higher than 'ai_smoker3_bhop_min_speed', he is allowed to bhop, and his max bhop speed will not above 'ai_smoker3_bhop_max_speed'
 	g_cvBhopMinSpeed = CreateConVar("ai_smoker3_bhop_min_speed", "200", "允许连跳的最小速度", CVAR_FLAGS, true, 0.0);
 	g_cvBhopMaxSpeed = CreateConVar("ai_smoker3_bhop_max_speed", "1000", "连跳时的最大速度", CVAR_FLAGS, true, 0.0);
@@ -304,6 +304,7 @@ public void OnPluginStart() {
 	HookEvent("round_start", evtRoundStart, EventHookMode_PostNoCopy);
 	HookEvent("player_spawn", evtPlayerSpawn);
 	HookEvent("player_death", evtPlayerDeath);
+	HookEvent("player_jump", evtPlayerJump);
 	HookEvent("tongue_pull_stopped", evtTonguePullStopped);
 	HookEvent("tongue_release", evtTongueRelease);
 
@@ -327,26 +328,6 @@ public void OnPluginStart() {
 }
 
 public void OnAllPluginsLoaded() {
-	char path[PLATFORM_MAX_PATH];
-	BuildPath(Path_SM, path, sizeof(path), "gamedata/%s.txt", GAMEDATA);
-	if (!FileExists(path))
-		SetFailState("Mising required gamedata file: %s.", path);
-
-	GameData hGamedata = new GameData(GAMEDATA);
-	if (!hGamedata)
-		SetFailState("Failed to load %s gamedata.", GAMEDATA);
-
-	// ============================================================
-	// Read SDK function 'CTerrorPlayer::GetRunTopSpeed'
-	// ============================================================
-	StartPrepSDKCall(SDKCall_Entity);
-	PrepSDKCall_SetFromConf(hGamedata, SDKConf_Signature, SIG_GET_RUN_TOP_SPEED);
-	PrepSDKCall_SetReturnInfo(SDKType_Float, SDKPass_Plain);
-	g_hSdkGetRunTopSpeed = EndPrepSDKCall();
-	if (!g_hSdkGetRunTopSpeed)
-		SetFailState("Failed to find signature: %s in gamedata file: %s.", SIG_GET_RUN_TOP_SPEED, GAMEDATA);
-
-	delete hGamedata;
 	initSmokerLocomotionAndActions();
 }
 
@@ -377,7 +358,6 @@ public void OnPluginEnd() {
 	g_hSmokerNavScratch = null;
 	shutdownSmokerLocomotion();
 	delete log;
-	delete g_hSdkGetRunTopSpeed;
 }
 
 public void OnMapEnd() {
@@ -423,6 +403,14 @@ void evtPlayerDeath(Event event, const char[] name, bool dontBroadcast) {
 	g_AiSmokers[client].initData();
 	g_hSmokerCoverAction[client] = INVALID_ACTION;
 	resetRetreatSearch(client);
+	AIPathMovement_Reset(client);
+	AIPathMovement_ResetHopChain(client);
+}
+
+void evtPlayerJump(Event event, const char[] name, bool dontBroadcast) {
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (isAiSmoker(client))
+		AIPathMovement_OnPlayerJump(client);
 }
 
 void queuePostPullRetreatCheck(int smoker, int victim) {
@@ -491,6 +479,8 @@ stock void resetRetreatSearch(int client) {
 }
 
 stock void resetSmokerState(int client, bool issueResetIfActive) {
+	AIPathMovement_Reset(client);
+	AIPathMovement_ResetHopChain(client);
 	if (issueResetIfActive && g_AiSmokers[client].m_eMoveCmdMode != SMOKER_CMD_NONE
 		&& IsClientInGame(client) && IsFakeClient(client) && IsPlayerAlive(client)) {
 		L4D2_CommandABot(client, 0, BOT_CMD_RESET);
@@ -1337,8 +1327,16 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	bool hadActiveMoveCmd = (g_AiSmokers[client].m_eMoveCmdMode != SMOKER_CMD_NONE);
 	bool cmdChangedButtons = maintainSmokerMoveCommand(client, buttons, angles);
 
-	// 舌头伸出期间不连跳、不做空中速度修正；这些用 TeleportEntity 直接改速度，会绕开 l4d_air_abilities_patch 的定身
+	// 地面或出舌后结束上一跳，撤离和原生下落不沿用旧目标。
+	bool onGround = IsClientOnGround(client);
+	MoveType moveType = GetEntityMoveType(client);
+	if (onGround || moveType == MOVETYPE_LADDER)
+		AIPathMovement_NotifyGrounded(client, moveType == MOVETYPE_LADDER);
+	if (onGround || moveType != MOVETYPE_WALK || cmdChangedButtons
+		|| L4D_IsPlayerStaggering(client) || GetEntProp(client, Prop_Data, "m_nWaterLevel") > 1)
+		AIPathMovement_Reset(client);
 	if (isTongueOut(client)) {
+		AIPathMovement_Reset(client);
 		resetRetreatSearch(client);
 		checkShouldBackVision(client);
 		return cmdChangedButtons ? Plugin_Changed : Plugin_Continue;
@@ -1359,7 +1357,6 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	
 	bool visible = getCachedTargetVisibility(client, target, targetPos, dist);
 
-	bool onGround = IsClientOnGround(client);
 	bool smokerReady = isSmokerReadyToAttack(client);
 
 	// 目标处于无敌帧时暂不吐舌，避免白白浪费舌头冷却
@@ -1383,10 +1380,6 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 		suppressedAttack = true;
 	}
 
-	// 无法立刻攻击时, 判断是否允许进行连跳操作（近身挥爪帧及非音理档地面准备拉人期不叠加起跳）
-	Action bhopResult = (cmdChangedButtons || blockGroundBhopForPull)
-		? Plugin_Continue
-		: checkeEnableBhop(client, target, buttons, pos, targetPos, dist, visible);
 	// 梯子上同样没有 m_hGroundEntity，但爬梯不算空中，不能在梯子上强制吐舌；有活跃 MOVE 命令或 AnneSmokerCover 撤离时也不抢发吐舌
 	bool forceAirPull = g_cvJumpPull.BoolValue && g_AiSmokers[client].m_eMoveCmdMode == SMOKER_CMD_NONE
 		&& !g_AiSmokers[client].m_bCoverActionActive
@@ -1394,6 +1387,10 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 		&& smokerReady && isTargetEnterAttackRange(client, target, dist);
 	if (forceAirPull)
 		buttons |= IN_ATTACK;
+	// 无法立刻攻击时, 判断是否允许进行连跳操作（近身挥爪帧及非音理档地面准备拉人期不叠加起跳）
+	Action bhopResult = (cmdChangedButtons || blockGroundBhopForPull)
+		? Plugin_Continue
+		: checkeEnableBhop(client, target, buttons, vel, angles, pos, targetPos, dist, visible);
 	// 是否允许拉人时视角转向背后
 	checkShouldBackVision(client);
 	return (cmdChangedButtons || forceAirPull || suppressedAttack) ? Plugin_Changed : bhopResult;
@@ -1508,30 +1505,42 @@ stock bool isSmokerReadyToAttack(int client) {
 // ============================================================
 // Bhop 连跳操作
 // ============================================================
-Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3], const float targetPos[3], const float dist, const bool visible) {
+Action checkeEnableBhop(int client, int target, int& buttons, float move[3], float angles[3], const float pos[3], const float targetPos[3], const float dist, const bool visible) {
 	if (!g_cvEnableBhop.BoolValue || !isAiSmoker(client) || !IsValidSurvivor(target))
 		return Plugin_Continue;
 	// 无生还视野不允许连跳
 	if (!g_cvBhopNoVision.BoolValue && !visible)
 		return Plugin_Continue;
-	if (L4D_IsPlayerStaggering(client))
+	if (L4D_IsPlayerStaggering(client)) {
+		AIPathMovement_Reset(client);
 		return Plugin_Continue;
+	}
 
-	if (GetEntityMoveType(client) == MOVETYPE_LADDER || GetEntProp(client, Prop_Data, "m_nWaterLevel") > 1)
+	if (GetEntityMoveType(client) == MOVETYPE_LADDER || GetEntProp(client, Prop_Data, "m_nWaterLevel") > 1) {
+		AIPathMovement_Reset(client);
 		return Plugin_Continue;
+	}
+
+	bool onGround = IsClientOnGround(client);
+	bool groundChanged = false;
+	if (onGround && GetEntityMoveType(client) == MOVETYPE_WALK && !(buttons & (IN_ATTACK | IN_ATTACK2))) {
+		if (AIPathMovement_ClearStaleJump(client, buttons))
+			groundChanged = true;
+		if (AIPathMovement_BoostGroundMove(buttons, move))
+			groundChanged = true;
+	}
 	
 	static float vecVel[3], speed;
 	GetEntPropVector(client, Prop_Data, "m_vecVelocity", vecVel);
 	speed = SquareRoot(Pow(vecVel[0], 2.0) + Pow(vecVel[1], 2.0));
 	if (speed < g_cvBhopMinSpeed.FloatValue)
-		return Plugin_Continue;
+		return groundChanged ? Plugin_Changed : Plugin_Continue;
 
 	if (dist < g_cvBhopMinDist.FloatValue || dist > g_cvBhopMaxDist.FloatValue)
-		return Plugin_Continue;
+		return groundChanged ? Plugin_Changed : Plugin_Continue;
 
-	static float vAbsVelVec[3], vTargetAbsVelVec[3];
-	GetEntPropVector(client, Prop_Data, "m_vecAbsVelocity", vAbsVelVec);
-	getSmokerTargetVelocity(target, vTargetAbsVelVec);
+	if (GetEntityMoveType(client) != MOVETYPE_WALK)
+		return groundChanged ? Plugin_Changed : Plugin_Continue;
 
 	// 撤离/无技能逃跑或当前速度明显背离目标时，沿自身速度方向连跳，绝不把逃跑速度反向瞬移回生还者脸上
 	bool isRetreating = (g_AiSmokers[client].m_eMoveCmdMode == SMOKER_CMD_RETREAT)
@@ -1549,25 +1558,32 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 		movingTowardTarget = (GetVectorDotProduct(velHoriz, toTargetHoriz) > 0.35);
 	}
 
-	if (IsClientOnGround(client)) {
+	float targetOrigin[3];
+	GetClientAbsOrigin(target, targetOrigin);
+
+	if (onGround) {
 		float nowEngine = GetEngineTime();
-		if (nowEngine < g_AiSmokers[client].m_flNextBhopCheckTime)
-			return Plugin_Continue;
-		if (!nextTickPosCheck(client, movingTowardTarget, vecVel, speed)) {
+		if (nowEngine < g_AiSmokers[client].m_flNextBhopCheckTime || !AIPathMovement_CanHop(client, speed, g_cvBhopMaxSpeed.FloatValue))
+			return groundChanged ? Plugin_Changed : Plugin_Continue;
+		if (!nextTickPosCheck(client, visible, vecVel, speed)) {
 			g_AiSmokers[client].m_flNextBhopCheckTime = nowEngine + BHOP_CHECK_FAIL_COOLDOWN;
-			return Plugin_Continue;
+			return groundChanged ? Plugin_Changed : Plugin_Continue;
 		}
-		static float vPredict[3], vDir[3], vFwd[3], vRight[3];
+		float vPredict[3], vFwd[3], hopGoal[3];
+		float arcAngle = 0.0, arcSide = 0.0;
 		// 不可见目标或正在远离/撤离时, 沿当前速度方向连跳加速
 		if (!movingTowardTarget) {
 			vFwd[0] = vecVel[0];
 			vFwd[1] = vecVel[1];
 			vFwd[2] = 0.0;
-			NormalizeVector(vFwd, vFwd);
-			vDir = vFwd;
+			if (!AIPathMovement_NormalizeHorizontal(vFwd))
+				return groundChanged ? Plugin_Changed : Plugin_Continue;
+			hopGoal[0] = pos[0] + vFwd[0] * speed;
+			hopGoal[1] = pos[1] + vFwd[1] * speed;
+			hopGoal[2] = pos[2];
 		} else {
-			// 计算目标预测位置（优先共享黑板平滑预测，无黑板时回退原速度叠加）
-			float leadSec = dist / (speed + g_cvBhopImpulse.FloatValue + 1.0);
+			// 计算目标预测位置（优先共享黑板平滑预测，无黑板时回退原速度叠加）；Z 轴始终取目标脚下坐标，避免把眼高 +62u 当作斜坡抬高头顶扫描。
+			float leadSec = dist / (speed + 1.0);
 			if (leadSec < 0.15)
 				leadSec = 0.15;
 			else if (leadSec > 0.55)
@@ -1576,162 +1592,54 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 				|| GetFeatureStatus(FeatureType_Native, "AnneAI_PredictTargetPos") != FeatureStatus_Available
 				|| !AnneAI_PredictTargetPos(target, leadSec, vPredict))
 			{
-				AddVectors(targetPos, vTargetAbsVelVec, vPredict);
+				float vTargetAbsVelVec[3];
+				getSmokerTargetVelocity(target, vTargetAbsVelVec);
+				AddVectors(targetOrigin, vTargetAbsVelVec, vPredict);
 			}
-			MakeVectorFromPoints(pos, vPredict, vDir);
-			vDir[2] = 0.0;
-			NormalizeVector(vDir, vDir);
-			// vFwd 为加速度方向向量, vDir 为到目标方向向量
-			vFwd = vDir;
+			vPredict[2] = targetOrigin[2];
+			MakeVectorFromPoints(pos, vPredict, vFwd);
+			if (!AIPathMovement_NormalizeHorizontal(vFwd))
+				return groundChanged ? Plugin_Changed : Plugin_Continue;
+			hopGoal = vPredict;
+			arcAngle = 20.0;
 			// 目标正注视 Smoker 且无跨特感协同窗口时做左右侧偏规避，背对或队友协同集火时直扑到位
 			if (g_cvBhopSideMaxAng.FloatValue > 0.0
 				&& !isSmokerCoopWindowActive(target, targetPos)
 				&& isSmokerWatchedBy(client, target, SMOKER_WATCH_STRAFE_ANGLE, true)) {
-				static float vFwdAng[3], yawOff;
-				GetVectorAngles(vFwd, vFwdAng);
-				yawOff = GetRandomFloatInRange(g_cvBhopSideMinAng.FloatValue, g_cvBhopSideMaxAng.FloatValue);
-				if (!g_AiSmokers[client].m_bToggleSide)
-					yawOff = -yawOff;
+				arcAngle = GetRandomFloatInRange(g_cvBhopSideMinAng.FloatValue, g_cvBhopSideMaxAng.FloatValue);
+				arcSide = g_AiSmokers[client].m_bToggleSide ? 1.0 : -1.0;
 				g_AiSmokers[client].m_bToggleSide = !g_AiSmokers[client].m_bToggleSide;
-				// 应用水平方向偏移
-				vFwdAng[1] = angleNormalize(vFwdAng[1] + yawOff);
-				// 转回向量
-				GetAngleVectors(vFwdAng, vFwd, NULL_VECTOR, NULL_VECTOR);
 			}
 		}
 
-		buttons |= IN_DUCK;
+		buttons &= ~(IN_DUCK | IN_BACK);
+		float allowance = AIPathMovement_GetStrafeAllowance(client, g_cvBhopImpulse.FloatValue, g_cvBhopFirstHopRatio.FloatValue);
+		AIPathMovement_BeginPathHop(client, hopGoal, speed, g_cvBhopMaxSpeed.FloatValue, allowance, arcAngle, arcSide);
+		AIPathMovement_AirInput(client, buttons, move, angles, vecVel);
 		buttons |= IN_JUMP;
-
-		static bool fwdOnly, backOnly, leftOnly, rightOnly;
-		fwdOnly = ((buttons & IN_FORWARD) && !(buttons & IN_BACK));
-		backOnly = ((buttons & IN_BACK) && !(buttons & IN_FORWARD));
-		leftOnly = ((buttons & IN_MOVELEFT) && !(buttons & IN_MOVERIGHT));
-		rightOnly = ((buttons & IN_MOVERIGHT) && !(buttons & IN_MOVELEFT));
-
-		// Smoker 在有生还者视野时可能也会向后走或转身逃跑, 因此只在实际逼近目标时替换前向速度向量
-		if (fwdOnly) {
-			if (!movingTowardTarget) {
-				// 不可见或正在逃跑/绕路, vFwd 为当前速度方向, 沿当前速度方向叠加加速度
-				vFwd[2] = 0.0;
-				NormalizeVector(vFwd, vFwd);
-				ScaleVector(vFwd, g_cvBhopImpulse.FloatValue);
-				AddVectors(vAbsVelVec, vFwd, vAbsVelVec);
-				clampBhopHorizontalSpeed(vAbsVelVec);
-				TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vAbsVelVec);
-			} else {
-				// 有生还者视野且正在逼近, 使用带左右侧偏的前向向量替换当前速度向量, 达到轨迹左右摆动效果
-				NormalizeVector(vFwd, vFwd);
-				ScaleVector(vFwd, (speed + g_cvBhopImpulse.FloatValue));
-				AddVectors(vAbsVelVec, vFwd, vAbsVelVec);
-				clampBhopHorizontalSpeed(vFwd);
-				TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vFwd);
-			}
-		} else if (backOnly && speed > 0.0) {
-			vFwd[0] = vecVel[0];
-			vFwd[1] = vecVel[1];
-			vFwd[2] = 0.0;
-			NormalizeVector(vFwd, vFwd);
-			ScaleVector(vFwd, g_cvBhopImpulse.FloatValue);
-			AddVectors(vAbsVelVec, vFwd, vAbsVelVec);
-			clampBhopHorizontalSpeed(vAbsVelVec);
-			// 向后连跳, 使用当前速度方向作为加速度方向
-			TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vAbsVelVec);
-		} else if (rightOnly ^ leftOnly) {
-			if (!movingTowardTarget) {
-				// 不可见或正在远离/撤离时，纯侧移也沿已通过 nextTickPosCheck 校验的当前水平速度方向叠加加速
-				vFwd[0] = vecVel[0];
-				vFwd[1] = vecVel[1];
-				vFwd[2] = 0.0;
-				if (NormalizeVector(vFwd, vFwd) > 0.01) {
-					ScaleVector(vFwd, g_cvBhopImpulse.FloatValue);
-					AddVectors(vAbsVelVec, vFwd, vAbsVelVec);
-					clampBhopHorizontalSpeed(vAbsVelVec);
-					TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vAbsVelVec);
-				}
-			} else {
-				// 朝向目标且纯侧移：Source 右手系下 Fwd × Up 为右向量，确保右移向右推、左移向左推
-				static float baseFwd[3];
-				baseFwd[0] = vDir[0];
-				baseFwd[1] = vDir[1];
-				baseFwd[2] = 0.0;
-				GetVectorCrossProduct(baseFwd, {0.0, 0.0, 1.0}, vRight);
-				if (NormalizeVector(vRight, vRight) > 0.01) {
-					ScaleVector(vRight, g_cvBhopImpulse.FloatValue * (rightOnly ? 1.0 : -1.0));
-					AddVectors(vAbsVelVec, vRight, vAbsVelVec);
-					clampBhopHorizontalSpeed(vAbsVelVec);
-					TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vAbsVelVec);
-				}
-			}
-		}
+		g_AiSmokers[client].m_flLastAirModifyTime = nowEngine;
 		return Plugin_Changed;
 	}
 
-	// 检查空速是否大于限制速度
-	if (g_cvBhopMaxSpeed.FloatValue > 0.0 && speed > g_cvBhopMaxSpeed.FloatValue) {
-		NormalizeVector(vecVel, vecVel);
-		ScaleVector(vecVel, g_cvBhopMaxSpeed.FloatValue);
-		SetEntPropVector(client, Prop_Data, "m_vecVelocity", vecVel);
+	if (!AIPathMovement_IsPathHopActive(client)) {
+		if (buttons & IN_JUMP) {
+			buttons &= ~IN_JUMP;
+			return Plugin_Changed;
+		}
+		return Plugin_Continue;
 	}
-	// 逃跑/撤离期间不做朝向目标的空中速度修正
-	if (isRetreating)
-		return Plugin_Continue;
-
-	// 在空中的时候, 检查是否连跳过头
-	static float angle, vDir[3], vAbsVelVecCpy[3];
-	vAbsVelVecCpy = vAbsVelVec;
-	NormalizeVector(vAbsVelVec, vAbsVelVec);
-	MakeVectorFromPoints(pos, targetPos, vDir);
-	NormalizeVector(vDir, vDir);
-	vAbsVelVec[2] = vDir[2] = 0.0;
-
-	static float dx, dz, pitch;
-	dx = SquareRoot(Pow(targetPos[0] - pos[0], 2.0) + Pow(targetPos[1] - pos[1], 2.0));
-	if (dx <= 1.0)
-		return Plugin_Continue;
-	dz = targetPos[2] - pos[2];
-	pitch = RadToDeg(ArcTangent(dz / dx));
-	// 如果玩家处在Smoker上方或者下方, 俯仰角大于 45 度, 放弃速度修正
-	// if target is above or below Smoker, pitch > 45°, give up air velocity vector direction modify
-	if (FloatAbs(pitch) > 45.0)
-		return Plugin_Continue;
-
-	// 计算夹角, 夹角不超过范围, 且可视, 没有按后退键才允许修正
-	angle = RadToDeg(ArcCosine(GetVectorDotProduct(vAbsVelVec, vDir)));
-	if (visible
-		&& angle > g_cvAirVecModifyDegree.FloatValue && angle < g_cvAirVecModifyMaxDegree.FloatValue
+	// 撤退时沿起跳方向侧移。每帧跟着侧移后的速度重置方向会让舌头绕圈。
+	if (movingTowardTarget && !g_AIPathMovementState[client].holdCourse && (buttons & IN_FORWARD) && !(buttons & IN_BACK)
 		&& GetEngineTime() - g_AiSmokers[client].m_flLastAirModifyTime > g_cvAirVecModifyInterval.FloatValue
-		&& ((buttons & IN_FORWARD) && !(buttons & IN_BACK))) {
-			log.debugAll("%N triggered air speed modify, current vector angle: %.2f", client, angle);
-			static float runTopSpeed;
-			runTopSpeed = SDKCall(g_hSdkGetRunTopSpeed, client);
-			ScaleVector(vDir, runTopSpeed + g_cvBhopImpulse.FloatValue);
-			log.debugAll("%N's run top speed: %.2f, speed vec len: %.2f, new vector length: %.2f", client, runTopSpeed, speed, GetVectorLength(vDir));
-			vDir[2] = vAbsVelVecCpy[2];
-			// 应用新的速度方向
-			TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vDir);
+		&& FloatAbs(targetOrigin[2] - pos[2]) <= AIPathMovement_GetDistance2D(pos, targetOrigin)) {
+		float angle = AIPathMovement_VectorAngle(vecVel, toTargetHoriz);
+		if (angle > g_cvAirVecModifyDegree.FloatValue && angle < g_cvAirVecModifyMaxDegree.FloatValue) {
+			g_AIPathMovementState[client].course = toTargetHoriz;
 			g_AiSmokers[client].m_flLastAirModifyTime = GetEngineTime();
+		}
 	}
-
-	return Plugin_Continue;
-}
-
-/**
-* 起跳帧限速: 只压水平分量到 g_cvBhopMaxSpeed, 保留 Z 速度。
-* 原来只在空中帧限速, 起跳那一帧可以超限, 造成单跳距离异常。
-*/
-stock void clampBhopHorizontalSpeed(float vel[3]) {
-	static float maxSpeed, hSpeed;
-	maxSpeed = g_cvBhopMaxSpeed.FloatValue;
-	if (maxSpeed <= 0.0)
-		return;
-
-	hSpeed = SquareRoot(vel[0] * vel[0] + vel[1] * vel[1]);
-	if (hSpeed <= maxSpeed)
-		return;
-
-	vel[0] *= maxSpeed / hSpeed;
-	vel[1] *= maxSpeed / hSpeed;
+	AIPathMovement_AirInput(client, buttons, move, angles, vecVel);
+	return Plugin_Changed;
 }
 
 stock bool nextTickPosCheck(int client, bool visible, const float curVel[3], float horizSpeed) {
@@ -1745,21 +1653,14 @@ stock bool nextTickPosCheck(int client, bool visible, const float curVel[3], flo
 	if (NormalizeVector(dirVel, dirVel) <= 0.01)
 		return false;
 
-	// 无视野角度拒绝无需任何 trace，前置可避免无效射线空烧
+	// 无视野角度拒绝无需任何 trace，前置可避免无效射线空烧；
+	// 连续落地续跳时读取跨 Reset 保留的 LastCourse，避免地面 Reset 清零后退回眼角导致自噬。
 	if (!visible) {
-		float eyeAng[3], eyeDir[3];
-		GetClientEyeAngles(client, eyeAng);
-		GetAngleVectors(eyeAng, eyeDir, NULL_VECTOR, NULL_VECTOR);
-		eyeDir[2] = 0.0;
-		if (NormalizeVector(eyeDir, eyeDir) <= 0.01)
-			return false;
-		float dot = GetVectorDotProduct(eyeDir, dirVel);
-		if (dot > 1.0)
-			dot = 1.0;
-		else if (dot < -1.0)
-			dot = -1.0;
-		float angle = RadToDeg(ArcCosine(dot));
-		if (floatIsNan(angle) || angle > g_cvBhopNoVisionMaxAng.FloatValue)
+		float reference[3];
+		if (AIPathMovement_IsLandingHop(client)
+			&& AIPathMovement_GetHorizontalSpeed(g_AIPathMovementLastCourse[client]) >= 45.0)
+			reference = g_AIPathMovementLastCourse[client];
+		if (!AIPathMovement_IsNoVisionAngleAllowed(client, reference, dirVel, g_cvBhopNoVisionMaxAng.FloatValue))
 			return false;
 	}
 
@@ -1774,6 +1675,12 @@ stock bool nextTickPosCheck(int client, bool visible, const float curVel[3], flo
 	endPos[0] = pos[0] + dirVel[0] * checkDist;
 	endPos[1] = pos[1] + dirVel[1] * checkDist;
 	endPos[2] = pos[2];
+
+	// 舌头撤退也可能经过坡道。先验起落弧线，仍保留下方的独立墙体和危险落点检查。
+	float groundZ;
+	if ((!AIPathMovement_TryFindGround(client, endPos, pos[2], true, 56.0, groundZ) || FloatAbs(groundZ - pos[2]) > 10.0)
+		&& !AIPathMovement_IsSlopeJumpSafe(client, pos, curVel, 56.0))
+		return false;
 
 	static const float hullMins[3] = {-16.0, -16.0, 10.0};
 	static const float hullMaxs[3] = {16.0, 16.0, 72.0};

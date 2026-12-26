@@ -62,7 +62,7 @@ def main():
     assert command.index("spitOweMark(spitter);") < command.index("AIPathMovement_IsPathHopActive(spitter)")
     constants = "\n".join(
         line for line in (spitter + setup + snapshot).splitlines()
-        if re.match(r"#define (SPIT_OWE_TTL|PATH_LOOKAHEAD_\w+|JUMP_HEIGHT|TANK_HOP_MAX_DROP|HULL_CENTER_HEIGHT|AI_PATH_(?:SNAPSHOT|DROP)_\w+)\s", line)
+        if re.match(r"#define (SPIT_OWE_TTL|PATH_(?:LOOKAHEAD|CORNER|DIRECT|SCAN)_\w+|JUMP_HEIGHT|TANK_HOP_MAX_DROP|HULL_CENTER_HEIGHT|AI_PATH_(?:SNAPSHOT|DROP)_\w+)\s", line)
     )
     constants += "\n" + re.search(r"enum AIPathRoute\s*\{[^}]+\}", snapshot).group() + ";"
     declarations = "\n".join(
@@ -70,8 +70,9 @@ def main():
         if re.match(r"int\s+g_iPathTrace", line)
     )
     bodies = "\n".join(function(spitter, n) for n in ("spitOweMark", "spitOweClear", "spitOweTake"))
-    bodies += "\n" + "\n".join(function(path, n) for n in ("Path_AcquireTraceBudget", "Path_GetLookAhead"))
+    bodies += "\n" + "\n".join(function(path, n) for n in ("Path_AcquireTraceBudget", "Path_FirstAheadIndex", "Path_GetLookAhead"))
     bodies += "\n" + function(movement, "AIPathMovement_GetHorizontalSpeed")
+    bodies += "\n" + "\n".join(function(path, n) for n in ("Path_IsStraightRunClear", "Path_HopFollowsRoute"))
     bodies += "\n" + "\n".join(function(snapshot, n) for n in (
         "AIPathSnapshot_ClampEnd", "AIPathSnapshot_Distance2D", "AIPathSnapshot_GroundRoute",
         "AIPathSnapshot_DropHopSafe",
@@ -108,6 +109,12 @@ float AIPathMovement_GetDistance2D(const Vec &a, const Vec &b) {
 }
 struct AIPathSnapshotSegment { Address navArea = 1; int traverseType = 0; Vec goal; int segmentType; };
 float SquareRoot(float value) { return std::sqrt(value); }
+float DegToRad(float x) { return x * 3.14159265f / 180; }
+float Cosine(float x) { return std::cos(x); }
+float Sine(float x) { return std::sin(x); }
+float AIPathMovement_VectorAngle(const Vec &a, const Vec &b, bool) {
+    return std::abs(std::atan2(a[0]*b[1] - a[1]*b[0], a[0]*b[0] + a[1]*b[1])) * 180 / 3.14159265f;
+}
 void GetClientAbsOrigin(int, Vec &pos) { pos = {}; }
 bool AIPathSnapshot_GetInfo(int client, int &count, int &index, bool &complete, float &age) {
     count = paths[client].size(); index = g_TankPath[client].currentIndex;
@@ -126,11 +133,14 @@ bool AIPathSnapshot_DropClear(int, const Vec &from, const Vec &to, Address landi
     arc.push_back(to);
     return int(arc.size()) != blockedSweep;
 }
+Vec chaseTarget{0,0,-9999};
+bool chaseBlocked = true;
 struct Trace { bool blocked; };
 using Handle = Trace *;
 constexpr int MASK_PLAYERSOLID = 0, AIPathMovement_TraceFilter = 0;
 Handle TR_TraceHullFilterEx(const Vec &, Vec end, const Vec &, const Vec &, int, int, int client) {
     ++traces[client]; end[2] -= HULL_CENTER_HEIGHT;
+    if (end == chaseTarget) return new Trace{chaseBlocked};
     for (const auto &segment : paths[client])
         if (segment.pos[0] == end[0] && segment.pos[1] == end[1]) return new Trace{segment.blocked};
     assert(false); return nullptr;
@@ -179,6 +189,16 @@ int main() {
     setPath(1, {{{16,0,0},false}, {{64,0,0},false}});
     assert(Path_GetLookAhead(1, pos, 400, 10, out) && out[0] == 64 && traces[1] == 1);
     ++tick;
+    // A nearby or just-passed node must not hide the next clear ground segment on landing.
+    setPath(1, {{{-11,9,0},false}, {{189,47,0},false}});
+    assert(Path_GetLookAhead(1, pos, 165, 10, out) && out[0] == 189 && traces[1] == 1);
+    ++tick;
+    setPath(1, {{{18,72,0},false}, {{230,10,0},false}});
+    assert(Path_GetLookAhead(1, pos, 165, 10, out) && out[0] == 230 && traces[1] == 2);
+    ++tick;
+    setPath(1, {{{18,72,0},false}, {{230,10,0},true}});
+    assert(Path_GetLookAhead(1, pos, 165, 10, out) && out[0] == 18 && traces[1] == 2);
+    ++tick;
     setPath(1, {{{64,0,0},true}});
     assert(!Path_GetLookAhead(1, pos, 400, 10, out));
     ++tick;
@@ -196,6 +216,33 @@ int main() {
     ++tick;
     setPath(1, {{{180,0,-200},true,AnneNextBotPathSegment_DropDown}});
     assert(!Path_GetLookAhead(1, pos, 500, 10, out, true));
+    // A hop carries its momentum. Before a corner it must not land far off the route and double back.
+    auto follows = [&](Vec from, Vec velocity, Vec heading, bool direct) {
+        ++tick; chaseTarget = {900,20,0};
+        bool result = Path_HopFollowsRoute(1, from, velocity, heading, 0.77f, 10, direct, chaseTarget);
+        chaseTarget = {0,0,-9999}; return result;
+    };
+    for (float side : {1.0f, -1.0f}) {
+        setPath(1, {{{150,0,0},false}, {{150,300*side,0},false}, {{150,600*side,0},false}});
+        assert(!follows({}, {380,0,0}, {1,0,0}, false)); // Lands about 140 past the turn.
+        assert(!follows({}, {380,0,0}, {1,0,0}, true)); // Seeing the target over an obstacle keeps the corner.
+        // An open run to a target that crossed the stale route must not delay the hop.
+        chaseBlocked = false;
+        assert(follows({}, {380,0,0}, {1,0,0}, true) && !follows({}, {380,0,0}, {1,0,0}, false));
+        chaseBlocked = true;
+        assert(follows({}, {225,0,0}, {1,0,0}, false)); // Running speed lands at the turn itself.
+        assert(follows({150,40*side,0}, {0,380*side,0}, {0,1*side,0}, false)); // Past the corner, hop again.
+        // A gentle bend stays within reach of air steering.
+        setPath(1, {{{150,0,0},false}, {{450,80*side,0},false}, {{750,160*side,0},false}});
+        assert(follows({}, {380,0,0}, {1,0,0}, false));
+        // Nav points beside an open straight route are not a corner while chasing directly.
+        setPath(1, {{{60,110*side,0},false}, {{900,110*side,0},false}, {{1500,0,0},false}});
+        assert(follows({}, {300,0,0}, {1,0,0}, true) && !follows({}, {300,0,0}, {1,0,0}, false));
+    }
+    setPath(1, {{{100,0,0},false}});
+    assert(follows({}, {420,0,0}, {1,0,0}, false)); // Overrunning the end of a straight route is fine.
+    setPath(1, {});
+    assert(follows({}, {420,0,0}, {1,0,0}, false)); // No readable route: leave the decision to other checks.
     // NextBot marks the upper edge, followed by an OnGround point directly below it.
     AIPathSnapshotSegment edge, landing;
     auto route = [&] { return AIPathSnapshot_GroundRoute(1, edge, landing); };

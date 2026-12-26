@@ -15,7 +15,7 @@
 #undef REQUIRE_PLUGIN
 #include <left4dhooks>
 
-#define PLUGIN_VERSION			"1.0"
+#define PLUGIN_VERSION			"1.0.1"
 #define GAMEDATA_NAME			"anne_ai_blackboard"
 #define LIBRARY_NAME			"anne_ai_blackboard"
 
@@ -273,8 +273,24 @@ void Event_TeamAttackUserId(Event event, const char[] name, bool dontBroadcast)
 {
 	if (!g_bCoopSignal)
 		return;
-	int victim = GetClientOfUserId(event.GetInt("userid"));
-	RecordTeamAttack(victim);
+
+	// A dead Boomer can still cover Survivors in bile or cause an incap.
+	int attacker = GetClientOfUserId(event.GetInt("attacker"));
+	bool infected = attacker > 0 && IsClientInGame(attacker) && L4D_GetClientTeam(attacker) == L4DTeam_Infected;
+	if (StrEqual(name, "player_now_it"))
+	{
+		if (!event.GetBool("by_boomer") || !infected || L4D2_GetPlayerZombieClass(attacker) != L4D2ZombieClass_Boomer)
+			return;
+	}
+	else if (!infected)
+	{
+		// The engine can credit a Boomer explosion to the Survivor who triggered it.
+		char weapon[32];
+		event.GetString("weapon", weapon, sizeof(weapon));
+		if (!StrEqual(weapon, "boomer"))
+			return;
+	}
+	RecordTeamAttack(GetClientOfUserId(event.GetInt("userid")));
 }
 
 void RecordTeamAttack(int victim)

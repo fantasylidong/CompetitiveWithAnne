@@ -95,6 +95,9 @@
 #define PATH_LOOKAHEAD_MIN_GOAL_DIST    32.0    // 前瞻点太近时方向不可靠，不拿来当连跳方向
 #define PATH_LOOKAHEAD_MAX_CANDIDATES   16
 #define PATH_LOOKAHEAD_TRACE_BUDGET     3       // 每 tick 每只 Tank 独立的前瞻 hull trace 次数
+#define PATH_CORNER_TURN_DEG            15.0    // 一跳中落点最多能靠空中转向挪过的角度
+#define PATH_CORNER_MAX_MISS            72.0    // 预计落点离路线超过该值视为冲过拐角
+#define PATH_DIRECT_MAX_DETOUR          1.15    // 直追时路线长度不超过直线的该倍数，视为没有拐角
 #define PATH_REACH_TARGET_MIN_2D        150.0   // 路径终点离目标多近算“路径走得到目标”
 #define PATH_REACH_TARGET_RATIO         0.35    // 远距离按直线距离比例放宽，ChasePath 会给移动目标带提前量
 #define PATH_REACH_TARGET_Z             72.0
@@ -497,6 +500,9 @@ enum struct TankState
     float nextAirThink;
     float hopStrafeYaw;         // 本跳的侧向偏角，空中不随机翻转
     int   lastStrafeSide;       // 确认落地后的下一跳才换边
+    float reverseBrakeUntil;    // 反向刹车生效截止时间（持续整个空中思考窗口）
+    float reverseBrakeDir[3];   // 已验证的水平反向刹车方向
+    bool  reverseBrakeDirect;   // 本次反向刹车是否直接对照目标位置判定
     float ladderCheckTime;
     bool  ladderNear;
 
@@ -565,6 +571,9 @@ enum struct TankState
         this.nextAirThink = 0.0;
         this.hopStrafeYaw = 0.0;
         this.lastStrafeSide = 0;
+        this.reverseBrakeUntil = 0.0;
+        this.reverseBrakeDir = NULL_VECTOR;
+        this.reverseBrakeDirect = false;
         this.ladderCheckTime = 0.0;
         this.ladderNear = false;
         this.headBlockUser = 0;
