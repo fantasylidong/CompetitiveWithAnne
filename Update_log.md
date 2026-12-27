@@ -2274,3 +2274,4 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - 新增 2026-08 版枪械配置 `cfg/vote/weapon/AnneHappyOld.cfg` 与 `cfg/vote/weapon/AnneHappyPlusOld.cfg`，并更新 `optional/AnneHappy/text.smx`、`extend/vote.smx` 与 `extend/l4d_stats.smx`：`2026-12` 新版本武器菜单开放新 Anne 与 `zonemod` 两套枪械；切换到历史 Anne 版本（`< 2026-12`）时默认自动切换为老 Anne 枪械，并可投票切换老 Anne、新 Anne、`zonemod` 与旧 Anne+（普通药役与多人娱乐模式需 10 特起，普通药役旧 Anne+ 保持过关/无商店 6 折、特感击杀 8 折积分折扣，并在换图重放后保持旧 Anne+ 的 `sgspread_center_pellet 0`）。
 - 单人装B（`alone`，`configs/singleplayermode.txt`）与 1vHunter（`hunters`，拆分独立 `configs/hunters.txt`）均接入 `23-1` 至 `26-12` 的 Anne 版本选择菜单，切回最新版时各自返回原模式，并同步纳入 `scripts/check_infected_version_wiring.py` 校验。
+- 在 `cfg/cfgogl/{annehappy,coop,mutation4}/shared_plugins.cfg` 恢复加载一代看腿插件 `extend/Survivor_Legs.smx`，移除 `ShouldHideLegs` 中 `35°` 俯角硬截断（保留跳过 AI Bot 的 `SetTransmit` 过滤），消除平视或微低头时的腿部闪隐。

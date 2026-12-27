@@ -443,10 +443,6 @@ static bool ShouldHideLegs(int iClient)
 {
 	if(bThirdPerson[iClient])
 		return true;
-	float fEyeAngles[3];
-	GetClientEyeAngles(iClient, fEyeAngles);
-	if(fEyeAngles[0] < 35.0)
-		return true;
 	if(GetEntPropEnt(iClient, Prop_Send, "m_hZoomOwner") == iClient)
 		return true;
 	if(GetEntPropEnt(iClient, Prop_Send, "m_hViewEntity") > 0)

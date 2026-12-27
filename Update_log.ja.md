@@ -1690,3 +1690,4 @@
 
 - 2026-08 版の銃器設定 `cfg/vote/weapon/AnneHappyOld.cfg` と `cfg/vote/weapon/AnneHappyPlusOld.cfg` を追加し、`optional/AnneHappy/text.smx`、`extend/vote.smx`、`extend/l4d_stats.smx` を更新しました。`2026-12` 新バージョンでは新 Anne と `zonemod` の2種類のみ投票可能とし、過去の Anne バージョン（`< 2026-12`）へ切り替えた際はデフォルトで旧 Anne 銃器に切り替わり、旧 Anne・新 Anne・`zonemod`・旧 Anne+（ソロ以外は特感10体以上が必要、通常薬役ではクリア/無購入60%・特感撃破80%のポイント割引およびマップ切替後の `sgspread_center_pellet 0` を維持）への投票切替に対応しました。
 - ソロモードの `alone`（`configs/singleplayermode.txt`）と `hunters`（専用の `configs/hunters.txt` に分離）の両方に `23-1`〜`26-12` の Anne バージョン選択メニューを追加し、最新版へ戻す際にそれぞれの元モードへ復帰するようにしたほか、`scripts/check_infected_version_wiring.py` の検証対象に追加しました。
+- `cfg/cfgogl/{annehappy,coop,mutation4}/shared_plugins.cfg` で初代風の一人称足表示プラグイン `extend/Survivor_Legs.smx` の読み込みを復活させ、浅く下を向いた際に足が急に消えたり現れたりしないよう `ShouldHideLegs` の俯角 `35°` カットオフを削除しました（AI Bot を除外する `SetTransmit` フィルタは維持）。
