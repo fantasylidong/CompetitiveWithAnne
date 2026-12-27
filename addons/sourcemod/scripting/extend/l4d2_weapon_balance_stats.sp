@@ -13,7 +13,9 @@
 #include <l4d2_weapon_attributes>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "1.5.2"
+#define PLUGIN_VERSION "1.5.3"
+// 配置快照整行约 8KB，ROW binlog 每次更新都会记录前后两份；同一快照的 last_seen 每小时最多刷新一次。
+#define CONFIG_SEEN_REFRESH_SECONDS 3600
 
 #define WBS_TEAM_SURVIVOR 2
 #define WBS_L4D2Team_Infected 3
@@ -3121,11 +3123,14 @@ static void UploadConfigSnapshotIfReady()
 		"INSERT INTO `%sweapon_balance_configs` "
 		... "(`config_hash`,`weapon_config`,`anne_version`,`ruleset_key`,`sg_center_pellet`,`sg_ring1_bullets`,`sg_ring1_factor`,`attrs_json`,`first_seen`,`last_seen`) "
 		... "VALUES ('%s','%s','%s','%s',%d,%d,%.2f,'%s',%d,%d) "
-		... "ON DUPLICATE KEY UPDATE `anne_version` = VALUES(`anne_version`), `last_seen` = VALUES(`last_seen`)",
+		... "ON DUPLICATE KEY UPDATE "
+		... "`anne_version` = IF(`last_seen` + %d <= VALUES(`last_seen`), VALUES(`anne_version`), `anne_version`), "
+		... "`last_seen` = IF(`last_seen` + %d <= VALUES(`last_seen`), VALUES(`last_seen`), `last_seen`)",
 		g_sDbPrefix,
 		escHash, escWepCfg, escAnneVer, escRuleset,
 		g_iActiveSgCenter, g_iActiveSgRing1, g_fActiveSgFactor,
-		escJson, now, now);
+		escJson, now, now,
+		CONFIG_SEEN_REFRESH_SECONDS, CONFIG_SEEN_REFRESH_SECONDS);
 
 	g_bConfigPendingUpload = false;
 	DataPack backup = new DataPack();

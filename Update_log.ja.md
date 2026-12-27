@@ -1680,3 +1680,8 @@
 - `cfg/protectedplugins.cfg` および `plugin_manager.smx`（`1.2.4`）の既定保護リストに `linux_auto_restart.smx` を追加し、最後のプレイヤーが切断した際に `confogl_off.cfg` から実行される `pm_unload_plugins refresh` が `linux_auto_restart.smx` をアンロードして直前に起動した 30 秒後の空サーバー自動再起動タイマーを破棄してしまう問題を修正しました。
 - `plugin_manager.smx`（`1.2.4`）に `OnMapEnd` / `OnMapStart` でのマップ切替中断リカバリを追加しました。フレーム分割アンロードまたは分割ロードの途中でマップ切替が発生して `RequestFrame` が破棄された場合、遷移フラグをリセットしたうえで次マップ開始時に `sm plugins load_unlock`、`sm plugins refresh`、`pm_refresh_execcfg` を実行し、サーバーが 30〜50 個の半端なプラグイン状態（`confoglcompmod`、`linux_auto_restart`、`l4d_player_count_unload_mode`、`l4d_stats` 欠落）のまま永久に固まる不具合を解消しました。
 - `cfg/server.cfg` に `sm_cvar sv_hibernate_when_empty 0` を追加し、`plugin_manager.smx`（`1.2.4`）と `extend/l4d_player_count_unload_mode.smx`（`1.1.4`）でも `sv_hibernate_when_empty = 0` を維持するとともに、コールドスタート時に `SteamWorks_GetPublicIP` より先に DB 接続が完了していた場合は `SteamWorks_SteamServersConnected` 直後に初回 `l4d_server_status` を即時書き込むようにし、空サーバー休眠によるハートビート停止と Web 稼働サーバー総数からの脱落を防止しました。
+
+### 2026年12月26日 マップ統計と銃器設定スナップショットのデータベース書き込み量を削減
+
+- `l4d_stats.smx`（`1.5.8`）は `maps` テーブルのマップ集計を列ごとにメモリ上で加算し、60秒ごと、およびマップ切替、プラグインのアンロード、テーブル接頭辞の変更、統計リセットの前に1件の `UPDATE` へまとめます。イベントごとに行全体を更新しなくなりました。プレイヤーのポイント、四半期ランキング、スコア履歴の書き込みタイミングは変わりません。サーバーがクラッシュした場合、最大で約1分間のマップ集計が失われます。
+- `extend/l4d2_weapon_balance_stats.smx`（`1.5.3`）は既存の `weapon_balance_configs` スナップショットについて、`last_seen` と `anne_version` の更新を最大で1時間に1回に制限します。マップ切替のたびに約8KBの行全体が binlog に書き込まれることを防ぎます。新しい設定は従来どおり即座に保存されます。

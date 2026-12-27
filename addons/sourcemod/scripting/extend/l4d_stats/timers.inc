@@ -254,6 +254,8 @@ public Action:timer_MeleeKill(Handle:timer, any:userid)
 
 public Action:timer_UpdatePlayers(Handle:timer, Handle:hndl)
 {
+	MapStats_Flush();
+
 	if (CheckHumans())
 	{
 		if (GetConVarBool(cvar_DisabledMessages))

@@ -2264,3 +2264,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `cfg/protectedplugins.cfg` 与 `plugin_manager.smx`（`1.2.4`）将 `linux_auto_restart.smx` 加入受保护常驻列表，修复最后一名玩家退服时 `confogl_off.cfg` 触发 `pm_unload_plugins refresh` 把 `linux_auto_restart.smx` 卸载，从而销毁其刚创建的 30 秒退空自动重启定时器导致空服不重启的问题。
 - `plugin_manager.smx`（`1.2.4`）新增 `OnMapEnd` / `OnMapStart` 跨图中断恢复状态机：当 `pm_unload_plugins` 分帧卸载或分帧加载中途遭遇换图（`RequestFrame` 跨图丢失）时，自动重置过渡锁死状态并在新地图开局补跑 `sm plugins load_unlock`、`sm plugins refresh` 与 `pm_refresh_execcfg`，根治服务器永久卡在 30–50 个残缺插件（丢失 `confoglcompmod`、`linux_auto_restart`、`l4d_player_count_unload_mode` 与 `l4d_stats`）的问题。
 - `cfg/server.cfg` 新增 `sm_cvar sv_hibernate_when_empty 0`，`plugin_manager.smx`（`1.2.4`）与 `extend/l4d_player_count_unload_mode.smx`（`1.1.4`）在启动、切图及分帧卸载前同步保持 `sv_hibernate_when_empty = 0`，并在 `SteamWorks_SteamServersConnected` 就绪时立即补写冷启动首次 `l4d_server_status` 心跳，消除空服休眠冻结定时器导致 9 分钟后掉出网页在线服务器总数的现象。
+
+### 2026年12月26日 降低地图统计与枪械配置快照的数据库写入量
+
+- `l4d_stats.smx`（`1.5.8`）将 `maps` 表的地图计数改为先在内存按列累加，每 60 秒以及换图、插件卸载、修改表前缀、清空统计前合并成一条 `UPDATE`，不再逐事件更新整行；玩家积分、季度榜与积分流水的写入时机不变。服务器崩溃时最多丢失约 1 分钟的地图计数。
+- `extend/l4d2_weapon_balance_stats.smx`（`1.5.3`）对已存在的 `weapon_balance_configs` 快照，`last_seen` 与 `anne_version` 每小时最多刷新一次，避免每次换图都把约 8KB 的整行重复写入 binlog；新配置仍立即入库。

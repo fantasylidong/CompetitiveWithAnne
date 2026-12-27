@@ -1680,3 +1680,8 @@
 - `cfg/protectedplugins.cfg`와 `plugin_manager.smx`(`1.2.4`) 기본 보호 목록에 `linux_auto_restart.smx`를 추가하여, 마지막 플레이어가 퇴장할 때 `confogl_off.cfg`의 `pm_unload_plugins refresh`가 `linux_auto_restart.smx`를 언로드하면서 방금 시작된 30초 빈 서버 자동 재시작 타이머까지 소멸시키던 문제를 수정했습니다.
 - `plugin_manager.smx`(`1.2.4`)에 `OnMapEnd` / `OnMapStart` 맵 전환 중단 복구 로직을 추가했습니다. 프레임 분할 언로드 또는 분할 로드 도중 맵이 바뀌어 예약된 `RequestFrame`이 유실되면 전환 상태를 초기화하고 다음 맵 시작 시 `sm plugins load_unlock`, `sm plugins refresh`, `pm_refresh_execcfg`를 실행하여, 서버가 30~50개 플러그인만 남은 반쪽 상태(`confoglcompmod`, `linux_auto_restart`, `l4d_player_count_unload_mode`, `l4d_stats` 누락)로 영구 고착되던 문제를 해결했습니다.
 - `cfg/server.cfg`에 `sm_cvar sv_hibernate_when_empty 0`을 추가하고 `plugin_manager.smx`(`1.2.4`)와 `extend/l4d_player_count_unload_mode.smx`(`1.1.4`)에서 `sv_hibernate_when_empty = 0`을 유지하도록 했으며, 콜드 스타트 시 `SteamWorks_GetPublicIP` 준비보다 DB 연결이 먼저 완료된 경우 `SteamWorks_SteamServersConnected` 직후 즉시 최초 `l4d_server_status`를 기록하도록 개선하여 빈 서버 절전으로 인한 하트비트 중단과 웹 온라인 서버 총수 누락을 방지했습니다.
+
+### 2026년 12월 26일 맵 통계와 총기 설정 스냅샷의 데이터베이스 쓰기량 감소
+
+- `l4d_stats.smx`(`1.5.8`)는 `maps` 테이블의 맵 집계를 열별로 메모리에 누적하고, 60초마다 그리고 맵 전환, 플러그인 언로드, 테이블 접두사 변경, 통계 초기화 전에 하나의 `UPDATE`로 합쳐 기록합니다. 더 이상 이벤트마다 전체 행을 갱신하지 않습니다. 플레이어 점수, 분기 랭킹, 점수 기록의 쓰기 시점은 그대로입니다. 서버가 크래시되면 최대 약 1분간의 맵 집계가 손실될 수 있습니다.
+- `extend/l4d2_weapon_balance_stats.smx`(`1.5.3`)는 기존 `weapon_balance_configs` 스냅샷의 `last_seen`과 `anne_version`을 최대 1시간에 한 번만 갱신합니다. 맵을 전환할 때마다 약 8KB의 전체 행이 binlog에 기록되는 것을 방지합니다. 새 설정은 기존처럼 즉시 저장됩니다.
