@@ -1381,9 +1381,23 @@ static int Traitor_GetClassBit(int zc)
     return 0;
 }
 
+// 内鬼只能选当前刷特池允许的职业（inf_EnableSIoption / 全牛 / 全猎）；Tank 不在刷特池内，不可登记。
+static bool Traitor_IsSpawnerClassEnabled(int zc)
+{
+    if (zc < 1 || zc > SI_COUNT || !CheckClassEnabled(zc))
+        return false;
+
+    if (gCV.AllCharger.BoolValue)
+        return zc == view_as<int>(SI_Charger);
+    if (gCV.AllHunter.BoolValue)
+        return zc == view_as<int>(SI_Hunter);
+
+    return true;
+}
+
 static bool Traitor_IsClassSelectable(int zc)
 {
-    if (!Traitor_IsSupportedClass(zc))
+    if (!Traitor_IsSupportedClass(zc) || !Traitor_IsSpawnerClassEnabled(zc))
         return false;
 
     int bit = Traitor_GetClassBit(zc);

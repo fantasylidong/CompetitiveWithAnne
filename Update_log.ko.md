@@ -1691,6 +1691,7 @@
 - 2026-08 버전 총기 설정인 `cfg/vote/weapon/AnneHappyOld.cfg`와 `cfg/vote/weapon/AnneHappyPlusOld.cfg`를 추가하고 `optional/AnneHappy/text.smx`, `extend/vote.smx`, `extend/l4d_stats.smx`를 업데이트했습니다. `2026-12` 신버전에서는 신 Anne와 `zonemod` 두 가지만 투표할 수 있으며, 과거 Anne 버전(`< 2026-12`)으로 전환하면 기본적으로 구 Anne 총기가 적용되고 구 Anne, 신 Anne, `zonemod`, 구 Anne+(솔로 모드 외에는 특감 10마리 이상 필요, 일반 약역에서는 클리어/무상점 60% 및 특감 처치 80% 점수 할인과 맵 전환 후 `sgspread_center_pellet 0` 유지) 간 투표 전환을 지원합니다.
 - 솔로 모드인 `alone`(`configs/singleplayermode.txt`)과 `hunters`(전용 `configs/hunters.txt`로 분리) 모두에 `23-1`~`26-12` Anne 버전 선택 메뉴를 추가하여 최신 버전으로 돌아갈 때 각자의 원래 모드로 복귀하도록 했으며, `scripts/check_infected_version_wiring.py` 검증 대상에 포함했습니다.
 - `cfg/cfgogl/{annehappy,coop,mutation4}/shared_plugins.cfg`에서 1편 스타일 1인칭 다리 표시 플러그인 `extend/Survivor_Legs.smx` 로드를 복구하고, 살짝 아래를 볼 때 다리가 갑자기 나타나거나 사라지지 않도록 `ShouldHideLegs`의 하향 시야각 `35°` 차단을 제거했습니다(AI 봇을 제외하는 `SetTransmit` 필터는 유지).
+- `optional/AnneHappy/infected_control26-07.smx`: 트레이터 클래스 선택에 2026-08 버전의 스폰 풀 검사를 이식했습니다. 일반 특수 감염자는 `inf_EnableSIoption`이 허용한 클래스만 등록할 수 있고, 전체 Charger / 전체 Hunter 모드에서는 각각 Charger / Hunter만 등록할 수 있습니다. `26-07` 버전으로 전환했을 때 관전자가 1vHunter에서 Hunter 이외의 특감을, `alone`에서 Boomer / Spitter를 등록할 수 있던 문제를 수정했습니다. 또한 2026-08 버전과 동일하게 트레이터 Tank를 제거했습니다. `26-07`에서는 모든 모드에서 Tank를 등록할 수 없고, `z_max_player_zombies`도 이를 위한 추가 슬롯을 예약하지 않습니다. `inf_traitor_class_mask`의 bit 64는 롤백 호환용으로만 남아 있으며 효과가 없습니다.
 
 ### 2026년 12월 26일 표준 Anne 1티어 무기를 템포와 대가 기준으로 역할 분담
 
