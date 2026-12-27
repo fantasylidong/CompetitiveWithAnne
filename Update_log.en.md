@@ -1701,3 +1701,8 @@
 - MP5 (middle-of-the-road damage, accurate standing and more so crouched, worst on the move): `damage` 31 → 26, `cycletime` 0.073 → 0.075, `reloadduration` 2.70 → 2.50, `range` 2000 → 2200, `gainrange` 480 → 600, `rangemod` 0.915 → 0.94, `minstandspread` 0.50 → 0.45, `minduckspread` 0.30 → 0.10, `maxmovespread` 2.20 → 3.60, `spreadpershot` 0.145 → 0.08, `spreaddecay` 5.5 → 6.0, `tankdamagemult` 0.82 → 0.96; kills 250 HP Special Infected in 10 shots out to 316u and 11 shots out to 809u.
 - Pump Shotgun (forgiving point-blank, steeper long-range falloff than Chrome): keeps all 20 pellets, `damage` 19 → 18, `scatterpitch` / `scatteryaw` 1.98 → 2.12, `rangemod` 0.55 → 0.56, `reloaddurationmult` 0.74 → 0.82, `tankdamagemult` 0.79 → 0.82; at 100u a 250 HP Special Infected takes 16 pellets and a 275 HP Jockey takes 18.
 - Chrome Shotgun (steady mid range, slower reload): keeps 20×15, `scatterpitch` / `scatteryaw` 1.72 → 1.74, `rangemod` 0.80 → 0.785, `reloaddurationmult` 0.82 → 1.00, `tankdamagemult` 0.83 → 0.86.
+
+### December 27, 2026 — Persist admin self no-friendly-fire (`!noff`) preference in rygive
+
+- `extend/rygive.smx` (and all six `rygive.phrases.txt` translations): persists each admin's self no-friendly-fire toggle (`!noff` and the `!rygive` miscellaneous menu) via a private `clientprefs` cookie (`rygive_self_noff`). Once set, it automatically restores across map changes, reconnects, restarts, and mode switches back into allowed modes until changed back; players who have never configured it are unaffected (#210).
+- Restrictions remain unchanged: restoration and runtime checks continue to verify admin permissions and allowed modes; Versus and Scavenge still disable self no-friendly-fire without clearing the saved preference.

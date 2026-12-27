@@ -66,11 +66,11 @@
 	}
 	"RYGive_SelfNoFFEnabled"
 	{
-		"jp"		"{default}[{green}RYGive{default}] 味方へのフレンドリーファイアを{green}無効{default}にしました（自傷は有効、現在のセッションのみ）。"
+		"jp"		"{default}[{green}RYGive{default}] 味方へのフレンドリーファイアを{green}無効{default}にしました（自傷は有効、設定を保存しました）。"
 	}
 	"RYGive_SelfNoFFDisabled"
 	{
-		"jp"		"{default}[{green}RYGive{default}] 味方へのフレンドリーファイアを{olive}元に戻しました{default}。"
+		"jp"		"{default}[{green}RYGive{default}] 味方へのフレンドリーファイアを{olive}元に戻しました{default}（設定を保存しました）。"
 	}
 	"RYGive_SelfNoFFModeRestricted"
 	{

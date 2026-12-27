@@ -66,11 +66,11 @@
 	}
 	"RYGive_SelfNoFFEnabled"
 	{
-		"en"		"{default}[{green}RYGive{default}] Friendly fire dealt by you is now {green}disabled{default} (self-damage still applies, current session only)."
+		"en"		"{default}[{green}RYGive{default}] Friendly fire dealt by you is now {green}disabled{default} (self-damage still applies, preference saved)."
 	}
 	"RYGive_SelfNoFFDisabled"
 	{
-		"en"		"{default}[{green}RYGive{default}] Friendly fire dealt by you is now {olive}restored{default}."
+		"en"		"{default}[{green}RYGive{default}] Friendly fire dealt by you is now {olive}restored{default} (preference saved)."
 	}
 	"RYGive_SelfNoFFModeRestricted"
 	{

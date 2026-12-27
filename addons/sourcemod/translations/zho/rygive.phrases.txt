@@ -66,11 +66,11 @@
 	}
 	"RYGive_SelfNoFFEnabled"
 	{
-		"zho"		"{default}[{green}RYGive{default}] 已{green}關閉{default}你對隊友的友傷（自傷保留，僅當前會話有效）。"
+		"zho"		"{default}[{green}RYGive{default}] 已{green}關閉{default}你對隊友的友傷（自傷保留，設定已儲存）。"
 	}
 	"RYGive_SelfNoFFDisabled"
 	{
-		"zho"		"{default}[{green}RYGive{default}] 已{olive}恢復{default}你對隊友的友傷。"
+		"zho"		"{default}[{green}RYGive{default}] 已{olive}恢復{default}你對隊友的友傷（設定已儲存）。"
 	}
 	"RYGive_SelfNoFFModeRestricted"
 	{

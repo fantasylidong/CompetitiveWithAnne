@@ -1701,3 +1701,8 @@
 - MP5（火力は標準的、立ち撃ちは高精度でしゃがみはさらに高精度、移動射撃は最も苦手）：`damage` 31 → 26、`cycletime` 0.073 → 0.075、`reloadduration` 2.70 → 2.50、`range` 2000 → 2200、`gainrange` 480 → 600、`rangemod` 0.915 → 0.94、`minstandspread` 0.50 → 0.45、`minduckspread` 0.30 → 0.10、`maxmovespread` 2.20 → 3.60、`spreadpershot` 0.145 → 0.08、`spreaddecay` 5.5 → 6.0、`tankdamagemult` 0.82 → 0.96。250 HP 特殊感染者を 316u まで 10 発、809u まで 11 発で撃破できる。
 - ポンプショットガン（至近距離の許容度が高く、遠距離減衰はクロームより大きい）：20 ペレットを維持し、`damage` 19 → 18、`scatterpitch` / `scatteryaw` 1.98 → 2.12、`rangemod` 0.55 → 0.56、`reloaddurationmult` 0.74 → 0.82、`tankdamagemult` 0.79 → 0.82。100u で必要なペレットは 250 HP 特殊感染者が 16 発、275 HP の Jockey が 18 発。
 - クロームショットガン（中距離が安定、装填は遅め）：20×15 を維持し、`scatterpitch` / `scatteryaw` 1.72 → 1.74、`rangemod` 0.80 → 0.785、`reloaddurationmult` 0.82 → 1.00、`tankdamagemult` 0.83 → 0.86。
+
+### 2026年12月27日 rygive の管理者向け「自身の味方ダメージ無効」(`!noff`) 設定を永続化
+
+- `extend/rygive.smx`（および 6 言語の `rygive.phrases.txt`）：`!noff` および `!rygive` 雑項メニューの「自身の味方ダメージ無効」設定を `clientprefs` のプライベート Cookie（`rygive_self_noff`）で管理者ごとに保存するようにしました。一度設定すれば、マップ変更・再接続・再起動・許可モードへの復帰時にも手動で戻すまで自動復元されます。未設定のプレイヤーには影響しません（#210）。
+- 制限は従来どおりです：復元時・適用時ともに管理者権限とモード判定を継続して確認し、対戦およびスカベンジモードでは引き続き無効化されますが、保存済みの設定は消去されません。

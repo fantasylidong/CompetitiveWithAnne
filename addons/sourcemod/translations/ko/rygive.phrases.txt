@@ -66,11 +66,11 @@
 	}
 	"RYGive_SelfNoFFEnabled"
 	{
-		"ko"		"{default}[{green}RYGive{default}] 팀원에게 가하는 아군 피해를 {green}비활성화{default}했습니다(자해 피해는 유지, 현재 세션에서만 유효)."
+		"ko"		"{default}[{green}RYGive{default}] 팀원에게 가하는 아군 피해를 {green}비활성화{default}했습니다(자해 피해는 유지, 설정이 저장되었습니다)."
 	}
 	"RYGive_SelfNoFFDisabled"
 	{
-		"ko"		"{default}[{green}RYGive{default}] 팀원에게 가하는 아군 피해를 {olive}복구{default}했습니다."
+		"ko"		"{default}[{green}RYGive{default}] 팀원에게 가하는 아군 피해를 {olive}복구{default}했습니다(설정이 저장되었습니다)."
 	}
 	"RYGive_SelfNoFFModeRestricted"
 	{

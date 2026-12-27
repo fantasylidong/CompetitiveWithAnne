@@ -66,11 +66,11 @@
 	}
 	"RYGive_SelfNoFFEnabled"
 	{
-		"vi"		"{default}[{green}RYGive{default}] Đã {green}tắt{default} sát thương đồng đội do bạn gây ra (vẫn chịu sát thương tự gây, chỉ có hiệu lực trong phiên hiện tại)."
+		"vi"		"{default}[{green}RYGive{default}] Đã {green}tắt{default} sát thương đồng đội do bạn gây ra (vẫn chịu sát thương tự gây, đã lưu cài đặt)."
 	}
 	"RYGive_SelfNoFFDisabled"
 	{
-		"vi"		"{default}[{green}RYGive{default}] Đã {olive}khôi phục{default} sát thương đồng đội do bạn gây ra."
+		"vi"		"{default}[{green}RYGive{default}] Đã {olive}khôi phục{default} sát thương đồng đội do bạn gây ra (đã lưu cài đặt)."
 	}
 	"RYGive_SelfNoFFModeRestricted"
 	{

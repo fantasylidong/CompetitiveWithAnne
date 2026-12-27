@@ -66,11 +66,11 @@
 	}
 	"RYGive_SelfNoFFEnabled"
 	{
-		"chi"		"{default}[{green}RYGive{default}] 已{green}关闭{default}你对队友的友伤（自伤保留，仅当前会话有效）。"
+		"chi"		"{default}[{green}RYGive{default}] 已{green}关闭{default}你对队友的友伤（自伤保留，设置已保存）。"
 	}
 	"RYGive_SelfNoFFDisabled"
 	{
-		"chi"		"{default}[{green}RYGive{default}] 已{olive}恢复{default}你对队友的友伤。"
+		"chi"		"{default}[{green}RYGive{default}] 已{olive}恢复{default}你对队友的友伤（设置已保存）。"
 	}
 	"RYGive_SelfNoFFModeRestricted"
 	{

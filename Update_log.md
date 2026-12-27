@@ -2285,3 +2285,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - MP5（伤害中规中矩，站立很准、蹲下更准，跑打最差）：`damage` 31 → 26、`cycletime` 0.073 → 0.075、`reloadduration` 2.70 → 2.50、`range` 2000 → 2200、`gainrange` 480 → 600、`rangemod` 0.915 → 0.94、`minstandspread` 0.50 → 0.45、`minduckspread` 0.30 → 0.10、`maxmovespread` 2.20 → 3.60、`spreadpershot` 0.145 → 0.08、`spreaddecay` 5.5 → 6.0、`tankdamagemult` 0.82 → 0.96；250 HP 特感 10 枪击杀覆盖到 316u、11 枪覆盖到 809u。
 - 木喷（贴脸容错高，远距衰减大于铁喷）：保持 20 颗弹丸，`damage` 19 → 18、`scatterpitch` / `scatteryaw` 1.98 → 2.12、`rangemod` 0.55 → 0.56、`reloaddurationmult` 0.74 → 0.82、`tankdamagemult` 0.79 → 0.82；100u 击杀 250 HP 特感需要 16 颗弹丸、275 HP Jockey 需要 18 颗。
 - 铁喷（中距离稳定，装填放慢）：保持 20×15，`scatterpitch` / `scatteryaw` 1.72 → 1.74、`rangemod` 0.80 → 0.785、`reloaddurationmult` 0.82 → 1.00、`tankdamagemult` 0.83 → 0.86。
+
+### 2026年12月27日 rygive 持久化管理员「关闭自身友伤」(!noff) 设置
+
+- `extend/rygive.smx`（及六语 `rygive.phrases.txt`）：通过 `clientprefs` 私有 Cookie（`rygive_self_noff`）按管理员个人保存 `!noff` / `!rygive` 杂项菜单中的关闭自身友伤开关，设置一次后换图、重连、重开及切回允许模式都会自动恢复，直到管理员手动改回；未设置过的玩家不受影响（#210）。
+- 限制保持不变：自动恢复与生效期间仍严格校验管理员权限与当前模式，对抗和清道夫模式继续禁用关闭自身友伤，但不会清掉已保存的个人设置。

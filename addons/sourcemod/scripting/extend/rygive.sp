@@ -2,6 +2,7 @@
 #pragma newdecls required
 #include <sourcemod>
 #include <colors>
+#include <clientprefs>
 //#include <sdktools>
 //#include <sdkhooks>
 #include <left4dhooks>
@@ -11,7 +12,7 @@
 #define PLUGIN_NAME				"Give Item Menu"
 #define PLUGIN_AUTHOR			"sorallll"
 #define PLUGIN_DESCRIPTION		"多功能插件"
-#define PLUGIN_VERSION			"1.2.5"
+#define PLUGIN_VERSION			"1.2.6"
 #define PLUGIN_URL				""
 
 #define GAMEDATA				"rygive"
@@ -35,6 +36,9 @@ StringMap
 
 ArrayList
 	g_aMeleeScripts;
+
+Cookie
+	g_hCookieSelfNoFF;
 
 Handle
 	g_hSDK_TerrorNavMesh_GetLastCheckpoint,
@@ -80,6 +84,9 @@ bool
 	g_bInfectedControl,
 	g_bGodMode[MAXPLAYERS + 1],
 	g_bSelfNoFF[MAXPLAYERS + 1],
+	g_bSelfNoFFSaved[MAXPLAYERS + 1],
+	g_bSelfNoFFPrefLoaded[MAXPLAYERS + 1],
+	g_bSelfNoFFLocalOverride[MAXPLAYERS + 1],
 	g_bDamageHooked[MAXPLAYERS + 1],
 	g_bIgnoreAbility[MAXPLAYERS + 1];
 
@@ -219,10 +226,14 @@ public void OnLibraryAdded(const char[] name) {
 		g_bWeaponHandling = true;
 	else if (strcmp(name, "rpg") == 0)
 		g_bRPG = true;
-	else if (strcmp(name, "versus_coop_mode") == 0)
+	else if (strcmp(name, "versus_coop_mode") == 0) {
 		g_bVersusCoopMode = true;
-	else if (strcmp(name, "infected_control") == 0)
+		SyncAllSelfNoFF();
+	}
+	else if (strcmp(name, "infected_control") == 0) {
 		g_bInfectedControl = true;
+		SyncAllSelfNoFF();
+	}
 }
 
 public void OnLibraryRemoved(const char[] name) {
@@ -232,13 +243,11 @@ public void OnLibraryRemoved(const char[] name) {
 		g_bRPG = false;
 	else if (strcmp(name, "versus_coop_mode") == 0) {
 		g_bVersusCoopMode = false;
-		if (!IsSelfNoFFAllowedMode())
-			ClearAllSelfNoFF();
+		SyncAllSelfNoFF();
 	}
 	else if (strcmp(name, "infected_control") == 0) {
 		g_bInfectedControl = false;
-		if (!IsSelfNoFFAllowedMode())
-			ClearAllSelfNoFF();
+		SyncAllSelfNoFF();
 	}
 }
 
@@ -253,8 +262,7 @@ public void OnAllPluginsLoaded() {
 	g_bVersusCoopMode = LibraryExists("versus_coop_mode");
 	g_bInfectedControl = LibraryExists("infected_control");
 	g_pZombieManager = L4D_GetPointer(POINTER_ZOMBIEMANAGER);
-	if (!IsSelfNoFFAllowedMode())
-		ClearAllSelfNoFF();
+	SyncAllSelfNoFF();
 }
 
 public Plugin myinfo = {
@@ -273,6 +281,7 @@ public void OnPluginStart() {
 	g_smMeleeTrans = new StringMap();
 	g_smRoundUpgradePackCount = new StringMap();
 	g_aMeleeScripts = new ArrayList(ByteCountToCells(64));
+	g_hCookieSelfNoFF = RegClientCookie("rygive_self_noff", "Save admin self no-friendly-fire preference", CookieAccess_Private);
 
 	CreateConVar("rygive_version", PLUGIN_VERSION, "Give Item Menu plugin version.", FCVAR_NONE|FCVAR_DONTRECORD);
 
@@ -299,9 +308,11 @@ public void OnPluginStart() {
 
 	if (g_bLateLoad) {
 		for (int i = 1; i <= MaxClients; i++) {
-       	    if (IsClientInGame(i))
-			    OnClientPutInServer(i);
-        }
+			if (IsClientConnected(i) && !IsFakeClient(i) && AreClientCookiesCached(i))
+				LoadClientSelfNoFFCookie(i);
+			if (IsClientInGame(i))
+				OnClientPutInServer(i);
+		}
 	}
 }
 
@@ -309,6 +320,9 @@ public void OnPluginEnd() {
 	for (int i = 1; i <= MaxClients; i++) {
 		g_bGodMode[i] = false;
 		g_bSelfNoFF[i] = false;
+		g_bSelfNoFFSaved[i] = false;
+		g_bSelfNoFFPrefLoaded[i] = false;
+		g_bSelfNoFFLocalOverride[i] = false;
 		SetClientDamageHooks(i, false);
 	}
 	g_iSelfNoFFCount = 0;
@@ -325,17 +339,15 @@ public void OnMapEnd() {
 }
 
 public void OnConfigsExecuted() {
-	if (!IsSelfNoFFAllowedMode())
-		ClearAllSelfNoFF();
+	SyncAllSelfNoFF();
 }
 
 public void L4D_OnGameModeChange(int gamemode) {
-	if (!IsSelfNoFFAllowedMode())
-		ClearAllSelfNoFF();
+	SyncAllSelfNoFF();
 }
 
 public void OnClientConnected(int client) {
-	SetClientSelfNoFF(client, false);
+	ResetClientSelfNoFFState(client);
 	g_iRoundUpgradePackCount[client] = 0;
 }
 
@@ -346,7 +358,7 @@ public void OnClientDisconnect(int client) {
 	g_iRoundUseCount[client] = 0;
 	g_iRoundUpgradePackCount[client] = 0;
 	SetClientDamageHooks(client, false);
-	SetClientSelfNoFF(client, false);
+	ResetClientSelfNoFFState(client);
 }
 
 void Event_RoundStart(Event event, const char[] name, bool dontBroadcast) {
@@ -357,12 +369,20 @@ void Event_RoundStart(Event event, const char[] name, bool dontBroadcast) {
 	if (g_smRoundUpgradePackCount != null)
 		g_smRoundUpgradePackCount.Clear();
 
-	if (!IsSelfNoFFAllowedMode())
-		ClearAllSelfNoFF();
+	SyncAllSelfNoFF();
 }
 
 public void OnClientPutInServer(int client) {
 	SyncClientDamageHooks(client);
+	SyncClientSelfNoFF(client);
+}
+
+public void OnClientCookiesCached(int client) {
+	if (client < 1 || client > MaxClients || IsFakeClient(client))
+		return;
+
+	LoadClientSelfNoFFCookie(client);
+	SyncClientSelfNoFF(client);
 }
 
 bool ShouldClientHookDamage(int client) {
@@ -428,6 +448,103 @@ void ClearAllSelfNoFF() {
 		g_bSelfNoFF[i] = false;
 	g_iSelfNoFFCount = 0;
 	if (hadActive)
+		SyncAllClientDamageHooks();
+}
+
+void ResetClientSelfNoFFState(int client) {
+	if (client < 1 || client > MaxClients)
+		return;
+
+	g_bSelfNoFFSaved[client] = false;
+	g_bSelfNoFFPrefLoaded[client] = false;
+	g_bSelfNoFFLocalOverride[client] = false;
+	SetClientSelfNoFF(client, false);
+}
+
+void LoadClientSelfNoFFCookie(int client) {
+	if (client < 1 || client > MaxClients || IsFakeClient(client))
+		return;
+
+	if (g_hCookieSelfNoFF == null || !AreClientCookiesCached(client))
+		return;
+
+	if (g_bSelfNoFFLocalOverride[client]) {
+		g_hCookieSelfNoFF.Set(client, g_bSelfNoFFSaved[client] ? "1" : "0");
+		g_bSelfNoFFLocalOverride[client] = false;
+		g_bSelfNoFFPrefLoaded[client] = true;
+		return;
+	}
+
+	char value[8];
+	g_hCookieSelfNoFF.Get(client, value, sizeof value);
+	TrimString(value);
+	g_bSelfNoFFSaved[client] = (strcmp(value, "1") == 0);
+	g_bSelfNoFFPrefLoaded[client] = true;
+}
+
+void SaveClientSelfNoFFPreference(int client, bool enabled) {
+	if (client < 1 || client > MaxClients || IsFakeClient(client))
+		return;
+
+	g_bSelfNoFFSaved[client] = enabled;
+	if (g_hCookieSelfNoFF != null && AreClientCookiesCached(client)) {
+		g_hCookieSelfNoFF.Set(client, enabled ? "1" : "0");
+		g_bSelfNoFFLocalOverride[client] = false;
+		g_bSelfNoFFPrefLoaded[client] = true;
+	}
+	else {
+		g_bSelfNoFFLocalOverride[client] = true;
+	}
+}
+
+void SyncClientSelfNoFF(int client) {
+	if (client < 1 || client > MaxClients)
+		return;
+
+	if (!IsClientInGame(client) || IsFakeClient(client)) {
+		SetClientSelfNoFF(client, false);
+		return;
+	}
+
+	if (!IsSelfNoFFAllowedMode()) {
+		ClearAllSelfNoFF();
+		return;
+	}
+
+	if ((!g_bSelfNoFFPrefLoaded[client] || g_bSelfNoFFLocalOverride[client])
+		&& g_hCookieSelfNoFF != null && AreClientCookiesCached(client)) {
+		LoadClientSelfNoFFCookie(client);
+	}
+
+	bool shouldEnable = g_bSelfNoFFSaved[client] && IsRealAdminForNoFF(client);
+	SetClientSelfNoFF(client, shouldEnable);
+	if (shouldEnable)
+		SyncAllClientDamageHooks();
+	else
+		SyncClientDamageHooks(client);
+}
+
+void SyncAllSelfNoFF() {
+	if (!IsSelfNoFFAllowedMode()) {
+		ClearAllSelfNoFF();
+		return;
+	}
+
+	for (int i = 1; i <= MaxClients; i++) {
+		if (!IsClientInGame(i) || IsFakeClient(i)) {
+			SetClientSelfNoFF(i, false);
+			continue;
+		}
+
+		if ((!g_bSelfNoFFPrefLoaded[i] || g_bSelfNoFFLocalOverride[i])
+			&& g_hCookieSelfNoFF != null && AreClientCookiesCached(i)) {
+			LoadClientSelfNoFFCookie(i);
+		}
+
+		SetClientSelfNoFF(i, g_bSelfNoFFSaved[i] && IsRealAdminForNoFF(i));
+	}
+
+	if (g_iSelfNoFFCount > 0)
 		SyncAllClientDamageHooks();
 }
 
@@ -572,6 +689,7 @@ void ApplySelfNoFFToggle(int client, bool useExplicit, bool explicitState) {
 	}
 
 	bool nextState = useExplicit ? explicitState : !g_bSelfNoFF[client];
+	SaveClientSelfNoFFPreference(client, nextState);
 	SetClientSelfNoFF(client, nextState);
 	if (nextState) {
 		SyncAllClientDamageHooks();
@@ -621,22 +739,24 @@ Action OnTakeDamage(int victim, int &attacker, int &inflictor, float &damage, in
 }
 
 public void OnClientPostAdminCheck(int client) {
-	if (!g_bDebugMode || IsFakeClient(client))
+	if (IsFakeClient(client))
 		return;
 
-	if (CheckCommandAccess(client, "", ADMFLAG_ROOT))
-		return;
+	if (g_bDebugMode && !CheckCommandAccess(client, "", ADMFLAG_ROOT)) {
+		char sSteamID[32];
+		GetClientAuthId(client, AuthId_Steam2, sSteamID, sizeof sSteamID);
+		bool allow;
+		if (!g_smSteamIDs.GetValue(sSteamID, allow)) {
+			KickClient(client, "服务器调试中...");
+			return;
+		}
+	}
 
-	char sSteamID[32];
-	GetClientAuthId(client, AuthId_Steam2, sSteamID, sizeof sSteamID);
-	bool allow;
-	if (!g_smSteamIDs.GetValue(sSteamID, allow))
-		KickClient(client, "服务器调试中...");
+	SyncClientSelfNoFF(client);
 }
 
 public void OnMapStart() {
-	if (!IsSelfNoFFAllowedMode())
-		ClearAllSelfNoFF();
+	SyncAllSelfNoFF();
 
 	int i;
 	for (; i < sizeof g_sMeleeModels; i++) {
