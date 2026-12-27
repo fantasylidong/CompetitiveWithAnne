@@ -1706,3 +1706,7 @@
 
 - `extend/rygive.smx`(및 6개 언어 `rygive.phrases.txt`): `anne_db` 공유 MySQL 연결(`databases.cfg`의 `rpg` 설정, 자동 생성 테이블 `rygive_self_noff_prefs`)과 로컬 캐시·폴백용 `clientprefs` 비공개 쿠키(`rygive_self_noff`)를 함께 사용해 `!noff` 명령어와 `!rygive` 기타 메뉴의 자신의 아군 피해 비활성화 설정을 관리자 개인별로 저장합니다. 한 번 설정하면 맵 전환, 재접속, 재시작, 서버 이동 및 허용 모드로 복귀할 때도 직접 변경하기 전까지 자동으로 복원되며, 설정하지 않은 플레이어에게는 영향이 없습니다(#210).
 - MySQL 조회·저장은 관리자에 한해 수행하고 기존 로컬 쿠키 설정은 MySQL로 자동 마이그레이션하며, MySQL을 사용할 수 없을 때는 ClientPrefs로 자동 폴백합니다. 기존 제한은 유지되어 복원 및 적용 시 관리자 권한과 현재 모드를 계속 확인하며, 대전 및 스캐빈지 모드에서는 계속 비활성화되지만 저장된 개인 설정은 삭제되지 않습니다.
+
+### 2026년 12월 27일 4v4 대전 설정의 생존자 수 상한 고정
+
+- `cfg/cfgogl/{zonemod,zoneretro,zonehunters,neomod,nextmod,pmelite,acemodrv,eq,apex}/confogl.cfg`: `confogl_addcvar survivor_limit 4`를 추가했습니다. 이 4v4 설정들은 생존자 수 상한을 지정하지 않아 서버의 현재 값을 그대로 사용했습니다. 그 값이 4보다 크면 맵이 시작될 때마다 불필요한 생존자 Bot이 채워지고, 추방해도 다시 나타납니다(#209). 1v1, 2v2, 3v3 설정은 이미 고정되어 있어 영향이 없습니다.

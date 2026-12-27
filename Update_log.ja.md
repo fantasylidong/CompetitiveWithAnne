@@ -1706,3 +1706,7 @@
 
 - `extend/rygive.smx`（および 6 言語の `rygive.phrases.txt`）：`anne_db` 共有 MySQL 接続（`databases.cfg` の `rpg` 設定、自動作成テーブル `rygive_self_noff_prefs`）とローカルキャッシュ／フォールバック用の `clientprefs` プライベート Cookie（`rygive_self_noff`）を併用し、`!noff` および `!rygive` 雑項メニューの「自身の味方ダメージ無効」設定を管理者ごとに保存するようにしました。一度設定すれば、マップ変更・再接続・再起動・サーバー移動・許可モードへの復帰時にも手動で戻すまで自動復元されます。未設定のプレイヤーには影響しません（#210）。
 - MySQL の読み書きは管理者のみに限定し、既存のローカル Cookie 設定は自動的に MySQL へ移行します。MySQL が利用できない場合も ClientPrefs へシームレスにフォールバックします。制限は従来どおりで、復元時・適用時ともに管理者権限とモード判定を継続して確認し、対戦およびスカベンジモードでは引き続き無効化されますが、保存済みの設定は消去されません。
+
+### 2026年12月27日 4v4 対抗設定で生存者数の上限を固定
+
+- `cfg/cfgogl/{zonemod,zoneretro,zonehunters,neomod,nextmod,pmelite,acemodrv,eq,apex}/confogl.cfg`：`confogl_addcvar survivor_limit 4` を追加しました。これらの 4v4 設定は生存者数の上限を指定しておらず、サーバーの現在値を引き継いでいました。その値が 4 を超えていると、マップ開始のたびに余分な生存者 Bot が補充され、キックしても再び現れます（#209）。1v1、2v2、3v3 の設定は以前から固定済みのため影響はありません。

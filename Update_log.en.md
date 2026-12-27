@@ -1706,3 +1706,7 @@
 
 - `extend/rygive.smx` (and all six `rygive.phrases.txt` translations): persists each admin's self no-friendly-fire toggle (`!noff` and the `!rygive` miscellaneous menu) in MySQL via the shared `anne_db` connection (`rpg` config, auto-created table `rygive_self_noff_prefs`) backed by a private `clientprefs` cookie (`rygive_self_noff`) for local caching and fallback. Once set, it automatically restores across map changes, reconnects, restarts, servers, and mode switches back into allowed modes until changed back; players who have never configured it are unaffected (#210).
 - Queries/writes MySQL only for admins, backfills existing local cookie preferences into MySQL automatically, and falls back seamlessly to ClientPrefs when MySQL is unavailable. Restrictions remain unchanged: restoration and runtime checks continue to verify admin permissions and allowed modes; Versus and Scavenge still disable self no-friendly-fire without clearing the saved preference.
+
+### December 27, 2026 — Pin the survivor limit in 4v4 versus configs
+
+- `cfg/cfgogl/{zonemod,zoneretro,zonehunters,neomod,nextmod,pmelite,acemodrv,eq,apex}/confogl.cfg`: added `confogl_addcvar survivor_limit 4`. These 4v4 configs did not set a survivor limit and inherited the server's current value; when that value was above 4, surplus survivor bots were refilled at the start of every map and came back after being kicked (#209). The 1v1, 2v2 and 3v3 configs already pinned it and are unaffected.
