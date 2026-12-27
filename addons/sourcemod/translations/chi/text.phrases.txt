@@ -28,6 +28,14 @@
 	{
 		"chi"		"{lightgreen}武器{olive}[{green}%s{olive}]"
 	}
+	"Text_WeaponOldAnne"
+	{
+		"chi"		"老Anne"
+	}
+	"Text_WeaponOldAnnePlus"
+	{
+		"chi"		"旧Anne+"
+	}
 	"Text_AiDifficulty"
 	{
 		"chi"		"{lightgreen}动态难度{olive}[{green}%s-%s{olive}]"

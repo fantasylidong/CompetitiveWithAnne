@@ -145,6 +145,7 @@ public OnPluginEnd()
 	}
 
 	ScoreLog_FlushNow();
+	MapStats_Flush();
 
 	CloseHandle(db);
 	db = INVALID_HANDLE;
@@ -401,6 +402,7 @@ public action_DbPrefixChanged(Handle:convar, const String:oldValue[], const Stri
 		if (!StrEqual(DbPrefix, newValue))
 		{
 			ScoreLog_FlushNow();
+			MapStats_Flush();
 			strcopy(DbPrefix, sizeof(DbPrefix), newValue);
 		}
 	}

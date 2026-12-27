@@ -425,6 +425,7 @@ public OnPluginStart()
 public OnMapEnd()
 {
 	ScoreLog_FlushNow();
+	MapStats_Flush();
 	MapChangingForConnectAnnounce = true;
 	// 数据库连接保持跨地图运行。
 }

@@ -104,4 +104,12 @@
 	{
 		"ko"		"{lightgreen}과거 AI 프리셋"
 	}
+	"Text_WeaponOldAnne"
+	{
+		"ko"		"구Anne"
+	}
+	"Text_WeaponOldAnnePlus"
+	{
+		"ko"		"구Anne+"
+	}
 }

@@ -1681,9 +1681,20 @@
 - `plugin_manager.smx`（`1.2.4`）に `OnMapEnd` / `OnMapStart` でのマップ切替中断リカバリを追加しました。フレーム分割アンロードまたは分割ロードの途中でマップ切替が発生して `RequestFrame` が破棄された場合、遷移フラグをリセットしたうえで次マップ開始時に `sm plugins load_unlock`、`sm plugins refresh`、`pm_refresh_execcfg` を実行し、サーバーが 30〜50 個の半端なプラグイン状態（`confoglcompmod`、`linux_auto_restart`、`l4d_player_count_unload_mode`、`l4d_stats` 欠落）のまま永久に固まる不具合を解消しました。
 - `cfg/server.cfg` に `sm_cvar sv_hibernate_when_empty 0` を追加し、`plugin_manager.smx`（`1.2.4`）と `extend/l4d_player_count_unload_mode.smx`（`1.1.4`）でも `sv_hibernate_when_empty = 0` を維持するとともに、コールドスタート時に `SteamWorks_GetPublicIP` より先に DB 接続が完了していた場合は `SteamWorks_SteamServersConnected` 直後に初回 `l4d_server_status` を即時書き込むようにし、空サーバー休眠によるハートビート停止と Web 稼働サーバー総数からの脱落を防止しました。
 
-### 2026年12月25日 標準 Anne の T1 武器をテンポと代償で役割分担
+### 2026年12月26日 マップ統計と銃器設定スナップショットのデータベース書き込み量を削減
 
-- `cfg/vote/weapon/AnneHappy.cfg`：12 月 22 日の項目にある T1 主武器の数値を置き換える。バランス基準は総合的な強さを 2026 年 8 月版 Anne と Anne+ の間に収めることのみとし、他の弱点で相殺する限り個別の性能は Anne+ を超えてよい。AnneHappyPlus 設定は変更なし。特殊感染者の連続ジャンプが純入力方式になり接近が遅くなるのに合わせ、特殊感染者への総合的な持続火力を 12 月 19 日版より約 16% 低くした。タンクの接近速度はほとんど変わらないため、総合的な対タンク火力は 12 月 19 日版より約 6% 低い程度にとどめた。この武器設定を読み込む `annehappy`、`witchparty`、`allcharger` の各モードに反映される。
+- `l4d_stats.smx`（`1.5.8`）は `maps` テーブルのマップ集計を列ごとにメモリ上で加算し、60秒ごと、およびマップ切替、プラグインのアンロード、テーブル接頭辞の変更、統計リセットの前に1件の `UPDATE` へまとめます。イベントごとに行全体を更新しなくなりました。プレイヤーのポイント、四半期ランキング、スコア履歴の書き込みタイミングは変わりません。サーバーがクラッシュした場合、最大で約1分間のマップ集計が失われます。
+- `extend/l4d2_weapon_balance_stats.smx`（`1.5.3`）は既存の `weapon_balance_configs` スナップショットについて、`last_seen` と `anne_version` の更新を最大で1時間に1回に制限します。マップ切替のたびに約8KBの行全体が binlog に書き込まれることを防ぎます。新しい設定は従来どおり即座に保存されます。
+
+### 2026年12月26日 旧バージョンの旧 Anne 銃器デフォルト化と投票対応、ソロモードのバージョン切替対応、および足表示プラグインの復活
+
+- 2026-08 版の銃器設定 `cfg/vote/weapon/AnneHappyOld.cfg` と `cfg/vote/weapon/AnneHappyPlusOld.cfg` を追加し、`optional/AnneHappy/text.smx`、`extend/vote.smx`、`extend/l4d_stats.smx` を更新しました。`2026-12` 新バージョンでは新 Anne と `zonemod` の2種類のみ投票可能とし、過去の Anne バージョン（`< 2026-12`）へ切り替えた際はデフォルトで旧 Anne 銃器に切り替わり、旧 Anne・新 Anne・`zonemod`・旧 Anne+（ソロ以外は特感10体以上が必要、通常薬役ではクリア/無購入60%・特感撃破80%のポイント割引およびマップ切替後の `sgspread_center_pellet 0` を維持）への投票切替に対応しました。
+- ソロモードの `alone`（`configs/singleplayermode.txt`）と `hunters`（専用の `configs/hunters.txt` に分離）の両方に `23-1`〜`26-12` の Anne バージョン選択メニューを追加し、最新版へ戻す際にそれぞれの元モードへ復帰するようにしたほか、`scripts/check_infected_version_wiring.py` の検証対象に追加しました。
+- `cfg/cfgogl/{annehappy,coop,mutation4}/shared_plugins.cfg` で初代風の一人称足表示プラグイン `extend/Survivor_Legs.smx` の読み込みを復活させ、浅く下を向いた際に足が急に消えたり現れたりしないよう `ShouldHideLegs` の俯角 `35°` カットオフを削除しました（AI Bot を除外する `SetTransmit` フィルタは維持）。
+
+### 2026年12月26日 標準 Anne の T1 武器をテンポと代償で役割分担
+
+- `cfg/vote/weapon/AnneHappy.cfg`：12 月 22 日の項目にある T1 主武器の数値を置き換える。バランス基準は総合的な強さを 2026 年 8 月版 Anne と Anne+ の間に収めることのみとし、他の弱点で相殺する限り個別の性能は Anne+ を超えてよい。AnneHappyPlus 設定は変更なし。特殊感染者の連続ジャンプが純入力方式になり接近が遅くなるのに合わせ、特殊感染者への総合的な持続火力を 12 月 19 日版より約 16% 低くした。タンクの接近速度はほとんど変わらないため、総合的な対タンク火力は 12 月 19 日版より約 6% 低い程度にとどめた。この武器設定を読み込む `annehappy`、`witchparty`、`allcharger`、`alone`、`hunters` の各モードに反映される。
 - 消音 SMG（近距離の瞬間火力が最速、移動時の拡散と遠距離減衰が大きい）：`damage` 30 → 27、`reloadduration` 1.98 → 2.00、`range` 1750 → 2000、`gainrange` 330 → 300、`rangemod` 0.835 → 0.82、`minstandspread` 0.82 → 0.80、`minduckspread` 0.56 → 0.55、`maxmovespread` 1.62 → 1.90、`tankdamagemult` 0.835 → 0.96。250 HP 特殊感染者を 193u まで 10 発、396u まで 11 発で撃破できる。
 - Uzi（移動射撃が最も安定し遠距離減衰が最小、単発火力は最低でリロードも遅め）：`damage` 26 → 22、`reloadduration` 1.78 → 2.00、`rangemod` 0.89 → 0.97、`minstandspread` 0.82 → 0.90、`minduckspread` 0.58 → 0.80、`maxmovespread` 1.24 → 0.90、`spreadpershot` 0.14 → 0.10、`tankdamagemult` 0.875 → 0.98。250 HP 特殊感染者は 763u まで 12 発で撃破でき、代償として Boomer 2 発・Spitter 4 発の撃破ラインを失う。
 - MP5（火力は標準的、立ち撃ちは高精度でしゃがみはさらに高精度、移動射撃は最も苦手）：`damage` 31 → 26、`cycletime` 0.073 → 0.075、`reloadduration` 2.70 → 2.50、`range` 2000 → 2200、`gainrange` 480 → 600、`rangemod` 0.915 → 0.94、`minstandspread` 0.50 → 0.45、`minduckspread` 0.30 → 0.10、`maxmovespread` 2.20 → 3.60、`spreadpershot` 0.145 → 0.08、`spreaddecay` 5.5 → 6.0、`tankdamagemult` 0.82 → 0.96。250 HP 特殊感染者を 316u まで 10 発、809u まで 11 発で撃破できる。

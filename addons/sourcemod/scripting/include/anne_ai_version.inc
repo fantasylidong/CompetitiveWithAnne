@@ -87,7 +87,7 @@ stock bool AnneAI_IsArchivedVersion()
 	return version >= 202206 && version < 202612;
 }
 
-// 2026-12 起普通药役统一使用 Anne。更早的兼容版本也保留武器投票。
+// 2026-12 起仅提供新 Anne 与 zonemod 枪械；更早的历史版本默认老 Anne 枪械并开放旧 Anne+ / zonemod / 新 Anne 投票。
 stock bool AnneAI_UsesLegacyWeaponRules()
 {
 	int version = AnneAI_GetVersionMonth();

@@ -229,9 +229,13 @@
 	}
 	"武器配置"
 	{
+		"sm_cvar ZonemodWeapon 3"
+		{
+			"message" "老AnneHappy枪械"
+		}
 		"sm_cvar ZonemodWeapon 0"
 		{
-			"message" "AnneHappy枪械"
+			"message" "新AnneHappy枪械"
 		}
 		"sm_cvar ZonemodWeapon 1"
 		{
@@ -239,7 +243,7 @@
 		}
 		"sm_cvar ZonemodWeapon 2"
 		{
-			"message" "Anne+ [10T起 过关/无商店6折 特感击杀8折]"
+			"message" "旧Anne+ [10T起 过关/无商店6折 特感击杀8折]"
 		}
 	}
 	"推数模式"

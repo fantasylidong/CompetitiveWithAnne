@@ -1,0 +1,215 @@
+"Cfgs"
+{
+	"服务器选项"
+	{
+		"sm_restartmap"
+		{
+			"message" "重置当前地图"
+		}
+		"sm_restart"
+		{
+			"message" "服务器端重启"
+		}
+	}
+	"刷特设置"
+	{
+		"sm_spawnvote"
+		{
+			"message" "打开刷特设置菜单"
+		}
+	}
+	"Anne版本选择"
+	{
+		"sm_fchmatch hunters"
+		{
+			"message" "1vHT 26-12月测试版"
+		}
+		"exec vote/Anne/Anne26-08.cfg"
+		{
+			"message" "26-8月版本"
+		}
+		"exec vote/Anne/Anne26-07.cfg"
+		{
+			"message" "26-7月版本"
+		}
+		"exec vote/Anne/Anne25-11.cfg"
+		{
+			"message" "25-11月版本"
+		}
+		"exec vote/Anne/Anne25-10.cfg"
+		{
+			"message" "25-10月版本"
+		}
+		"exec vote/Anne/Anne24-5.cfg"
+		{
+			"message" "24-5月版本"
+		}
+		"exec vote/Anne/Anne23-1.cfg"
+		{
+			"message" "23-1月版本"
+		}
+	}
+	"mixmap插件开关"
+	{
+		"exec vote/mix_on.cfg"
+		{
+			"message" "打开mixmap插件"
+		}
+		"exec vote/mix_off.cfg"
+		{
+			"message" "关闭mixmap插件"
+		}
+	}
+	"商店选项开关"
+	{
+		"sm_cvar ReturnBlood 1"
+		{
+			"message" "开启回血"
+		}
+		"sm_cvar ReturnBlood 0"
+		{
+			"message" "关闭回血"
+		}
+		"sm_cvar rpg_allow_biggun 1"
+		{
+			"message" "开启大枪购买"
+		}
+		"sm_cvar rpg_allow_biggun 0"
+		{
+			"message" "关闭大枪购买"
+		}
+		"sm_cvar rpg_allow_UseB 1"
+		{
+			"message" "允许使用B数"
+		}
+		"sm_cvar rpg_allow_UseB 0"
+		{
+			"message" "禁止使用B数"
+		}
+	}
+	"开关Mod"
+	{
+		"exec vote/mod_on.cfg"
+		{
+			"message" "开启Mod"
+		}
+		"exec vote/mod_off.cfg"
+		{
+			"message" "关闭Mod"
+		}
+	}
+	"杂项"
+	{
+			"sm_cvar specrates_fulltickspecnum 1"
+		{
+			"message" "限制旁观tick"
+		}
+	}
+	"固定特感难度"
+	{
+		"sm_aidiff 0"
+		{
+			"message" "自动"
+		}
+		"sm_aidiff 1"
+		{
+			"message" "固定简单"
+		}
+		"sm_aidiff 2"
+		{
+			"message" "固定普通"
+		}
+		"sm_aidiff 3"
+		{
+			"message" "固定困难"
+		}
+		"sm_aidiff 4"
+		{
+			"message" "固定专家"
+		}
+		"sm_aidiff 5"
+		{
+			"message" "固定极限"
+		}
+		"sm_aidiff 6"
+		{
+			"message" "固定音理"
+		}
+	}
+	"武器配置"
+	{
+		"sm_cvar ZonemodWeapon 3"
+		{
+			"message" "老AnneHappy枪械"
+		}
+		"sm_cvar ZonemodWeapon 0"
+		{
+			"message" "新AnneHappy枪械"
+		}
+		"sm_cvar ZonemodWeapon 1"
+		{
+			"message" "zonemod2.9.2b枪械"
+		}
+		"sm_cvar ZonemodWeapon 2"
+		{
+			"message" "旧AnneHappyPlus枪械"
+		}
+	}
+	"推数模式"
+	{
+		"exec vote/shove/AnneHappy.cfg"
+		{
+			"message" "AnneHappy模式推"
+		}
+		"exec vote/shove/Zonemod.cfg"
+		{
+			"message" "zonemod模式推"
+		}
+	}
+	"Tank选项"
+	{
+		"exec vote/tank_bhop_on.cfg"
+		{
+			"message" "开启Tank连跳"
+		}
+		"exec vote/tank_bhop_off.cfg"
+		{
+			"message" "关闭Tank连跳"
+		}
+		"sm_cvar ai_TankSneakTime 8.0"
+		{
+			"message" "开启狡猾Tank（[22-12~2405版本有效]）"
+		}
+		"sm_cvar ai_TankSneakTime 0.0"
+		{
+			"message" "关闭狡猾Tank[22-12~2405版本有效]"
+		}
+		"exec vote/Consume_on.cfg"
+		{
+			"message" "开启消耗克[22-7~2405版本有效]"
+		}
+		"exec vote/Consume_off.cfg"
+		{
+			"message" "关闭消耗克[22-7~2405版本有效]"
+		}
+		"sm_cvar l4d_multislots_autokicktank 1"
+		{
+			"message" "开启坦克自动踢出系统[上限:1]"
+		}
+		"sm_cvar l4d_multislots_autokicktank 0"
+		{
+			"message" "关闭坦克自动踢出系统"
+		}
+	}
+	"开关hud"
+	{
+		"sm_cvar l4d2_scripted_hud_enable 1"
+		{
+			"message" "打开hud"
+		}
+		"sm_cvar l4d2_scripted_hud_enable 0"
+		{
+			"message" "关闭hud"
+		}
+	}
+}

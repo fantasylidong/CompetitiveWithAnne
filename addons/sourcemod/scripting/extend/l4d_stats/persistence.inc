@@ -1275,6 +1275,70 @@ public UpdatePlayerCallback(Handle:owner, Handle:hndl, const String:error[], any
 	}
 }
 
+// maps 表的计数先按列累加，每分钟以及换图、卸载时合并成一条 UPDATE。
+// 整行有 90 列，逐事件更新会让 ROW binlog 每次都记录前后两份整行。
+static StringMap g_hMapStatInts = null;
+static StringMap g_hMapStatFloats = null;
+static char g_sMapStatMap[64];
+static int g_iMapStatGamemode = 0;
+static char g_sMapStatQuery[16384];
+
+static void MapStats_Prepare(const char[] mapName, int gamemode)
+{
+	if (g_hMapStatInts == null)
+	{
+		g_hMapStatInts = new StringMap();
+		g_hMapStatFloats = new StringMap();
+	}
+
+	if (g_iMapStatGamemode != gamemode || !StrEqual(g_sMapStatMap, mapName))
+	{
+		MapStats_Flush();
+		// 数据库不可用时上一张图的计数无法写出，丢弃以免记到新图上。
+		g_hMapStatInts.Clear();
+		g_hMapStatFloats.Clear();
+		strcopy(g_sMapStatMap, sizeof(g_sMapStatMap), mapName);
+		g_iMapStatGamemode = gamemode;
+	}
+}
+
+void MapStats_Flush()
+{
+	if (db == INVALID_HANDLE || g_hMapStatInts == null || g_hMapStatInts.Size + g_hMapStatFloats.Size == 0)
+		return;
+
+	char column[MAX_LINE_WIDTH];
+	int length = FormatEx(g_sMapStatQuery, sizeof(g_sMapStatQuery), "UPDATE %smaps SET ", DbPrefix);
+	bool first = true;
+
+	StringMapSnapshot keys = g_hMapStatInts.Snapshot();
+	for (int i = 0; i < keys.Length; i++)
+	{
+		int value;
+		keys.GetKey(i, column, sizeof(column));
+		g_hMapStatInts.GetValue(column, value);
+		length += FormatEx(g_sMapStatQuery[length], sizeof(g_sMapStatQuery) - length, "%s%s = %s + %i", first ? "" : ", ", column, column, value);
+		first = false;
+	}
+	delete keys;
+
+	keys = g_hMapStatFloats.Snapshot();
+	for (int i = 0; i < keys.Length; i++)
+	{
+		float value;
+		keys.GetKey(i, column, sizeof(column));
+		g_hMapStatFloats.GetValue(column, value);
+		length += FormatEx(g_sMapStatQuery[length], sizeof(g_sMapStatQuery) - length, "%s%s = %s + %f", first ? "" : ", ", column, column, value);
+		first = false;
+	}
+	delete keys;
+
+	FormatEx(g_sMapStatQuery[length], sizeof(g_sMapStatQuery) - length, " WHERE name = LOWER('%s') and gamemode = %i", g_sMapStatMap, g_iMapStatGamemode);
+	g_hMapStatInts.Clear();
+	g_hMapStatFloats.Clear();
+	SendSQLUpdate(g_sMapStatQuery);
+}
+
 // Perform a map stat update.
 public UpdateMapStat(const String:Field[], Score)
 {
@@ -1298,9 +1362,10 @@ public UpdateMapStat(const String:Field[], Score)
 	decl String:FieldSQL[MAX_LINE_WIDTH];
 	Format(FieldSQL, sizeof(FieldSQL), "%s_%s", Field, DiffSQL);
 
-	decl String:query[512];
-	Format(query, sizeof(query), "UPDATE %smaps SET %s = %s + %i WHERE name = LOWER('%s') and gamemode = %i", DbPrefix, FieldSQL, FieldSQL, Score, MapName, Stats_GetCurrentStatsGamemodeID());
-	SendSQLUpdate(query);
+	MapStats_Prepare(MapName, Stats_GetCurrentStatsGamemodeID());
+	int pending = 0;
+	g_hMapStatInts.GetValue(FieldSQL, pending);
+	g_hMapStatInts.SetValue(FieldSQL, pending + Score);
 }
 
 // Perform a map stat update.
@@ -1326,7 +1391,8 @@ public UpdateMapStatFloat(const String:Field[], Float:Value)
 	decl String:FieldSQL[MAX_LINE_WIDTH];
 	Format(FieldSQL, sizeof(FieldSQL), "%s_%s", Field, DiffSQL);
 
-	decl String:query[512];
-	Format(query, sizeof(query), "UPDATE %smaps SET %s = %s + %f WHERE name = LOWER('%s') and gamemode = %i", DbPrefix, FieldSQL, FieldSQL, Value, MapName, Stats_GetCurrentStatsGamemodeID());
-	SendSQLUpdate(query);
+	MapStats_Prepare(MapName, Stats_GetCurrentStatsGamemodeID());
+	float pending = 0.0;
+	g_hMapStatFloats.GetValue(FieldSQL, pending);
+	g_hMapStatFloats.SetValue(FieldSQL, pending + Value);
 }

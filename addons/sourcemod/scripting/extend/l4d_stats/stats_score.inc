@@ -24,7 +24,10 @@ stock int Stats_GetAnnePlusLimit()
 	char config[64];
 	if (g_cvStatsWeaponConfig != null)
 		g_cvStatsWeaponConfig.GetString(config, sizeof(config));
-	if (config[0] ? !StrEqual(config, "AnneHappyPlus", false) : g_cvStatsWeapon.IntValue != 2)
+	bool isAnnePlus = config[0]
+		? (StrEqual(config, "AnneHappyPlus", false) || StrEqual(config, "AnneHappyPlusOld", false))
+		: (g_cvStatsWeapon.IntValue == 2);
+	if (!isAnnePlus)
 		return 0;
 	int limit = GetAnneInfectedNumber();
 	return limit >= 10 && IsAnne() == 1 && AnneAI_UsesLegacyWeaponRules() ? limit : 0;

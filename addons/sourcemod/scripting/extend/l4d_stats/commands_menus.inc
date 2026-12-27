@@ -397,6 +397,9 @@ public ClearStatsMapsHandler(Handle:owner, Handle:hndl, const String:error[], an
 		StrCat(query, sizeof(query), FieldSet);
 	}
 
+	// 先写出清空前累积的计数，避免清零后又被加回去。
+	MapStats_Flush();
+
 	new Transaction:txn = SQL_CreateTransaction();
 	if ((data & 1) != 0)
 	{

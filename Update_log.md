@@ -2265,9 +2265,20 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `plugin_manager.smx`（`1.2.4`）新增 `OnMapEnd` / `OnMapStart` 跨图中断恢复状态机：当 `pm_unload_plugins` 分帧卸载或分帧加载中途遭遇换图（`RequestFrame` 跨图丢失）时，自动重置过渡锁死状态并在新地图开局补跑 `sm plugins load_unlock`、`sm plugins refresh` 与 `pm_refresh_execcfg`，根治服务器永久卡在 30–50 个残缺插件（丢失 `confoglcompmod`、`linux_auto_restart`、`l4d_player_count_unload_mode` 与 `l4d_stats`）的问题。
 - `cfg/server.cfg` 新增 `sm_cvar sv_hibernate_when_empty 0`，`plugin_manager.smx`（`1.2.4`）与 `extend/l4d_player_count_unload_mode.smx`（`1.1.4`）在启动、切图及分帧卸载前同步保持 `sv_hibernate_when_empty = 0`，并在 `SteamWorks_SteamServersConnected` 就绪时立即补写冷启动首次 `l4d_server_status` 心跳，消除空服休眠冻结定时器导致 9 分钟后掉出网页在线服务器总数的现象。
 
-### 2026年12月25日 标准 Anne 一级武器改按节奏与代价分工
+### 2026年12月26日 降低地图统计与枪械配置快照的数据库写入量
 
-- `cfg/vote/weapon/AnneHappy.cfg`：取代 12 月 22 日条目的一级主武器数值。平衡口径改为只约束总体强度介于 2026-08 老 Anne 与 Anne+ 之间，单项可以超过 Anne+，但须以其他短板抵偿；AnneHappyPlus 配置保持不变。为配合特感连跳改为纯输入后接近变慢，对特感的整体持续输出比 12 月 19 日版低约 16%；Tank 接近速度变化不大，对 Tank 的整体输出比 12 月 19 日版低约 6%。使用该武器配置的 `annehappy`、`witchparty`、`allcharger` 模式同步生效。
+- `l4d_stats.smx`（`1.5.8`）将 `maps` 表的地图计数改为先在内存按列累加，每 60 秒以及换图、插件卸载、修改表前缀、清空统计前合并成一条 `UPDATE`，不再逐事件更新整行；玩家积分、季度榜与积分流水的写入时机不变。服务器崩溃时最多丢失约 1 分钟的地图计数。
+- `extend/l4d2_weapon_balance_stats.smx`（`1.5.3`）对已存在的 `weapon_balance_configs` 快照，`last_seen` 与 `anne_version` 每小时最多刷新一次，避免每次换图都把约 8KB 的整行重复写入 binlog；新配置仍立即入库。
+
+### 2026年12月26日 历史版本默认老 Anne 枪械并开放投票、单人模式支持换版本与恢复看腿插件
+
+- 新增 2026-08 版枪械配置 `cfg/vote/weapon/AnneHappyOld.cfg` 与 `cfg/vote/weapon/AnneHappyPlusOld.cfg`，并更新 `optional/AnneHappy/text.smx`、`extend/vote.smx` 与 `extend/l4d_stats.smx`：`2026-12` 新版本武器菜单开放新 Anne 与 `zonemod` 两套枪械；切换到历史 Anne 版本（`< 2026-12`）时默认自动切换为老 Anne 枪械，并可投票切换老 Anne、新 Anne、`zonemod` 与旧 Anne+（普通药役与多人娱乐模式需 10 特起，普通药役旧 Anne+ 保持过关/无商店 6 折、特感击杀 8 折积分折扣，并在换图重放后保持旧 Anne+ 的 `sgspread_center_pellet 0`）。
+- 单人装B（`alone`，`configs/singleplayermode.txt`）与 1vHunter（`hunters`，拆分独立 `configs/hunters.txt`）均接入 `23-1` 至 `26-12` 的 Anne 版本选择菜单，切回最新版时各自返回原模式，并同步纳入 `scripts/check_infected_version_wiring.py` 校验。
+- 在 `cfg/cfgogl/{annehappy,coop,mutation4}/shared_plugins.cfg` 恢复加载一代看腿插件 `extend/Survivor_Legs.smx`，移除 `ShouldHideLegs` 中 `35°` 俯角硬截断（保留跳过 AI Bot 的 `SetTransmit` 过滤），消除平视或微低头时的腿部闪隐。
+
+### 2026年12月26日 标准 Anne 一级武器改按节奏与代价分工
+
+- `cfg/vote/weapon/AnneHappy.cfg`：取代 12 月 22 日条目的一级主武器数值。平衡口径改为只约束总体强度介于 2026-08 老 Anne 与 Anne+ 之间，单项可以超过 Anne+，但须以其他短板抵偿；AnneHappyPlus 配置保持不变。为配合特感连跳改为纯输入后接近变慢，对特感的整体持续输出比 12 月 19 日版低约 16%；Tank 接近速度变化不大，对 Tank 的整体输出比 12 月 19 日版低约 6%。使用该武器配置的 `annehappy`、`witchparty`、`allcharger`、`alone`、`hunters` 模式同步生效。
 - 消音冲锋枪（近距爆发最快，跑动散布大、远距衰减重）：`damage` 30 → 27、`reloadduration` 1.98 → 2.00、`range` 1750 → 2000、`gainrange` 330 → 300、`rangemod` 0.835 → 0.82、`minstandspread` 0.82 → 0.80、`minduckspread` 0.56 → 0.55、`maxmovespread` 1.62 → 1.90、`tankdamagemult` 0.835 → 0.96；250 HP 特感 10 枪击杀覆盖到 193u、11 枪覆盖到 396u。
 - Uzi（跑打最稳、远距衰减最小，单发最低、换弹放慢）：`damage` 26 → 22、`reloadduration` 1.78 → 2.00、`rangemod` 0.89 → 0.97、`minstandspread` 0.82 → 0.90、`minduckspread` 0.58 → 0.80、`maxmovespread` 1.24 → 0.90、`spreadpershot` 0.14 → 0.10、`tankdamagemult` 0.875 → 0.98；250 HP 特感 12 枪击杀覆盖到 763u，代价是失去 2 枪 Boomer、4 枪 Spitter 断点。
 - MP5（伤害中规中矩，站立很准、蹲下更准，跑打最差）：`damage` 31 → 26、`cycletime` 0.073 → 0.075、`reloadduration` 2.70 → 2.50、`range` 2000 → 2200、`gainrange` 480 → 600、`rangemod` 0.915 → 0.94、`minstandspread` 0.50 → 0.45、`minduckspread` 0.30 → 0.10、`maxmovespread` 2.20 → 3.60、`spreadpershot` 0.145 → 0.08、`spreaddecay` 5.5 → 6.0、`tankdamagemult` 0.82 → 0.96；250 HP 特感 10 枪击杀覆盖到 316u、11 枪覆盖到 809u。

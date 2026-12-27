@@ -1681,9 +1681,20 @@
 - `plugin_manager.smx`(`1.2.4`)에 `OnMapEnd` / `OnMapStart` 맵 전환 중단 복구 로직을 추가했습니다. 프레임 분할 언로드 또는 분할 로드 도중 맵이 바뀌어 예약된 `RequestFrame`이 유실되면 전환 상태를 초기화하고 다음 맵 시작 시 `sm plugins load_unlock`, `sm plugins refresh`, `pm_refresh_execcfg`를 실행하여, 서버가 30~50개 플러그인만 남은 반쪽 상태(`confoglcompmod`, `linux_auto_restart`, `l4d_player_count_unload_mode`, `l4d_stats` 누락)로 영구 고착되던 문제를 해결했습니다.
 - `cfg/server.cfg`에 `sm_cvar sv_hibernate_when_empty 0`을 추가하고 `plugin_manager.smx`(`1.2.4`)와 `extend/l4d_player_count_unload_mode.smx`(`1.1.4`)에서 `sv_hibernate_when_empty = 0`을 유지하도록 했으며, 콜드 스타트 시 `SteamWorks_GetPublicIP` 준비보다 DB 연결이 먼저 완료된 경우 `SteamWorks_SteamServersConnected` 직후 즉시 최초 `l4d_server_status`를 기록하도록 개선하여 빈 서버 절전으로 인한 하트비트 중단과 웹 온라인 서버 총수 누락을 방지했습니다.
 
-### 2026년 12월 25일 표준 Anne 1티어 무기를 템포와 대가 기준으로 역할 분담
+### 2026년 12월 26일 맵 통계와 총기 설정 스냅샷의 데이터베이스 쓰기량 감소
 
-- `cfg/vote/weapon/AnneHappy.cfg`: 12월 22일 항목의 1티어 주무기 수치를 대체한다. 밸런스 기준은 종합 강도를 2026년 8월 Anne과 Anne+ 사이에 두는 것만 제한하며, 다른 약점으로 상쇄하는 한 개별 성능은 Anne+를 넘을 수 있다. AnneHappyPlus 설정은 변경하지 않았다. 특수 감염자 연속 점프가 순수 입력 방식으로 바뀌어 접근이 느려지는 데 맞춰 특수 감염자 대상 종합 지속 화력을 12월 19일 버전보다 약 16% 낮췄다. 탱크 접근 속도는 거의 변하지 않으므로 탱크 대상 종합 화력은 12월 19일 버전보다 약 6% 낮은 정도로 유지했다. 이 무기 설정을 불러오는 `annehappy`, `witchparty`, `allcharger` 모드에 함께 적용된다.
+- `l4d_stats.smx`(`1.5.8`)는 `maps` 테이블의 맵 집계를 열별로 메모리에 누적하고, 60초마다 그리고 맵 전환, 플러그인 언로드, 테이블 접두사 변경, 통계 초기화 전에 하나의 `UPDATE`로 합쳐 기록합니다. 더 이상 이벤트마다 전체 행을 갱신하지 않습니다. 플레이어 점수, 분기 랭킹, 점수 기록의 쓰기 시점은 그대로입니다. 서버가 크래시되면 최대 약 1분간의 맵 집계가 손실될 수 있습니다.
+- `extend/l4d2_weapon_balance_stats.smx`(`1.5.3`)는 기존 `weapon_balance_configs` 스냅샷의 `last_seen`과 `anne_version`을 최대 1시간에 한 번만 갱신합니다. 맵을 전환할 때마다 약 8KB의 전체 행이 binlog에 기록되는 것을 방지합니다. 새 설정은 기존처럼 즉시 저장됩니다.
+
+### 2026년 12월 26일 구버전 구 Anne 총기 기본 적용 및 투표 지원, 솔로 모드 버전 전환 지원, 다리 표시 플러그인 복구
+
+- 2026-08 버전 총기 설정인 `cfg/vote/weapon/AnneHappyOld.cfg`와 `cfg/vote/weapon/AnneHappyPlusOld.cfg`를 추가하고 `optional/AnneHappy/text.smx`, `extend/vote.smx`, `extend/l4d_stats.smx`를 업데이트했습니다. `2026-12` 신버전에서는 신 Anne와 `zonemod` 두 가지만 투표할 수 있으며, 과거 Anne 버전(`< 2026-12`)으로 전환하면 기본적으로 구 Anne 총기가 적용되고 구 Anne, 신 Anne, `zonemod`, 구 Anne+(솔로 모드 외에는 특감 10마리 이상 필요, 일반 약역에서는 클리어/무상점 60% 및 특감 처치 80% 점수 할인과 맵 전환 후 `sgspread_center_pellet 0` 유지) 간 투표 전환을 지원합니다.
+- 솔로 모드인 `alone`(`configs/singleplayermode.txt`)과 `hunters`(전용 `configs/hunters.txt`로 분리) 모두에 `23-1`~`26-12` Anne 버전 선택 메뉴를 추가하여 최신 버전으로 돌아갈 때 각자의 원래 모드로 복귀하도록 했으며, `scripts/check_infected_version_wiring.py` 검증 대상에 포함했습니다.
+- `cfg/cfgogl/{annehappy,coop,mutation4}/shared_plugins.cfg`에서 1편 스타일 1인칭 다리 표시 플러그인 `extend/Survivor_Legs.smx` 로드를 복구하고, 살짝 아래를 볼 때 다리가 갑자기 나타나거나 사라지지 않도록 `ShouldHideLegs`의 하향 시야각 `35°` 차단을 제거했습니다(AI 봇을 제외하는 `SetTransmit` 필터는 유지).
+
+### 2026년 12월 26일 표준 Anne 1티어 무기를 템포와 대가 기준으로 역할 분담
+
+- `cfg/vote/weapon/AnneHappy.cfg`: 12월 22일 항목의 1티어 주무기 수치를 대체한다. 밸런스 기준은 종합 강도를 2026년 8월 Anne과 Anne+ 사이에 두는 것만 제한하며, 다른 약점으로 상쇄하는 한 개별 성능은 Anne+를 넘을 수 있다. AnneHappyPlus 설정은 변경하지 않았다. 특수 감염자 연속 점프가 순수 입력 방식으로 바뀌어 접근이 느려지는 데 맞춰 특수 감염자 대상 종합 지속 화력을 12월 19일 버전보다 약 16% 낮췄다. 탱크 접근 속도는 거의 변하지 않으므로 탱크 대상 종합 화력은 12월 19일 버전보다 약 6% 낮은 정도로 유지했다. 이 무기 설정을 불러오는 `annehappy`, `witchparty`, `allcharger`, `alone`, `hunters` 모드에 함께 적용된다.
 - 소음 기관단총(근거리 폭발력이 가장 빠르고 이동 시 탄 퍼짐과 원거리 감쇠가 큼): `damage` 30 → 27, `reloadduration` 1.98 → 2.00, `range` 1750 → 2000, `gainrange` 330 → 300, `rangemod` 0.835 → 0.82, `minstandspread` 0.82 → 0.80, `minduckspread` 0.56 → 0.55, `maxmovespread` 1.62 → 1.90, `tankdamagemult` 0.835 → 0.96. 250 HP 특수 감염자를 193u까지 10발, 396u까지 11발에 처치한다.
 - Uzi(이동 사격이 가장 안정적이고 원거리 감쇠가 가장 작으며 단발 피해는 가장 낮고 재장전도 느림): `damage` 26 → 22, `reloadduration` 1.78 → 2.00, `rangemod` 0.89 → 0.97, `minstandspread` 0.82 → 0.90, `minduckspread` 0.58 → 0.80, `maxmovespread` 1.24 → 0.90, `spreadpershot` 0.14 → 0.10, `tankdamagemult` 0.875 → 0.98. 250 HP 특수 감염자는 763u까지 12발에 처치하며, 대가로 Boomer 2발, Spitter 4발 처치 분기점을 잃는다.
 - MP5(피해량은 평범하고 서서 쏘면 정확하며 앉으면 더 정확, 이동 사격은 가장 약함): `damage` 31 → 26, `cycletime` 0.073 → 0.075, `reloadduration` 2.70 → 2.50, `range` 2000 → 2200, `gainrange` 480 → 600, `rangemod` 0.915 → 0.94, `minstandspread` 0.50 → 0.45, `minduckspread` 0.30 → 0.10, `maxmovespread` 2.20 → 3.60, `spreadpershot` 0.145 → 0.08, `spreaddecay` 5.5 → 6.0, `tankdamagemult` 0.82 → 0.96. 250 HP 특수 감염자를 316u까지 10발, 809u까지 11발에 처치한다.

@@ -33,6 +33,7 @@ int
 	Weapon,
 	MaxPlayers;
 char PLUGIN_VERSION[64];
+char g_sAppliedPluginVersion[64];
 
 public void OnPluginStart()
 {
@@ -117,9 +118,12 @@ public void Cvar_InfectedLimit(ConVar convar, const char[] oldValue, const char[
 	ConVar readyCfgName = FindConVar("l4d_ready_cfg_name");
 	if(readyCfgName != null)
 		GetConVarString(readyCfgName, tags, sizeof(tags));
-	if (Weapon == 2 && CommonLimit< 10 && ( StrContains(tags, "WitchParty", false) != -1 || StrContains(tags, "AllCharger", false) != -1 || StrContains(tags, "AnneHappy", false) != -1))
+	if (Weapon == 2 && CommonLimit < 10
+		&& StrContains(tags, "HardCore", false) == -1
+		&& StrContains(tags, "Shotgun", false) == -1
+		&& (StrContains(tags, "WitchParty", false) != -1 || StrContains(tags, "AllCharger", false) != -1 || StrContains(tags, "AnneHappy", false) != -1))
 	{
-		ServerCommand("sm_cvar ZonemodWeapon 0");
+		g_hCvarWeapon.IntValue = GetDefaultAnneWeaponForCurrentVersion();
 		CPrintToChatAll("%t", "Text_NotExceed10SpecialAnne");
 	}
 }
@@ -129,36 +133,85 @@ public void CvarTankBhop(ConVar convar, const char[] oldValue, const char[] newV
 		TankBhop = GetConVarInt(g_hCvarTankBhop);
 }
 
+int GetDefaultAnneWeaponForCurrentVersion()
+{
+	return AnneAI_UsesLegacyWeaponRules() ? 3 : 0;
+}
+
+bool IsManagedAnneWeaponMode()
+{
+	// 模式加载期间 ReadyUp 仍可能显示上一模式，优先用 Confogl 目录名区分硬核和喷子药役。
+	char mode[64];
+	if (GetFeatureStatus(FeatureType_Native, "LGO_GetConfigName") == FeatureStatus_Available)
+		LGO_GetConfigName(mode, sizeof(mode));
+	if (mode[0] != '\0')
+	{
+		return StrEqual(mode, "annehappy", false)
+			|| StrEqual(mode, "witchparty", false)
+			|| StrEqual(mode, "allcharger", false)
+			|| StrEqual(mode, "alone", false)
+			|| StrEqual(mode, "hunters", false);
+	}
+
+	ConVar ready = FindConVar("l4d_ready_cfg_name");
+	if (ready == null)
+		return false;
+	ready.GetString(mode, sizeof(mode));
+	if (StrContains(mode, "HardCore", false) != -1 || StrContains(mode, "Shotgun", false) != -1)
+		return false;
+	return StrContains(mode, "AnneHappy", false) != -1
+		|| StrContains(mode, "WitchParty", false) != -1
+		|| StrContains(mode, "AllCharger", false) != -1
+		|| StrContains(mode, "Alone", false) != -1
+		|| StrContains(mode, "1vHunters", false) != -1;
+}
+
 public void CvarPluginVersion(ConVar convar, const char[] oldValue, const char[] newValue)
 {
 	Format(PLUGIN_VERSION, sizeof(PLUGIN_VERSION), "%s", newValue);
+	bool versionChanged = !StrEqual(g_sAppliedPluginVersion, newValue, false);
+	strcopy(g_sAppliedPluginVersion, sizeof(g_sAppliedPluginVersion), newValue);
+
+	if (!IsManagedAnneWeaponMode())
+		return;
+
+	if (AnneAI_UsesLegacyWeaponRules())
+	{
+		if (versionChanged)
+		{
+			if (g_hCvarWeapon.IntValue != 3)
+				g_hCvarWeapon.IntValue = 3;
+			else
+				ServerCommand("exec vote/weapon/AnneHappyOld.cfg");
+		}
+		return;
+	}
+
 	EnforceAnneWeapon();
 }
 
 public void OnConfigsExecuted()
 {
 	EnforceAnneWeapon();
+	RequestFrame(Frame_SyncShotgunSpreadAfterConfogl);
+}
+
+void Frame_SyncShotgunSpreadAfterConfogl()
+{
+	if (!IsManagedAnneWeaponMode())
+		return;
+
+	ConVar centerPellet = FindConVar("sgspread_center_pellet");
+	if (centerPellet != null)
+		centerPellet.IntValue = (Weapon == 2) ? 0 : 1;
 }
 
 bool EnforceAnneWeapon()
 {
-	if (Weapon == 0 || AnneAI_UsesLegacyWeaponRules())
+	if (Weapon == 0 || Weapon == 1 || AnneAI_UsesLegacyWeaponRules())
 		return false;
 
-	// 模式加载期间 ReadyUp 仍可能显示上一模式，用 Confogl 的目录名区分硬核和喷子药役。
-	char mode[64];
-	if (GetFeatureStatus(FeatureType_Native, "LGO_GetConfigName") == FeatureStatus_Available)
-		LGO_GetConfigName(mode, sizeof(mode));
-	if (mode[0] == '\0')
-	{
-		ConVar ready = FindConVar("l4d_ready_cfg_name");
-		if (ready == null)
-			return false;
-		ready.GetString(mode, sizeof(mode));
-		if (StrContains(mode, "AnneHappy", false) != 0 || StrContains(mode, "HardCore", false) != -1)
-			return false;
-	}
-	else if (!StrEqual(mode, "annehappy", false))
+	if (!IsManagedAnneWeaponMode())
 		return false;
 
 	g_hCvarWeapon.IntValue = 0;
@@ -183,16 +236,19 @@ public void CvarWeapon(ConVar convar, const char[] oldValue, const char[] newVal
 	{
 		ServerCommand("exec vote/weapon/AnneHappy.cfg");
 	}
+	else if (Weapon == 3)
+	{
+		ServerCommand("exec vote/weapon/AnneHappyOld.cfg");
+	}
 	else if (Weapon == 2)
 	{
 		if(CommonLimit >= 10 || (StrContains(tags, "Alone", false) != -1) || (StrContains(tags, "1vHunters", false) != -1))
-			ServerCommand("exec vote/weapon/AnneHappyPlus.cfg");
+			ServerCommand("exec vote/weapon/AnneHappyPlusOld.cfg");
 		else
 		{
 			CPrintToChatAll("%t", "Text_CannotUseAnneHappyPlus");
-			ServerCommand("sm_cvar ZonemodWeapon 0");
+			g_hCvarWeapon.IntValue = GetDefaultAnneWeaponForCurrentVersion();
 		}
-			
 	}
 }
 
@@ -235,7 +291,7 @@ void PrintInfoToClient(int client)
 	char line2[256];
 	char line3[384];
 	char part[192];
-	char weaponName[16];
+	char weaponName[32];
 	char spawnMode[32];
 	line1[0] = '\0';
 	line3[0] = '\0';
@@ -246,7 +302,12 @@ void PrintInfoToClient(int client)
 	else if(g_hCvarTankBhop != null)
 		FormatEx(line1, sizeof(line1), "%t", TankBhop > 0 ? "Text_TankBhopOn" : "Text_TankBhopOff");
 
-	strcopy(weaponName, sizeof(weaponName), Weapon > 1 ? "Anne+" : (Weapon > 0 ? "Zone" : "Anne"));
+	if(Weapon == 3)
+		FormatEx(weaponName, sizeof(weaponName), "%T", "Text_WeaponOldAnne", client);
+	else if(Weapon == 2)
+		FormatEx(weaponName, sizeof(weaponName), "%T", "Text_WeaponOldAnnePlus", client);
+	else
+		strcopy(weaponName, sizeof(weaponName), Weapon == 1 ? "Zone" : "Anne");
 	FormatEx(part, sizeof(part), "%t", "Text_Weapon", weaponName);
 	AppendChatPart(line1, sizeof(line1), part);
 

@@ -218,8 +218,6 @@ void DisplayBuiltinVoteMenu(int client)
 	{
 		do {
 			KvGetSectionName(g_hCfgsKV, sBuffer, sizeof(sBuffer));
-			if (IsLockedAnneWeaponCategory(sBuffer))
-				continue;
 			if (!AnneAI_IsDynamicDifficultyAvailable() && IsDynamicAiVoteCategory())
 				continue;
 			AddMenuItem(hMenu, sBuffer, sBuffer, ITEMDRAW_DEFAULT);
@@ -234,11 +232,6 @@ void DisplayBuiltinVoteMenu(int client)
 
 bool DisplayBuiltinVoteCommandMenu(int client, const char[] category)
 {
-	if (IsLockedAnneWeaponCategory(category))
-	{
-		ShowVoteMenu(client);
-		return true;
-	}
 	char sInfo[128];
 	char sBuffer[128];
 	KvRewind(g_hCfgsKV);
@@ -250,6 +243,8 @@ bool DisplayBuiltinVoteCommandMenu(int client, const char[] category)
 		do {
 			KvGetSectionName(g_hCfgsKV, sInfo,  sizeof(sInfo));
 			KvGetString(g_hCfgsKV, "message", sBuffer, sizeof(sBuffer), "");
+			if (IsHiddenAnneWeaponVoteCommand(sInfo))
+				continue;
 			if (IsDynamicAiVoteCommand(sInfo) && !AnneAI_IsDynamicDifficultyAvailable())
 				continue;
 			int itemStyle = ITEMDRAW_DEFAULT;
@@ -425,25 +420,68 @@ bool IsRestartMapVoteCommand(const char[] command)
 	return StrEqual(sCommand, "sm_restartmap", false);
 }
 
-bool IsLockedAnneWeaponCategory(const char[] category)
-{
-	return StrEqual(category, "武器配置") && StrEqual(g_sVoteFile, "configs/annehappy.txt", false)
-		&& !AnneAI_UsesLegacyWeaponRules();
-}
-
 bool IsAnneWeaponVoteCommand(const char[] command)
 {
-	return StrContains(command, "sm_cvar ZonemodWeapon ", false) == 0
-		&& StrEqual(g_sVoteFile, "configs/annehappy.txt", false);
+	return StrContains(command, "sm_cvar ZonemodWeapon ", false) == 0;
+}
+
+bool ParseAnneWeaponVoteMode(const char[] command, int &weaponMode)
+{
+	if (!IsAnneWeaponVoteCommand(command))
+		return false;
+
+	char value[16];
+	strcopy(value, sizeof(value), command[22]);
+	TrimString(value);
+	if (value[0] < '0' || value[0] > '9')
+		return false;
+
+	weaponMode = StringToInt(value);
+	return weaponMode >= 0 && weaponMode <= 3;
+}
+
+bool IsHiddenAnneWeaponVoteCommand(const char[] command)
+{
+	int weaponMode;
+	if (!ParseAnneWeaponVoteMode(command, weaponMode))
+		return false;
+
+	return !AnneAI_UsesLegacyWeaponRules() && weaponMode != 0 && weaponMode != 1;
+}
+
+bool IsSinglePlayerAnneVoteMode()
+{
+	if (StrEqual(g_sVoteFile, "configs/singleplayermode.txt", false)
+		|| StrEqual(g_sVoteFile, "configs/hunters.txt", false))
+	{
+		return true;
+	}
+
+	ConVar ready = FindConVar("l4d_ready_cfg_name");
+	if (ready == null)
+		return false;
+
+	char tags[64];
+	ready.GetString(tags, sizeof(tags));
+	return StrContains(tags, "Alone", false) != -1
+		|| StrContains(tags, "1vHunters", false) != -1;
 }
 
 bool IsWeaponVoteAllowed(const char[] command)
 {
 	if (!IsAnneWeaponVoteCommand(command))
 		return true;
-	if (!AnneAI_UsesLegacyWeaponRules())
+
+	int weaponMode;
+	if (!ParseAnneWeaponVoteMode(command, weaponMode))
 		return false;
-	if (!StrEqual(command, "sm_cvar ZonemodWeapon 2", false))
+
+	if (!AnneAI_UsesLegacyWeaponRules())
+		return weaponMode == 0 || weaponMode == 1;
+
+	if (weaponMode != 2)
+		return true;
+	if (IsSinglePlayerAnneVoteMode())
 		return true;
 
 	ConVar limit = FindConVar("l4d_infected_limit");
