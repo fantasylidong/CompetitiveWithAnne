@@ -1701,3 +1701,7 @@
 - MP5(피해량은 평범하고 서서 쏘면 정확하며 앉으면 더 정확, 이동 사격은 가장 약함): `damage` 31 → 26, `cycletime` 0.073 → 0.075, `reloadduration` 2.70 → 2.50, `range` 2000 → 2200, `gainrange` 480 → 600, `rangemod` 0.915 → 0.94, `minstandspread` 0.50 → 0.45, `minduckspread` 0.30 → 0.10, `maxmovespread` 2.20 → 3.60, `spreadpershot` 0.145 → 0.08, `spreaddecay` 5.5 → 6.0, `tankdamagemult` 0.82 → 0.96. 250 HP 특수 감염자를 316u까지 10발, 809u까지 11발에 처치한다.
 - 펌프 샷건(근접 허용 오차가 크고 원거리 감쇠는 크롬보다 큼): 20펠릿을 유지하고 `damage` 19 → 18, `scatterpitch` / `scatteryaw` 1.98 → 2.12, `rangemod` 0.55 → 0.56, `reloaddurationmult` 0.74 → 0.82, `tankdamagemult` 0.79 → 0.82. 100u에서 250 HP 특수 감염자는 16발, 275 HP Jockey는 18발의 펠릿이 필요하다.
 - 크롬 샷건(중거리에서 안정적, 재장전은 느림): 20×15를 유지하고 `scatterpitch` / `scatteryaw` 1.72 → 1.74, `rangemod` 0.80 → 0.785, `reloaddurationmult` 0.82 → 1.00, `tankdamagemult` 0.83 → 0.86.
+
+### 2026년 12월 27일 4v4 대전 설정의 생존자 수 상한 고정
+
+- `cfg/cfgogl/{zonemod,zoneretro,zonehunters,neomod,nextmod,pmelite,acemodrv,eq,apex}/confogl.cfg`: `confogl_addcvar survivor_limit 4`를 추가했습니다. 이 4v4 설정들은 생존자 수 상한을 지정하지 않아 서버의 현재 값을 그대로 사용했습니다. 그 값이 4보다 크면 맵이 시작될 때마다 불필요한 생존자 Bot이 채워지고, 추방해도 다시 나타납니다(#209). 1v1, 2v2, 3v3 설정은 이미 고정되어 있어 영향이 없습니다.

@@ -1701,3 +1701,7 @@
 - MP5 (middle-of-the-road damage, accurate standing and more so crouched, worst on the move): `damage` 31 → 26, `cycletime` 0.073 → 0.075, `reloadduration` 2.70 → 2.50, `range` 2000 → 2200, `gainrange` 480 → 600, `rangemod` 0.915 → 0.94, `minstandspread` 0.50 → 0.45, `minduckspread` 0.30 → 0.10, `maxmovespread` 2.20 → 3.60, `spreadpershot` 0.145 → 0.08, `spreaddecay` 5.5 → 6.0, `tankdamagemult` 0.82 → 0.96; kills 250 HP Special Infected in 10 shots out to 316u and 11 shots out to 809u.
 - Pump Shotgun (forgiving point-blank, steeper long-range falloff than Chrome): keeps all 20 pellets, `damage` 19 → 18, `scatterpitch` / `scatteryaw` 1.98 → 2.12, `rangemod` 0.55 → 0.56, `reloaddurationmult` 0.74 → 0.82, `tankdamagemult` 0.79 → 0.82; at 100u a 250 HP Special Infected takes 16 pellets and a 275 HP Jockey takes 18.
 - Chrome Shotgun (steady mid range, slower reload): keeps 20×15, `scatterpitch` / `scatteryaw` 1.72 → 1.74, `rangemod` 0.80 → 0.785, `reloaddurationmult` 0.82 → 1.00, `tankdamagemult` 0.83 → 0.86.
+
+### December 27, 2026 — Pin the survivor limit in 4v4 versus configs
+
+- `cfg/cfgogl/{zonemod,zoneretro,zonehunters,neomod,nextmod,pmelite,acemodrv,eq,apex}/confogl.cfg`: added `confogl_addcvar survivor_limit 4`. These 4v4 configs did not set a survivor limit and inherited the server's current value; when that value was above 4, surplus survivor bots were refilled at the start of every map and came back after being kicked (#209). The 1v1, 2v2 and 3v3 configs already pinned it and are unaffected.

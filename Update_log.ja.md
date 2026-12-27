@@ -1701,3 +1701,7 @@
 - MP5（火力は標準的、立ち撃ちは高精度でしゃがみはさらに高精度、移動射撃は最も苦手）：`damage` 31 → 26、`cycletime` 0.073 → 0.075、`reloadduration` 2.70 → 2.50、`range` 2000 → 2200、`gainrange` 480 → 600、`rangemod` 0.915 → 0.94、`minstandspread` 0.50 → 0.45、`minduckspread` 0.30 → 0.10、`maxmovespread` 2.20 → 3.60、`spreadpershot` 0.145 → 0.08、`spreaddecay` 5.5 → 6.0、`tankdamagemult` 0.82 → 0.96。250 HP 特殊感染者を 316u まで 10 発、809u まで 11 発で撃破できる。
 - ポンプショットガン（至近距離の許容度が高く、遠距離減衰はクロームより大きい）：20 ペレットを維持し、`damage` 19 → 18、`scatterpitch` / `scatteryaw` 1.98 → 2.12、`rangemod` 0.55 → 0.56、`reloaddurationmult` 0.74 → 0.82、`tankdamagemult` 0.79 → 0.82。100u で必要なペレットは 250 HP 特殊感染者が 16 発、275 HP の Jockey が 18 発。
 - クロームショットガン（中距離が安定、装填は遅め）：20×15 を維持し、`scatterpitch` / `scatteryaw` 1.72 → 1.74、`rangemod` 0.80 → 0.785、`reloaddurationmult` 0.82 → 1.00、`tankdamagemult` 0.83 → 0.86。
+
+### 2026年12月27日 4v4 対抗設定で生存者数の上限を固定
+
+- `cfg/cfgogl/{zonemod,zoneretro,zonehunters,neomod,nextmod,pmelite,acemodrv,eq,apex}/confogl.cfg`：`confogl_addcvar survivor_limit 4` を追加しました。これらの 4v4 設定は生存者数の上限を指定しておらず、サーバーの現在値を引き継いでいました。その値が 4 を超えていると、マップ開始のたびに余分な生存者 Bot が補充され、キックしても再び現れます（#209）。1v1、2v2、3v3 の設定は以前から固定済みのため影響はありません。

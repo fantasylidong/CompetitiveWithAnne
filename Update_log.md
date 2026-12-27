@@ -2285,3 +2285,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - MP5（伤害中规中矩，站立很准、蹲下更准，跑打最差）：`damage` 31 → 26、`cycletime` 0.073 → 0.075、`reloadduration` 2.70 → 2.50、`range` 2000 → 2200、`gainrange` 480 → 600、`rangemod` 0.915 → 0.94、`minstandspread` 0.50 → 0.45、`minduckspread` 0.30 → 0.10、`maxmovespread` 2.20 → 3.60、`spreadpershot` 0.145 → 0.08、`spreaddecay` 5.5 → 6.0、`tankdamagemult` 0.82 → 0.96；250 HP 特感 10 枪击杀覆盖到 316u、11 枪覆盖到 809u。
 - 木喷（贴脸容错高，远距衰减大于铁喷）：保持 20 颗弹丸，`damage` 19 → 18、`scatterpitch` / `scatteryaw` 1.98 → 2.12、`rangemod` 0.55 → 0.56、`reloaddurationmult` 0.74 → 0.82、`tankdamagemult` 0.79 → 0.82；100u 击杀 250 HP 特感需要 16 颗弹丸、275 HP Jockey 需要 18 颗。
 - 铁喷（中距离稳定，装填放慢）：保持 20×15，`scatterpitch` / `scatteryaw` 1.72 → 1.74、`rangemod` 0.80 → 0.785、`reloaddurationmult` 0.82 → 1.00、`tankdamagemult` 0.83 → 0.86。
+
+### 2026年12月27日 4v4 对抗配置固定生还者人数上限
+
+- `cfg/cfgogl/{zonemod,zoneretro,zonehunters,neomod,nextmod,pmelite,acemodrv,eq,apex}/confogl.cfg`：新增 `confogl_addcvar survivor_limit 4`。这些 4v4 配置原先不设置人数上限，会沿用服务器当前值；若该值大于 4，换图开局时会反复补出多余的生还者 Bot，踢掉后仍会再出现（#209）。1v1、2v2、3v3 配置原本已固定，不受影响。
