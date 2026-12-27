@@ -18,6 +18,37 @@
 			"message" "打开刷特设置菜单"
 		}
 	}
+	"Anne版本选择"
+	{
+		"sm_fchmatch alone"
+		{
+			"message" "单人26-12月测试版"
+		}
+		"exec vote/Anne/Anne26-08.cfg"
+		{
+			"message" "26-8月版本"
+		}
+		"exec vote/Anne/Anne26-07.cfg"
+		{
+			"message" "26-7月版本"
+		}
+		"exec vote/Anne/Anne25-11.cfg"
+		{
+			"message" "25-11月版本"
+		}
+		"exec vote/Anne/Anne25-10.cfg"
+		{
+			"message" "25-10月版本"
+		}
+		"exec vote/Anne/Anne24-5.cfg"
+		{
+			"message" "24-5月版本"
+		}
+		"exec vote/Anne/Anne23-1.cfg"
+		{
+			"message" "23-1月版本"
+		}
+	}
 	"mixmap插件开关"
 	{
 		"exec vote/mix_on.cfg"

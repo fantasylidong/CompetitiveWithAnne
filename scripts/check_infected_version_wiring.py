@@ -25,6 +25,15 @@ COMMENT_OR_STRING_RE = re.compile(
 )
 
 
+def collect_version_menu_configs() -> list[Path]:
+    menu_configs = sorted(CONFIGS_ROOT.glob("annehappy*.txt"))
+    for extra_name in ("multiplayermode.txt", "singleplayermode.txt", "hunters.txt"):
+        extra_cfg = CONFIGS_ROOT / extra_name
+        if extra_cfg.is_file():
+            menu_configs.append(extra_cfg)
+    return menu_configs
+
+
 def strip_comments(text: str) -> str:
     def repl(match: re.Match[str]) -> str:
         tok = match.group(0)
@@ -188,13 +197,12 @@ def check_active_release(violations: list[str]) -> tuple[str, int]:
     if anne_modes_checked == 0:
         violations.append("no Anne mode confogl_plugins.cfg files found")
 
-    # Verify latest label in annehappy*.txt and multiplayermode.txt
-    menu_configs = sorted(CONFIGS_ROOT.glob("annehappy*.txt"))
-    mp_cfg = CONFIGS_ROOT / "multiplayermode.txt"
-    if mp_cfg.is_file():
-        menu_configs.append(mp_cfg)
+    # Verify latest label in Anne version selection menus
+    menu_configs = collect_version_menu_configs()
     if not menu_configs:
-        violations.append("missing addons/sourcemod/configs/annehappy*.txt and multiplayermode.txt")
+        violations.append(
+            "missing addons/sourcemod/configs/annehappy*.txt, multiplayermode.txt, singleplayermode.txt, and hunters.txt"
+        )
 
     cfgogl_dirs = {p.name for p in CFGOGL_ROOT.iterdir() if p.is_dir()}
 
@@ -230,10 +238,7 @@ def check_active_release(violations: list[str]) -> tuple[str, int]:
 
 
 def check_archived_versions(violations: list[str]) -> int:
-    menu_configs = sorted(CONFIGS_ROOT.glob("annehappy*.txt"))
-    mp_cfg = CONFIGS_ROOT / "multiplayermode.txt"
-    if mp_cfg.is_file():
-        menu_configs.append(mp_cfg)
+    menu_configs = collect_version_menu_configs()
     parsed_menus = {
         p: parse_kv(p).get("Cfgs", {}).get("Anne版本选择", {}) for p in menu_configs
     }

@@ -1689,3 +1689,4 @@
 ### 2026년 12월 26일 구버전 구 Anne 총기 기본 적용 및 투표 지원, 솔로 모드 버전 전환 지원, 다리 표시 플러그인 복구
 
 - 2026-08 버전 총기 설정인 `cfg/vote/weapon/AnneHappyOld.cfg`와 `cfg/vote/weapon/AnneHappyPlusOld.cfg`를 추가하고 `optional/AnneHappy/text.smx`, `extend/vote.smx`, `extend/l4d_stats.smx`를 업데이트했습니다. `2026-12` 신버전에서는 신 Anne와 `zonemod` 두 가지만 투표할 수 있으며, 과거 Anne 버전(`< 2026-12`)으로 전환하면 기본적으로 구 Anne 총기가 적용되고 구 Anne, 신 Anne, `zonemod`, 구 Anne+(솔로 모드 외에는 특감 10마리 이상 필요, 일반 약역에서는 클리어/무상점 60% 및 특감 처치 80% 점수 할인과 맵 전환 후 `sgspread_center_pellet 0` 유지) 간 투표 전환을 지원합니다.
+- 솔로 모드인 `alone`(`configs/singleplayermode.txt`)과 `hunters`(전용 `configs/hunters.txt`로 분리) 모두에 `23-1`~`26-12` Anne 버전 선택 메뉴를 추가하여 최신 버전으로 돌아갈 때 각자의 원래 모드로 복귀하도록 했으며, `scripts/check_infected_version_wiring.py` 검증 대상에 포함했습니다.
