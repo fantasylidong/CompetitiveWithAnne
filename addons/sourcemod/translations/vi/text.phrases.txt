@@ -100,4 +100,12 @@
 	{
 		"vi"		"{lightgreen}Tank xảo quyệt{olive}[{green}Bật{olive}]"
 	}
+	"Text_WeaponOldAnne"
+	{
+		"vi"		"OldAnne"
+	}
+	"Text_WeaponOldAnnePlus"
+	{
+		"vi"		"OldAnne+"
+	}
 }

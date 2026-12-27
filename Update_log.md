@@ -2269,3 +2269,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `l4d_stats.smx`（`1.5.8`）将 `maps` 表的地图计数改为先在内存按列累加，每 60 秒以及换图、插件卸载、修改表前缀、清空统计前合并成一条 `UPDATE`，不再逐事件更新整行；玩家积分、季度榜与积分流水的写入时机不变。服务器崩溃时最多丢失约 1 分钟的地图计数。
 - `extend/l4d2_weapon_balance_stats.smx`（`1.5.3`）对已存在的 `weapon_balance_configs` 快照，`last_seen` 与 `anne_version` 每小时最多刷新一次，避免每次换图都把约 8KB 的整行重复写入 binlog；新配置仍立即入库。
+
+### 2026年12月26日 历史版本默认老 Anne 枪械并开放投票、单人模式支持换版本与恢复看腿插件
+
+- 新增 2026-08 版枪械配置 `cfg/vote/weapon/AnneHappyOld.cfg` 与 `cfg/vote/weapon/AnneHappyPlusOld.cfg`，并更新 `optional/AnneHappy/text.smx`、`extend/vote.smx` 与 `extend/l4d_stats.smx`：`2026-12` 新版本武器菜单开放新 Anne 与 `zonemod` 两套枪械；切换到历史 Anne 版本（`< 2026-12`）时默认自动切换为老 Anne 枪械，并可投票切换老 Anne、新 Anne、`zonemod` 与旧 Anne+（普通药役与多人娱乐模式需 10 特起，普通药役旧 Anne+ 保持过关/无商店 6 折、特感击杀 8 折积分折扣，并在换图重放后保持旧 Anne+ 的 `sgspread_center_pellet 0`）。

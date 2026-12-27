@@ -28,6 +28,14 @@
 	{
 		"en"		"{lightgreen}Weapons{olive}[{green}%s{olive}]"
 	}
+	"Text_WeaponOldAnne"
+	{
+		"en"		"OldAnne"
+	}
+	"Text_WeaponOldAnnePlus"
+	{
+		"en"		"OldAnne+"
+	}
 	"Text_AiDifficulty"
 	{
 		"en"		"{lightgreen}Dynamic AI{olive}[{green}%s-%s{olive}]"

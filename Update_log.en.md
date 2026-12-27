@@ -1685,3 +1685,7 @@
 
 - `l4d_stats.smx` (`1.5.8`) now accumulates `maps` counters in memory per column and merges them into one `UPDATE` every 60 seconds, and before map changes, plugin unload, table-prefix changes, and stat resets, instead of updating the full row on every event. Player points, quarterly rankings, and score logs are written exactly when they were before. A server crash can lose up to about one minute of map counters.
 - `extend/l4d2_weapon_balance_stats.smx` (`1.5.3`) refreshes `last_seen` and `anne_version` on an existing `weapon_balance_configs` snapshot at most once per hour, so map changes no longer write the roughly 8KB row to the binlog each time. New configs are still stored immediately.
+
+### December 26, 2026 — Legacy Anne weapon voting, solo-mode version switching, and Survivor Legs restoration
+
+- Added 2026-08 weapon presets `cfg/vote/weapon/AnneHappyOld.cfg` and `cfg/vote/weapon/AnneHappyPlusOld.cfg`, and updated `optional/AnneHappy/text.smx`, `extend/vote.smx`, and `extend/l4d_stats.smx`: on `2026-12`, the weapon vote menu offers only new Anne and `zonemod`; switching to historical Anne versions (`< 2026-12`) defaults to legacy Anne weapons while allowing votes between legacy Anne, new Anne, `zonemod`, and legacy Anne+ (requiring 10+ SI outside solo modes, preserving the 60% clear/no-shop and 80% SI-kill point discounts in standard Anne, and keeping `sgspread_center_pellet 0` across map transitions).
