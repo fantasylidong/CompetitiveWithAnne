@@ -3,6 +3,7 @@
 #include <sourcemod>
 #include <colors>
 #include <clientprefs>
+#include <anne_db>
 //#include <sdktools>
 //#include <sdkhooks>
 #include <left4dhooks>
@@ -12,10 +13,12 @@
 #define PLUGIN_NAME				"Give Item Menu"
 #define PLUGIN_AUTHOR			"sorallll"
 #define PLUGIN_DESCRIPTION		"多功能插件"
-#define PLUGIN_VERSION			"1.2.6"
+#define PLUGIN_VERSION			"1.2.7"
 #define PLUGIN_URL				""
 
 #define GAMEDATA				"rygive"
+#define SELF_NOFF_DB_CONFIG		"rpg"
+#define SELF_NOFF_DB_TABLE		"rygive_self_noff_prefs"
 #define NAME_CreateSmoker		"NextBotCreatePlayerBot<Smoker>"
 #define NAME_CreateBoomer		"NextBotCreatePlayerBot<Boomer>"
 #define NAME_CreateHunter		"NextBotCreatePlayerBot<Hunter>"
@@ -40,6 +43,19 @@ ArrayList
 Cookie
 	g_hCookieSelfNoFF;
 
+Database
+	g_hSelfNoFFDb;
+
+enum SelfNoFFDbState {
+	SelfNoFFDb_None = 0,
+	SelfNoFFDb_Loading,
+	SelfNoFFDb_Loaded,
+	SelfNoFFDb_Failed
+}
+
+SelfNoFFDbState
+	g_eSelfNoFFDbState[MAXPLAYERS + 1];
+
 Handle
 	g_hSDK_TerrorNavMesh_GetLastCheckpoint,
 	g_hSDK_Checkpoint_GetLargestArea,
@@ -61,6 +77,7 @@ int
 	g_iRoundUseCount[MAXPLAYERS + 1],
 	g_iRoundUpgradePackCount[MAXPLAYERS + 1],
 	g_iSelfNoFFCount,
+	g_iSelfNoFFDbGen,
 	g_iOff_m_nFallenSurvivors,
 	g_iOff_m_FallenSurvivorTimer;
 
@@ -73,7 +90,8 @@ static const int
 	};
 
 float
-	g_fSpeedUp[MAXPLAYERS + 1] = {1.0, ...};
+	g_fSpeedUp[MAXPLAYERS + 1] = {1.0, ...},
+	g_fSelfNoFFDbNextRetry;
 
 bool
 	g_bLateLoad,
@@ -82,11 +100,19 @@ bool
 	g_bRPG,
 	g_bVersusCoopMode,
 	g_bInfectedControl,
+	g_bSelfNoFFDbConnecting,
+	g_bSelfNoFFDbReady,
+	g_bSelfNoFFDbMissingLogged,
 	g_bGodMode[MAXPLAYERS + 1],
 	g_bSelfNoFF[MAXPLAYERS + 1],
 	g_bSelfNoFFSaved[MAXPLAYERS + 1],
-	g_bSelfNoFFPrefLoaded[MAXPLAYERS + 1],
+	g_bSelfNoFFCookieLoaded[MAXPLAYERS + 1],
+	g_bSelfNoFFHasCookie[MAXPLAYERS + 1],
+	g_bSelfNoFFCookieValue[MAXPLAYERS + 1],
 	g_bSelfNoFFLocalOverride[MAXPLAYERS + 1],
+	g_bSelfNoFFDbHasRow[MAXPLAYERS + 1],
+	g_bSelfNoFFDbDirty[MAXPLAYERS + 1],
+	g_bSelfNoFFDbPendingSave[MAXPLAYERS + 1],
 	g_bDamageHooked[MAXPLAYERS + 1],
 	g_bIgnoreAbility[MAXPLAYERS + 1];
 
@@ -263,6 +289,7 @@ public void OnAllPluginsLoaded() {
 	g_bInfectedControl = LibraryExists("infected_control");
 	g_pZombieManager = L4D_GetPointer(POINTER_ZOMBIEMANAGER);
 	SyncAllSelfNoFF();
+	ConnectSelfNoFFDatabase();
 }
 
 public Plugin myinfo = {
@@ -319,13 +346,14 @@ public void OnPluginStart() {
 public void OnPluginEnd() {
 	for (int i = 1; i <= MaxClients; i++) {
 		g_bGodMode[i] = false;
-		g_bSelfNoFF[i] = false;
-		g_bSelfNoFFSaved[i] = false;
-		g_bSelfNoFFPrefLoaded[i] = false;
-		g_bSelfNoFFLocalOverride[i] = false;
+		ResetClientSelfNoFFState(i);
 		SetClientDamageHooks(i, false);
 	}
 	g_iSelfNoFFCount = 0;
+	g_iSelfNoFFDbGen++;
+	g_bSelfNoFFDbConnecting = false;
+	g_bSelfNoFFDbReady = false;
+	delete g_hSelfNoFFDb;
 	StatsConditionPatch(false);
 }
 
@@ -369,6 +397,7 @@ void Event_RoundStart(Event event, const char[] name, bool dontBroadcast) {
 	if (g_smRoundUpgradePackCount != null)
 		g_smRoundUpgradePackCount.Clear();
 
+	ConnectSelfNoFFDatabase();
 	SyncAllSelfNoFF();
 }
 
@@ -456,9 +485,31 @@ void ResetClientSelfNoFFState(int client) {
 		return;
 
 	g_bSelfNoFFSaved[client] = false;
-	g_bSelfNoFFPrefLoaded[client] = false;
+	g_bSelfNoFFCookieLoaded[client] = false;
+	g_bSelfNoFFHasCookie[client] = false;
+	g_bSelfNoFFCookieValue[client] = false;
 	g_bSelfNoFFLocalOverride[client] = false;
+	g_eSelfNoFFDbState[client] = SelfNoFFDb_None;
+	g_bSelfNoFFDbHasRow[client] = false;
+	g_bSelfNoFFDbDirty[client] = false;
+	g_bSelfNoFFDbPendingSave[client] = false;
 	SetClientSelfNoFF(client, false);
+}
+
+void WriteClientSelfNoFFCookie(int client, bool enabled) {
+	if (client < 1 || client > MaxClients || IsFakeClient(client))
+		return;
+
+	if (g_hCookieSelfNoFF != null && AreClientCookiesCached(client)) {
+		g_hCookieSelfNoFF.Set(client, enabled ? "1" : "0");
+		g_bSelfNoFFLocalOverride[client] = false;
+		g_bSelfNoFFCookieLoaded[client] = true;
+		g_bSelfNoFFHasCookie[client] = true;
+		g_bSelfNoFFCookieValue[client] = enabled;
+	}
+	else {
+		g_bSelfNoFFLocalOverride[client] = true;
+	}
 }
 
 void LoadClientSelfNoFFCookie(int client) {
@@ -469,17 +520,30 @@ void LoadClientSelfNoFFCookie(int client) {
 		return;
 
 	if (g_bSelfNoFFLocalOverride[client]) {
-		g_hCookieSelfNoFF.Set(client, g_bSelfNoFFSaved[client] ? "1" : "0");
-		g_bSelfNoFFLocalOverride[client] = false;
-		g_bSelfNoFFPrefLoaded[client] = true;
+		WriteClientSelfNoFFCookie(client, g_bSelfNoFFSaved[client]);
 		return;
 	}
 
 	char value[8];
 	g_hCookieSelfNoFF.Get(client, value, sizeof value);
 	TrimString(value);
-	g_bSelfNoFFSaved[client] = (strcmp(value, "1") == 0);
-	g_bSelfNoFFPrefLoaded[client] = true;
+	g_bSelfNoFFCookieLoaded[client] = true;
+	g_bSelfNoFFHasCookie[client] = (value[0] != '\0');
+	g_bSelfNoFFCookieValue[client] = (strcmp(value, "1") == 0);
+
+	// MySQL 已有记录或本会话管理员已手动改过时，不允许旧的本地 Cookie 反向覆盖。
+	if (g_bSelfNoFFDbDirty[client] || (g_eSelfNoFFDbState[client] == SelfNoFFDb_Loaded && g_bSelfNoFFDbHasRow[client]))
+		return;
+
+	g_bSelfNoFFSaved[client] = g_bSelfNoFFCookieValue[client];
+
+	// 若 MySQL 已查完但尚无记录，且本地旧 Cookie 为开启，则回填迁移到 MySQL。
+	if (g_eSelfNoFFDbState[client] == SelfNoFFDb_Loaded && !g_bSelfNoFFDbHasRow[client]
+		&& g_bSelfNoFFHasCookie[client] && g_bSelfNoFFCookieValue[client]
+		&& IsRealAdminForNoFF(client)) {
+		g_bSelfNoFFDbHasRow[client] = true;
+		SaveClientSelfNoFFToDatabase(client, true);
+	}
 }
 
 void SaveClientSelfNoFFPreference(int client, bool enabled) {
@@ -487,13 +551,292 @@ void SaveClientSelfNoFFPreference(int client, bool enabled) {
 		return;
 
 	g_bSelfNoFFSaved[client] = enabled;
-	if (g_hCookieSelfNoFF != null && AreClientCookiesCached(client)) {
-		g_hCookieSelfNoFF.Set(client, enabled ? "1" : "0");
-		g_bSelfNoFFLocalOverride[client] = false;
-		g_bSelfNoFFPrefLoaded[client] = true;
+	g_bSelfNoFFDbDirty[client] = true;
+	g_bSelfNoFFDbHasRow[client] = true;
+	WriteClientSelfNoFFCookie(client, enabled);
+	SaveClientSelfNoFFToDatabase(client, enabled);
+}
+
+bool GetClientSelfNoFFSteamId(int client, char[] steamId, int maxlen) {
+	if (client < 1 || client > MaxClients || !IsClientConnected(client) || IsFakeClient(client) || !IsClientAuthorized(client))
+		return false;
+
+	if (!GetClientAuthId(client, AuthId_Steam2, steamId, maxlen))
+		return false;
+
+	TrimString(steamId);
+	return steamId[0] != '\0' && strncmp(steamId, "STEAM_", 6, false) == 0;
+}
+
+bool IsSelfNoFFDbConnectionLossError(const char[] error) {
+	return StrContains(error, "Lost connection", false) != -1
+		|| StrContains(error, "gone away", false) != -1
+		|| StrContains(error, "Server shutdown", false) != -1
+		|| StrContains(error, "Can't connect", false) != -1
+		|| StrContains(error, "Broken pipe", false) != -1
+		|| StrContains(error, "Connection reset", false) != -1
+		|| StrContains(error, "Connection timed out", false) != -1;
+}
+
+bool HandleSelfNoFFDbError(const char[] error, int gen) {
+	if (!IsSelfNoFFDbConnectionLossError(error))
+		return false;
+
+	if (gen == g_iSelfNoFFDbGen) {
+		delete g_hSelfNoFFDb;
+		g_bSelfNoFFDbReady = false;
+		g_bSelfNoFFDbConnecting = false;
+		g_iSelfNoFFDbGen++;
+		g_fSelfNoFFDbNextRetry = GetEngineTime() + 5.0;
 	}
-	else {
-		g_bSelfNoFFLocalOverride[client] = true;
+	return true;
+}
+
+void ConnectSelfNoFFDatabase() {
+	if (g_bSelfNoFFDbConnecting || g_hSelfNoFFDb != null)
+		return;
+
+	float now = GetEngineTime();
+	if (now < g_fSelfNoFFDbNextRetry)
+		return;
+
+	if (!SQL_CheckConfig(SELF_NOFF_DB_CONFIG)) {
+		if (!g_bSelfNoFFDbMissingLogged) {
+			LogError("[RYGive] Database config '%s' is missing; using ClientPrefs only for !noff.", SELF_NOFF_DB_CONFIG);
+			g_bSelfNoFFDbMissingLogged = true;
+		}
+		g_fSelfNoFFDbNextRetry = now + 120.0;
+		return;
+	}
+
+	g_bSelfNoFFDbConnecting = true;
+	g_bSelfNoFFDbReady = false;
+	g_iSelfNoFFDbGen++;
+	AnneDB_ConnectCompat(SQLCB_OnSelfNoFFDbConnected, SELF_NOFF_DB_CONFIG, g_iSelfNoFFDbGen, AnneDBLane_Shared);
+}
+
+public void SQLCB_OnSelfNoFFDbConnected(Database db, const char[] error, any data) {
+	int gen = view_as<int>(data);
+	if (gen != g_iSelfNoFFDbGen) {
+		delete db;
+		return;
+	}
+
+	g_bSelfNoFFDbConnecting = false;
+	if (db == null || error[0] != '\0') {
+		delete db;
+		LogError("[RYGive] MySQL connection '%s' failed; using ClientPrefs only: %s", SELF_NOFF_DB_CONFIG, error);
+		g_fSelfNoFFDbNextRetry = GetEngineTime() + 30.0;
+		return;
+	}
+
+	char driver[16];
+	db.Driver.GetIdentifier(driver, sizeof driver);
+	if (!StrEqual(driver, "mysql", false)) {
+		LogError("[RYGive] Database config '%s' uses '%s' (expected mysql); using ClientPrefs only.", SELF_NOFF_DB_CONFIG, driver);
+		delete db;
+		g_fSelfNoFFDbNextRetry = GetEngineTime() + 120.0;
+		return;
+	}
+
+	delete g_hSelfNoFFDb;
+	g_hSelfNoFFDb = db;
+	AnneDB_SetCharsetIfOwned(g_hSelfNoFFDb, "utf8mb4");
+
+	char query[384];
+	FormatEx(query, sizeof query,
+		"CREATE TABLE IF NOT EXISTS `%s` ("
+		... "`steamid` varchar(64) NOT NULL,"
+		... "`enabled` tinyint unsigned NOT NULL DEFAULT 0,"
+		... "`updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
+		... "PRIMARY KEY (`steamid`)"
+		... ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		SELF_NOFF_DB_TABLE);
+	g_hSelfNoFFDb.Query(SQLCB_OnSelfNoFFTableCreated, query, gen);
+}
+
+public void SQLCB_OnSelfNoFFTableCreated(Database db, DBResultSet results, const char[] error, any data) {
+	int gen = view_as<int>(data);
+	if (gen != g_iSelfNoFFDbGen || g_hSelfNoFFDb == null)
+		return;
+
+	if (results == null || error[0] != '\0') {
+		LogError("[RYGive] Failed to ensure table '%s'; using ClientPrefs only: %s", SELF_NOFF_DB_TABLE, error);
+		HandleSelfNoFFDbError(error, gen);
+		return;
+	}
+
+	g_bSelfNoFFDbReady = true;
+	SyncAllSelfNoFFDatabaseClients();
+}
+
+void SyncAllSelfNoFFDatabaseClients() {
+	if (!g_bSelfNoFFDbReady || g_hSelfNoFFDb == null)
+		return;
+
+	bool modeAllowed = IsSelfNoFFAllowedMode();
+	for (int i = 1; i <= MaxClients; i++) {
+		if (!IsClientInGame(i) || IsFakeClient(i))
+			continue;
+
+		if (g_bSelfNoFFDbPendingSave[i]) {
+			SaveClientSelfNoFFToDatabase(i, g_bSelfNoFFSaved[i]);
+		}
+		else if (modeAllowed && IsRealAdminForNoFF(i) && g_eSelfNoFFDbState[i] == SelfNoFFDb_None) {
+			LoadClientSelfNoFFFromDatabase(i);
+		}
+	}
+}
+
+void MaybeLoadClientSelfNoFFFromDatabase(int client) {
+	if (!g_bSelfNoFFDbReady || g_hSelfNoFFDb == null)
+		return;
+
+	if (g_eSelfNoFFDbState[client] != SelfNoFFDb_None)
+		return;
+
+	LoadClientSelfNoFFFromDatabase(client);
+}
+
+void LoadClientSelfNoFFFromDatabase(int client) {
+	if (!g_bSelfNoFFDbReady || g_hSelfNoFFDb == null)
+		return;
+
+	if (client < 1 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return;
+
+	if (g_eSelfNoFFDbState[client] != SelfNoFFDb_None)
+		return;
+
+	char steamId[64];
+	if (!GetClientSelfNoFFSteamId(client, steamId, sizeof steamId))
+		return;
+
+	char query[256];
+	g_hSelfNoFFDb.Format(query, sizeof query,
+		"SELECT `enabled` FROM `" ... SELF_NOFF_DB_TABLE ... "` WHERE `steamid` = '%s' LIMIT 1",
+		steamId);
+
+	DataPack pack = new DataPack();
+	pack.WriteCell(GetClientUserId(client));
+	pack.WriteCell(g_iSelfNoFFDbGen);
+	g_eSelfNoFFDbState[client] = SelfNoFFDb_Loading;
+	g_hSelfNoFFDb.Query(SQLCB_LoadSelfNoFF, query, pack);
+}
+
+public void SQLCB_LoadSelfNoFF(Database db, DBResultSet results, const char[] error, any data) {
+	DataPack pack = view_as<DataPack>(data);
+	pack.Reset();
+	int userid = pack.ReadCell();
+	int gen = pack.ReadCell();
+	delete pack;
+
+	if (results == null || error[0] != '\0') {
+		LogError("[RYGive] Failed to load !noff preference from MySQL: %s", error);
+		bool connLost = HandleSelfNoFFDbError(error, gen);
+		int client = GetClientOfUserId(userid);
+		if (client >= 1 && client <= MaxClients && IsClientInGame(client) && !IsFakeClient(client)) {
+			if (g_eSelfNoFFDbState[client] == SelfNoFFDb_Loading)
+				g_eSelfNoFFDbState[client] = connLost ? SelfNoFFDb_None : SelfNoFFDb_Failed;
+			SyncClientSelfNoFF(client);
+		}
+		return;
+	}
+
+	int client = GetClientOfUserId(userid);
+	if (client < 1 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return;
+
+	if (g_eSelfNoFFDbState[client] != SelfNoFFDb_Loading)
+		return;
+
+	g_eSelfNoFFDbState[client] = SelfNoFFDb_Loaded;
+
+	if (results.FetchRow()) {
+		bool dbEnabled = (results.FetchInt(0) != 0);
+		g_bSelfNoFFDbHasRow[client] = true;
+
+		if (g_bSelfNoFFDbDirty[client]) {
+			if (g_bSelfNoFFDbPendingSave[client])
+				SaveClientSelfNoFFToDatabase(client, g_bSelfNoFFSaved[client]);
+			return;
+		}
+
+		g_bSelfNoFFSaved[client] = dbEnabled;
+		WriteClientSelfNoFFCookie(client, dbEnabled);
+		SyncClientSelfNoFF(client);
+		return;
+	}
+
+	g_bSelfNoFFDbHasRow[client] = false;
+	if (g_bSelfNoFFDbDirty[client]) {
+		if (g_bSelfNoFFDbPendingSave[client])
+			SaveClientSelfNoFFToDatabase(client, g_bSelfNoFFSaved[client]);
+		return;
+	}
+
+	if (g_bSelfNoFFCookieLoaded[client] && g_bSelfNoFFHasCookie[client] && g_bSelfNoFFCookieValue[client]
+		&& IsRealAdminForNoFF(client)) {
+		g_bSelfNoFFSaved[client] = true;
+		g_bSelfNoFFDbHasRow[client] = true;
+		SaveClientSelfNoFFToDatabase(client, true);
+	}
+
+	SyncClientSelfNoFF(client);
+}
+
+void SaveClientSelfNoFFToDatabase(int client, bool enabled) {
+	if (client < 1 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return;
+
+	if (!g_bSelfNoFFDbReady || g_hSelfNoFFDb == null) {
+		g_bSelfNoFFDbPendingSave[client] = true;
+		return;
+	}
+
+	char steamId[64];
+	if (!GetClientSelfNoFFSteamId(client, steamId, sizeof steamId)) {
+		g_bSelfNoFFDbPendingSave[client] = true;
+		return;
+	}
+
+	char query[320];
+	g_hSelfNoFFDb.Format(query, sizeof query,
+		"INSERT INTO `" ... SELF_NOFF_DB_TABLE ... "` (`steamid`, `enabled`) VALUES ('%s', %d) "
+		... "ON DUPLICATE KEY UPDATE `enabled` = VALUES(`enabled`)",
+		steamId, enabled ? 1 : 0);
+
+	DataPack pack = new DataPack();
+	pack.WriteCell(GetClientUserId(client));
+	pack.WriteCell(g_iSelfNoFFDbGen);
+	pack.WriteCell(enabled ? 1 : 0);
+	g_bSelfNoFFDbPendingSave[client] = false;
+	g_hSelfNoFFDb.Query(SQLCB_SaveSelfNoFF, query, pack);
+}
+
+public void SQLCB_SaveSelfNoFF(Database db, DBResultSet results, const char[] error, any data) {
+	DataPack pack = view_as<DataPack>(data);
+	pack.Reset();
+	int userid = pack.ReadCell();
+	int gen = pack.ReadCell();
+	bool savedEnabled = (pack.ReadCell() != 0);
+	delete pack;
+
+	if (results == null || error[0] != '\0') {
+		LogError("[RYGive] Failed to save !noff preference to MySQL: %s", error);
+		bool connLost = HandleSelfNoFFDbError(error, gen);
+		if (connLost) {
+			int client = GetClientOfUserId(userid);
+			if (client >= 1 && client <= MaxClients && IsClientInGame(client) && !IsFakeClient(client))
+				g_bSelfNoFFDbPendingSave[client] = true;
+		}
+		return;
+	}
+
+	int client = GetClientOfUserId(userid);
+	if (client >= 1 && client <= MaxClients && g_bSelfNoFFSaved[client] == savedEnabled) {
+		g_bSelfNoFFDbHasRow[client] = true;
+		g_bSelfNoFFDbPendingSave[client] = false;
 	}
 }
 
@@ -511,12 +854,16 @@ void SyncClientSelfNoFF(int client) {
 		return;
 	}
 
-	if ((!g_bSelfNoFFPrefLoaded[client] || g_bSelfNoFFLocalOverride[client])
+	if ((!g_bSelfNoFFCookieLoaded[client] || g_bSelfNoFFLocalOverride[client])
 		&& g_hCookieSelfNoFF != null && AreClientCookiesCached(client)) {
 		LoadClientSelfNoFFCookie(client);
 	}
 
-	bool shouldEnable = g_bSelfNoFFSaved[client] && IsRealAdminForNoFF(client);
+	bool isAdmin = IsRealAdminForNoFF(client);
+	if (isAdmin)
+		MaybeLoadClientSelfNoFFFromDatabase(client);
+
+	bool shouldEnable = g_bSelfNoFFSaved[client] && isAdmin;
 	SetClientSelfNoFF(client, shouldEnable);
 	if (shouldEnable)
 		SyncAllClientDamageHooks();
@@ -536,12 +883,16 @@ void SyncAllSelfNoFF() {
 			continue;
 		}
 
-		if ((!g_bSelfNoFFPrefLoaded[i] || g_bSelfNoFFLocalOverride[i])
+		if ((!g_bSelfNoFFCookieLoaded[i] || g_bSelfNoFFLocalOverride[i])
 			&& g_hCookieSelfNoFF != null && AreClientCookiesCached(i)) {
 			LoadClientSelfNoFFCookie(i);
 		}
 
-		SetClientSelfNoFF(i, g_bSelfNoFFSaved[i] && IsRealAdminForNoFF(i));
+		bool isAdmin = IsRealAdminForNoFF(i);
+		if (isAdmin)
+			MaybeLoadClientSelfNoFFFromDatabase(i);
+
+		SetClientSelfNoFF(i, g_bSelfNoFFSaved[i] && isAdmin);
 	}
 
 	if (g_iSelfNoFFCount > 0)
@@ -689,6 +1040,7 @@ void ApplySelfNoFFToggle(int client, bool useExplicit, bool explicitState) {
 	}
 
 	bool nextState = useExplicit ? explicitState : !g_bSelfNoFF[client];
+	ConnectSelfNoFFDatabase();
 	SaveClientSelfNoFFPreference(client, nextState);
 	SetClientSelfNoFF(client, nextState);
 	if (nextState) {
@@ -752,6 +1104,7 @@ public void OnClientPostAdminCheck(int client) {
 		}
 	}
 
+	ConnectSelfNoFFDatabase();
 	SyncClientSelfNoFF(client);
 }
 

@@ -2288,5 +2288,5 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 ### 2026年12月27日 rygive 持久化管理员「关闭自身友伤」(!noff) 设置
 
-- `extend/rygive.smx`（及六语 `rygive.phrases.txt`）：通过 `clientprefs` 私有 Cookie（`rygive_self_noff`）按管理员个人保存 `!noff` / `!rygive` 杂项菜单中的关闭自身友伤开关，设置一次后换图、重连、重开及切回允许模式都会自动恢复，直到管理员手动改回；未设置过的玩家不受影响（#210）。
-- 限制保持不变：自动恢复与生效期间仍严格校验管理员权限与当前模式，对抗和清道夫模式继续禁用关闭自身友伤，但不会清掉已保存的个人设置。
+- `extend/rygive.smx`（及六语 `rygive.phrases.txt`）：接入 `anne_db` 共享 MySQL 连接（`databases.cfg` 的 `rpg` 配置，自动建表 `rygive_self_noff_prefs`）并配合 `clientprefs` 私有 Cookie（`rygive_self_noff`）作为本地缓存与回退，按管理员个人保存 `!noff` / `!rygive` 杂项菜单中的关闭自身友伤开关；设置一次后换图、重连、重开、跨服及切回允许模式都会自动恢复，直到管理员手动改回；未设置过的玩家不受影响（#210）。
+- 仅对管理员查询/写入 MySQL，支持将旧本地 Cookie 自动回填迁移至 MySQL，并在数据库不可用时无缝回退至 ClientPrefs；恢复与生效期间仍严格校验管理员权限与当前模式，对抗和清道夫模式继续禁用关闭自身友伤，但不会清掉已保存的个人设置。
