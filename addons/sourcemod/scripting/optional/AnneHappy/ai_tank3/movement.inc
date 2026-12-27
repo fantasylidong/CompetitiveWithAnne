@@ -9,9 +9,17 @@
 
 void Movement_Reset(int tank)
 {
+    // 落地时记住下一跳的方向。即使需要重新助跑也只翻一次，续跳加速仍只认落地当帧。
+    if (g_Tank[tank].hopMode != TankHop_None && AIPathMovement_IsLandingHop(tank))
+        g_Tank[tank].lastStrafeSide = -g_Tank[tank].lastStrafeSide;
     g_Tank[tank].hopMode = TankHop_None;
     g_Tank[tank].nextAirThink = 0.0;
     g_Tank[tank].hopStrafeYaw = 0.0;
+    g_Tank[tank].reverseBrakeUntil = 0.0;
+    g_Tank[tank].reverseBrakeDir[0] = 0.0;
+    g_Tank[tank].reverseBrakeDir[1] = 0.0;
+    g_Tank[tank].reverseBrakeDir[2] = 0.0;
+    g_Tank[tank].reverseBrakeDirect = false;
     AIPathMovement_Reset(tank);
 }
 
@@ -39,20 +47,39 @@ bool Movement_IsLadderZone(int tank, const float pos[3])
     return Ladder_IsNearPhysical(tank, pos);
 }
 
-// 连跳速度冲进梯子口会越过上梯点或撞墙弹开，NextBot 的上梯对准要反复重来
-void Movement_BleedSpeed(int tank)
+// 连跳速度冲进梯子口会越过上梯点或撞墙弹开：提前停跳并用纯离散反向键配合地面摩擦降速，严禁写实体速度。
+bool Movement_LadderBrake(int tank, int &buttons, float move[3], const float angles[3], bool onGround)
 {
+    bool changed = false;
+    if (buttons & (IN_JUMP | IN_DUCK))
+    {
+        buttons &= ~(IN_JUMP | IN_DUCK);
+        changed = true;
+    }
+
+    if (GetEntityMoveType(tank) != MOVETYPE_WALK)
+        return changed;
+
     float velocity[3];
     GetEntPropVector(tank, Prop_Data, "m_vecAbsVelocity", velocity);
     float runSpeed = Movement_GetRunSpeed(tank);
     float speed = AIPathMovement_GetHorizontalSpeed(velocity);
-    if (speed <= runSpeed * LADDER_SPEED_BLEED_RATIO)
-        return;
+    // 地面超过 LADDER_SPEED_BLEED_RATIO 跑速、空中超过跑速时持续纯离散反向刹车，
+    // 不依赖 AIPathMovement_IsPathHopActive（Movement_Reset 后仍持续减速直到落地/降至跑速）。
+    float threshold = runSpeed * (onGround ? LADDER_SPEED_BLEED_RATIO : 1.0);
+    if (speed <= threshold)
+        return changed;
 
-    float scale = runSpeed / speed;
-    velocity[0] *= scale;
-    velocity[1] *= scale;
-    TeleportEntity(tank, NULL_VECTOR, NULL_VECTOR, velocity);
+    float brakeDir[3];
+    brakeDir[0] = -velocity[0];
+    brakeDir[1] = -velocity[1];
+    brakeDir[2] = 0.0;
+    if (AIPathMovement_NormalizeHorizontal(brakeDir))
+    {
+        AIPathMovement_MoveInput(buttons, move, angles, brakeDir);
+        changed = true;
+    }
+    return changed;
 }
 
 // 在梯子上把俯仰拉平、朝向对准梯面，减轻原版“爬梯时抬头看人然后掉下来”的循环
@@ -79,44 +106,6 @@ bool Movement_LockLadderLook(int tank, const float pos[3], float angles[3])
     angles[2] = 0.0;
     TeleportEntity(tank, NULL_VECTOR, angles, NULL_VECTOR);
     return true;
-}
-
-// 1.x 的叠加式推速：前/后优先，没有独占前后键时继承原生左右按键的侧向推力。
-void Movement_AddLegacyImpulse(int buttons, const float velocity[3], const float direction[3], float impulse, float output[3])
-{
-    output[0] = velocity[0];
-    output[1] = velocity[1];
-    output[2] = velocity[2];
-
-    bool forwardOnly = (buttons & IN_FORWARD) && !(buttons & IN_BACK);
-    bool backOnly = (buttons & IN_BACK) && !(buttons & IN_FORWARD);
-    if (forwardOnly)
-    {
-        output[0] += direction[0] * impulse;
-        output[1] += direction[1] * impulse;
-    }
-    else if (backOnly)
-    {
-        float along[3];
-        along = velocity;
-        if (AIPathMovement_NormalizeHorizontal(along))
-        {
-            output[0] += along[0] * impulse;
-            output[1] += along[1] * impulse;
-        }
-    }
-    else
-    {
-        bool leftOnly = (buttons & IN_MOVELEFT) && !(buttons & IN_MOVERIGHT);
-        bool rightOnly = (buttons & IN_MOVERIGHT) && !(buttons & IN_MOVELEFT);
-        if (leftOnly || rightOnly)
-        {
-            float side = rightOnly ? 1.0 : -1.0;
-            // Source 的右向量在 yaw=0 时指向 -Y。
-            output[0] += direction[1] * impulse * side;
-            output[1] -= direction[0] * impulse * side;
-        }
-    }
 }
 
 bool Movement_CanDirectChase(int tank, const float pos[3], const float targetPos[3], bool visible, bool hasLook, const float lookGoal[3])
@@ -151,7 +140,7 @@ bool Movement_CanStrafe(int tank, float targetDist, float reach)
         (g_TankPath[tank].dropDist < 0.0 || g_TankPath[tank].dropDist > reach + LADDER_HOP_MARGIN);
 }
 
-Action Movement_Bhop(int tank, int &buttons, const float pos[3], int target, const float targetPos[3], float dist, bool visible)
+Action Movement_Bhop(int tank, int &buttons, float move[3], float angles[3], const float pos[3], int target, const float targetPos[3], float dist, bool visible)
 {
     if (!g_cvTankBhop.BoolValue || L4D_IsPlayerStaggering(tank) || GetEntProp(tank, Prop_Data, "m_nWaterLevel") > 1)
     {
@@ -160,6 +149,14 @@ Action Movement_Bhop(int tank, int &buttons, const float pos[3], int target, con
     }
 
     bool onGround = IsClientOnGround(tank);
+    bool groundChanged = false;
+    if (onGround && !(buttons & (IN_ATTACK | IN_ATTACK2)))
+    {
+        if (AIPathMovement_ClearStaleJump(tank, buttons))
+            groundChanged = true;
+        if (AIPathMovement_BoostGroundMove(buttons, move))
+            groundChanged = true;
+    }
     float velocity[3];
     GetEntPropVector(tank, Prop_Data, "m_vecAbsVelocity", velocity);
     float speed = AIPathMovement_GetHorizontalSpeed(velocity);
@@ -167,12 +164,59 @@ Action Movement_Bhop(int tank, int &buttons, const float pos[3], int target, con
     {
         if (onGround)
             Movement_Reset(tank);
-        return Plugin_Continue;
+        return groundChanged ? Plugin_Changed : Plugin_Continue;
     }
 
     if (onGround)
-        return Movement_GroundHop(tank, buttons, pos, velocity, speed, target, targetPos, visible);
-    return Movement_AirControl(tank, buttons, pos, velocity, speed, targetPos, dist, visible);
+    {
+        Action result = Movement_GroundHop(tank, buttons, pos, velocity, speed, target, targetPos, visible);
+        // 安全路线起跳当帧就配合转头侧移。引擎起跳会自动收腿，按跳前无需提前蹲下。
+        if (result == Plugin_Changed && g_Tank[tank].hopMode != TankHop_Velocity)
+        {
+            buttons &= ~(IN_DUCK | IN_BACK);
+            AIPathMovement_AirInput(tank, buttons, move, angles, velocity, 0.0, 0.0, true);
+            buttons |= IN_JUMP;
+        }
+        return (result == Plugin_Continue && groundChanged) ? Plugin_Changed : result;
+    }
+    if (!AIPathMovement_IsPathHopActive(tank))
+    {
+        if (buttons & IN_JUMP)
+        {
+            buttons &= ~IN_JUMP;
+            return Plugin_Changed;
+        }
+        return Plugin_Continue;
+    }
+
+    buttons &= ~IN_JUMP;
+    if (g_Tank[tank].hopMode != TankHop_Velocity)
+    {
+        Movement_AirControl(tank, buttons, pos, velocity, targetPos, dist, visible);
+        if (GetEngineTime() < g_Tank[tank].reverseBrakeUntil)
+        {
+            float brakeGoal[3], toGoal[3];
+            if (g_Tank[tank].reverseBrakeDirect)
+                brakeGoal = targetPos;
+            else
+                brakeGoal = g_AIPathMovementState[tank].goal;
+            MakeVectorFromPoints(pos, brakeGoal, toGoal);
+            toGoal[2] = 0.0;
+            if (speed > Movement_GetRunSpeed(tank) &&
+                AIPathMovement_GetDistance2D(pos, brakeGoal) > PATH_GOAL_TOLERANCE_DIST &&
+                AIPathMovement_VectorAngle(velocity, toGoal, true) > Movement_GetMaxAirTurn() &&
+                GetVectorDotProduct(g_Tank[tank].reverseBrakeDir, velocity) < 0.0)
+            {
+                AIPathMovement_MoveInput(buttons, move, angles, g_Tank[tank].reverseBrakeDir);
+                return Plugin_Changed;
+            }
+            g_Tank[tank].reverseBrakeUntil = 0.0;
+        }
+        if (g_Tank[tank].hopStrafeYaw == 0.0)
+            g_AIPathMovementState[tank].arcOffset = 0.0;
+        AIPathMovement_AirInput(tank, buttons, move, angles, velocity, 0.0, 0.0, true);
+    }
+    return Plugin_Changed;
 }
 
 Action Movement_GroundHop(int tank, int &buttons, const float pos[3], const float velocity[3], float speed, int target, const float targetPos[3], bool visible)
@@ -190,16 +234,21 @@ Action Movement_GroundHop(int tank, int &buttons, const float pos[3], const floa
     float maxSpeed = g_cvBhopMaxSpeed.FloatValue;
     bool pathFresh = g_TankPath[tank].fresh;
 
-    // 梯子入口/高攀爬/过深下落/跳跃间隙仍需让行；普通下落验证真实落点后保速续跳。
+    // 梯子入口/高攀爬/过深下落/跳跃间隙仍需让行；当前速度已超过安全起跳距离时必须停跳让位。
     if (pathFresh && g_TankPath[tank].blockHopDist >= 0.0)
     {
         float allowedReach = g_TankPath[tank].blockHopDist - LADDER_HOP_MARGIN;
         if (allowedReach < Movement_GetRunSpeed(tank) * airTime)
             return Plugin_Continue;
         float reachSpeed = allowedReach / airTime;
+        if (speed > reachSpeed)
+            return Plugin_Continue;
         if (maxSpeed <= 0.0 || reachSpeed < maxSpeed)
             maxSpeed = reachSpeed;
     }
+
+    if (!AIPathMovement_CanHop(tank, speed, maxSpeed))
+        return Plugin_Continue;
 
     float horizon = speed * airTime;
     if (horizon < PATH_LOOKAHEAD_MIN_DIST)
@@ -211,11 +260,8 @@ Action Movement_GroundHop(int tank, int &buttons, const float pos[3], const floa
     // 朝目标加速只会把 Tank 拽到平台下的墙根，偏离去梯子的路线
     bool direct = Movement_CanDirectChase(tank, pos, targetPos, visible, hasLook, lookGoal);
 
-    float hopImpulse = AIPathMovement_GetHopImpulse(tank, g_cvBhopImpulse.FloatValue, g_cvBhopFirstHopRatio.FloatValue);
-    float hopVelocity[3], hopGoal[3], direction[3];
+    float hopGoal[3], direction[3];
     TankHopMode mode;
-    bool reverse;
-    float turn;
     if (direct)
     {
         // 预测目标 1 秒后的位置（优先使用共享黑板平滑速度）
@@ -227,48 +273,45 @@ Action Movement_GroundHop(int tank, int &buttons, const float pos[3], const floa
         MakeVectorFromPoints(pos, predicted, direction);
         if (!AIPathMovement_NormalizeHorizontal(direction))
             return Plugin_Continue;
-        // 目标已经在身后（被人从身边闪过、换了身后的目标），这个角度空中修正转不过来：叠加式推速只会顺着原方向
-        // 再跳一次，每跳只慢几十，看着人连续往后跳。改成掉头跳：对准目标、退回跑速、不给加速度，
-        // 被闪过的代价是丢掉攒下的连跳速度，但连跳不断、方向立刻对上
-        turn = AIPathMovement_VectorAngle(velocity, direction, true);
-        reverse = g_cvBhopReverseHop.BoolValue && turn > Movement_GetMaxAirTurn();
-        if (reverse)
-        {
-            float reverseSpeed = Movement_GetRunSpeed(tank);
-            if (speed < reverseSpeed)
-                reverseSpeed = speed;
-            hopVelocity[0] = direction[0] * reverseSpeed;
-            hopVelocity[1] = direction[1] * reverseSpeed;
-            hopVelocity[2] = velocity[2];
-        }
-        else
-        {
-            Movement_AddLegacyImpulse(buttons, velocity, direction, hopImpulse, hopVelocity);
-        }
+        // 目标绕到身后时先落地转身，避免沿原来的惯性继续跳远。
+        if (g_cvBhopReverseHop.BoolValue && AIPathMovement_VectorAngle(velocity, direction, true) > Movement_GetMaxAirTurn())
+            return Plugin_Continue;
         hopGoal = targetPos;
         mode = TankHop_Target;
     }
     else if (hasLook)
     {
         MakeVectorFromPoints(pos, lookGoal, direction);
-        if (!AIPathMovement_NormalizeHorizontal(direction))
+        if (!AIPathMovement_NormalizeHorizontal(direction) || AIPathMovement_VectorAngle(velocity, direction, true) > Movement_GetMaxAirTurn())
             return Plugin_Continue;
-        hopVelocity[0] = direction[0] * (speed + hopImpulse);
-        hopVelocity[1] = direction[1] * (speed + hopImpulse);
-        hopVelocity[2] = velocity[2];
         hopGoal = lookGoal;
         mode = TankHop_Path;
     }
-    else if (!visible && !pathFresh)
+    else if (!pathFresh)
     {
         direction = velocity;
         if (!AIPathMovement_NormalizeHorizontal(direction))
             return Plugin_Continue;
-        Movement_AddLegacyImpulse(buttons, velocity, direction, hopImpulse, hopVelocity);
         hopGoal[0] = pos[0] + direction[0] * horizon;
         hopGoal[1] = pos[1] + direction[1] * horizon;
         hopGoal[2] = pos[2];
         mode = TankHop_Velocity;
+        if (visible)
+        {
+            // 长坡直跑可能没有路径快照。仅沿当前惯性接跳，避免朝高台或梯顶直追。
+            float toward[3], groundZ;
+            MakeVectorFromPoints(pos, targetPos, toward);
+            if (AIPathMovement_GetHorizontalSpeed(toward) < horizon || AIPathMovement_VectorAngle(direction, toward, true) > 5.0)
+                return Plugin_Continue;
+            if (!AIPathMovement_TryFindGround(tank, hopGoal, pos[2], true, JUMP_HEIGHT, groundZ) ||
+                FloatAbs(groundZ - pos[2]) <= 10.0 || (groundZ - pos[2]) * toward[2] <= 0.0)
+            {
+                AIPathMovement_MarkRouteCheckFailure(tank);
+                return Plugin_Continue;
+            }
+            hopGoal[2] = groundZ;
+            mode = TankHop_Path;
+        }
     }
     else
     {
@@ -276,53 +319,65 @@ Action Movement_GroundHop(int tank, int &buttons, const float pos[3], const floa
         return Plugin_Continue;
     }
 
-    // 起跳帧同样受最大连跳速度约束
-    AIPathMovement_ClampHorizontalSpeed(hopVelocity, maxSpeed);
-    bool routeSafe;
-    float strafeYaw;
-    int strafeSide;
-    if (direct && !reverse && !(buttons & IN_BACK) && Movement_CanStrafe(tank, GetVectorDistance(pos, targetPos),
-        AIPathMovement_GetHorizontalSpeed(hopVelocity) * airTime))
+    // 拐角前速度转不过来时先跑过弯，避免冲出路线再折返。
+    if (pathFresh && !Path_HopFollowsRoute(tank, pos, velocity, direction, airTime, g_cvPathLookAheadMaxDepth.IntValue,
+        mode == TankHop_Target, targetPos))
+        return Plugin_Continue;
+
+    // 平地也要沿实际惯性验算整条跳跃弧线。只扫腰部会漏掉低顶，关闭侧移后仍会撞上去。
+    if (!Movement_IsNoVisionAngleAllowed(tank, velocity, visible))
+        return Plugin_Continue;
+    if (!AIPathMovement_IsSlopeJumpSafe(tank, pos, velocity, JUMP_HEIGHT))
     {
-        strafeSide = g_Tank[tank].lastStrafeSide;
-        if (strafeSide == 0)
-            strafeSide = GetRandomInt(0, 1) == 0 ? -1 : 1;
-        else if (AIPathMovement_IsLandingHop(tank))
-            strafeSide = -strafeSide;
-        strafeYaw = g_cvBhopStrafeAngle.FloatValue * float(strafeSide);
-        float lateral[3];
-        Movement_RotateHorizontal(direction, strafeYaw, lateral);
-        ScaleVector(lateral, AIPathMovement_GetHorizontalSpeed(hopVelocity));
-        lateral[2] = hopVelocity[2];
-        // 不在起跳时突然掉头；侧跳受阻则继续尝试原来的直跳。
-        routeSafe = AIPathMovement_VectorAngle(velocity, lateral, true) <= g_cvDirectChaseMaxAngle.FloatValue &&
-            Movement_IsTurnRouteSafe(tank, pos, pos, lateral, airTime, true);
-        if (routeSafe)
-            hopVelocity = lateral;
-        else
-            strafeYaw = 0.0;
-    }
-    if (!routeSafe && !AIPathMovement_IsJumpRouteSafe(tank, hopVelocity, airTime, JUMP_HEIGHT, visible, g_cvBhopNoVisionMaxAng.FloatValue))
-    {
-        if (!hasLook || !Movement_IsDropHopSafe(tank, pos, hopVelocity, visible))
+        if (!hasLook || !Movement_IsDropHopSafe(tank, pos, velocity, visible))
         {
             AIPathMovement_MarkRouteCheckFailure(tank);
             return Plugin_Continue;
         }
-        // 已验证完整下落轨迹，保持这次前冲方向，不在越过边沿后改向未知落点。
         mode = TankHop_Velocity;
     }
 
-    buttons |= IN_DUCK | IN_JUMP;
+    float strafeYaw;
+    int strafeSide;
+    if (mode == TankHop_Target && !(buttons & IN_BACK) && Movement_CanStrafe(tank, GetVectorDistance(pos, targetPos), speed * airTime))
+    {
+        strafeSide = g_Tank[tank].lastStrafeSide;
+        if (strafeSide == 0)
+            strafeSide = GetRandomInt(0, 1) == 0 ? -1 : 1;
+        strafeYaw = g_cvBhopStrafeAngle.FloatValue * float(strafeSide);
+        float lateral[3];
+        Movement_RotateHorizontal(direction, strafeYaw, lateral);
+        ScaleVector(lateral, speed);
+        lateral[2] = velocity[2];
+        // 不在起跳时突然掉头；侧跳受阻则继续尝试原来的直跳。
+        if (AIPathMovement_VectorAngle(velocity, lateral, true) > g_cvDirectChaseMaxAngle.FloatValue ||
+            !Movement_IsTurnRouteSafe(tank, pos, pos, lateral, airTime, true))
+            strafeYaw = 0.0;
+    }
+
+    buttons &= ~(IN_DUCK | IN_BACK);
+    buttons |= IN_JUMP;
     g_Tank[tank].hopMode = mode;
-    g_Tank[tank].hopStrafeYaw = strafeYaw;
-    if (strafeYaw != 0.0)
+    float allowance = mode == TankHop_Velocity ? 0.0 :
+        AIPathMovement_GetStrafeAllowance(tank, g_cvBhopImpulse.FloatValue, g_cvBhopFirstHopRatio.FloatValue);
+    AIPathMovement_BeginPathHop(tank, hopGoal, speed, maxSpeed, allowance, FloatAbs(strafeYaw), float(strafeSide),
+        visible ? 0.0 : g_cvBhopNoVisionMaxAng.FloatValue);
+    // Tank 每次空中转向都会按剩余弧线重新验路，不沿用起跳时的一次性结论。
+    g_AIPathMovementState[tank].holdCourse = false;
+    g_Tank[tank].hopStrafeYaw = g_AIPathMovementState[tank].arcOffset != 0.0 ? strafeYaw : 0.0;
+    if (g_Tank[tank].hopStrafeYaw != 0.0)
         g_Tank[tank].lastStrafeSide = strafeSide;
-    AIPathMovement_BeginPathHop(tank, hopGoal, AIPathMovement_GetHorizontalSpeed(hopVelocity), maxSpeed);
+    else if (mode == TankHop_Target && g_AIPathMovementState[tank].strafe > 0.0)
+    {
+        // 直追的小幅摆头很快就到横速边界。中高难度多留一对换向，减少松键空滑。
+        int turns = g_AIPathMovementState[tank].turnsLeft;
+        if (turns >= 3 && turns < 7)
+        {
+            g_AIPathMovementState[tank].turnsLeft = turns + 2;
+            g_AIPathMovementState[tank].sideInterval = 0.50 / float(turns + 2);
+        }
+    }
     g_Tank[tank].nextAirThink = GetEngineTime() + TANK_AIR_THINK_INTERVAL;
-    TeleportEntity(tank, NULL_VECTOR, NULL_VECTOR, hopVelocity);
-    if (reverse && log != null)
-        log.debugAll("%N reverse hop toward %N: turn %.0f, speed %.0f -> %.0f", tank, target, turn, speed, AIPathMovement_GetHorizontalSpeed(hopVelocity));
     return Plugin_Changed;
 }
 
@@ -377,7 +432,18 @@ bool Movement_IsTurnRouteSafe(int tank, const float pos[3], const float ground[3
         traceEnd[2] = pos[2] + verticalSpeed * time - 0.5 * gravity * time * time + 1.0;
         Handle trace = TR_TraceHullFilterEx(traceStart, traceEnd, mins, maxs,
             MASK_PLAYERSOLID, AIPathMovement_TraceFilter, tank);
-        bool blocked = TR_StartSolid(trace) || TR_DidHit(trace);
+        bool solid = TR_StartSolid(trace);
+        bool blocked = solid || TR_DidHit(trace);
+        // 上坡时会提前触地。只接受下降途中遇到的可站立坡面，断层与墙面仍然拒绝。
+        if (blocked && !solid && !launching && traceEnd[2] < traceStart[2])
+        {
+            float normal[3], landing[3];
+            TR_GetPlaneNormal(trace, normal);
+            TR_GetEndPosition(landing, trace);
+            delete trace;
+            return normal[2] >= 0.7 && landing[2] >= ground[2] && landing[2] - ground[2] <= JUMP_HEIGHT &&
+                !AIPathMovement_HasPotentialGap(tank, ground, landing, maxDrop, true);
+        }
         delete trace;
         if (blocked)
             return false;
@@ -392,15 +458,17 @@ bool Movement_IsNoVisionAngleAllowed(int tank, const float velocity[3], bool vis
     if (visible || g_cvBhopNoVisionMaxAng.FloatValue <= 0.0)
         return true;
 
-    float eyeAngles[3], eyeDir[3];
-    GetClientEyeAngles(tank, eyeAngles);
-    GetAngleVectors(eyeAngles, eyeDir, NULL_VECTOR, NULL_VECTOR);
-    return AIPathMovement_VectorAngle(eyeDir, velocity, true) <= g_cvBhopNoVisionMaxAng.FloatValue;
+    float reference[3];
+    if (AIPathMovement_IsLandingHop(tank) &&
+        AIPathMovement_GetHorizontalSpeed(g_AIPathMovementLastCourse[tank]) >= 45.0)
+    {
+        reference = g_AIPathMovementLastCourse[tank];
+    }
+    return AIPathMovement_IsNoVisionAngleAllowed(tank, reference, velocity, g_cvBhopNoVisionMaxAng.FloatValue);
 }
 
 // 只放开 NextBot 路径明确安排的普通下落。深落差腾空更久，必须按下方
-// 地面重算实际落点；合并原 AIPathMovement_IsJumpRouteSafe 与 Movement_IsTurnRouteSafe 的重复检查，
-// 仅保留 1 次完整抛物线 Hull + 1 次 HasPotentialGap，将单次下落判定 Trace 从 35~40+ 降至 <=14 级。
+// 地面重算实际落点，再单独验证下落弧线和落脚支撑。
 bool Movement_IsDropHopSafe(int tank, const float pos[3], const float velocity[3], bool visible)
 {
     if (!g_TankPath[tank].fresh || g_TankPath[tank].dropDist < 0.0)
@@ -475,7 +543,7 @@ bool Movement_TrySafeAirCorrection(int tank, const float pos[3], const float gro
     return false;
 }
 
-// 空中刹车：只减水平速度、不改方向，最多减到跑速，剩下的交给落地掉头跳。相当于玩家空中按反方向键
+// 用预计减速检查近处落点。通过后只发反向输入，实际减速交给引擎。
 bool Movement_TryReverseBrake(int tank, const float pos[3], const float ground[3], const float velocity[3],
     float remaining, float output[3])
 {
@@ -495,8 +563,9 @@ bool Movement_TryReverseBrake(int tank, const float pos[3], const float ground[3
     // 减速会让这一跳落得更近，按刹车后的速度重查剩余路线；落点不安全（断层、坑边）就不刹
     if (!Movement_IsTurnRouteSafe(tank, pos, ground, output, remaining))
         return false;
-    // 目标之后又回到身前、空中修正接手时，按刹车后的速度保速，不把速度补回去
-    g_AIPathMovementState[tank].hopSpeed = braked;
+    output[0] = -velocity[0];
+    output[1] = -velocity[1];
+    output[2] = 0.0;
     return true;
 }
 
@@ -543,11 +612,21 @@ bool Movement_UpdateAirDirection(int tank, int buttons, const float pos[3], cons
     MakeVectorFromPoints(pos, goal, direction);
     direction[2] = 0.0;
     float goalDist = AIPathMovement_GetDistance2D(pos, goal);
-    // 直追起的这一跳，要去的方向已经落到身后：空中修正转不过来，先把速度刹向跑速，落地再掉头（Movement_GroundHop）
+    // 沿路径已对准前瞻点时无需转向，保留本跳已检查的方向和剩余侧移。
+    if (!direct && goalDist > PATH_GOAL_TOLERANCE_DIST &&
+        AIPathMovement_VectorAngle(velocity, direction, true) < minAngle &&
+        AIPathMovement_VectorAngle(g_AIPathMovementState[tank].course, direction, true) <= 12.0)
+    {
+        output = g_AIPathMovementState[tank].course;
+        return true;
+    }
+    // 目标绕到身后时停止攒速，尝试反向键减速，落地后再由原生寻路转身。
     if (g_Tank[tank].hopMode == TankHop_Target && goalDist > PATH_GOAL_TOLERANCE_DIST &&
         AIPathMovement_VectorAngle(velocity, direction, true) > Movement_GetMaxAirTurn())
     {
         g_Tank[tank].hopStrafeYaw = 0.0;
+        g_AIPathMovementState[tank].strafe = 0.0;
+        g_Tank[tank].reverseBrakeDirect = direct;
         return Movement_TryReverseBrake(tank, pos, ground, velocity, remaining, output);
     }
     if (direct && g_Tank[tank].hopStrafeYaw != 0.0 && Movement_CanStrafe(tank, dist, horizon))
@@ -556,47 +635,74 @@ bool Movement_UpdateAirDirection(int tank, int buttons, const float pos[3], cons
         Movement_RotateHorizontal(direction, g_Tank[tank].hopStrafeYaw, lateral);
         // 已沿本跳侧向方向飞行时无需修正，也不能因此误判侧向受阻。
         if (AIPathMovement_VectorAngle(velocity, lateral, true) < minAngle)
-            return false;
+        {
+            output = g_AIPathMovementState[tank].course;
+            return AIPathMovement_VectorAngle(velocity, output, true) <= g_cvDirectChaseMaxAngle.FloatValue;
+        }
         if (Movement_TrySafeAirCorrection(tank, pos, ground, velocity, lateral, goalDist, minAngle, remaining, output))
             return true;
         g_Tank[tank].hopStrafeYaw = 0.0;
+        return Movement_TrySafeAirCorrection(tank, pos, ground, velocity, direction, goalDist, minAngle, remaining, output);
     }
-    else
+    g_Tank[tank].hopStrafeYaw = 0.0;
+    // 直追中还没到纠偏角度时，维持本跳已检查过的方向。路线失效或受阻仍按当前惯性飞行。
+    if (direct && AIPathMovement_VectorAngle(velocity, direction, true) < minAngle &&
+        AIPathMovement_VectorAngle(velocity, g_AIPathMovementState[tank].course, true) <= 12.0)
     {
-        g_Tank[tank].hopStrafeYaw = 0.0;
+        output = g_AIPathMovementState[tank].course;
+        return true;
+    }
+    // 前一跳的横速还没收完时，不能把偏向一侧的惯性当作新的追击方向。
+    // 如果已选航线仍正对目标，复核剩余弧线后继续用按键回正。
+    if (direct && goalDist > PATH_GOAL_TOLERANCE_DIST &&
+        AIPathMovement_VectorAngle(velocity, direction, true) <= g_cvDirectChaseMaxAngle.FloatValue &&
+        AIPathMovement_VectorAngle(g_AIPathMovementState[tank].course, direction, true) < minAngle)
+    {
+        output = g_AIPathMovementState[tank].course;
+        if (AIPathMovement_NormalizeHorizontal(output))
+        {
+            ScaleVector(output, AIPathMovement_GetHorizontalSpeed(velocity));
+            output[2] = velocity[2];
+            return Movement_IsTurnRouteSafe(tank, pos, ground, output, remaining);
+        }
     }
     return Movement_TrySafeAirCorrection(tank, pos, ground, velocity, direction, goalDist, minAngle, remaining, output);
 }
 
-Action Movement_AirControl(int tank, int &buttons, const float pos[3], const float velocity[3], float speed, const float targetPos[3], float dist, bool visible)
+Action Movement_AirControl(int tank, int &buttons, const float pos[3], const float velocity[3], const float targetPos[3], float dist, bool visible)
 {
-    // 只修正插件自己起的跳；NextBot 的跳跃、下落、被打飞都不碰。
-    if (!AIPathMovement_IsPathHopActive(tank))
+    if (!AIPathMovement_IsPathHopActive(tank) || g_Tank[tank].hopMode == TankHop_Velocity)
         return Plugin_Continue;
-
-    float corrected[3];
-    corrected = velocity;
-    bool changed = false;
-    float maxSpeed = g_cvBhopMaxSpeed.FloatValue;
-    if (maxSpeed > 0.0 && speed > maxSpeed)
-    {
-        AIPathMovement_ClampHorizontalSpeed(corrected, maxSpeed);
-        changed = true;
-    }
 
     float now = GetEngineTime();
-    if (now >= g_Tank[tank].nextAirThink && g_Tank[tank].hopMode != TankHop_Velocity)
-    {
-        g_Tank[tank].nextAirThink = now + TANK_AIR_THINK_INTERVAL;
-        float output[3];
-        if (Movement_UpdateAirDirection(tank, buttons, pos, corrected, targetPos, dist, visible, output))
-        {
-            corrected = output;
-            changed = true;
-        }
-    }
-    if (!changed)
+    if (now < g_Tank[tank].nextAirThink)
         return Plugin_Continue;
-    TeleportEntity(tank, NULL_VECTOR, NULL_VECTOR, corrected);
+
+    g_Tank[tank].nextAirThink = now + TANK_AIR_THINK_INTERVAL;
+    g_Tank[tank].reverseBrakeUntil = 0.0;
+    // 沿坡起跳后没有新路径时，保持已验过的航向。每次都跟随侧移速度会让摆头逐渐偏向一边。
+    if (g_Tank[tank].hopMode == TankHop_Path && !g_TankPath[tank].fresh && visible &&
+        AIPathMovement_VectorAngle(g_AIPathMovementState[tank].course, velocity, true) <= 12.0)
+        return Plugin_Continue;
+    float output[3];
+    if (!Movement_UpdateAirDirection(tank, buttons, pos, velocity, targetPos, dist, visible, output))
+    {
+        // 路线失效时停掉本跳的主动摆动，否则每轮都会绕着已经偏离的速度再摆一次。
+        g_Tank[tank].hopStrafeYaw = 0.0;
+        g_AIPathMovementState[tank].turnsLeft = 0;
+        g_AIPathMovementState[tank].course = velocity;
+        return Plugin_Continue;
+    }
+    if (GetVectorDotProduct(output, velocity) < 0.0)
+    {
+        if (AIPathMovement_NormalizeHorizontal(output))
+        {
+            g_Tank[tank].reverseBrakeDir = output;
+            g_Tank[tank].reverseBrakeUntil = g_Tank[tank].nextAirThink;
+        }
+        g_AIPathMovementState[tank].course = velocity;
+        return Plugin_Changed;
+    }
+    g_AIPathMovementState[tank].course = output;
     return Plugin_Changed;
 }

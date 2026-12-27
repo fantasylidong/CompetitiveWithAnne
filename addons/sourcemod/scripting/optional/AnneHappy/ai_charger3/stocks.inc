@@ -69,7 +69,7 @@ stock void setForwardBhopInput(int& buttons, bool startJump) {
     buttons |= IN_FORWARD;
 
     if (startJump)
-        buttons |= IN_JUMP | IN_DUCK;
+        buttons |= IN_JUMP;
 }
 
 stock bool allowToBhop(int client) {
@@ -803,7 +803,7 @@ stock float getJumpAirTime() {
 
 /**
 * 登记离地状态: 每次新的离地清空偏转角, 并记录起跳水平方向作为空中转向预算的基准
-* 落地时不清偏转角, 落地后紧接着的那一跳要按上一次滞空的偏转角折算加速度, 到下一次离地才重新计数
+* 空中偏转已经按实际角度消耗本跳额度，不再带到下一跳。
 * @param client 客户端索引
 * @param grounded 当前是否在地面或梯子上
 **/
@@ -842,7 +842,7 @@ stock bool registerAirTakeoffDir(int client, const float vel[3]) {
 }
 
 /**
-* 空中转向预算: 把空中修正后的速度方向限制在起跳方向 ±ai_charger3_air_turn_budget 以内, 并记录本次离地的最大偏转角
+* 空中转向预算: 把目标方向限制在起跳方向 ±ai_charger3_air_turn_budget 以内，实际偏角在发出按键前更新
 * 已经被碰撞等外力推出预算之外的, 只允许往回收, 不允许继续往外转
 * @param client 客户端索引
 * @param curVel 当前速度
@@ -874,20 +874,49 @@ stock bool clampAirTurnToBudget(int client, const float curVel[3], float outVel[
             speed2D = getVectorLength2D(outVel);
             outVel[0] = (takeoffDir[0] * cosA - takeoffDir[1] * sinA) * speed2D;
             outVel[1] = (takeoffDir[0] * sinA + takeoffDir[1] * cosA) * speed2D;
-            newDev = allowed;
 
             if (calcVectorAngle(curVel, outVel, true) < AIR_TURN_MIN_EFFECTIVE_DEG)
                 return false;
         }
     }
 
-    if (newDev > g_AiChargers[client].m_flAirTurnDeviation)
-        g_AiChargers[client].m_flAirTurnDeviation = newDev;
     return true;
 }
 
 /**
-* 转向折算加速度: 1 - θ / 90, 转得越多加得越少, 转满 90 度 (含掉头) 不加速
+* 普通连跳的空中按键: 按本跳实际偏角扣减增速上限, 再由共享控制器输出侧移
+* 只写 course 不会转向, Approach 以及 Bait / Locked / Charging 的空中追踪都要每帧经过这里
+* @return bool 已输出按键返回 true; 速度过低放弃本跳控制时返回 false
+**/
+stock bool applyChargerAirInput(int client, int& buttons, float vel[3], float ang[3]) {
+    float current[3];
+    GetEntPropVector(client, Prop_Data, "m_vecVelocity", current);
+    if (getVectorLength2D(current) < g_AiChargers[client].m_flLastHopSpeed * g_cvAirSpeedFloorRatio.FloatValue) {
+        AIPathMovement_Reset(client);
+        return false;
+    }
+
+    float takeoff[3];
+    takeoff = g_AiChargers[client].m_vecAirTakeoffDir;
+    float turn = RadToDeg(ArcTangent2(takeoff[0] * current[1] - takeoff[1] * current[0],
+        takeoff[0] * current[0] + takeoff[1] * current[1]));
+    // 仅在真实空中转弯幅度超过正常纯 A/D 摆幅（18°）时才按超额偏角扣减增速上限，
+    // 避免把直线连跳正常左右摆动误判成转弯掉速。
+    float absTurn = FloatAbs(turn);
+    if (absTurn > 18.0) {
+        float prevDev = g_AiChargers[client].m_flAirTurnDeviation > 18.0 ? g_AiChargers[client].m_flAirTurnDeviation : 18.0;
+        float extra = absTurn - prevDev;
+        if (extra > 0.0) {
+            g_AiChargers[client].m_flAirTurnDeviation = absTurn;
+            g_AIPathMovementState[client].maxSpeed -= g_AiChargers[client].m_flLastHopSpeed * g_cvAirTurnSpeedLoss.FloatValue * extra / 90.0;
+        }
+    }
+    AIPathMovement_AirInput(client, buttons, vel, ang, current, turn, g_cvAirTurnBudget.FloatValue);
+    return true;
+}
+
+/**
+* 转向折算侧移额度: 1 - θ / 90, 转得越多加得越少, 转满 90 度 (含掉头) 不加速
 **/
 stock float getHopTurnImpulseScale(float turn) {
     if (turn <= 0.0)
@@ -899,7 +928,7 @@ stock float getHopTurnImpulseScale(float turn) {
 
 /**
 * 起跳改向角: 起跳前地面水平速度方向与本次起跳方向的夹角, 速度太低时没有可比的前进方向, 视为没有改向
-* 必须在 Teleport 出起跳速度之前调用, 否则读到的已经是起跳后的速度
+* 按真实起跳前的惯性计算，不对实体施加冲量
 **/
 stock float getTakeoffTurnAngle(int client, const float hopDir[3]) {
     static float vel[3];
@@ -910,25 +939,18 @@ stock float getTakeoffTurnAngle(int client, const float hopDir[3]) {
 }
 
 /**
-* 本次起跳可追加的加速度, 适用于 Path、Direct 和冲锋前最后一跳
-* 基础加速度: 第一跳按 first_hop_ratio 折算, 落地跳拿完整加速度
-* 再按转角 θ 折算为 × (1 - θ / 90): θ = 起跳改向角, 落地跳再加上上一次滞空的空中最大偏转角 (非落地跳的空中偏转是旧数据, 不计入)
+* 本次起跳允许的空中侧移额度，适用于 Path 和 Direct
+* 第一跳按 first_hop_ratio 折算，落地跳使用完整额度
+* 起跳改向按 1 - θ / 90 折算。
 * @param client 客户端索引
-* @param hopDir 本次起跳的水平方向, 必须在 Teleport 起跳速度之前传入
+* @param hopDir 本次起跳的水平方向, 在起跳之前传入
 **/
-stock float getChargerHopImpulse(int client, const float hopDir[3]) {
-    static bool landingHop;
-    landingHop = AIPathMovement_IsLandingHop(client);
-
-    static float turn;
-    turn = getTakeoffTurnAngle(client, hopDir);
-    if (landingHop)
-        turn += g_AiChargers[client].m_flAirTurnDeviation;
-
+stock float getChargerStrafeAllowance(int client, const float hopDir[3]) {
+    float turn = getTakeoffTurnAngle(client, hopDir);
     g_AiChargers[client].m_flLastHopTurn = turn;
     g_AiChargers[client].m_flLastHopImpulseScale = getHopTurnImpulseScale(turn);
 
-    return AIPathMovement_GetHopImpulse(client, g_cvBhopImpulse.FloatValue, g_cvBhopFirstHopRatio.FloatValue) * g_AiChargers[client].m_flLastHopImpulseScale;
+    return AIPathMovement_GetStrafeAllowance(client, g_cvBhopImpulse.FloatValue, g_cvBhopFirstHopRatio.FloatValue) * g_AiChargers[client].m_flLastHopImpulseScale;
 }
 
 /**

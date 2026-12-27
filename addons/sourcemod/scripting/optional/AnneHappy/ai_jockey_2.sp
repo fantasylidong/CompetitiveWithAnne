@@ -42,6 +42,7 @@
 #define JOCKEY_BAIT_PUNISH_WINDOW 0.35
 #define JOCKEY_BAIT_RESET_DIST (SPECIAL_JUMP_DIST + 45.0)
 #define JOCKEY_BAIT_STEP_TIME 0.10
+#define JOCKEY_BACKSTEP_TIME 0.40
 #define JOCKEY_ABILITY_GAMEDATA "l4d2_si_ability"
 #define LOCO_GAMEDATA "l4d2_ai_charger3"
 #define MAX_ENTITIES 2049
@@ -66,19 +67,20 @@ public Plugin myinfo =
 	name 			= "Ai_Jockey 2.0 版本",
 	author 			= "Breezy，High Cookie，Standalone，Newteee，cravenge，Harry，Sorallll，PaimonQwQ，夜羽真白",
 	description 	= "觉得Ai猴子太弱了？ Try this！",
-	version 		= "2026.12.20.1",
+	version 		= "2026.12.25",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
 // ConVars
-ConVar g_hBhopSpeed, g_hStartHopDistance, g_hJockeyStumbleRadius, g_hShovedCooldown,
+ConVar g_hBhopSpeed, g_hBhopFirstHopRatio, g_hStartHopDistance, g_hJockeyStumbleRadius, g_hShovedCooldown,
 		g_hSpecialJumpAngle, g_hSpecialJumpChance, g_hActionChance, g_hAllowInterControl, g_hBackVision,
 		g_hActionReflex, g_hActionBait, g_hSwingDuration, g_hJumpCapBlockTime;
 // Ints
 int g_iState[MAXPLAYERS + 1][8], g_iActionArray[ACTION_COUNT], g_iShovedUserId[MAXPLAYERS + 1];
 // Float
-float g_fShovedTime[MAXPLAYERS + 1], g_fJumpCapBlockUntil[MAXPLAYERS + 1], g_fSwingResolvedAt[MAXPLAYERS + 1], g_fSwingCooldownEnd[MAXPLAYERS + 1];
-Handle g_hJockeyFreezeTimer[MAXPLAYERS + 1], g_hCLeapOnTouch = null;
+float g_fShovedTime[MAXPLAYERS + 1], g_fJumpCapBlockUntil[MAXPLAYERS + 1], g_fSwingResolvedAt[MAXPLAYERS + 1], g_fSwingCooldownEnd[MAXPLAYERS + 1],
+	g_fJockeyStandBaitUntil[MAXPLAYERS + 1];
+Handle g_hCLeapOnTouch = null;
 // Bools
 bool
 	g_bCanAttackPinned[MAXPLAYERS + 1] = { false },
@@ -113,6 +115,7 @@ int
 	g_iShoveEvadeSide[MAXPLAYERS + 1] = { 1, ... },
 	g_iStuckSide[MAXPLAYERS + 1] = { 1, ... };
 float
+	g_fJockeyBackstepUntil[MAXPLAYERS + 1],
 	g_fJockeyBaitStepUntil[MAXPLAYERS + 1],
 	g_fJockeyBaitWantedAt[MAXPLAYERS + 1] = { 0.0, ... },
 	g_fJockeyBaitEnd[MAXPLAYERS + 1] = { 0.0, ... },
@@ -125,7 +128,8 @@ float
 
 public void OnPluginStart()
 {
-	g_hBhopSpeed = CreateConVar("ai_JockeyBhopSpeed", "80.0", "Jockey 连跳的速度", CVAR_FLAG, true, 0.0);
+	g_hBhopSpeed = CreateConVar("ai_JockeyBhopSpeed", "80.0", "普通连跳每跳可通过空中侧移积累的速度上限，也用于近身反扑速度", CVAR_FLAG, true, 0.0);
+	g_hBhopFirstHopRatio = CreateConVar("ai_JockeyBhopFirstHopRatio", "1.0", "从跑动直接起跳时的空中增速额度比例，0=只转向，1=与落地接跳相同", CVAR_FLAG, true, 0.0, true, 1.0);
 	g_hStartHopDistance = CreateConVar("ai_JockeyStartHopDistance", "800", "Jockey 距离生还者多少距离开始主动连跳", CVAR_FLAG, true, 0.0);
 	g_hJockeyStumbleRadius = CreateConVar("ai_JockeyStumbleRadius", "50", "Jockey 骑到人后会对多少范围内的生还者产生硬直效果", CVAR_FLAG, true, 0.0);
 	// 骗推设置
@@ -136,7 +140,7 @@ public void OnPluginStart()
 	g_hBackVision = CreateConVar("ai_JockeyBackVision", "50", "Jockey 在空中时将会以这个概率向当前视角反方向看", CVAR_FLAG, true, 0.0, true, 100.0);
 	g_hShovedCooldown = CreateConVar("ai_JockeyShovedCooldown", "3.0", "Jockey 被推后多少秒内禁止再次扑跳（对齐对抗规则中被推 Jockey 的 jumpcap 封锁标准时长）", CVAR_FLAG, true, 0.0);
 	g_hActionReflex = CreateConVar("ai_jockey_action_reflex", "1", "启用原生 Actions OnShoved/OnStuck 事件反射（被推拉距变向与受卡脱困，无 actions.ext 自动降级）", CVAR_FLAG, true, 0.0, true, 1.0);
-	g_hActionBait = CreateConVar("ai_jockey_action_bait", "1", "启用原生 Actions 子状态机 AnneJockeyBait 替代骗推 MOVETYPE_NONE 冻结（0 或无 actions.ext 回退原逻辑）", CVAR_FLAG, true, 0.0, true, 1.0);
+	g_hActionBait = CreateConVar("ai_jockey_action_bait", "1", "启用原生 Actions 子状态机 AnneJockeyBait 替代纯输入停驻骗推（0 或无 actions.ext 回退纯松键停驻）", CVAR_FLAG, true, 0.0, true, 1.0);
 	g_hSwingDuration = FindConVar("z_gun_swing_duration");
 	g_hJumpCapBlockTime = FindConVar("l4d2_jumpcap_block_time");
 	// HookEvent
@@ -144,6 +148,7 @@ public void OnPluginStart()
 	HookEvent("player_spawn", evt_PlayerSpawn, EventHookMode_Pre);
 	HookEvent("player_death", evt_PlayerDeath);
 	HookEvent("player_shoved", evt_PlayerShoved);
+	HookEvent("player_jump", evt_PlayerJump);
 	HookEvent("player_bot_replace", evt_PlayerBotReplace);
 	HookEvent("jockey_ride", evt_JockeyRide);
 	// AddChangeHook
@@ -176,13 +181,13 @@ public void OnAllPluginsLoaded()
 
 public void OnLibraryAdded(const char[] name)
 {
-	if (StrEqual(name, "actionslib", false))
+	if (StrEqual(name, "actionslib", false) || StrEqual(name, "Actions", false))
 		RefreshJockeyActionsAvailability();
 }
 
 public void OnLibraryRemoved(const char[] name)
 {
-	if (!StrEqual(name, "actionslib", false))
+	if (!StrEqual(name, "actionslib", false) && !StrEqual(name, "Actions", false))
 		return;
 	g_bActionsExtReady = false;
 	for (int i = 1; i <= MaxClients; i++)
@@ -195,20 +200,44 @@ public void OnLibraryRemoved(const char[] name)
 
 public void OnPluginEnd()
 {
-	bool wasActionsReady = g_bActionsExtReady;
+	bool actionsReady = g_bActionsExtReady;
+	bool canRemoveListener = actionsReady
+		&& GetFeatureStatus(FeatureType_Native, "__action_removelistener") == FeatureStatus_Available;
 	bool canCommand = GetFeatureStatus(FeatureType_Native, "L4D2_CommandABot") == FeatureStatus_Available;
+	g_bActionsExtReady = false;
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (IsAiJockey(i) && IsPlayerAlive(i))
 		{
+			if (canRemoveListener)
+			{
+				BehaviorAction parent = g_hJockeyBaitParent[i];
+				if (parent != INVALID_ACTION
+					&& (parent == ActionsManager.GetAction(i, "JockeyAttack")
+						|| parent == ActionsManager.GetAction(i, "JockeyAssault")))
+				{
+					__action_removelistener(parent, __action_processor_Update, OnJockeyAttackUpdate, false);
+					__action_removelistener(parent, __action_processor_OnShoved, OnJockeyNativeShoved, false);
+					__action_removelistener(parent, __action_processor_OnStuck, OnJockeyNativeStuck, false);
+				}
+				BehaviorAction behavior = ActionsManager.GetAction(i, "JockeyBehavior");
+				if (behavior != INVALID_ACTION)
+				{
+					__action_removelistener(behavior, __action_processor_OnShoved, OnJockeyNativeShoved, false);
+					__action_removelistener(behavior, __action_processor_OnStuck, OnJockeyNativeStuck, false);
+				}
+				BehaviorAction leap = ActionsManager.GetAction(i, "JockeyLeap");
+				if (leap != INVALID_ACTION)
+					__action_removelistener(leap, __action_processor_OnShoved, OnJockeyNativeShoved, false);
+			}
 			BehaviorAction bait = g_hJockeyBaitAction[i];
-			if (bait == INVALID_ACTION && wasActionsReady)
+			if (bait == INVALID_ACTION && actionsReady)
 				bait = ActionsManager.GetAction(i, "AnneJockeyBait");
 			if (bait != INVALID_ACTION && canCommand)
 			{
 				// 通过 BOT_CMD_RESET 同步触发 AnneJockeyBait_OnCommandResume -> TryDone(RESULT_CRITICAL)，
 				// 在插件卸载并移除监听者前把待执行的 DONE 结果写入 NextBot 行为树。
-				if (wasActionsReady)
+				if (actionsReady)
 					bait.OnCommandResume = AnneJockeyBait_OnCommandResume;
 				L4D2_CommandABot(i, 0, BOT_CMD_RESET);
 			}
@@ -216,7 +245,6 @@ public void OnPluginEnd()
 		g_hJockeyBaitParent[i] = INVALID_ACTION;
 		ResetJockeyClientState(i);
 	}
-	g_bActionsExtReady = false;
 	for (int i = 0; i < sizeof(g_bAbilityHooked); i++)
 		g_bAbilityHooked[i] = false;
 	delete g_hCLeapOnTouch;
@@ -228,7 +256,10 @@ public void OnPluginEnd()
 public void OnMapEnd()
 {
 	for (int i = 1; i <= MaxClients; i++)
+	{
+		g_hJockeyBaitParent[i] = INVALID_ACTION;
 		ResetJockeyClientState(i);
+	}
 	for (int i = 0; i < sizeof(g_bAbilityHooked); i++)
 		g_bAbilityHooked[i] = false;
 	AIWatch_ResetAll();
@@ -279,7 +310,7 @@ void ResetJockeyClientState(int client)
 	g_fJumpCapBlockUntil[client] = 0.0;
 	g_fSwingResolvedAt[client] = 0.0;
 	g_fSwingCooldownEnd[client] = 0.0;
-	ReleaseJockeyFreeze(client);
+	g_fJockeyStandBaitUntil[client] = 0.0;
 	for (int k = 0; k < sizeof(g_iState[]); k++)
 		g_iState[client][k] = 0;
 	g_hJockeyBaitAction[client] = INVALID_ACTION;
@@ -313,6 +344,7 @@ void CancelJockeyBait(int jockey)
 	g_bJockeyBaitWanted[jockey] = false;
 	g_fJockeyBaitPunishUntil[jockey] = 0.0;
 	g_iJockeyPunishTick[jockey] = -1;
+	g_fJockeyBackstepUntil[jockey] = 0.0;
 }
 
 void ResetJockeyApproach(int jockey)
@@ -353,8 +385,9 @@ public Action L4D2_ActivateAbility_Jockey(int client, int ability)
 		return Plugin_Continue;
 
 	float now = GetGameTime();
-	if (IsShoveSuppressed(client) || g_hJockeyFreezeTimer[client] != null
+	if (IsShoveSuppressed(client) || g_fJockeyStandBaitUntil[client] > now
 		|| g_hJockeyBaitAction[client] != INVALID_ACTION || IsJockeyBaitPending(client, now)
+		|| g_fJockeyBackstepUntil[client] > now
 		|| (g_fJockeyBaitPunishUntil[client] > now && g_iJockeyPunishTick[client] != GetGameTickCount()))
 		return Plugin_Handled;
 
@@ -362,7 +395,53 @@ public Action L4D2_ActivateAbility_Jockey(int client, int ability)
 	if (IsJumpCapBlocked(client) && IsValidSurvivor(GetEntPropEnt(client, Prop_Send, "m_hGroundEntity")))
 		return Plugin_Handled;
 
+	// 原生直接起扑会在下一次 RunCmd 前读 EyeVectors 写入 m_queuedLeap。
+	// 同层（高差 <= m_flStepSize）且视线通畅时仅修正水平 yaw，保留 pitch 与原生起扑物理，避免高速连跳后歪扑。
+	if (GetEntProp(client, Prop_Send, "m_isGhost") || GetEntPropEnt(client, Prop_Send, "m_jockeyVictim") > 0
+		|| L4D_IsPlayerStaggering(client) || GetEntityMoveType(client) != MOVETYPE_WALK || !IsGrounded(client)
+		|| !GetEntProp(client, Prop_Send, "m_hasVisibleThreats")
+		|| ability <= MaxClients || !IsValidEntity(ability)
+		|| GetEntProp(ability, Prop_Send, "m_isLeaping"))
+		return Plugin_Continue;
+
+	float queued[3];
+	GetEntPropVector(ability, Prop_Send, "m_queuedLeap", queued);
+	if (GetVectorLength(queued, true) > 0.0)
+		return Plugin_Continue;
+
+	int target = GetJockeyTarget(client);
+	if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
+		return Plugin_Continue;
+
+	float selfPos[3], targetPos[3], eye[3], aim[3];
+	GetClientAbsOrigin(client, selfPos);
+	GetClientAbsOrigin(target, targetPos);
+	float stepHeight = GetEntPropFloat(client, Prop_Send, "m_flStepSize");
+	if (stepHeight <= 0.0 || FloatAbs(targetPos[2] - selfPos[2]) > stepHeight)
+		return Plugin_Continue;
+
+	GetClientEyePosition(client, eye);
+	targetPos[2] += 45.0;
+	Handle trace = TR_TraceRayFilterEx(eye, targetPos, MASK_VISIBLE, RayType_EndPoint, JockeyLeapAimFilter, client);
+	bool visible = !TR_DidHit(trace) || TR_GetEntityIndex(trace) == target;
+	delete trace;
+	if (!visible)
+		return Plugin_Continue;
+
+	float dx = targetPos[0] - eye[0];
+	float dy = targetPos[1] - eye[1];
+	if (dx * dx + dy * dy < 1.0)
+		return Plugin_Continue;
+
+	GetClientEyeAngles(client, aim);
+	aim[1] = RadToDeg(ArcTangent2(dy, dx));
+	TeleportEntity(client, NULL_VECTOR, aim, NULL_VECTOR);
 	return Plugin_Continue;
+}
+
+public bool JockeyLeapAimFilter(int entity, int mask, any client)
+{
+	return entity != client;
 }
 
 // l4d2_si_ability 缺失时的降级路径；正常情况下已由 CLeap::OnTouch 提前拦截。
@@ -375,6 +454,51 @@ public Action L4D2_OnJockeyRide(int victim, int attacker)
 
 	int ability = GetEntPropEnt(attacker, Prop_Send, "m_customAbility");
 	return ShouldBlockJockeyTouch(attacker, ability) ? Plugin_Handled : Plugin_Continue;
+}
+
+// 后撤输入要经过引擎加速才会反向。只在实际速度已反向且落点安全时起跳。
+bool ApplyJockeyBackstep(int jockey, int target, float now, int &buttons, float vel[3], const float angles[3])
+{
+	if (now >= g_fJockeyBackstepUntil[jockey] || !IsGrounded(jockey) || GetEntityMoveType(jockey) != MOVETYPE_WALK
+		|| GetEntProp(jockey, Prop_Data, "m_nWaterLevel") > 1 || !IsJockeyBaitTargetValid(target)
+		|| target != GetJockeyTarget(jockey) || IsJockeyLeaping(jockey))
+		return false;
+
+	float selfPos[3], targetPos[3], away[3], velocity[3];
+	GetClientAbsOrigin(jockey, selfPos);
+	GetClientAbsOrigin(target, targetPos);
+	SubtractVectors(selfPos, targetPos, away);
+	if (!AIPathMovement_NormalizeHorizontal(away))
+		return false;
+
+	GetEntPropVector(jockey, Prop_Data, "m_vecVelocity", velocity);
+	float speed = AIPathMovement_GetHorizontalSpeed(velocity);
+	bool ready = speed >= 130.0 && GetVectorDotProduct(away, velocity) > 0.5 * speed
+		&& !(GetClientButtons(jockey) & IN_JUMP);
+	if (ready)
+	{
+		if (!AIPathMovement_IsJumpRouteSafe(jockey, velocity, AIPathMovement_GetJumpAirTime(), 56.0, true, 0.0))
+			return false;
+	}
+	else
+	{
+		// 后撤助跑也要有落脚点，不能等退下断崖后才检查跳跃路线。
+		float groundZ, step[3];
+		step = selfPos;
+		step[0] += away[0] * 24.0;
+		step[1] += away[1] * 24.0;
+		if (!AIPathMovement_TryFindGround(jockey, step, selfPos[2], true, 56.0, groundZ))
+			return false;
+	}
+
+	buttons &= ~(IN_ATTACK | IN_JUMP);
+	AIPathMovement_MoveInput(buttons, vel, angles, away);
+	if (ready)
+	{
+		buttons |= IN_JUMP;
+		SetState(jockey, 0, IN_ATTACK);
+	}
+	return true;
 }
 
 // 只有引擎实际开始反扑才消费窗口。若按键未生效，松键后仍可在窗口内重试。
@@ -395,19 +519,24 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 	float baitDistSq;
 	if (g_iJockeyBaitTarget[jockey] != 0)
 		baitDistSq = CheckJockeyApproach(jockey, baitTarget);
-	if (g_hJockeyFreezeTimer[jockey] != null && (!IsJockeyBaitTargetValid(baitTarget)
-		|| baitTarget != GetJockeyTarget(jockey) || GetEntityMoveType(jockey) != MOVETYPE_NONE))
-		ReleaseJockeyFreeze(jockey);
 	MoveType moveType = GetEntityMoveType(jockey);
+	bool grounded = IsGrounded(jockey);
+	if (grounded || moveType == MOVETYPE_LADDER)
+		AIPathMovement_NotifyGrounded(jockey, moveType == MOVETYPE_LADDER);
+	if (moveType != MOVETYPE_WALK || grounded || GetEntProp(jockey, Prop_Data, "m_nWaterLevel") > 1)
+		AIPathMovement_Reset(jockey);
+	// 本插件不再冻结 Jockey。被其他插件冻结时取消骗推并让出控制。
 	if (moveType == MOVETYPE_NONE)
 	{
 		CancelJockeyBait(jockey);
+		g_fJockeyStandBaitUntil[jockey] = 0.0;
 		return Plugin_Continue;
 	}
 	// 在梯子上，禁止跳与蹲
 	if (moveType == MOVETYPE_LADDER)
 	{
 		CancelJockeyBait(jockey);
+		g_fJockeyStandBaitUntil[jockey] = 0.0;
 		g_fShoveEvadeUntil[jockey] = 0.0;
 		g_fStuckEvadeUntil[jockey] = 0.0;
 		AIPathMovement_Reset(jockey);
@@ -418,6 +547,7 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 	if (L4D_IsPlayerStaggering(jockey) || IsPinningSurvivor(jockey))
 	{
 		CancelJockeyBait(jockey);
+		g_fJockeyStandBaitUntil[jockey] = 0.0;
 		AIPathMovement_Reset(jockey);
 		return Plugin_Continue;
 	}
@@ -433,6 +563,7 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 	if (IsShoveSuppressed(jockey))
 	{
 		CancelJockeyBait(jockey);
+		g_fJockeyStandBaitUntil[jockey] = 0.0;
 		AIPathMovement_Reset(jockey);
 		bool changed = false;
 		if (buttons & (IN_ATTACK | IN_JUMP))
@@ -443,6 +574,23 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 		if (ApplyJockeyShoveEvadeCmd(jockey, now, buttons, vel, angles))
 			changed = true;
 		return changed ? Plugin_Changed : Plugin_Continue;
+	}
+	if (g_fJockeyStandBaitUntil[jockey] > 0.0)
+	{
+		if (now >= g_fJockeyStandBaitUntil[jockey] || !grounded || moveType != MOVETYPE_WALK
+			|| !IsJockeyBaitTargetValid(baitTarget) || baitTarget != GetJockeyTarget(jockey))
+		{
+			g_fJockeyStandBaitUntil[jockey] = 0.0;
+		}
+		else
+		{
+			// 纯输入松键急停骗推，不冻结 MoveType。
+			AIPathMovement_Reset(jockey);
+			buttons &= ~(IN_ATTACK | IN_JUMP | IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
+			vel[0] = 0.0;
+			vel[1] = 0.0;
+			return Plugin_Changed;
+		}
 	}
 	if (g_bJockeyBaitWanted[jockey] && !IsJockeyBaitPending(jockey, now))
 		g_bJockeyBaitWanted[jockey] = false;
@@ -462,6 +610,19 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 	// 原生 OnStuck 脱困转向（低速/受卡时必须在 fCurrentSpeed <= 130 之前执行）
 	if (ApplyJockeyStuckEvadeCmd(jockey, now, buttons, vel, angles))
 		return Plugin_Changed;
+	if (g_fJockeyBackstepUntil[jockey] > 0.0)
+	{
+		if (ApplyJockeyBackstep(jockey, baitTarget, now, buttons, vel, angles))
+			return Plugin_Changed;
+		g_fJockeyBackstepUntil[jockey] = 0.0;
+		if (grounded)
+			SetState(jockey, 0, IN_JUMP);
+		else
+		{
+			buttons &= ~(IN_ATTACK | IN_JUMP);
+			return Plugin_Changed;
+		}
+	}
 	// 短暂遮挡、距离稍远或技能尚未就绪时继续追路，在剩余窗口内重试。
 	if (g_fJockeyBaitPunishUntil[jockey] > 0.0)
 	{
@@ -473,7 +634,7 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 		else
 		{
 			buttons &= ~IN_ATTACK;
-			if (IsGrounded(jockey) && !(buttons & IN_ATTACK2) && !(GetClientButtons(jockey) & IN_ATTACK)
+			if (grounded && !(buttons & IN_ATTACK2) && !(GetClientButtons(jockey) & IN_ATTACK)
 				&& baitDistSq <= (SPECIAL_JUMP_DIST + 20.0) * (SPECIAL_JUMP_DIST + 20.0)
 				&& CanJockeyPunish(jockey, baitTarget))
 			{
@@ -481,17 +642,20 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 				GetClientEyePosition(jockey, origin);
 				GetClientEyePosition(baitTarget, aim);
 				SubtractVectors(aim, origin, aim);
-				// 居高临下反扑时压平向下俯角，避免按脚部/负 Z 陡俯砸地。
+				// 居高临下反扑时压平向下俯角，避免按脚部/负 Z 陡俯砸地；低打高仍保留仰角对准目标。
 				if (aim[2] < 0.0)
 					aim[2] = 0.0;
-				GetVectorAngles(aim, angles);
-				if (angles[0] > 180.0)
-					angles[0] -= 360.0;
-				if (angles[0] < -45.0)
-					angles[0] = -45.0;
-				else if (angles[0] > 0.0)
-					angles[0] = 0.0;
-				angles[2] = 0.0;
+				if (AIPathMovement_GetHorizontalSpeed(aim) > 0.01)
+				{
+					GetVectorAngles(aim, angles);
+					if (angles[0] > 180.0)
+						angles[0] -= 360.0;
+					if (angles[0] < -45.0)
+						angles[0] = -45.0;
+					else if (angles[0] > 0.0)
+						angles[0] = 0.0;
+					angles[2] = 0.0;
+				}
 				g_iJockeyPunishTick[jockey] = GetGameTickCount();
 				buttons &= ~IN_JUMP;
 				buttons |= IN_ATTACK;
@@ -499,18 +663,26 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 			return Plugin_Changed;
 		}
 	}
+	bool groundChanged = false;
+	if (grounded && moveType == MOVETYPE_WALK && !(buttons & (IN_ATTACK | IN_ATTACK2)))
+	{
+		if (AIPathMovement_ClearStaleJump(jockey, buttons))
+			groundChanged = true;
+		if (AIPathMovement_BoostGroundMove(buttons, vel))
+			groundChanged = true;
+	}
 	if (!view_as<bool>(GetEntProp(jockey, Prop_Send, "m_hasVisibleThreats")))
 	{
-		return Plugin_Continue;
+		return groundChanged ? Plugin_Changed : Plugin_Continue;
 	}
 
 	float fSpeed[3] = {0.0};
 	GetEntPropVector(jockey, Prop_Data, "m_vecVelocity", fSpeed);
 	float fCurrentSpeed = SquareRoot(fSpeed[0] * fSpeed[0] + fSpeed[1] * fSpeed[1]);
-	if (fCurrentSpeed <= 130.0) { return Plugin_Continue; }
+	if (fCurrentSpeed <= 130.0) { return groundChanged ? Plugin_Changed : Plugin_Continue; }
 
 	int iTarget = GetJockeyTarget(jockey);
-	if (!IsValidSurvivor(iTarget) || !IsPlayerAlive(iTarget)) { return Plugin_Continue; }
+	if (!IsValidSurvivor(iTarget) || !IsPlayerAlive(iTarget)) { return groundChanged ? Plugin_Changed : Plugin_Continue; }
 
 	// 当前 Jockey 有效，目标有效，进行其他操作
 	float fJockeyPos[3] = {0.0}, fTargetPos[3] = {0.0};
@@ -518,16 +690,15 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 	GetClientAbsOrigin(iTarget, fTargetPos);
 	float fDistance = GetVectorDistance(fJockeyPos, fTargetPos);
 	// 距离不在连跳处理区间时不进行操作
-	if (fDistance > g_hStartHopDistance.FloatValue || fDistance < 40.0) { return Plugin_Continue; }
+	if (fDistance > g_hStartHopDistance.FloatValue || fDistance < 40.0) { return groundChanged ? Plugin_Changed : Plugin_Continue; }
 
 	float fAimPos[3];
 	float refSpeed = fCurrentSpeed > JOCKEY_MIN_JUMP_SPEED ? fCurrentSpeed : JOCKEY_MIN_JUMP_SPEED;
 	GetJockeyPredictedTargetPos(iTarget, fJockeyPos, fTargetPos, refSpeed, fAimPos);
 	bool coopActive = IsJockeyCoopWindowActive(iTarget, fTargetPos);
 
-	if (IsGrounded(jockey))
+	if (grounded)
 	{
-		AIPathMovement_Reset(jockey);
 		if (g_bCanBackVision[jockey]) { g_bCanBackVision[jockey] = false; }
 		// Jockey 距离目标的距离小于 SPECIAL_JUMP_DIST
 		if (fDistance <= SPECIAL_JUMP_DIST)
@@ -537,7 +708,7 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 			{
 				// 协同信号可能来自附近另一人，仍需确认当前目标；显式抢控沿用原规则。
 				if (coopActive && !g_bCanAttackPinned[jockey] && !CanJockeyPunish(jockey, iTarget))
-					return Plugin_Continue;
+					return groundChanged ? Plugin_Changed : Plugin_Continue;
 				#if DEBUG_ALL
 					PrintToServer("[Ai-Jockey] Target not watching or coop signal active, attacking directly");
 				#endif
@@ -545,7 +716,7 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 				SetState(jockey, 0, IN_ATTACK);
 				return Plugin_Changed;
 			}
-			// 推击结算后仍未推中任何特感，才允许加速反扑。
+			// 推击结算后仍未推中任何特感，才允许纯输入对齐并立即触发原生反扑（绝不写入实体速度）。
 			if (IsMissedShove(jockey, iTarget, now) && CanJockeyPunish(jockey, iTarget))
 			{
 				#if DEBUG_ALL
@@ -554,18 +725,14 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 				buttons |= IN_ATTACK;
 				float subtractVec[3] = {0.0}, eyeAngleVec[3] = {0.0};
 				SubtractVectors(fAimPos, fJockeyPos, subtractVec);
+				if (subtractVec[2] < 0.0)
+					subtractVec[2] = 0.0;
 				GetVectorAngles(subtractVec, eyeAngleVec);
+				eyeAngleVec[2] = 0.0;
+				angles = eyeAngleVec;
+				TeleportEntity(jockey, NULL_VECTOR, eyeAngleVec, NULL_VECTOR);
 				if (AIPathMovement_NormalizeHorizontal(subtractVec))
-				{
-					float punishSpeed = GetJockeyMinActionSpeed(fCurrentSpeed);
-					ScaleVector(subtractVec, punishSpeed);
-					subtractVec[2] = fSpeed[2];
-					TeleportEntity(jockey, NULL_VECTOR, eyeAngleVec, subtractVec);
-				}
-				else
-				{
-					TeleportEntity(jockey, NULL_VECTOR, eyeAngleVec, NULL_VECTOR);
-				}
+					AIPathMovement_MoveInput(buttons, vel, angles, subtractVec);
 				SetState(jockey, 0, IN_ATTACK);
 				return Plugin_Changed;
 			}
@@ -575,18 +742,18 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 			{
 				g_iJockeyBaitTarget[jockey] = GetClientUserId(iTarget);
 				if (getRandomIntInRange(1, 100) > g_hSpecialJumpChance.IntValue)
-					return Plugin_Continue;
+					return groundChanged ? Plugin_Changed : Plugin_Continue;
 
 				int actionPercent = getRandomIntInRange(1, 100);
 				// 概率骗推：actions.ext 可用且 ai_jockey_action_bait=1 时升级为原生 AnneJockeyBait 子 Action，
-				// 否则保留已修复的 MOVETYPE_NONE -> MOVETYPE_WALK 回退路径
+				// 否则使用纯输入松键急停骗推（零 MOVETYPE_NONE 修改）。
 				if (actionPercent <= g_iActionArray[ACTION_FROZEN]
-					&& moveType == MOVETYPE_WALK && g_hJockeyFreezeTimer[jockey] == null)
+					&& moveType == MOVETYPE_WALK && g_fJockeyStandBaitUntil[jockey] <= now)
 				{
 					if (IsJockeyActionBaitReady() && g_hJockeyBaitParent[jockey] != INVALID_ACTION)
 					{
 						if (!CanQueueJockeyBait(jockey))
-							return Plugin_Continue;
+							return groundChanged ? Plugin_Changed : Plugin_Continue;
 						float baitDur = getRandomFloatInRange(BAIT_MIN_TIME, FREEZE_MAX_TIME);
 						g_bJockeyBaitWanted[jockey] = true;
 						g_fJockeyBaitWantedAt[jockey] = now;
@@ -601,12 +768,13 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 					}
 					else
 					{
-						float duration = getRandomFloatInRange(0.0, FREEZE_MAX_TIME);
-						g_hJockeyFreezeTimer[jockey] = CreateTimer(duration, Timer_EndJockeyFreeze, GetClientUserId(jockey));
-						buttons &= ~(IN_ATTACK | IN_JUMP);
-						SetEntityMoveType(jockey, MOVETYPE_NONE);
+						float duration = getRandomFloatInRange(BAIT_MIN_TIME, FREEZE_MAX_TIME);
+						g_fJockeyStandBaitUntil[jockey] = now + duration;
+						buttons &= ~(IN_ATTACK | IN_JUMP | IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
+						vel[0] = 0.0;
+						vel[1] = 0.0;
 						#if DEBUG_ALL
-							PrintToConsoleAll("[Ai-Jockey]：目前概率：%d，冻结 Jockey：%.2f 秒，时间戳：%.2f", actionPercent, duration, GetGameTime());
+							PrintToServer("[Ai-Jockey] Stand bait: chance=%d duration=%.2fs time=%.2f", actionPercent, duration, GetGameTime());
 						#endif
 					}
 				}
@@ -614,20 +782,11 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 					&& actionPercent <= g_iActionArray[ACTION_JUMP_BACK]
 					&& (fDistance > 0.0 && fDistance <= SPECIAL_JUMP_DIST))
 				{
-					// 距离大于 BACK_JUMP_DIST 且小于 250，Jockey 向后跳：2D 水平归一化、保证 >= 跑速 275 且不覆写 Z 轴
-					float subtractVec[3] = {0.0}, subAngel[3] = {0.0};
-					SubtractVectors(fJockeyPos, fTargetPos, subtractVec);
-					if (AIPathMovement_NormalizeHorizontal(subtractVec))
+					g_fJockeyBackstepUntil[jockey] = now + JOCKEY_BACKSTEP_TIME;
+					if (!ApplyJockeyBackstep(jockey, iTarget, now, buttons, vel, angles))
 					{
-						GetVectorAngles(subtractVec, subAngel);
-						subAngel[0] = 0.0;
-						subAngel[2] = 0.0;
-						float backSpeed = GetJockeyMinActionSpeed(fCurrentSpeed);
-						ScaleVector(subtractVec, backSpeed);
-						subtractVec[2] = fSpeed[2];
-						buttons |= IN_JUMP;
-						TeleportEntity(jockey, NULL_VECTOR, subAngel, subtractVec);
-						SetState(jockey, 0, IN_ATTACK);
+						g_fJockeyBackstepUntil[jockey] = 0.0;
+						return groundChanged ? Plugin_Changed : Plugin_Continue;
 					}
 					#if DEBUG_ALL
 						PrintToConsoleAll("[Ai-Jockey]：目前概率：%d，Jockey 向后跳", actionPercent);
@@ -636,30 +795,22 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 				else if (actionPercent > g_iActionArray[ACTION_JUMP_BACK]
 					&& actionPercent <= g_iActionArray[ACTION_JUMP_HIGH])
 				{
-					// 高跳收敛：需冷却与视野就绪、保持安全起跳距离且非居高临下/低顶，
-					// 压低仰角并将起跳平速收敛到跑速 275，不覆写 Z 轴，避免贴脸垂直砸头与空中推不掉
+					// 高跳收敛：仅调整仰角与朝向并走原生起扑技能，绝不覆写实体速度。
 					if (!CanJockeyHighJump(jockey, iTarget, fJockeyPos, fTargetPos))
-						return Plugin_Continue;
+						return groundChanged ? Plugin_Changed : Plugin_Continue;
 
-					float highDir[3] = {0.0}, highVel[3] = {0.0};
+					float highDir[3] = {0.0};
 					SubtractVectors(fAimPos, fJockeyPos, highDir);
-					if (AIPathMovement_NormalizeHorizontal(highDir))
+					bool hasDir = AIPathMovement_NormalizeHorizontal(highDir);
+					if (hasDir)
 					{
 						GetVectorAngles(highDir, angles);
 					}
 					angles[0] = getRandomFloatInRange(HIGH_JUMP_PITCH_MIN, HIGH_JUMP_PITCH_MAX) * -1.0;
 					angles[2] = 0.0;
-					if (AIPathMovement_NormalizeHorizontal(highDir))
-					{
-						highVel[0] = highDir[0] * JOCKEY_MIN_JUMP_SPEED;
-						highVel[1] = highDir[1] * JOCKEY_MIN_JUMP_SPEED;
-						highVel[2] = fSpeed[2];
-						TeleportEntity(jockey, NULL_VECTOR, angles, highVel);
-					}
-					else
-					{
-						TeleportEntity(jockey, NULL_VECTOR, angles, NULL_VECTOR);
-					}
+					TeleportEntity(jockey, NULL_VECTOR, angles, NULL_VECTOR);
+					if (hasDir)
+						AIPathMovement_MoveInput(buttons, vel, angles, highDir);
 					buttons |= IN_ATTACK;
 					SetState(jockey, 0, IN_ATTACK);
 					#if DEBUG_ALL
@@ -671,56 +822,35 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 		}
 		else
 		{
-			float eyeAngles[3] = {0.0}, eyeAngleVec[3] = {0.0};
-			SubtractVectors(fAimPos, fJockeyPos, eyeAngleVec);
-			GetVectorAngles(eyeAngleVec, eyeAngles);
-			// Jockey 和生还者距离超过 SPECIAL_JUMP_DIST，正常连跳靠近预测目标
-			if (!coopActive && IsTargetWatchingAttacker(jockey, iTarget, g_hSpecialJumpAngle.IntValue))
+			bool watched = !coopActive && IsTargetWatchingAttacker(jockey, iTarget, g_hSpecialJumpAngle.IntValue);
+			float cap = MAX_BHOP_BASE_SPEED + g_hBhopSpeed.FloatValue;
+			if ((!watched && g_bCanAttackPinned[jockey]) || !(buttons & (IN_FORWARD | IN_MOVELEFT | IN_MOVERIGHT))
+				|| !AIPathMovement_CanHop(jockey, fCurrentSpeed, cap) || AIPathMovement_IsRouteCheckThrottled(jockey))
+				return groundChanged ? Plugin_Changed : Plugin_Continue;
+			if (!AIPathMovement_IsJumpRouteSafe(jockey, fSpeed, AIPathMovement_GetJumpAirTime(), 56.0, true, 0.0))
 			{
-				// 50% 概率向左向右跳
-				if (getRandomIntInRange(0, 1)) { eyeAngles[1] += getRandomIntInRange(10, 30); }
-				else { eyeAngles[1] -= getRandomIntInRange(10, 30); }
-				eyeAngles[0] = 0.0;
-				eyeAngles[2] = 0.0;
-				GetAngleVectors(eyeAngles, eyeAngleVec, NULL_VECTOR, NULL_VECTOR);
-				if (AIPathMovement_NormalizeHorizontal(eyeAngleVec))
-				{
-					float tempspeed = CapJockeyBhopBaseSpeed(fCurrentSpeed);
-					float hopSpeed = tempspeed + g_hBhopSpeed.FloatValue;
-					ScaleVector(eyeAngleVec, hopSpeed);
-					eyeAngleVec[2] = fSpeed[2];
-					buttons |= IN_JUMP;
-					if (jockeyDoBhop(jockey, buttons, eyeAngles, eyeAngleVec))
-					{
-						SetState(jockey, 0, IN_JUMP);
-						AIPathMovement_BeginPathHop(jockey, fAimPos, hopSpeed, MAX_BHOP_BASE_SPEED + g_hBhopSpeed.FloatValue);
-						#if DEBUG_ALL
-							PrintToConsoleAll("[Ai-Jockey]：目标正在看着 Jockey，随机角度：%.2f %.2f %.2f", eyeAngles[0], eyeAngles[1], eyeAngles[2]);
-						#endif
-					}
-				}
-				return Plugin_Changed;
+				AIPathMovement_MarkRouteCheckFailure(jockey);
+				return groundChanged ? Plugin_Changed : Plugin_Continue;
 			}
-			else if (!g_bCanAttackPinned[jockey])
+			float direction[3];
+			SubtractVectors(fAimPos, fJockeyPos, direction);
+			if (!AIPathMovement_NormalizeHorizontal(direction))
+				return groundChanged ? Plugin_Changed : Plugin_Continue;
+			float arcAngle = 20.0;
+			float arcSide = 0.0;
+			if (watched)
 			{
-				if (AIPathMovement_NormalizeHorizontal(eyeAngleVec))
-				{
-					float tempspeed = CapJockeyBhopBaseSpeed(fCurrentSpeed);
-					float hopSpeed = tempspeed + g_hBhopSpeed.FloatValue;
-					ScaleVector(eyeAngleVec, hopSpeed);
-					eyeAngleVec[2] = fSpeed[2];
-					buttons |= IN_JUMP;
-					if (jockeyDoBhop(jockey, buttons, eyeAngles, eyeAngleVec))
-					{
-						SetState(jockey, 0, IN_JUMP);
-						AIPathMovement_BeginPathHop(jockey, fAimPos, hopSpeed, MAX_BHOP_BASE_SPEED + g_hBhopSpeed.FloatValue);
-					}
-				}
-				#if DEBUG_ALL
-					PrintToConsoleAll("[Ai-Jockey]：目标没有看着 Jockey，对着目标开始普通连跳");
-				#endif
-				return Plugin_Changed;
+				arcAngle = float(getRandomIntInRange(10, 30));
+				arcSide = getRandomIntInRange(0, 1) ? 1.0 : -1.0;
 			}
+			buttons &= ~(IN_DUCK | IN_BACK);
+			SetState(jockey, 0, IN_JUMP);
+			AIPathMovement_BeginPathHop(jockey, fAimPos, fCurrentSpeed, cap,
+				AIPathMovement_GetStrafeAllowance(jockey, g_hBhopSpeed.FloatValue, g_hBhopFirstHopRatio.FloatValue),
+				arcAngle, arcSide);
+			AIPathMovement_AirInput(jockey, buttons, vel, angles, fSpeed);
+			buttons |= IN_JUMP;
+			return Plugin_Changed;
 		}
 	}
 	else
@@ -747,8 +877,10 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 			if (AIPathMovement_ComputeAirCorrectionToward(
 				jockey, fSpeed, airDir, dist2D, 32.0, 12.0, 75.0, 0.25, 0.25, 0.12, correctedVel))
 			{
-				TeleportEntity(jockey, NULL_VECTOR, NULL_VECTOR, correctedVel);
+				g_AIPathMovementState[jockey].course = correctedVel;
 			}
+			AIPathMovement_AirInput(jockey, buttons, vel, angles, fSpeed);
+			return Plugin_Changed;
 		}
 
 		// 距离 <= 2 * SPECIAL_JUMP_DIST 时，概率跳的时候向后看
@@ -761,8 +893,9 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 			GetVectorAngles(subtractVec, eyeAngleVec);
 			TeleportEntity(jockey, NULL_VECTOR, eyeAngleVec, NULL_VECTOR);
 		}
+		return Plugin_Changed;
 	}
-	return Plugin_Continue;
+	return groundChanged ? Plugin_Changed : Plugin_Continue;
 }
 
 public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
@@ -791,39 +924,38 @@ public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
 public void L4D_OnSwingStart(int client, int weapon)
 {
 	if (!IsValidSurvivor(client) || !IsPlayerAlive(client)) { return; }
-	// 挥推开始前引擎已计入疲劳；梯子等后续禁推不能延长这一次的空推窗口。
+	// 只认这一次挥推的冷却，梯子等后续禁推不能延长空推窗口。
+	float now = GetGameTime();
 	float duration = g_hSwingDuration != null ? g_hSwingDuration.FloatValue : SHOVE_REACTION_TIME;
-	g_fSwingResolvedAt[client] = GetGameTime() + (duration > SHOVE_REACTION_TIME ? duration : SHOVE_REACTION_TIME);
-	g_fSwingCooldownEnd[client] = GetEntPropFloat(client, Prop_Send, "m_flNextShoveTime");
+	g_fSwingResolvedAt[client] = now + (duration > SHOVE_REACTION_TIME ? duration : SHOVE_REACTION_TIME);
+	float cooldown = GetEntPropFloat(client, Prop_Send, "m_flNextShoveTime");
+	if (cooldown > now)
+	{
+		g_fSwingCooldownEnd[client] = cooldown;
+		return;
+	}
+	// 引擎尚未写入本次冷却时下一帧再取；期间命中会清零标记，不会被补成空推。
+	g_fSwingCooldownEnd[client] = -1.0;
+	RequestFrame(Frame_CaptureSwingCooldown, GetClientUserId(client));
+}
+
+void Frame_CaptureSwingCooldown(int userId)
+{
+	int client = GetClientOfUserId(userId);
+	if (client <= 0 || g_fSwingCooldownEnd[client] != -1.0)
+		return;
+	float cooldown = IsClientInGame(client) ? GetEntPropFloat(client, Prop_Send, "m_flNextShoveTime") : 0.0;
+	g_fSwingCooldownEnd[client] = cooldown > GetGameTime() ? cooldown : 0.0;
 }
 
 // ***************
 //		Stuff
 // ***************
-void ReleaseJockeyFreeze(int client, Handle fired = null)
+void evt_PlayerJump(Event event, const char[] name, bool dontBroadcast)
 {
-	if (g_hJockeyFreezeTimer[client] == null)
-		return;
-	if (fired == null)
-		delete g_hJockeyFreezeTimer[client];
-	else if (g_hJockeyFreezeTimer[client] == fired)
-		g_hJockeyFreezeTimer[client] = null;
-	else
-		return;
-	if (IsAiJockey(client) && IsPlayerAlive(client) && GetEntityMoveType(client) == MOVETYPE_NONE)
-		SetEntityMoveType(client, MOVETYPE_WALK);
-}
-
-public Action Timer_EndJockeyFreeze(Handle timer, int userId)
-{
-	int client = GetClientOfUserId(userId);
-	if (client <= 0)
-		return Plugin_Stop;
-	ReleaseJockeyFreeze(client, timer);
-	#if DEBUG_ALL
-		PrintToConsoleAll("[Ai-Jockey]：解冻 Jockey，时间戳：%.2f", GetGameTime());
-	#endif
-	return Plugin_Stop;
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (IsAiJockey(client))
+		AIPathMovement_OnPlayerJump(client);
 }
 
 // 延迟求值：先查 l4d_target_override 账本，仅在账本无效时才回退扫最近可动生还者
@@ -916,7 +1048,7 @@ public void evt_JockeyRide(Event event, const char[] name, bool dontBroadcast)
 	int victim = GetClientOfUserId(event.GetInt("victim"));
 	if (attacker > 0 && IsAiJockey(attacker))
 	{
-		ReleaseJockeyFreeze(attacker);
+		g_fJockeyStandBaitUntil[attacker] = 0.0;
 		g_bCanBackVision[attacker] = false;
 		g_iShovedUserId[attacker] = 0;
 		g_fShovedTime[attacker] = 0.0;
@@ -993,17 +1125,6 @@ bool IsTargetWatchingAttacker(int attacker, int target, int offset)
 
 	bool candidate = AIWatch_SmoothedAngle(attacker, target) <= AIWatch_LimitDeg(attacker, target, float(offset));
 	return AIWatch_Latch(attacker, target, candidate);
-}
-
-float GetJockeyMinActionSpeed(float currentSpeed)
-{
-	float speed = g_hBhopSpeed.FloatValue * 2.5;
-	float baseSpeed = CapJockeyBhopBaseSpeed(currentSpeed);
-	if (speed < baseSpeed)
-		speed = baseSpeed;
-	if (speed < JOCKEY_MIN_JUMP_SPEED)
-		speed = JOCKEY_MIN_JUMP_SPEED;
-	return speed;
 }
 
 bool IsMissedShove(int jockey, int target, float now)
@@ -1227,32 +1348,12 @@ int GetState(int client, int no)
 	return g_iState[client][no];
 }
 
-float CapJockeyBhopBaseSpeed(float speed)
-{
-	return speed > MAX_BHOP_BASE_SPEED ? MAX_BHOP_BASE_SPEED : speed;
-}
-
 // 被推抑制期：被推后 ai_JockeyShovedCooldown 秒内不允许再次扑跳（对齐对抗规则的 jumpcap 封锁时长）
 bool IsShoveSuppressed(int client)
 {
 	return g_fShovedTime[client] > 0.0
 		&& g_iShovedUserId[client] == GetClientUserId(client)
 		&& GetGameTime() - g_fShovedTime[client] < g_hShovedCooldown.FloatValue;
-}
-
-bool jockeyDoBhop(int client, int &buttons, float ang[3], float vec[3])
-{
-	if (IsShoveSuppressed(client))
-	{
-		buttons &= ~IN_JUMP;
-		return false;
-	}
-	if (buttons & IN_FORWARD || buttons & IN_MOVELEFT || buttons & IN_MOVERIGHT)
-	{
-		TeleportEntity(client, NULL_VECTOR, ang, vec);
-		return true;
-	}
-	return false;
 }
 
 int getRandomIntInRange(int min, int max)
@@ -1544,25 +1645,7 @@ void RecordJockeyStuck(int jockey)
 
 void ApplyJockeyWorldSteerCmd(const float worldDir[3], const float angles[3], int &buttons, float vel[3])
 {
-	float flatAng[3], fwd[3], right[3];
-	flatAng[0] = 0.0;
-	flatAng[1] = angles[1];
-	flatAng[2] = 0.0;
-	GetAngleVectors(flatAng, fwd, right, NULL_VECTOR);
-
-	float fwdProj = worldDir[0] * fwd[0] + worldDir[1] * fwd[1];
-	float rightProj = worldDir[0] * right[0] + worldDir[1] * right[1];
-	vel[0] = fwdProj * 450.0;
-	vel[1] = rightProj * 450.0;
-	buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
-	if (fwdProj > 0.25)
-		buttons |= IN_FORWARD;
-	else if (fwdProj < -0.25)
-		buttons |= IN_BACK;
-	if (rightProj > 0.25)
-		buttons |= IN_MOVERIGHT;
-	else if (rightProj < -0.25)
-		buttons |= IN_MOVELEFT;
+	AIPathMovement_MoveInput(buttons, vel, angles, worldDir);
 }
 
 bool ApplyJockeyShoveEvadeCmd(int jockey, float now, int &buttons, float vel[3], const float angles[3])

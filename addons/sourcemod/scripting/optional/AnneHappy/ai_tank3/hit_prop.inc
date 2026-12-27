@@ -1055,11 +1055,12 @@ bool HitProp_OnRunCmd(int tank, int &buttons, float vel[3], float angles[3], con
     if (g_TankHitProp[tank].phase == HitProp_Approach)
     {
         buttons &= ~IN_ATTACK;
-        // 距击打点 < 100u 收速平跑防冲过头
+        // 距击打点 < 100u 用纯离散反向键配合地面摩擦收速防冲过头，严禁写速度。
         float dist = AIPathMovement_GetDistance2D(pos, g_TankHitProp[tank].strikePos);
+        bool braked = false;
         if (dist < HITPROP_SLOWDOWN_DIST)
-            Movement_BleedSpeed(tank);
-        return buttons != oldButtons;
+            braked = Movement_LadderBrake(tank, buttons, vel, angles, IsClientOnGround(tank));
+        return braked || buttons != oldButtons;
     }
 
     // 阶段 2 AlignAndSwing：稳步停脚、锁定目标推力方向视角、按原生 IN_ATTACK 走原生 DoSwing

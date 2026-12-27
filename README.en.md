@@ -2,7 +2,7 @@
 
 **All-in-One Left 4 Dead 2 Server Platform for AnneHappy SI Coop, Campaign/Realism/Mutation, and Competitive Versus**
 
-[简体中文](README.md) | English · [Changelog](Update_log.en.md) · [Native Extensions (ZH)](docs/extensions.md) · [Plugin Commands (ZH)](docs/plugin_commands.md) · [Dedicated Server Guide (ZH)](docs/dedicated_server_install.md)
+[简体中文](README.md) | English · [Changelog](Update_log.en.md) · [Native Extensions (ZH)](docs/extensions.md) · [Database Setup (ZH)](docs/database.md) · [Plugin Commands (ZH)](docs/plugin_commands.md) · [Dedicated Server Guide (ZH)](docs/dedicated_server_install.md)
 
 ---
 
@@ -56,6 +56,18 @@ Matchmodes can be voted in-game via `!match` (`sm_match`). Full definitions live
 
 ---
 
+## In-Game Voting & Versioned SI AI System
+
+- **Common In-Game Vote & Admin Entry Points** (see [`docs/plugin_commands.md`](docs/plugin_commands.md) for all 460+ commands):
+  - `!match` (`sm_match`): Switch matchmodes (AnneHappy pill coop, Campaign/Realism/Mutation, or Competitive Versus).
+  - `!vote` (`sm_vote`): Mode-specific gameplay votes powered by `cfg/vote/` (SI cap, wave interval, weapon damage presets `AnneHappy` / `AnneHappyPlus` / `zonemod`, Tank toggles/bhop, multi-survivor settings, and historical SI AI versions).
+  - `!spawnvote`: AnneHappy spawning strategy and distance preset vote menu (`spawn_vote_menu.smx`).
+  - `!mapvote` / `!chmap`: Vote to change official or installed custom campaigns.
+  - `!slots`: Vote to adjust open player slots dynamically.
+- **Versioned SI AI Archives**: In addition to the active SI AI & `infected_control` stack, historical milestone snapshots are frozen under `addons/sourcemod/plugins/optional/AnneHappy/ai_versions/` and [`scripts/anne_ai_profiles.json`](scripts/anne_ai_profiles.json). Players can switch back to historical AI eras via `!vote` in-game, and engine ConVar bounds are restored cleanly on unload. Routine fixes target active sources only (never roll monthly versions or edit `scripting/archive/AnneHappy/` unless explicitly archiving; verified by `check_anne_ai_archive.py`, `build_anne_ai_archive.py --check`, and `check_infected_version_wiring.py`).
+
+---
+
 ## Download & Deployment
 
 ### 1. Choosing a Release Archive
@@ -64,7 +76,7 @@ Download the latest packaged overlay from the [**Releases**](../../releases) pag
 
 | Archive | External MySQL | Use Case |
 | --- | --- | --- |
-| `CompetitiveWithAnne-<date>.tar.gz` | **Required** | Full deployment with player stats, SourceBans++, MySQL-backed RPG shop, anti-cheat logging, and dynamic AI difficulty persistence. Initialize tables using [`database.sql`](database.sql) (and [`database/migrations/`](database/migrations/)). |
+| `CompetitiveWithAnne-<date>.tar.gz` | **Required** | Full deployment with player stats, SourceBans++, MySQL-backed RPG shop, anti-cheat logging, and dynamic AI difficulty persistence. Initialize tables in one step using the full [`database.sql`](database.sql) baseline (see [`docs/database.md`](docs/database.md)). |
 | `CompetitiveWithAnne-<date>-nomysql.tar.gz` | **Not Required** | Out-of-the-box community/personal deployment without external MySQL. Strips 17 external-DB plugins and their `.cfg` load lines, and swaps `extend/rpg.smx` with a standalone DB-free build. |
 
 > To modify or recompile plugins from source, clone this repository directly instead of using a release archive.
@@ -91,7 +103,7 @@ Two checked-in configs target Anne's private allowlisted servers by default. **U
 
 #### (3) `join` Auto-Updater & Database Settings
 - `join.smx` reads `join_autoupdate` from each mode's `shared_settings.cfg`: keep `join_autoupdate 1` when running without MySQL, or set it to `2` once your database is configured.
-- When deploying the full database archive, configure your own MySQL credentials in `addons/sourcemod/configs/databases.cfg` (Anne's private database is not open to external servers).
+- When deploying the full database archive, see [`docs/database.md`](docs/database.md): import [`database.sql`](database.sql) to bootstrap the `chat` and `l4d2stats` schemas (only the full latest `database.sql` baseline is maintained; no separate incremental migration scripts are provided — diff your existing schema against `database.sql` when upgrading), and configure consistent MySQL credentials across all sections in `addons/sourcemod/configs/databases.cfg` so `extend/anne_db.smx` deduplicates connection pools properly.
 
 <details>
 <summary><strong>Click to expand: <code>nomysql</code> plugin removals and replacements</strong></summary>
@@ -146,12 +158,22 @@ This repository bundles three in-house C++ SourceMod extensions (sources under [
   # Compile via local Docker (ubuntu:22.04 amd64) and write directly to the mirrored plugins/ path
   SPCOMP_BACKEND=docker scripts/spcomp-docker.sh addons/sourcemod/scripting/optional/AnneHappy/infected_control.sp
   ```
+- **Stripper (`zonemod_anne`) & Custom-Map Nav Rules**:
+  - Mirror applicable official-map `cfg/stripper/zonemod` changes into `cfg/stripper/zonemod_anne`, and run `python3 scripts/stripper/expand_global_filters.py` after editing `cfg/stripper/zonemod_anne/global_filters.cfg`.
+  - Adding blocking entities/props or ladder/Nav blockers in custom-map `cfg/stripper/zonemod_anne/maps/<map>.cfg` **requires** a matching VScript fix under [`scripts/vscripts/nav_fixes/`](scripts/vscripts/nav_fixes/) or custom Nav override under [`maps/anne_nav/`](maps/anne_nav/) so `anne_spawn_accel`'s directed Nav graph does not treat sealed areas as reachable spawn candidates (enforced by `scripts/check_stripper_anne.py`).
 - **Policy & Regression Validation**:
   ```bash
   python3 -B scripts/check_repo_policy.py --diff HEAD
   python3 -B scripts/check_infected_wave_timing.py
   ```
   > Any gameplay, plugin, config, or native extension change must update all four changelogs (`Update_log.md`, `Update_log.en.md`, `Update_log.ja.md`, `Update_log.ko.md`) with semantically consistent entries.
+
+---
+
+## Related Projects
+
+- **[Anne Server Browser (`fantasylidong/Anne-`)](https://github.com/fantasylidong/Anne-)**: Cross-platform (Windows / macOS / Linux) standalone L4D2 server browser supporting Steam Master Server queries, custom groups, and SourceBans feeds.
+- **[Anne Assets (`fantasylidong/anne`)](https://github.com/fantasylidong/anne)**: Source repository for models, sounds, and materials bundled into packaged Release archives.
 
 ---
 

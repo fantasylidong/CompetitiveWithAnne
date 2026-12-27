@@ -7,7 +7,7 @@
 #define REQUIRE_PLUGIN
 #include "confoglcompmod/includes/untracked_cvars.inc"
 
-#define PLUGIN_VERSION "1.2.3"
+#define PLUGIN_VERSION "1.2.4"
 #define UNLOAD_BATCH 16
 #define STAGED_LOAD_BATCH 16
 #define MAX_UNLOAD_WAIT_FRAMES 60
@@ -40,7 +40,8 @@ ConVar
 	g_cvCvarRestoreEnable,
 	g_cvCvarRestoreDebug,
 	g_cvBaselineSvPure,
-	g_cvRefreshExecCfg;
+	g_cvRefreshExecCfg,
+	g_cvHibernateWhenEmpty;
 
 // sv_pure is an engine command, not a ConVar. Unknown levels must not be guessed.
 int g_iLastSvPure = -1;
@@ -61,7 +62,8 @@ bool
 	g_bExecutingStaged = false,
 	g_bWaitingUnloadAck = false,
 	g_bWaitingStagedAck = false,
-	g_bReissuedUnload = false;
+	g_bReissuedUnload = false,
+	g_bInterruptedByMapChange = false;
 
 public Plugin myinfo =
 {
@@ -121,6 +123,7 @@ public void OnPluginStart()
 	char sSelf[PLATFORM_MAX_PATH];
 	GetPluginFilename(null, sSelf, sizeof(sSelf));
 	Protect(sSelf);
+	Protect("linux_auto_restart.smx");
 
 	RegServerCmd("pm_unload_plugins", Cmd_UnloadPlugins, "pm_unload_plugins [match|refresh] - Unloads every unprotected plugin from last to first loaded, restores ConVar baseline, then reloads auto-load plugins if \"refresh\" is given.");
 	RegServerCmd("pm_protect", Cmd_Protect, "pm_protect <plugin> - Keeps a plugin loaded through pm_unload_plugins.");
@@ -131,6 +134,69 @@ public void OnPluginStart()
 
 	// Check out the .cfg file for instructions
 	ServerCommand("exec protectedplugins.cfg");
+
+	g_cvHibernateWhenEmpty = FindConVar("sv_hibernate_when_empty");
+	EnsureNoHibernate();
+}
+
+public void OnMapStart()
+{
+	EnsureNoHibernate();
+	if (!g_bInterruptedByMapChange)
+		return;
+
+	g_bInterruptedByMapChange = false;
+	ConVar reloading = FindConVar("confogl_match_reloaded");
+	if (reloading != null)
+		reloading.SetInt(0);
+	ServerCommand("sm plugins load_unlock");
+	ServerCommand("sm plugins refresh");
+	ExecRefreshConfigs();
+}
+
+public void OnMapEnd()
+{
+	delete g_hAckWatchdog;
+
+	bool interrupted = g_bUnloading
+		|| g_bWaitingUnloadAck
+		|| g_bFinalizing
+		|| g_bExecutingStaged
+		|| g_bWaitingStagedAck
+		|| g_iNextUnload > 0
+		|| (g_aStagedCmds != null && g_iNextStaged < g_aStagedCmds.Length);
+
+	if (!interrupted)
+		return;
+
+	LogError("[Plugin Manager] Map changed while plugin transition was in progress (unloading=%d finalizing=%d refresh=%d staged=%d); scheduling recovery refresh on next map.",
+		g_bUnloading, g_bFinalizing, g_bRefresh, g_bExecutingStaged);
+
+	if (g_aUnloadQueue != null)
+		g_aUnloadQueue.Clear();
+	if (g_aStagedCmds != null)
+		g_aStagedCmds.Clear();
+
+	g_iNextUnload = 0;
+	g_iNextStaged = 0;
+	g_iUnloadWaitFrames = 0;
+	g_bUnloading = false;
+	g_bWaitingUnloadAck = false;
+	g_bFinalizing = false;
+	g_bRefresh = false;
+	g_bExecutingStaged = false;
+	g_bWaitingStagedAck = false;
+	g_bReissuedUnload = false;
+	g_bInMatch = false;
+	g_bInterruptedByMapChange = true;
+}
+
+void EnsureNoHibernate()
+{
+	if (g_cvHibernateWhenEmpty == null)
+		g_cvHibernateWhenEmpty = FindConVar("sv_hibernate_when_empty");
+	if (g_cvHibernateWhenEmpty != null && g_cvHibernateWhenEmpty.IntValue != 0)
+		g_cvHibernateWhenEmpty.IntValue = 0;
 }
 
 public void OnPluginEnd()
@@ -336,6 +402,7 @@ Action Cmd_DiffBaseline(int args)
 
 void StartUnload(bool bRefresh, bool entering)
 {
+	EnsureNoHibernate();
 	g_aUnloadQueue.Clear();
 	delete g_hAckWatchdog;
 	g_bWaitingUnloadAck = false;

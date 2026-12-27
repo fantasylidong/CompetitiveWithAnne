@@ -2233,6 +2233,38 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `anne_fixes`（`1.5.0`）：新增 `anne_fixes_chainsaw_drop_guard`（默认 `1`），在 `CChainsaw::Drop` 执行前后调用引擎 `CChainsaw::UpdateOwnerAndViewmodel()` 从安全句柄 `m_hOwner` 刷新并清零 `m_pPlayer` / `m_pViewModel`，修复前任持有人退服或临时 Bot 销毁后、未切出电锯再次掉落时在 `RumbleEffect` 中解引用悬垂玩家指针导致的 `SIGSEGV` 崩服；新增 `anne_fixes_tracelist_guard`（默认 `1`），在 `CGameMovement::ProcessMovement` 退出时立即 `Reset()` `m_pTraceListData` 并在 `CTerrorGameMovement::UnblockPusher` 期间屏蔽残留碰撞列表，修复旋转门/移动实体推人时误复用已销毁实体的悬垂裸指针崩溃。
 - `extend/anne_entity_cleaner.smx`（`1.2.0`）、`extend/fornite_l4d.smx`、`extend/l4d_hats.smx`：修复舞蹈插件 `info_target` 音源实体在提前返回、重复触发、空音频名与 `round_end` 时的跨回合泄漏（`info_target` 属于引擎 `s_TerrorPreserveEnts`，原逻辑在 `CleanUpMap()` 时不会被引擎回收），补齐帽子插件在高实体水位创建失败分支对临时 `info_target` 的清理，并在 `anne_entity_cleaner` 的 `round_end` 阶段立即回收已确认无主且非地图原生的追踪光柱、普感尸体与掉落武器，缓解 `c6m1_riverbank` 等高密度地图团灭重启时的 `ED_Alloc: no free edicts` 崩溃。
 
+### 2026年12月25日 整理独立仓库文档体系、数据库完整基线与扩展重复目录清理
+
+- 重构主 `README.md`（中文）与 `README.en.md`（英文），补充 `docs/database.md`（完整 `database.sql` 初始化、`databases.cfg` 分库规范与 `anne_db` 连接中枢说明）、`docs/dedicated_server_install.md`（Linux 独立服务器搭建指南）、游戏内投票与版本化特感 AI 归档说明、Stripper `zonemod_anne` 与第三方地图 Nav 适配规范及配套开源项目索引，并修复 `docs/ai_tank3_3d.html` 失效链接。
+- 统一以根目录完整 `database.sql` 作为唯一数据库表结构基线，移除冗余的 `database/migrations/` 历史增量迁移脚本目录，并清理 `extensions/anne_spawn_accel/anne_spawn_accel/` 下嵌套的重复旧源码副本。
+
+### 2026年12月25日 六特感纯按键连跳与残留写速清理
+
+- AI 口水、胖子、舌头、猴子、牛和 Tank 普通连跳时保留起跳惯性，按实测速度配合转头和 A/D 侧移，由引擎计算空中增速。难度影响摆幅、换向节奏和按键与转头的配合。原推力参数改为每跳增速上限，仍受职业限速、首跳比例和牛的转角限制。舌头和猴子的首跳比例默认 100%。
+- 开阔地连续起跳时交替选择左右落点，下降时根据实际横移收回横速。起跳前检查障碍、坡面和落脚处，侧跳受阻时尝试直跳，两条路线都不安全时保留惯性。Tank 会沿复核通过的追击方向回正，路线失效时停止本跳的主动摆动，被绕后时可刹车并落地转身。扑跃、冲锋和各档空中技能规则不变。
+- Tank 经过导航点时会继续检查前方可达的地面，减少落地断跳。直追时调整小幅摆头节奏，沿上坡提前接地时复核坡度和支撑。遇到跳跃空间不足的低顶会改为跑动，出棚后路线安全再起跳。
+- Tank 在安全路线起跳时就开始配合转头和 A/D 侧移，按收腿、站起和空中摩擦调整角度，下降时收回横速。难度仍影响换向节奏与落点宽度。每跳增速额度和引擎参数不变。
+- 后跳先按键后撤，最多尝试 0.4 秒。确认已向后移动、脚下和落点安全后才起跳。
+- 统一优化 `ai_boomer_3`、`ai_spitter_3`、`ai_smoker3`、`ai_jockey_2`、`ai_charger3` 与 `ai_tank3` 的纯 PC 键鼠离散连跳系统：拆除旧版非 Tank 的空中早退空滑、换向耗尽停摆与 `vz <= -150` 提前停摆限制，全六职业统一启用连续窄带纯 A/D（`0/±450`）闭环、蹲起 1 帧 `m_flMaxspeed` 延迟补偿、精确最优投影与等速弧线控速；地面助跑与回退走位统一规范为 8 方向离散 `0/±450`，消除默认 `230` 输入对 Charger 与 Jockey 跑速的截断。
+- 移除公共 `AIPathMovement_AirInput` 中的 `TeleportEntity` 朝向改写，仅通过 `OnPlayerRunCmd` 命令视角按动态难度分层的拟真转角速度上限（`300–1140°/s`）平滑驱动 `AirMove`，修复 `|delta| > 60°` 整跳死锁并消除眼角污染导致的无视野自噬。
+- 全六职业正常开阔起跳统一取消 `IN_DUCK`/`IN_BACK` 并在起跳当帧进入 `AirInput`；接入 `player_jump` 事件确认与空中主动松跳，放宽落地续跳窗并改为超软顶时允许续跳走等速控速（避免落地被地面摩擦硬钳归零）；同步将 `dynamic_ai_difficulty.cfg` 中 Smoker 1–3 档 `ai_smoker3_bhop_min_speed` 由 `260/240/220` 下调至 `180`。
+- 清理残留速度写入与冻结回退：移除 `ai_jockey_2` 空推反扑/近身高跳写速与 `MOVETYPE_NONE` 骗推回退（改为纯松键/离散输入，并补齐起扑前同层水平瞄准对齐以防高速连跳歪扑），并将 `ai_tank3` 梯子口/打铁收速及 `ai_charger3` `action_bait=0` 回退走位全部改为纯离散输入与自然摩擦减速。
+- 根据 100-tick 实服逐帧日志进一步消除残留掉速瓶颈：首跳初速门槛由 `0.85×m_flMaxspeed` 提高至 `0.97×m_flMaxspeed`（续跳保持 `0.70×`），上调 L4–L5 `sync` 至 `0.90–0.96` 并在 `AirInput` 增加前半球校验与跨 `Reset` 航线保留（彻底消除无视野眼角二次拦截与大偏角反推）；Charger 仅在空中偏航 `> 18°` 时扣减转向速度上限且空中 `enterPathWait` 不再误中断本跳；修复 Boomer 飞过旧航点后连续平飞与 Smoker 有视野横移/撤退时误传无视野导致 0 跳的问题；上调 `dynamic_ai_difficulty.cfg` 中 L4–L6 的 Charger/Tank 单跳额度、Boomer/Spitter/Charger/Tank 首跳比例及 Jockey 中远距起跳距离。
+- 完成 L1–L6 全六档纯 PC 键鼠连跳空中效率平滑分级：在 `ai_path_movement.inc` 新增 `AIPathMovement_GetAirGainScale()`（L1–L6 依次为 `0.38/0.54/0.72/0.88/1.00/1.00`，未启用动态难度默认 `0.92`）并同步标定 `AIPathMovement_GetYawRate()`（`300/400/560/840/1020/1140°/s`，默认 `900°/s`），全六档保持 100% 不断链与零空滑发呆，仅靠真实鼠标领跑角精度与拟真转角速度自然拉开速度梯度，L5 极限与 L6 音理均可吃满纯输入物理极限；同步平滑 `dynamic_ai_difficulty.cfg` 中 L1–L4 的首跳比例（`0.65/0.75/0.85/0.95`）与 Charger/Tank/Spitter/Jockey 单跳额度/软顶，并在 `scripts/check_si_bhop_purity.py` 扩展 6 职业 × 6 档全 36 组校准 100-tick 物理回归验证。
+
+### 2026年12月25日 连跳落点安全、Charger 近身与 Tank 拐角修复
+
+- 修复胖子、口水、舌头、猴子和牛起跳时已判定转向目标不安全，空中却仍慢慢转向目标的问题。目标一侧没有安全落点时，本跳保持原来的惯性。Tank 仍在空中重新验路。
+- 修复 Charger 在空中进入博弈、锁定或冲锋准备后不再追踪目标的问题。现在会继续用转头和 A/D 侧移转向目标，不增加速度，仍受每跳转角上限限制。
+- 修复 Charger 近身但速度不足时，在接近、博弈、锁定和冲锋准备之间反复切换的问题。现在会直接朝目标跑进冲锋距离。面对近战目标时最多直跑 1.5 秒，之后重新博弈。
+- 修复 Tank 连跳绕路时冲过拐角再折返的问题。起跳前会沿路线检查预计落点，偏离过大时先跑过拐角再起跳。直线追击不受影响。
+
+### 2026年12月25日 修复退空自动重启定时器被卸载、跨图卸载断链卡死与空服休眠心跳缺失
+
+- `cfg/protectedplugins.cfg` 与 `plugin_manager.smx`（`1.2.4`）将 `linux_auto_restart.smx` 加入受保护常驻列表，修复最后一名玩家退服时 `confogl_off.cfg` 触发 `pm_unload_plugins refresh` 把 `linux_auto_restart.smx` 卸载，从而销毁其刚创建的 30 秒退空自动重启定时器导致空服不重启的问题。
+- `plugin_manager.smx`（`1.2.4`）新增 `OnMapEnd` / `OnMapStart` 跨图中断恢复状态机：当 `pm_unload_plugins` 分帧卸载或分帧加载中途遭遇换图（`RequestFrame` 跨图丢失）时，自动重置过渡锁死状态并在新地图开局补跑 `sm plugins load_unlock`、`sm plugins refresh` 与 `pm_refresh_execcfg`，根治服务器永久卡在 30–50 个残缺插件（丢失 `confoglcompmod`、`linux_auto_restart`、`l4d_player_count_unload_mode` 与 `l4d_stats`）的问题。
+- `cfg/server.cfg` 新增 `sm_cvar sv_hibernate_when_empty 0`，`plugin_manager.smx`（`1.2.4`）与 `extend/l4d_player_count_unload_mode.smx`（`1.1.4`）在启动、切图及分帧卸载前同步保持 `sv_hibernate_when_empty = 0`，并在 `SteamWorks_SteamServersConnected` 就绪时立即补写冷启动首次 `l4d_server_status` 心跳，消除空服休眠冻结定时器导致 9 分钟后掉出网页在线服务器总数的现象。
+
 ### 2026年12月25日 标准 Anne 一级武器改按节奏与代价分工
 
 - `cfg/vote/weapon/AnneHappy.cfg`：取代 12 月 22 日条目的一级主武器数值。平衡口径改为只约束总体强度介于 2026-08 老 Anne 与 Anne+ 之间，单项可以超过 Anne+，但须以其他短板抵偿；AnneHappyPlus 配置保持不变。为配合特感连跳改为纯输入后接近变慢，对特感的整体持续输出比 12 月 19 日版低约 15%；Tank 接近速度变化不大，对 Tank 的整体输出比 12 月 19 日版低约 6%。使用该武器配置的 `annehappy`、`witchparty`、`allcharger` 模式同步生效。

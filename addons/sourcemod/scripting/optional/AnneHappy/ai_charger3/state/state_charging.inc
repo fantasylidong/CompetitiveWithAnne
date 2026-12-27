@@ -28,6 +28,7 @@
 #define CHARGE_COMMIT_GRACE_DIST                 10.0   // 最后一跳后落在 (commit range + 这个值) 的范围内时, 允许冲锋, 避免因为落在 commit range 外一点然后下一帧直接退回 Approach
 #define CHARGE_FINAL_HOP_GRACE_TIME              0.50   // 最后一跳预计落地时间后的额外等待时间, 然后再判断 dist > commit range
 #define CHARGE_FINAL_HOP_LAUNCH_GRACE            0.15   // 发出最后一跳后仍站在地上超过这个时间, 视为引擎拒跳 (头顶太矮 / 被推 / 能力冲突), 不再干等落地窗口
+#define CHARGE_RUN_IN_DIRECT_TIME                1.5    // 朝目标直线起跑的最长时间, 超时多半是被小障碍顶住, 改回原生寻路绕行
 #define CHARGING_LOST_SIGHT_GRACE                3.0    // 连续丢失目标视野超过该时间才退出 Charging
 
 enum struct ChargeMotion {
@@ -165,7 +166,7 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
         );
 
         if (canPreserveAirLine &&
-            preserveAirChargeLine(client, target, true, buttons, ang)
+            preserveAirChargeLine(client, target, true, buttons, vel, ang)
         ) {
             return Plugin_Changed;
         }
@@ -273,21 +274,37 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
     /*
     * 如果 Charger 已经进入 commit range, 那么可以直接冲锋 (dist < commit range + grace range) 时 forceChargeNow 为 true
     * 未进入 commit range 时, 只有当最后一跳可以进入 commit range 时才执行最后一跳
-    * 如果最后一跳都无法进入 commit range, 说明当前不适合冲锋, 退回 Approach 重新接近目标
+    * 如果最后一跳都无法进入 commit range, 近处直接跑进去, 离得远才退回 Approach 重新接近目标
     */
     if (!forceChargeNow && dist > commitDist) {
         static Action finalBhopRes;
-        // performFinalBhopBeforeCharge 成功返回 Plugin_Changed 然后立即结束这一帧的处理, 失败返回 Plugin_Continue
-        finalBhopRes = performFinalBhopBeforeCharge(client, pos, targetPos, targetAbsVel, dist, commitDist, speed, recentlyVisible, buttons, ang);
-        if (finalBhopRes == Plugin_Handled) {
-            // 正以足够的速度朝目标跑, 不跳最后一跳, 留在 Charging 跑进 commit range 再冲。
-            // 不能退回 Approach: dist 已在 bhop_min_dist 附近, Approach 会立刻切回 Bait/Locked/Charging, 每帧来回切。
+        // 起跳返回 Plugin_Changed 并立即结束这一帧; 朝目标的速度已经够了返回 Plugin_Handled; 这一帧跳不了返回 Plugin_Continue
+        finalBhopRes = performFinalBhopBeforeCharge(client, pos, targetPos, targetAbsVel, dist, commitDist, speed, recentlyVisible, buttons, vel, ang);
+        if (finalBhopRes == Plugin_Changed)
+            return finalBhopRes;
+
+        // 仍在 Bait 的进入范围内时不能退回 Approach, 否则会立刻切回 Bait/Locked/Charging, 每帧来回切。
+        // 留在 Charging 跑进 commit range 再冲。近战目标超时后仍交回 Bait 重新博弈, 不一直顶着刀跑。
+        static bool runIn, directRun;
+        runIn = (finalBhopRes == Plugin_Handled);
+        directRun = GetGameTime() - g_ChargerStateContext[client].startTime < CHARGE_RUN_IN_DIRECT_TIME;
+        if (!runIn && (directRun || threatType != Threat_Melee) &&
+            willApproachReenterBait(client, target, dist, visible, threatType)
+        ) {
+            runIn = true;
+            // 刚后撤或横移过来时朝目标的速度不够。这条直线刚由 shouldExitChargingState 验过没有阻挡和断层, 直接起跑。
+            if (directRun) {
+                float toward[3];
+                MakeVectorFromPoints(pos, targetPos, toward);
+                AIPathMovement_MoveInput(buttons, vel, ang, toward);
+            }
+        }
+        if (runIn) {
             buttons &= ~IN_ATTACK;
             buttons &= ~IN_ATTACK2;
+            AIPathMovement_BoostGroundMove(buttons, vel);
             return Plugin_Changed;
         }
-        if (finalBhopRes != Plugin_Continue)
-            return finalBhopRes;
 
         stateLog.debugAll("Charger (%N) cannot enter charge commit range in one final bhop, dist %.2f > commitDist %.2f, transition to APPROACH STATE",
             client, dist, commitDist);
@@ -407,6 +424,22 @@ bool tryLaunchAirCharge(int client, int target, const float pos[3], const float 
     g_AiChargers[client].m_flFinalBhopStartTime = 0.0;
     g_AiChargers[client].m_bFinalBhopAirborne = false;
     return true;
+}
+
+/**
+* 现在退回 Approach 会不会在下一帧又被切进 Bait。条件与 StateApproach_OnUpdate 进入 Bait 的判断一致。
+**/
+stock bool willApproachReenterBait(int client, int target, float dist, bool visible, TargetThreatType threatType) {
+    if (!visible || !isChargeTargetHeightReachable(client, target))
+        return false;
+
+    float reenterDist = g_cvBhopMinDist.FloatValue;
+    if (threatType == Threat_Melee) {
+        float baitZoneMax = (!cvMeleeRange ? DEFAULT_MELEE_RANGE : cvMeleeRange.FloatValue) + g_cvMeleeBaitZoneMaxRange.FloatValue;
+        if (baitZoneMax > reenterDist)
+            reenterDist = baitZoneMax;
+    }
+    return dist <= reenterDist;
 }
 
 /**
@@ -716,7 +749,7 @@ stock bool calculateChargeAimPosition(const float pos[3], const float targetPos[
 }
 
 stock Action performFinalBhopBeforeCharge(int client, const float pos[3], const float targetPos[3], const float targetVel[3],
-    float dist, float commitDist, float speed, bool visible, int& buttons, float ang[3]
+    float dist, float commitDist, float speed, bool visible, int& buttons, float vel[3], float ang[3]
 ) {
     if (!visible || !allowToBhop(client))
         return Plugin_Continue;
@@ -773,56 +806,26 @@ stock Action performFinalBhopBeforeCharge(int client, const float pos[3], const 
     if (requiredSpeed < closingSpeed)
         return Plugin_Handled;
 
-    // 计算最后一跳的连跳速度, 最小不能小于 runTopSpeed, 最大不能大于 g_cvBhopMaxSpeed.FloatValue
-    static float baseSpeed, maxHopSpeed;
-    baseSpeed = SDKCall(g_hSdkGetRunTopSpeed, client);
-    maxHopSpeed = speed;
-
-    if (maxHopSpeed < baseSpeed)
-        maxHopSpeed = baseSpeed;
-
-    /*
-    * 最后一跳和 Path / Direct 用同一套加速度规则: 从跑动直接起跳按 first_hop_ratio 折算,
-    * 再按起跳改向 (+ 落地跳时上一跳的空中偏转) 折算. 原先直接加满额 g_cvBhopImpulse, 跑动中起跳的最后一跳也能白拿一整份加速度
-    */
-    maxHopSpeed += getChargerHopImpulse(client, dir);
-
-    if (maxHopSpeed > g_cvBhopMaxSpeed.FloatValue)
-        maxHopSpeed = g_cvBhopMaxSpeed.FloatValue;
-
-    if (requiredSpeed > maxHopSpeed)
+    // 只在真实前向惯性足以进入冲锋范围时跳，不按所差距离补速或瞬间转身。
+    if (closingSpeed * airTime < predictDist - commitDist ||
+        AIPathMovement_IsRouteCheckThrottled(client) ||
+        !AIPathMovement_CanHop(client, speed, g_cvBhopMaxSpeed.FloatValue))
         return Plugin_Continue;
-
-    // 缩放最后一跳的速度向量
-    ScaleVector(dir, requiredSpeed);
-
-    // nextTickPosCheck 内部已执行 Hull 撞墙 + HasPotentialGap，避免同帧重复扫描落点间隙
-    if (!nextTickPosCheck(client, dir, visible))
+    if (!nextTickPosCheck(client, curVel, visible)) {
+        AIPathMovement_MarkRouteCheckFailure(client);
         return Plugin_Continue;
+    }
 
-    // 如果最后一跳的落点安全, 执行连跳
-    setForwardBhopInput(buttons, true);
-    buttons &= ~(IN_ATTACK | IN_ATTACK2);
-    alignChargerFacingWithMovement(client, dir, ang);
-    TeleportEntity(client, NULL_VECTOR, ang, dir);
+    buttons &= ~(IN_ATTACK | IN_ATTACK2 | IN_DUCK | IN_BACK);
+    AIPathMovement_BeginPathHop(client, predictPos, speed, g_cvBhopMaxSpeed.FloatValue, 0.0);
+    AIPathMovement_MoveInput(buttons, vel, ang, curVel);
+    buttons |= IN_JUMP;
     g_AiChargers[client].m_bBhopBeforeCharge = true;
     g_AiChargers[client].m_flFinalBhopStartTime = GetGameTime();
     g_AiChargers[client].m_bFinalBhopAirborne = false;
-    g_AiChargers[client].m_flLastHopSpeed = getVectorLength2D(dir);
+    g_AiChargers[client].m_flLastHopSpeed = speed;
     g_AiChargers[client].m_flLastAirVecModifyTime = GetEngineTime();
-    // 消费掉本次落地加速授权, 引擎拒跳时下一帧不会重复领取
-    AIPathMovement_MarkHopStart(client);
-
-    stateLog.debugAll(
-        "Charger (%N) performed final bunnyhop before charge, dist %.2f, commitDist %.2f, requiredSpeed %.2f, maxHopSpeed %.2f, hop turn %.1f, impulse scale %.2f",
-        client,
-        dist,
-        commitDist,
-        getVectorLength2D(dir),
-        maxHopSpeed,
-        g_AiChargers[client].m_flLastHopTurn,
-        g_AiChargers[client].m_flLastHopImpulseScale
-    );
+    stateLog.debugAll("Charger (%N) final hop: dist %.2f, commit %.2f, closing %.2f", client, dist, commitDist, closingSpeed);
 
     return Plugin_Changed;
 }

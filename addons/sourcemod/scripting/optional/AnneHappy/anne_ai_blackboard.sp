@@ -15,7 +15,7 @@
 #undef REQUIRE_PLUGIN
 #include <left4dhooks>
 
-#define PLUGIN_VERSION			"1.0.2"
+#define PLUGIN_VERSION			"1.0.3"
 #define GAMEDATA_NAME			"anne_ai_blackboard"
 #define LIBRARY_NAME			"anne_ai_blackboard"
 

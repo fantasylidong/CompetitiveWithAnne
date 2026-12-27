@@ -22,8 +22,7 @@
 #define GOAL_REACHED_DIST               100.0            // Charger 位置距离当前 GoalPos 位置在这个范围之内, 认为到达 GoalPos
 #define PATH_REPATH_COOLDOWN            0.75             // Repath 之前的冷却时间
 #define PATH_REPATH_DELAY               1.0              // 没有 Path, 尝试 Repath 到直接切成直线连跳的延迟时间
-#define AIR_CORRECTION_STEP_INTERVAL    0.05             // 用短步长平滑空中转向，避免离散硬拐
-#define AIR_CORRECTION_MIN_TARGET_DEG   1.0              // 小于该角度不写回速度，避免无效 Teleport 引起抖动
+#define AIR_CORRECTION_MIN_TARGET_DEG   1.0              // 小于该角度不调整侧移方向
 #define AIR_CORRECTION_MAX_TURN_DEG     89.0             // 空中不允许把速度修正到当前运动方向后方
 
 // =========================================================================
@@ -126,16 +125,6 @@ stock Action StateApproach_OnUpdate(int client, int& buttons, float vel[3], floa
     }
     // 3. 常规距离达标后的博弈 or 准备冲锋 (转换到 BAIT 博弈逻辑)
     if (visible && chargeHeightReachable && dist <= g_cvBhopMinDist.FloatValue) {
-        /**
-         * charger 面对持枪生还者, 连跳到 g_cvBhopMinDist.FloatValue 时空中急停
-         * 急停可能会出现的问题: charger 下落时间内, 目标又跑出去一段路, 此时 charger 冲锋无法准确命中目标
-         * if (!isOnGround && !g_AiChargers[client].m_bHasAirBreaked) {
-                // 如果 charger 此时在空中, 将水平方向上的速度设置为 0, 仅保留垂直方向的速度
-                vVel[0] = vVel[1] = 0.0;
-                TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vVel);
-                g_AiChargers[client].m_bHasAirBreaked = true;
-            }
-         */
         // 到目标距离小于允许连跳的最小距离, 转换为博弈状态
         stateLog.debugAll("Charger (%N) to target (%N) dist %.2f <= %.2f, transition to BAIT", client, target, dist, g_cvBhopMinDist.FloatValue);
         g_ChargerStateContext[client].transitionTo(CH_STATE_BAIT);
@@ -180,14 +169,22 @@ stock Action checkShouldBhop(
     // 是否在地上
     static bool isOnGround;
     isOnGround = IsClientOnGround(client);
+    bool groundChanged = false;
     if (isOnGround) {
         g_AiChargers[client].m_bHasAirBreaked = false;
         AIPathMovement_Reset(client);
+        if (GetEntityMoveType(client) == MOVETYPE_WALK && !L4D_IsPlayerStaggering(client)
+            && !(buttons & (IN_ATTACK | IN_ATTACK2))) {
+            if (AIPathMovement_ClearStaleJump(client, buttons))
+                groundChanged = true;
+            if (AIPathMovement_BoostGroundMove(buttons, vel))
+                groundChanged = true;
+        }
     }
 
     // 连跳距离限制
     if (dist > g_cvBhopMaxDist.FloatValue)
-        return Plugin_Continue;
+        return groundChanged ? Plugin_Changed : Plugin_Continue;
 
     if (isOnGround && (g_AiChargers[client].m_PathSegment.m_SegmentType == SegType_DropDown ||
         g_AiChargers[client].m_NextPathSegment.m_SegmentType == SegType_DropDown)) {
@@ -200,30 +197,33 @@ stock Action checkShouldBhop(
             ZeroVector(g_AiChargers[client].m_vecAirCorrGoal);
             if (route == AIPathRoute_Drop && (visible || g_cvBhopNoVision.BoolValue)) {
                 float hopVelocity[3];
-                if (speed >= g_cvBhopMinSpeed.FloatValue && dist > g_cvBhopMinDist.FloatValue)
-                    buildDirectBhopVelocity(client, pos, edge.goal, speed, hopVelocity);
+                if (speed >= g_cvBhopMinSpeed.FloatValue && dist > g_cvBhopMinDist.FloatValue &&
+                    AIPathMovement_CanHop(client, speed, g_cvBhopMaxSpeed.FloatValue))
+                    hopVelocity = vVel;
                 if (AIPathSnapshot_MoveDrop(client, edge, landing, buttons, vel, ang, targetPos, hopVelocity,
                     visible ? 0.0 : g_cvBhopNoVisionMaxAng.FloatValue)) {
                     clearPathWait(client);
                     return Plugin_Changed;
                 }
             }
-            return Plugin_Continue;
+            return groundChanged ? Plugin_Changed : Plugin_Continue;
         }
     }
 
     // 连跳空速限制
     if (speed < g_cvBhopMinSpeed.FloatValue)
-        return Plugin_Continue;
+        return groundChanged ? Plugin_Changed : Plugin_Continue;
 
     // 上次起跳安全检查因地形失败且仍在冷却期内, 跳过本帧的地面起跳尝试, 避免每帧重复整套 trace
-    if (isOnGround && AIPathMovement_IsRouteCheckThrottled(client))
-        return Plugin_Continue;
+    if (isOnGround && (AIPathMovement_IsRouteCheckThrottled(client) || !AIPathMovement_CanHop(client, speed, g_cvBhopMaxSpeed.FloatValue)))
+        return groundChanged ? Plugin_Changed : Plugin_Continue;
 
-    if (isOnGround)
-        return executeGroundBhop(client, target, dist, speed, visible, pos, targetPos, vVel, buttons, ang);
+    if (isOnGround) {
+        Action hopRes = executeGroundBhop(client, target, dist, speed, visible, pos, targetPos, vVel, buttons, vel, ang);
+        return (hopRes == Plugin_Continue && groundChanged) ? Plugin_Changed : hopRes;
+    }
     else
-        return executeAirCorrection(client, dist, speed, visible, pos, targetPos, vVel, buttons, ang);
+        return executeAirCorrection(client, dist, visible, pos, targetPos, vVel, buttons);
 }
 
 /**
@@ -311,23 +311,6 @@ stock bool isFinalGoalReached(const float pos[3], const float vel[3], const floa
     * dot < -0.20 表示 ArcCosine(Dot(·)), 约为 101.5 度, 也就是说 GoalPos 已经明显处于当前速度方向的后方, 而不是刚好 dot = 0.0 表示侧方 90 度位置
     */
     return GetVectorDotProduct(moveDir, toGoal) < -0.20;
-}
-
-stock void buildDirectBhopVelocity(int client, const float pos[3], const float targetPos[3], float speed, float outputVelVec[3]) {
-    MakeVectorFromPoints(pos, targetPos, outputVelVec);
-    outputVelVec[2] = 0.0;
-
-    if (NormalizeVector(outputVelVec, outputVelVec) <= 0.0) {
-        ZeroVector(outputVelVec);
-        return;
-    }
-
-    // 从跑动直接起跳的第一跳按 first_hop_ratio 折算加速度 (0 = 只改方向), 完整加速度留到落地再起跳时追加, 再按起跳改向 (+ 落地跳时上一跳的空中偏转) 折算
-    static float hopImpulse;
-    hopImpulse = getChargerHopImpulse(client, outputVelVec);
-    ScaleVector(outputVelVec, speed + hopImpulse);
-
-    limitGroundBhopVel(outputVelVec);
 }
 
 /**
@@ -422,10 +405,13 @@ stock void enterPathWait(int client, bool invalidateOldPath) {
     if (g_AiChargers[client].m_flPathWaitStart < 0.0)
         g_AiChargers[client].m_flPathWaitStart = now;
 
-    ZeroVector(g_AiChargers[client].m_vecAirCorrGoal);
-    AIPathMovement_Reset(client);
-    g_AiChargers[client].m_BhopType = BhopType_None;
-    g_AiChargers[client].m_AirStrafe.init();
+    // 仅在地面才清空连跳态；空中触发 PathWait 时保持当前一跳完整飞完，避免半空中断交回 NextBot 失速。
+    if (IsClientOnGround(client)) {
+        ZeroVector(g_AiChargers[client].m_vecAirCorrGoal);
+        AIPathMovement_Reset(client);
+        g_AiChargers[client].m_BhopType = BhopType_None;
+        g_AiChargers[client].m_AirStrafe.init();
+    }
 
     if (!invalidateOldPath)
         return;
@@ -505,18 +491,14 @@ stock void setupGroundAirStrafe(int client, float targetDist, float airCorrDist)
     g_AiChargers[client].m_AirStrafe = airStrafe;
 }
 
-stock void limitGroundBhopVel(float vel[3]) {
-    static float horizontalSpeed;
-    horizontalSpeed = getVectorLength2D(vel);
-
-    if (horizontalSpeed <= 0.0 || horizontalSpeed <= g_cvBhopMaxSpeed.FloatValue)
-        return;
-    
-    ScaleVector(vel, (g_cvBhopMaxSpeed.FloatValue / horizontalSpeed));
+stock float getChargerArcAngle(float targetDist, bool visible) {
+    if (!visible || targetDist <= g_cvBhopStrafeMinDist.FloatValue || g_cvBhopStrafeMinDeg.FloatValue <= 0.0)
+        return 0.0;
+    float angle = g_cvBhopStrafeMaxDeg.FloatValue;
+    return angle < 20.0 ? angle : 20.0;
 }
 
-stock Action performPathGroundBhop(int client, float targetDist, const float pos[3], const float targetPos[3], float speed, bool visible, int& buttons, float ang[3]) {
-    #pragma unused targetPos
+stock Action performPathGroundBhop(int client, float targetDist, const float pos[3], const float targetPos[3], float speed, bool visible, int& buttons, float vel[3], float ang[3]) {
 
     static float lookAheadPos[3];
     static float maxEstimateDist;
@@ -556,14 +538,27 @@ stock Action performPathGroundBhop(int client, float targetDist, const float pos
     static bool landingHop;
     landingHop = AIPathMovement_IsLandingHop(client);
 
-    // 从跑动直接起跳的第一跳按 first_hop_ratio 折算加速度 (0 = 只改方向), 完整加速度留到落地再起跳时追加, 再按起跳改向 (+ 落地跳时上一跳的空中偏转) 折算
-    static float hopImpulse;
-    hopImpulse = getChargerHopImpulse(client, vFwd);
-    ScaleVector(vFwd, speed + hopImpulse);
-
-    // 连跳前限制速度, 使检查距离与最终实际速度一致
-    limitGroundBhopVel(vFwd);
-
+    // 先验证不施加推力时的保底路线。
+    float toward[3];
+    MakeVectorFromPoints(pos, targetPos, toward);
+    bool chase = visible && calcVectorAngle(vFwd, toward, true) < 20.0;
+    // 能看见目标也可能被车头或护栏挡住。先扫过落点和下一步，路窄时沿寻路给出的绕行线起跳。
+    if (chase && targetDist > 1.0)
+    {
+        float from[3], to[3];
+        from = pos;
+        from[2] += 32.0;
+        float reach = (speed + g_cvBhopImpulse.FloatValue) * getJumpAirTime() + 64.0;
+        float fraction = reach < targetDist ? reach / targetDist : 1.0;
+        to[0] = from[0] + toward[0] * fraction;
+        to[1] = from[1] + toward[1] * fraction;
+        to[2] = from[2] + toward[2] * fraction;
+        TR_TraceHullFilter(from, to, {-32.0, -32.0, -14.0}, {32.0, 32.0, 40.0},
+            MASK_PLAYERSOLID, AIPathMovement_TraceFilter, client);
+        chase = !TR_StartSolid() && !TR_DidHit();
+    }
+    float allowance = chase ? getChargerStrafeAllowance(client, toward) : getChargerStrafeAllowance(client, vFwd);
+    GetEntPropVector(client, Prop_Data, "m_vecVelocity", vFwd);
     if (!nextTickPosCheck(client, vFwd, visible)) {
         g_AiChargers[client].m_BhopType = BhopType_None;
         g_AiChargers[client].m_AirStrafe.m_StrafeType = StrafeType_None;
@@ -580,16 +575,19 @@ stock Action performPathGroundBhop(int client, float targetDist, const float pos
 
     setupGroundAirStrafe(client, targetDist, airCorrDist);
 
-    setForwardBhopInput(buttons, true);
-    alignChargerFacingWithMovement(client, vFwd, ang);
-    TeleportEntity(client, NULL_VECTOR, ang, vFwd);
-    AIPathMovement_MarkHopStart(client);
-
-    // 保存起跳速度, 防止空中速度衰减
-    g_AiChargers[client].m_flLastHopSpeed = getVectorLength2D(vFwd);
+    buttons &= ~(IN_DUCK | IN_BACK);
     g_AiChargers[client].m_flLastAirVecModifyTime = GetEngineTime();
-
-    AIPathMovement_BeginPathHop(client, lookAheadPos, g_AiChargers[client].m_flLastHopSpeed * g_cvAirSpeedFloorRatio.FloatValue, g_cvBhopMaxSpeed.FloatValue);
+    if (chase)
+        AIPathMovement_BeginPathHop(client, targetPos, speed, g_cvBhopMaxSpeed.FloatValue, allowance, getChargerArcAngle(targetDist, visible));
+    else
+        AIPathMovement_BeginPathHop(client, lookAheadPos, speed, g_cvBhopMaxSpeed.FloatValue, allowance, 0.0, 0.0, visible ? 0.0 : g_cvBhopNoVisionMaxAng.FloatValue);
+    g_AiChargers[client].m_flLastHopSpeed = speed;
+    AIPathMovement_UpdateGoal(client, lookAheadPos);
+    // 原有空中摆动不能把已选好的绕障路线再次向两侧推偏。
+    if (g_AIPathMovementState[client].arcOffset == 0.0)
+        g_AiChargers[client].m_AirStrafe.m_StrafeType = StrafeType_None;
+    AIPathMovement_AirInput(client, buttons, vel, ang, vFwd, 0.0, g_cvAirTurnBudget.FloatValue);
+    buttons |= IN_JUMP;
 
     stateLog.debugAll("Charger(%N) Path Ground Bhop, speed: %.2f (ground %.2f, landing hop: %d, hop turn: %.1f, impulse scale: %.2f), target dist: %.2f, air correction dist: %.2f, strafe type: %d",
         client, g_AiChargers[client].m_flLastHopSpeed, speed, landingHop, g_AiChargers[client].m_flLastHopTurn, g_AiChargers[client].m_flLastHopImpulseScale, targetDist, airCorrDist, g_AiChargers[client].m_AirStrafe.m_StrafeType);
@@ -597,13 +595,13 @@ stock Action performPathGroundBhop(int client, float targetDist, const float pos
     return Plugin_Changed;
 }
 
-stock Action performDirectGrounBhop(int client, float targetDist, const float pos[3], const float targetPos[3], float speed, bool visible, int& buttons, float ang[3]) {
+stock Action performDirectGrounBhop(int client, float targetDist, const float pos[3], const float targetPos[3], float speed, bool visible, int& buttons, float vel[3], float ang[3]) {
     // 起跳会消费落地授权, 日志用的落地标记必须在起跳前取
     static bool landingHop;
     landingHop = AIPathMovement_IsLandingHop(client);
 
     static float vFwd[3];
-    buildDirectBhopVelocity(client, pos, targetPos, speed, vFwd);
+    GetEntPropVector(client, Prop_Data, "m_vecVelocity", vFwd);
 
     vFwd[2] = 0.0;
 
@@ -612,12 +610,12 @@ stock Action performDirectGrounBhop(int client, float targetDist, const float po
         return Plugin_Continue;
     }
 
-    // 无视野时保留角度约束（0 Trace），其余 Hull 撞墙与 HasPotentialGap 已由 isDirectBhopSafe 完整覆盖，避免同帧重复扫描
+    // 无视野时先按角度拒绝，避免无效的路线检查；连续落地续跳读取跨 Reset 保留的 LastCourse，避免眼角自噬。
     if (!visible && g_cvBhopNoVisionMaxAng.FloatValue > 0.0) {
-        static float eyeAngles[3], eyeDir[3];
-        GetClientEyeAngles(client, eyeAngles);
-        GetAngleVectors(eyeAngles, eyeDir, NULL_VECTOR, NULL_VECTOR);
-        if (AIPathMovement_VectorAngle(eyeDir, vFwd, true) > g_cvBhopNoVisionMaxAng.FloatValue) {
+        float reference[3];
+        if (landingHop && AIPathMovement_GetHorizontalSpeed(g_AIPathMovementLastCourse[client]) >= 45.0)
+            reference = g_AIPathMovementLastCourse[client];
+        if (!AIPathMovement_IsNoVisionAngleAllowed(client, reference, vFwd, g_cvBhopNoVisionMaxAng.FloatValue)) {
             g_AiChargers[client].m_BhopType = BhopType_None;
             g_AiChargers[client].m_AirStrafe.m_StrafeType = StrafeType_None;
             AIPathMovement_MarkRouteCheckFailure(client);
@@ -625,7 +623,11 @@ stock Action performDirectGrounBhop(int client, float targetDist, const float po
         }
     }
 
-    if (!isDirectBhopSafe(client, pos, targetPos, vFwd)) {
+    float desired[3];
+    MakeVectorFromPoints(pos, targetPos, desired);
+    // 直追整段可走，在坡道上也仍需检查本跳的实际抛物线。
+    if (!isDirectBhopSafe(client, pos, targetPos, vFwd) ||
+        ((FloatAbs(desired[2]) > 10.0 || calcVectorAngle(vFwd, desired, true) > 1.0) && !nextTickPosCheck(client, vFwd, visible))) {
         g_AiChargers[client].m_BhopType = BhopType_None;
         g_AiChargers[client].m_AirStrafe.m_StrafeType = StrafeType_None;
         AIPathMovement_MarkRouteCheckFailure(client);
@@ -642,15 +644,16 @@ stock Action performDirectGrounBhop(int client, float targetDist, const float po
 
     setupGroundAirStrafe(client, targetDist, airCorrDist);
 
-    setForwardBhopInput(buttons, true);
-    alignChargerFacingWithMovement(client, vFwd, ang);
-    TeleportEntity(client, NULL_VECTOR, ang, vFwd);
-    AIPathMovement_MarkHopStart(client);
-
-    g_AiChargers[client].m_flLastHopSpeed = getVectorLength2D(vFwd);
+    buttons &= ~(IN_DUCK | IN_BACK);
     g_AiChargers[client].m_flLastAirVecModifyTime = GetEngineTime();
-
-    AIPathMovement_BeginPathHop(client, targetPos, g_AiChargers[client].m_flLastHopSpeed * g_cvAirSpeedFloorRatio.FloatValue, g_cvBhopMaxSpeed.FloatValue);
+    // 绕过路障后可能只剩一跳。已验通直追路线时允许朝前半区的目标回正，仍按转角折减增速额度。
+    float maxTurn = visible && targetDist <= airCorrDist ? AI_PATH_MOVEMENT_MAX_TURN_DEG : 60.0;
+    AIPathMovement_BeginPathHop(client, targetPos, speed, g_cvBhopMaxSpeed.FloatValue,
+        getChargerStrafeAllowance(client, desired), getChargerArcAngle(targetDist, visible), 0.0,
+        visible ? 0.0 : g_cvBhopNoVisionMaxAng.FloatValue, maxTurn);
+    g_AiChargers[client].m_flLastHopSpeed = speed;
+    AIPathMovement_AirInput(client, buttons, vel, ang, vFwd, 0.0, g_cvAirTurnBudget.FloatValue);
+    buttons |= IN_JUMP;
 
     stateLog.debugAll("Charger(%N) Direct Ground Bhop, speed: %.2f (ground %.2f, landing hop: %d, hop turn: %.1f, impulse scale: %.2f), target dist: %.2f, air correction dist: %.2f, strafe type: %d",
         client, g_AiChargers[client].m_flLastHopSpeed, speed, landingHop, g_AiChargers[client].m_flLastHopTurn, g_AiChargers[client].m_flLastHopImpulseScale, targetDist, airCorrDist, g_AiChargers[client].m_AirStrafe.m_StrafeType);
@@ -673,14 +676,22 @@ stock Action performDirectGrounBhop(int client, float targetDist, const float po
 **/
 stock Action executeGroundBhop(
     int client, int target, float dist, float speed, bool visible,
-    const float pos[3], const float targetPos[3], const float vVel[3], int& buttons, float ang[3]
+    const float pos[3], const float targetPos[3], const float vVel[3], int& buttons, float vel[3], float ang[3]
 ) {
     // 如果无视野, 且不允许连跳, 返回
     if (!visible && !g_cvBhopNoVision.BoolValue)
         return Plugin_Continue;
 
+    // 长坡首跳先让原生移动对准，续跳按实际惯性验路，避免刚摆过头就被迫停跳。
+    if (visible && !AIPathMovement_IsLandingHop(client) && FloatAbs(targetPos[2] - pos[2]) > JUMP_HEIGHT) {
+        float toward[3];
+        MakeVectorFromPoints(pos, targetPos, toward);
+        if (calcVectorAngle(vVel, toward, true) > 8.0)
+            return Plugin_Continue;
+    }
+
     /*
-        使用 Next PathSegment 的 Goal Pos 作为连跳加速度与空中速度方向修正的方向
+        使用 Next PathSegment 的 Goal Pos 作为连跳时空中转向的目标
         因为在一块 Nav 之内, Current PathSegment 的 Goal Pos 可能会根据当前 bot 位置被多次改变, 没有激活 PathSegment 之前, Goal Pos (不变)
         进入当前 PathSegment 并激活当前 PathSegment 后, 会根据当前 bot 位置改变 Goal Pos, Goal Pos 频繁被改变则会影响空中速度方向修正
     */
@@ -798,7 +809,7 @@ stock Action executeGroundBhop(
     if (canTryDirectBhop) {
         g_AiChargers[client].m_BhopType = BhopType_DirectCandidate;
 
-        directBhopRes = performDirectGrounBhop(client, dist, pos, targetPos, speed, visible, buttons, ang);
+        directBhopRes = performDirectGrounBhop(client, dist, pos, targetPos, speed, visible, buttons, vel, ang);
 
         // 正常连跳, return Plugin_Changed
         if (directBhopRes != Plugin_Continue) {
@@ -823,7 +834,7 @@ stock Action executeGroundBhop(
     if (hasPath && !lastGoalReached) {
         clearPathWait(client);
 
-        return performPathGroundBhop(client, dist, pos, targetPos, speed, visible, buttons, ang);
+        return performPathGroundBhop(client, dist, pos, targetPos, speed, visible, buttons, vel, ang);
     }
 
     /*
@@ -847,7 +858,7 @@ stock Action executeGroundBhop(
         client, visible, withinDirectDistance, directBhopDist, canTryNoPathDirectBhop);
 
     if (canTryNoPathDirectBhop) {
-        directBhopRes = performDirectGrounBhop(client, dist, pos, targetPos, speed, visible, buttons, ang);
+        directBhopRes = performDirectGrounBhop(client, dist, pos, targetPos, speed, visible, buttons, vel, ang);
 
         if (directBhopRes != Plugin_Continue) {
             clearPathWait(client);
@@ -934,61 +945,29 @@ stock bool buildStrafedDesiredVector(int client, const float baseDir[3], float c
     return true;
 }
 
-stock bool prepareSmoothAirCorrection(int client, float baseLerp, float& now, float& smoothLerp) {
-    now = GetEngineTime();
-
-    if (g_AiChargers[client].m_flLastAirVecModifyTime <= 0.0) {
-        g_AiChargers[client].m_flLastAirVecModifyTime = now;
-        return false;
-    }
-
-    if (now - g_AiChargers[client].m_flLastAirVecModifyTime < AIR_CORRECTION_STEP_INTERVAL)
-        return false;
-
-    if (baseLerp <= 0.0)
-        return false;
-    if (baseLerp > 1.0)
-        baseLerp = 1.0;
-
-    static float responseTime, stepRatio;
-    responseTime = g_cvAirVecModifyInterval.FloatValue;
-    if (responseTime < AIR_CORRECTION_STEP_INTERVAL)
-        responseTime = AIR_CORRECTION_STEP_INTERVAL;
-
-    stepRatio = AIR_CORRECTION_STEP_INTERVAL / responseTime;
-    smoothLerp = 1.0 - Pow(1.0 - baseLerp, stepRatio);
-    return smoothLerp > 0.0;
-}
-
 /**
 * 处理空中速度方向修正逻辑
 * @param client 客户端索引
 * @param dist 到目标距离
-* @param speed 当前速度
 * @param visible 是否有目标视野
-* @param nextSeg 下一个 PathSegment
 * @param pos 当前位置
-* @param target 目标位置
+* @param targetPos 目标位置
 * @param vVel 当前速度向量
 * @return Action
 **/
 stock Action executeAirCorrection(
-    int client, float dist, float speed, bool visible,
-    const float pos[3], const float targetPos[3], const float vVel[3], int& buttons, float ang[3]
+    int client, float dist, bool visible,
+    const float pos[3], const float targetPos[3], const float vVel[3], int& buttons
 ) {
-    #pragma unused speed
-
     static float vFwd[3], vDir[3], dot, d2Goal;
 
-    if (g_AiChargers[client].m_BhopType != BhopType_Path &&
-        g_AiChargers[client].m_BhopType != BhopType_Normal
-    ) {
+    if (!AIPathMovement_IsPathHopActive(client) || (g_AiChargers[client].m_BhopType != BhopType_Path &&
+        g_AiChargers[client].m_BhopType != BhopType_Normal)) {
         return Plugin_Continue;
     }
 
-    // 空中只保留朝实际运动方向的前进姿态，避免重复跳/蹲造成动画抽搐。
-    setForwardBhopInput(buttons, false);
-    alignChargerFacingWithMovement(client, vVel, ang);
+    // 普通跳的视角和侧移由共享控制器统一生成，这里只更新导航方向。
+    buttons &= ~(IN_JUMP | IN_DUCK);
 
     // ============================================================
     // 1. 当前连跳模式为基于 PATH 的连跳, 进行基于 PATH 的空中速度方向修正
@@ -1052,8 +1031,7 @@ stock Action executeAirCorrection(
             if (!clampAirTurnToBudget(client, vVel, vFwd))
                 return Plugin_Changed;
 
-            alignChargerFacingWithMovement(client, vFwd, ang);
-            TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vFwd);
+            g_AIPathMovementState[client].course = vFwd;
 
             // 记录空中速度方向修正时间
             g_AiChargers[client].m_flLastAirVecModifyTime = GetEngineTime();
@@ -1121,24 +1099,12 @@ stock Action executeAirCorrection(
             g_cvAirTurnSpeedLoss.FloatValue,
             vFwd
         ) && clampAirTurnToBudget(client, vVel, vFwd)) {
-            alignChargerFacingWithMovement(client, vFwd, ang);
-            TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vFwd);
+            g_AIPathMovementState[client].course = vFwd;
             // 记录空中速度方向修正时间
             g_AiChargers[client].m_flLastAirVecModifyTime = GetEngineTime();
         }
     }
     return Plugin_Changed;
-}
-
-stock void buildAirCorrectionVelocity2D(const float curVel[3], const float desiredVec[3], float lerp, float finalSpeed, float outVel[3]) {
-    AIPathMovement_BuildAirCorrectionVelocity(
-        curVel,
-        desiredVec,
-        lerp,
-        finalSpeed,
-        g_cvAirTurnSpeedLoss.FloatValue,
-        outVel
-    );
 }
 
 /**
@@ -1225,14 +1191,15 @@ stock int getChargeUnavoidableTarget(int client, int curTarget, float pos[3], fl
 #define AIR_CHARGE_LINE_MAX_PREDICT_TIME    0.25
 
 /**
-* 进入 Bait, Lock, Charge 阶段时, 当 Charger 在空中时, 将其水平速度方向修正到可见目标的预测位置
+* 进入 Bait, Lock, Charge 阶段时, 当 Charger 在空中时, 朝可见目标的预测位置转向
+* 只转向不攒速。航向按短步长更新, 侧移按键每帧输出
 * @param client 客户端索引
 * @param target 目标客户端索引
 * @param visible 是否可见目标
-* @return bool, 修改速度方向成功返回 true
+* @return bool, 已接管本帧空中输入返回 true
 * @error 
 **/
-stock bool preserveAirChargeLine(int client, int target, bool visible, int& buttons, float ang[3]) {
+stock bool preserveAirChargeLine(int client, int target, bool visible, int& buttons, float vel[3], float ang[3]) {
     if (!isAiCharger(client)) {
         return false;
     }
@@ -1243,102 +1210,70 @@ stock bool preserveAirChargeLine(int client, int target, bool visible, int& butt
         return false;
     }
     // 仅做空中速度修正, Charger 在地面时不进行速度修正
-    if (IsClientOnGround(client)) {
+    if (IsClientOnGround(client) || !AIPathMovement_IsPathHopActive(client)) {
         return false;
     }
     if (isChargerCharging(client) || IsPinningSurvivor(client)) {
         return false;
     }
 
+    buttons &= ~(IN_ATTACK | IN_ATTACK2 | IN_DUCK);
+    g_AIPathMovementState[client].strafe = 0.0;
+    g_AIPathMovementState[client].arcOffset = 0.0;
+    updateAirChargeCourse(client, target);
+    applyChargerAirInput(client, buttons, vel, ang);
+    return true;
+}
+
+stock void updateAirChargeCourse(int client, int target) {
     static float pos[3], targetPos[3], curVel[3], targetVel[3];
     L4D_GetEntityWorldSpaceCenter(client, pos);
     L4D_GetEntityWorldSpaceCenter(target, targetPos);
     GetEntPropVector(client, Prop_Data, "m_vecAbsVelocity", curVel);
-    getChargerTargetVelocity(target, targetVel, false);
-
-    setForwardBhopInput(buttons, false);
-    buttons &= ~(IN_ATTACK | IN_ATTACK2);
-    alignChargerFacingWithMovement(client, curVel, ang);
-
-    static float now, smoothLerp;
-    if (!prepareSmoothAirCorrection(client, g_cvAirVecModifyLerp.FloatValue, now, smoothLerp))
-        return true;
 
     /*
     * 检查目标对 Charger 的几何关系, 目标过近或者过高, 或 Charger 明显在目标上方太多时, 不做空中速度方向修正
     */
-    static float dx, dz, pitch;
+    static float dx, curSpeed;
     dx = getVectorDistance2D(pos, targetPos);
-    if (dx <= 1.0) {
-        return true;
-    }
-
-    dz = targetPos[2] - pos[2];
-    pitch = RadToDeg(ArcTangent2(dz, dx));
-    if (pitch > 45.0) {
-        return true;
-    }
-
-    if (pos[2] - targetPos[2] > getChargeHeightLimit()) {
-        return true;
-    }
-
-    static float curSpeed, finalSpeed;
     curSpeed = getVectorLength2D(curVel);
-    if (curSpeed <= 1.0) {
-        return true;
-    }
-
-    // 空中修正只改变方向，不补回起跳速度，也不额外增加速度。
-    finalSpeed = curSpeed;
-    // 最大速度不能超过设置的连跳速度上限
-    if (finalSpeed > g_cvBhopMaxSpeed.FloatValue) {
-        finalSpeed = g_cvBhopMaxSpeed.FloatValue;
-    }
+    if (dx <= 1.0 || curSpeed <= 1.0)
+        return;
+    if (RadToDeg(ArcTangent2(targetPos[2] - pos[2], dx)) > 45.0 || pos[2] - targetPos[2] > getChargeHeightLimit())
+        return;
 
     static float predictTime;
-    predictTime = dx / finalSpeed;
+    predictTime = dx / curSpeed;
     if (predictTime < AIR_CHARGE_LINE_MIN_PREDICT_TIME) {
         predictTime = AIR_CHARGE_LINE_MIN_PREDICT_TIME;
     } else if (predictTime > AIR_CHARGE_LINE_MAX_PREDICT_TIME) {
         predictTime = AIR_CHARGE_LINE_MAX_PREDICT_TIME;
     }
 
-    static float predictPos[3];
-    predictPos[0] = targetPos[0] + (targetVel[0] * predictTime);
-    predictPos[1] = targetPos[1] + (targetVel[1] * predictTime);
-    predictPos[2] = targetPos[2];
-
+    getChargerTargetVelocity(target, targetVel, false);
     static float desiredDir[3], outVel[3];
-    MakeVectorFromPoints(pos, predictPos, desiredDir);
+    MakeVectorFromPoints(pos, targetPos, desiredDir);
+    desiredDir[0] += targetVel[0] * predictTime;
+    desiredDir[1] += targetVel[1] * predictTime;
     desiredDir[2] = 0.0;
 
-    if (NormalizeVector(desiredDir, desiredDir) <= 0.0) {
-        return true;
-    }
-
-    static float turnAngle;
-    turnAngle = calcVectorAngle(curVel, desiredDir, true);
-    static float maxTurnAngle;
-    maxTurnAngle = g_cvAirVecModifyMaxDegree.FloatValue;
-    if (maxTurnAngle > AIR_CORRECTION_MAX_TURN_DEG)
-        maxTurnAngle = AIR_CORRECTION_MAX_TURN_DEG;
-    if (turnAngle > maxTurnAngle) {
-        return true;
-    }
-    if (turnAngle < AIR_CORRECTION_MIN_TARGET_DEG) {
-        return true;
-    }
-
-    buildAirCorrectionVelocity2D(curVel, desiredDir, smoothLerp, finalSpeed, outVel);
-    outVel[2] = curVel[2];
-
     // 冲锋前的空中追踪同样受本跳转向预算约束, 用完后按惯性落地, 起跳后再横移可以躲开
-    if (!clampAirTurnToBudget(client, curVel, outVel))
-        return true;
+    if (!AIPathMovement_ComputeAirCorrectionToward(
+            client,
+            curVel,
+            desiredDir,
+            dx,
+            1.0,
+            AIR_CORRECTION_MIN_TARGET_DEG,
+            g_cvAirVecModifyMaxDegree.FloatValue,
+            g_cvAirVecModifyLerp.FloatValue,
+            g_cvAirVecModifyInterval.FloatValue,
+            g_cvAirTurnSpeedLoss.FloatValue,
+            outVel
+        ) || !clampAirTurnToBudget(client, curVel, outVel))
+        return;
 
-    alignChargerFacingWithMovement(client, outVel, ang);
-    TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, outVel);
+    g_AIPathMovementState[client].course = outVel;
 
     /*
     * 当前已经改为朝着目标预测位置修正, 所以不再使用 PahtLookAhead GoalPos
@@ -1347,16 +1282,14 @@ stock bool preserveAirChargeLine(int client, int target, bool visible, int& butt
     g_AiChargers[client].m_BhopType = BhopType_Normal;
     ZeroVector(g_AiChargers[client].m_vecAirCorrGoal);
     g_AiChargers[client].m_AirStrafe.m_StrafeType = StrafeType_None;
-    g_AiChargers[client].m_flLastHopSpeed = getVectorLength2D(outVel);
-    g_AiChargers[client].m_flLastAirVecModifyTime = now;
-
-    return true;
+    g_AiChargers[client].m_flLastAirVecModifyTime = GetEngineTime();
 }
 
 // ============================================================
 // OnExit 函数
 // ============================================================
 stock void StateApproach_OnExit(int client) {
+    g_AIPathMovementState[client].arcOffset = 0.0;
     stateLog.debugAll("\n========== Charger (%N) State Approach On Exit ===========", client);
     // 重置空中急停标记
     g_AiChargers[client].m_bHasAirBreaked = false;

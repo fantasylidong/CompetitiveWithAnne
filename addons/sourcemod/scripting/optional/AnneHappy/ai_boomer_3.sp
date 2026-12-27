@@ -50,7 +50,7 @@ public Plugin myinfo =
 		name 			= "Ai Boomer 3.0",
 	author 			= "夜羽真白",
 		description 	= "Ai Boomer 增强 3.0（anne_nextbot Path Follow）",
-		version 		= "3.0.15",
+		version 		= "3.0.16",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -146,8 +146,8 @@ public void OnPluginStart()
 {
 	// CreateConVars
 	g_hAllowBhop = CreateConVar("ai_BoomerBhop", "1", "是否开启 Boomer 连跳", CVAR_FLAG, true, 0.0, true, 1.0);
-	g_hBhopSpeed = CreateConVar("ai_BoomerBhopSpeed", "150.0", "Boomer 连跳推力, 落地后紧接着再起跳时追加, 从跑动直接起跳的第一跳按 ai_BoomerBhopFirstHopRatio 折算", CVAR_FLAG, true, 0.0);
-	g_hBhopFirstHopRatio = CreateConVar("ai_BoomerBhopFirstHopRatio", "0.8", "从跑动直接起跳的第一跳可拿到的推力比例, 0.0=不加推力, 1.0=与落地跳相同 (旧行为)", CVAR_FLAG, true, 0.0, true, 1.0);
+	g_hBhopSpeed = CreateConVar("ai_BoomerBhopSpeed", "150.0", "普通连跳每跳可通过空中侧移积累的速度上限，受最高速度和落点安全限制", CVAR_FLAG, true, 0.0);
+	g_hBhopFirstHopRatio = CreateConVar("ai_BoomerBhopFirstHopRatio", "0.8", "从跑动直接起跳时的空中增速额度比例，0=只转向", CVAR_FLAG, true, 0.0, true, 1.0);
 	// Boomer 使用独立的水平速度上限；动态难度按本职业六档值配置，不再与 Charger 上限联动
 	g_hBhopMaxSpeed = CreateConVar("ai_BoomerBhopMaxSpeed", "1000.0", "Boomer 连跳的最大水平速度, 0=不限制", CVAR_FLAG, true, 0.0);
 	g_hBhopStartDistance = CreateConVar("ai_BoomerBhopStartDistance", "2500.0", "Boomer 距离最近生还者多远时开始连跳", CVAR_FLAG, true, 0.0);
@@ -176,6 +176,7 @@ public void OnPluginStart()
 	HookEvent("player_spawn", evt_PlayerSpawn);
 	HookEvent("player_death", evt_PlayerDeath);
 	HookEvent("player_shoved", evt_PlayerShoved);
+	HookEvent("player_jump", evt_PlayerJump);
 	HookEvent("round_start", evt_RoundStart);
 	RefreshBoomerActionsAvailability();
 }
@@ -248,7 +249,18 @@ public void evt_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if (client >= 1 && client <= MaxClients)
+	{
 		ResetBoomerState(client);
+		AIPathMovement_Reset(client);
+		AIPathMovement_ResetHopChain(client);
+	}
+}
+
+public void evt_PlayerJump(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (IsBoomer(client))
+		AIPathMovement_OnPlayerJump(client);
 }
 
 public void evt_PlayerShoved(Event event, const char[] name, bool dontBroadcast)
@@ -410,7 +422,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 
 Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 {
-	float self_pos[3], self_eye_pos[3], targetPos[3], target_eye_pos[3], vec_speed[3], aim_angles[3], vel_buffer[3], targetDist, cur_speed;
+	float self_pos[3], self_eye_pos[3], targetPos[3], target_eye_pos[3], vec_speed[3], aim_angles[3], targetDist, cur_speed;
 	int flags, target, ability, isAbilityUsing;
 	int oldButtons = buttons;
 	bool has_sight;
@@ -418,7 +430,7 @@ Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 	flags = GetEntityFlags(client);
 	bool onGround = (flags & FL_ONGROUND) != 0;
 	bool onLadder = GetEntityMoveType(client) == MOVETYPE_LADDER;
-	// 地面/梯子登记要每帧、在任何提前返回之前完成 (包括下面 ability 无效的返回), 否则站在地上的帧漏登记会被误判成滞空落地, 让停顿后的第一跳白拿一份推力
+	// 提前登记落地，防止原地停顿被误判为续跳。
 	// 传入 onLadder 让梯顶 dismount 那段短暂离地不被当成落地
 	if (onGround || onLadder)
 		AIPathMovement_NotifyGrounded(client, onLadder);
@@ -445,22 +457,11 @@ Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 
 	GetEntPropVector(client, Prop_Data, "m_vecVelocity", vec_speed);
 	cur_speed = SquareRoot(Pow(vec_speed[0], 2.0) + Pow(vec_speed[1], 2.0));
-	if (onGround || onLadder)
+	bool landingHop = onGround && AIPathMovement_IsPathHopActive(client) && AIPathMovement_IsLandingHop(client);
+	if (onGround || onLadder || staggering || shoveSuppressed || !g_hAllowBhop.BoolValue || GetEntityMoveType(client) != MOVETYPE_WALK || GetEntProp(client, Prop_Data, "m_nWaterLevel") > 1)
 		AIPathMovement_Reset(client);
 	else if (sprayingNow || (buttons & (IN_ATTACK | IN_ATTACK2)))
 		AIPathMovement_Reset(client);
-	bool pathAirFacing = AIPathMovement_IsPathHopActive(client) && !onGround && !onLadder;
-	if (pathAirFacing)
-	{
-		float correctedVelocity[3];
-		if (AIPathMovement_ComputePathAirCorrection(client, vec_speed, 25.0, 1.0, 89.0, 0.3, 0.3, 0.12, correctedVelocity))
-		{
-			vec_speed = correctedVelocity;
-			TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, correctedVelocity);
-		}
-		AIPathMovement_AlignFacing(vec_speed, angles);
-	}
-
 	GetClientAbsOrigin(client, self_pos);
 	GetClientEyePosition(client, self_eye_pos);
 
@@ -487,6 +488,23 @@ Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 	}
 
 	float effectiveRange = GetEffectiveSprayRange();
+
+	if (abilityReady && has_sight && IsValidSurvivor(target) && targetDist <= effectiveRange)
+		AIPathMovement_Reset(client);
+	bool pathAirFacing = AIPathMovement_IsPathHopActive(client) && !onGround && !onLadder;
+	if (pathAirFacing)
+	{
+		float correctedVelocity[3];
+		if (AIPathMovement_ComputePathAirCorrection(client, vec_speed, 25.0, 1.0, 89.0, 0.3, 0.3, 0.12, correctedVelocity))
+		{
+			g_AIPathMovementState[client].course = correctedVelocity;
+		}
+		AIPathMovement_AirInput(client, buttons, vel, angles, vec_speed);
+	}
+	else if (!onGround && !onLadder && (buttons & IN_JUMP))
+	{
+		buttons &= ~IN_JUMP;
+	}
 
 	// === 喷吐前预瞄 / 关闭扫喷时的单目标跟踪（不强制刷胆汁，仅调整视角） ==========
 	if (!pathAirFacing && has_sight && IsValidSurvivor(target) && !shoveSuppressed && targetDist <= effectiveRange)
@@ -633,6 +651,16 @@ Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 		buttons &= ~(IN_JUMP | IN_DUCK);
 	}
 
+	bool groundMoved = false;
+	if (onGround && !onLadder && !staggering && !sprayingNow && !(buttons & (IN_ATTACK | IN_ATTACK2))
+		&& GetEntityMoveType(client) == MOVETYPE_WALK)
+	{
+		if (AIPathMovement_ClearStaleJump(client, buttons))
+			groundMoved = true;
+		if (AIPathMovement_BoostGroundMove(buttons, vel))
+			groundMoved = true;
+	}
+
 	// 有有效路径时允许在拐角等无直视场景继续沿 PathFollower 连跳。
 	// 上次起跳安全检查因地形失败且仍在冷却期内时跳过尝试，避免受阻时每帧重复整套 trace。
 	AIPathSnapshotSegment edge, landing;
@@ -642,7 +670,7 @@ Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 		route = AIPathSnapshot_GroundRoute(client, edge, landing);
 	bool canUsePath = route == AIPathRoute_Ground;
 	bool atDrop = route == AIPathRoute_Drop || route == AIPathRoute_NativeDrop;
-	if (!atDrop && !sprayingNow && !blockBhopForGroundVomit && g_hAllowBhop.BoolValue && IsValidSurvivor(target) && (has_sight || canUsePath) && (flags & FL_ONGROUND)
+	if (!atDrop && !staggering && !shoveSuppressed && !sprayingNow && !blockBhopForGroundVomit && g_hAllowBhop.BoolValue && IsValidSurvivor(target) && (has_sight || canUsePath) && (flags & FL_ONGROUND)
 		&& ((0.5 * vomitRange) < targetDist && targetDist < g_hBhopStartDistance.FloatValue)
 		&& cur_speed > 160.0 && !AIPathMovement_IsRouteCheckThrottled(client))
 	{
@@ -656,54 +684,41 @@ Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 				maxEstimateDist = 110.0;
 			float laneOffset = AIPathSnapshot_GetSuggestedLateralOffset(client, g_hPathLaneOffset.FloatValue);
 			pathGuided = AIPathSnapshot_GetLookAheadGoal(client, maxEstimateDist, laneOffset, bhopTarget, g_hPathLookAheadDepth.IntValue);
+			// 飞过旧航点时前视目标可能落到身后；有直视且航点与当前速度或目标夹角 > 45° 时直接回退 targetPos，
+			// 防止 BeginPathHop 因夹角超限判 safe=false 导致连续平飞空滑。
+			if (pathGuided && has_sight)
+			{
+				float toGoal[3], toTarget[3];
+				MakeVectorFromPoints(self_pos, bhopTarget, toGoal);
+				MakeVectorFromPoints(self_pos, targetPos, toTarget);
+				if (AIPathMovement_VectorAngle(vec_speed, toGoal, true) > 45.0
+					|| AIPathMovement_VectorAngle(toTarget, toGoal, true) > 45.0)
+				{
+					bhopTarget = targetPos;
+				}
+			}
 		}
 		bool hasMoveInput = (buttons & (IN_FORWARD | IN_MOVELEFT | IN_MOVERIGHT)) != 0;
-		if (pathGuided || hasMoveInput)
+		// NextBot 落地偶尔松开方向键。只在连续追击且仍朝可见目标前进时允许惯性续跳。
+		bool coast = landingHop && has_sight && targetDist > effectiveRange && !(buttons & IN_BACK)
+			&& (vec_speed[0] * (targetPos[0] - self_pos[0]) + vec_speed[1] * (targetPos[1] - self_pos[1])) > 0.7 * cur_speed * targetDist;
+		if (pathGuided || hasMoveInput || coast)
 		{
-			// 从跑动直接起跳的第一跳按 first_hop_ratio 折算推力 (0 = 不加), 完整推力留到落地再起跳时追加, 否则离地瞬间凭空多出一整份速度
-			float hopImpulse = AIPathMovement_GetHopImpulse(client, g_hBhopSpeed.FloatValue, g_hBhopFirstHopRatio.FloatValue);
-			vel_buffer = CalculateVel(self_pos, bhopTarget, hopImpulse);
-			float proposedVelocity[3];
-			BuildBhopVelocity(client, vel_buffer, hopImpulse > 0.0, proposedVelocity);
-			float airTime = AIPathMovement_GetJumpAirTime();
-			// 路线检查使用起跳后的实际速度而不是单独的推力向量, 第一跳没有推力时才能检查到真正的落点；
-			// 路径引导与非路径直追分支均由 AIPathMovement_IsJumpRouteSafe 统一完成撞墙与坠崖防护
-			if (!AIPathMovement_IsJumpRouteSafe(client, proposedVelocity, airTime, 56.0, has_sight, 89.0))
+			// 起跳前检查真实惯性方向。跑速不足时让 NextBot 先跑起来。
+			if (!AIPathMovement_CanHop(client, cur_speed, g_hBhopMaxSpeed.FloatValue))
+				return (groundMoved || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
+			if (!AIPathMovement_IsJumpRouteSafe(client, vec_speed, AIPathMovement_GetJumpAirTime(), 56.0, has_sight, 89.0))
 			{
-				if (!pathGuided || !has_sight || !hasMoveInput)
-				{
-					AIPathMovement_MarkRouteCheckFailure(client);
-					return (pathAirFacing || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
-				}
-
-				bhopTarget = targetPos;
-				vel_buffer = CalculateVel(self_pos, bhopTarget, hopImpulse);
-				BuildBhopVelocity(client, vel_buffer, hopImpulse > 0.0, proposedVelocity);
-				pathGuided = false;
-				if (!AIPathMovement_IsJumpRouteSafe(client, proposedVelocity, airTime, 56.0, true, 89.0))
-				{
-					AIPathMovement_MarkRouteCheckFailure(client);
-					return (pathAirFacing || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
-				}
+				AIPathMovement_MarkRouteCheckFailure(client);
+				return (groundMoved || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
 			}
-			if (pathGuided)
-			{
-				buttons &= ~(IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_LEFT | IN_RIGHT);
-				buttons |= IN_FORWARD;
-			}
-			if (Do_Bhop(client, buttons, proposedVelocity))
-			{
-				buttons |= IN_JUMP;
-				buttons |= IN_DUCK;
-				// 消费掉本次落地推力授权, 引擎拒跳时下一帧不会重复领取
-				AIPathMovement_MarkHopStart(client);
-				if (pathGuided)
-				{
-					AIPathMovement_AlignFacing(proposedVelocity, angles);
-					AIPathMovement_BeginPathHop(client, bhopTarget, AIPathMovement_GetHorizontalSpeed(proposedVelocity), g_hBhopMaxSpeed.FloatValue);
-				}
-				return Plugin_Changed;
-			}
+			float allowance = AIPathMovement_GetStrafeAllowance(client, g_hBhopSpeed.FloatValue, g_hBhopFirstHopRatio.FloatValue);
+			buttons &= ~(IN_DUCK | IN_BACK);
+			AIPathMovement_BeginPathHop(client, bhopTarget, cur_speed, g_hBhopMaxSpeed.FloatValue, allowance,
+				has_sight ? 20.0 : 0.0, 0.0, has_sight ? 0.0 : 89.0);
+			AIPathMovement_AirInput(client, buttons, vel, angles, vec_speed);
+			buttons |= IN_JUMP;
+			return Plugin_Changed;
 		}
 	}
 
@@ -714,7 +729,7 @@ Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 		buttons &= ~IN_ATTACK2;
 		buttons &= ~IN_JUMP;
 		buttons &= ~IN_DUCK;
-		return (pathAirFacing || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
+		return (pathAirFacing || groundMoved || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
 	}
 
 	// 原生 Actions OnShoved / OnStuck 反射：非喷吐/非硬直地面态执行平滑拉距变向或短时脱困转向
@@ -734,21 +749,17 @@ Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 				|| ApplyBoomerStuckEvadeCmd(client, now, buttons, vel, angles);
 		}
 	}
-	// 喷吐、受推回避和脱困优先。高台续跳沿用平地的首跳比例、落地加速和限速。
+	// 喷吐、受推回避和脱困优先。高台续跳只按当前惯性验算。
 	if (route == AIPathRoute_Drop && !reflexSteered && !staggering && !sprayingNow && !shoveSuppressed &&
 		!(buttons & (IN_ATTACK | IN_ATTACK2)))
 	{
 		float hopVelocity[3];
-		if (cur_speed > 160.0 && targetDist > 0.5 * vomitRange)
-		{
-			float impulse = AIPathMovement_GetHopImpulse(client, g_hBhopSpeed.FloatValue, g_hBhopFirstHopRatio.FloatValue);
-			vel_buffer = CalculateVel(self_pos, edge.goal, impulse);
-			BuildBhopVelocity(client, vel_buffer, impulse > 0.0, hopVelocity);
-		}
+		if (cur_speed > 160.0 && targetDist > 0.5 * vomitRange && AIPathMovement_CanHop(client, cur_speed, g_hBhopMaxSpeed.FloatValue))
+			hopVelocity = vec_speed;
 		if (AIPathSnapshot_MoveDrop(client, edge, landing, buttons, vel, angles, targetPos, hopVelocity, has_sight ? 0.0 : 89.0))
 			return Plugin_Changed;
 	}
-	return (pathAirFacing || reflexSteered || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
+	return (pathAirFacing || groundMoved || reflexSteered || buttons != oldButtons) ? Plugin_Changed : Plugin_Continue;
 }
 
 bool TR_VomitClientFilter(int entity, int contentsMask, int self)
@@ -836,46 +847,6 @@ public Action L4D_OnVomitedUpon(int victim, int &attacker, bool &boomerExplosion
 bool IsBoomer(int client)
 {
 	return view_as<bool>(GetInfectedClass(client) == view_as<int>(ZC_BOOMER) && IsFakeClient(client));
-}
-
-// 计算与目标之间的向量（只取水平方向, 垂直高度交给跳跃本身, 防止向高处目标起跳时被向上推出“飞天”）
-float[] CalculateVel(float self_pos[3], float target_pos[3], float force)
-{
-	float vecbuffer[3] = {0.0};
-	SubtractVectors(target_pos, self_pos, vecbuffer);
-	// 目标恰好在正上/正下方时水平分量为零, 归一化会退化成纯垂直向量, 这里直接放弃本次推力
-	if (!AIPathMovement_NormalizeHorizontal(vecbuffer))
-		return vecbuffer;
-	ScaleVector(vecbuffer, force);
-	return vecbuffer;
-}
-
-// 由当前速度与本次推力构造起跳速度, 路线检查与实际 Teleport 使用同一份速度
-void BuildBhopVelocity(int client, const float push[3], bool applyMinSpeed, float outVelocity[3])
-{
-	GetEntPropVector(client, Prop_Data, "m_vecAbsVelocity", outVelocity);
-	AddVectors(outVelocity, push, outVelocity);
-	// 叠加式推速必须封顶, 否则连续连跳会无限累积出“飞天大跳”
-	AIPathMovement_ClampHorizontalSpeed(outVelocity, g_hBhopMaxSpeed.FloatValue);
-	// 连跳最低速度只在真正追加推力的那一跳兜底; 第一跳保持跑动速度起跳, 不能借这里偷偷加速
-	if (applyMinSpeed && GetVectorLength(outVelocity) <= 250.0)
-	{
-		NormalizeVector(outVelocity, outVelocity);
-		ScaleVector(outVelocity, 251.0);
-	}
-}
-
-// 胖子连跳（起跳速度已由调用方通过 AIPathMovement_IsJumpRouteSafe 完成撞墙与坠崖校验，此处直接写回）
-bool Do_Bhop(int client, int buttons, const float velocity[3])
-{
-	if (buttons & (IN_FORWARD | IN_MOVELEFT | IN_MOVERIGHT))
-	{
-		float vel[3];
-		vel = velocity;
-		TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vel);
-		return true;
-	}
-	return false;
 }
 
 void ComputeAimAngles(int client, int target, float angles[3], AimType type = AimEye)
@@ -1196,25 +1167,7 @@ void RecordBoomerStuck(int client)
 
 void ApplyBoomerWorldSteerCmd(const float worldDir[3], const float angles[3], int &buttons, float vel[3])
 {
-	float flatAng[3], fwd[3], right[3];
-	flatAng[0] = 0.0;
-	flatAng[1] = angles[1];
-	flatAng[2] = 0.0;
-	GetAngleVectors(flatAng, fwd, right, NULL_VECTOR);
-
-	float fwdProj = worldDir[0] * fwd[0] + worldDir[1] * fwd[1];
-	float rightProj = worldDir[0] * right[0] + worldDir[1] * right[1];
-	vel[0] = fwdProj * 450.0;
-	vel[1] = rightProj * 450.0;
-	buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
-	if (fwdProj > 0.25)
-		buttons |= IN_FORWARD;
-	else if (fwdProj < -0.25)
-		buttons |= IN_BACK;
-	if (rightProj > 0.25)
-		buttons |= IN_MOVERIGHT;
-	else if (rightProj < -0.25)
-		buttons |= IN_MOVELEFT;
+	AIPathMovement_MoveInput(buttons, vel, angles, worldDir);
 }
 
 bool ApplyBoomerShoveEvadeCmd(int client, float now, int &buttons, float vel[3], const float angles[3])

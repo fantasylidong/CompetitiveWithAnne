@@ -1649,6 +1649,38 @@
 - `anne_fixes`(`1.5.0`): `anne_fixes_chainsaw_drop_guard`(기본값 `1`)를 추가해 `CChainsaw::Drop` 전후에 엔진의 `CChainsaw::UpdateOwnerAndViewmodel()`을 호출하여 안전한 `m_hOwner` 핸들 기준으로 `m_pPlayer` / `m_pViewModel`을 재동기화 및 초기화함으로써, 이전 소유자의 퇴장이나 임시 봇 해제 이후 꺼내지 않은 상태로 주운 전기톱을 다시 버릴 때 `RumbleEffect`에서 해제된 플레이어 포인터를 참조해 `SIGSEGV`로 서버가 크래시되던 문제를 해결했다. 또한 `anne_fixes_tracelist_guard`(기본값 `1`)를 추가해 `CGameMovement::ProcessMovement` 종료 시 즉시 `m_pTraceListData`를 `Reset()`하고 `CTerrorGameMovement::UnblockPusher` 실행 중 잔류 캐시 목록을 차단하여 회전문·이동 엔티티 밀침 과정에서 삭제된 `IHandleEntity*` 포인터를 재사용하던 크래시를 제거했다.
 - `extend/anne_entity_cleaner.smx`(`1.2.0`), `extend/fornite_l4d.smx`, `extend/l4d_hats.smx`: 감정표현 사운드용 `info_target`(엔진 `s_TerrorPreserveEnts`에 포함되어 `CleanUpMap()` 시 자동 제거되지 않음)이 조기 반환·연속 실행·빈 사운드 이름·`round_end`에서 누수되던 문제를 수정하고, 높은 edict 수위에서 모자 모델 생성 실패 시 임시 `info_target`을 정리하도록 보완했다. 아울러 `anne_entity_cleaner`의 `round_end` 단계에서 무소유·비맵 고유로 검증된 추적 광선, 일반 감염자 시체, 바닥 무기를 즉시 회수해 `c6m1_riverbank` 등 고밀도 맵의 라운드 재시작 시 발생하던 `ED_Alloc: no free edicts` 크래시를 완화했다.
 
+### 2026년 12월 25일 독립 저장소 문서 체계 정비, 전체 `database.sql` 단일 기준선 통합 및 중복 확장 디렉터리 정리
+
+- 메인 중국어 `README.md`와 영어 `README.en.md`를 재구성하고, `docs/database.md`(전체 `database.sql` 일괄 초기화, `databases.cfg` 섹션 구성 및 `anne_db` 연결 허브 안내)와 `docs/dedicated_server_install.md`(Linux 전용 서버 구축 가이드)를 추가했다. 인게임 투표 및 버전별 특수 감염자 AI 아카이브 구조, Stripper `zonemod_anne` 및 커스텀 맵 Nav 정합성 규칙, 관련 오픈소스 프로젝트 안내를 보강하고 `docs/ai_tank3_3d.html`의 깨진 링크를 수정했다.
+- 데이터베이스 스키마를 루트의 전체 `database.sql` 단일 기준선으로 통합하여 불필요한 `database/migrations/` 마이그레이션 디렉터리를 제거하고, `extensions/anne_spawn_accel/anne_spawn_accel/` 아래 중첩되어 있던 구버전 중복 소스 복사본을 삭제했다.
+
+### 2026년 12월 25일 6종 특감 순수 입력 연속 점프 최적화 및 잔여 속도 덮어쓰기 정리
+
+- AI 스피터, 부머, 스모커, 자키, 차저, 탱크는 일반 연속 점프 시 이륙 순간의 관성을 유지한다. 실제 속도에 맞춰 시점 회전과 A/D 횡이동을 조합하고 공중 가속은 엔진이 계산한다. 난이도에 따라 좌우 이동 폭, 방향 전환 간격과 키 입력 및 회전의 동기화 정도가 달라진다. 기존 가속 설정은 점프당 속도 증가량의 상한으로 바뀌며 특수 감염자별 속도 제한, 첫 점프 비율과 차저의 회전 각도 제한도 적용된다. 스모커와 자키의 첫 점프 비율은 기본 100%다.
+- 탁 트인 곳에서는 좌우 착지 지점을 번갈아 선택하고 하강할 때 실제 횡이동 거리에 맞춰 횡속도를 줄인다. 점프 전 장애물, 경사와 발 디딜 곳을 확인하고 옆으로 뛸 수 없으면 직진을 시도한다. 두 경로가 모두 위험하면 관성을 유지한다. 탱크는 안전을 다시 확인한 추격 방향으로 돌아가고 경로가 유효하지 않으면 착지할 때까지 좌우 움직임을 멈춘다. 생존자가 뒤로 돌아가면 감속한 뒤 착지해 방향을 돌릴 수 있다. 덮치기, 돌진, 난이도별 공중 능력 발동 규칙은 그대로 유지된다.
+- 탱크는 경로 지점을 지날 때 다음에 도달할 수 있는 지면을 확인해 착지 직후 연속 점프가 끊기는 현상을 줄인다. 직선 추격 시 짧은 좌우 전환 간격을 조정하고 오르막에서 일찍 착지하면 경사와 발판을 확인한다. 천장이 낮은 구간은 달려서 통과하고 안전하게 뛸 공간이 생기면 점프를 재개한다.
+- 탱크는 안전한 경로에서 점프하는 순간부터 시선과 A/D 입력을 맞추고 웅크리기, 일어서기, 공중 마찰에 따라 각도를 조절한다. 하강할 때는 횡속도를 줄인다. 방향 전환 주기와 착지 폭은 여전히 난이도에 따라 달라진다. 점프당 가속 허용량과 엔진 설정은 그대로 유지한다.
+- 뒤로 점프할 때는 이동 키로 최대 0.4초 동안 물러난다. 실제로 뒤로 움직이고 발밑과 착지 지점이 안전할 때만 점프한다.
+- `ai_boomer_3`, `ai_spitter_3`, `ai_smoker3`, `ai_jockey_2`, `ai_charger3`, `ai_tank3`의 순수 PC 키보드/마우스 이산 입력 연속 점프를 통합 최적화했습니다. 기존 비-탱크 직업의 공중 공회전 조기 종료, 전환 횟수 소진 정지, `vz <= -150` 조기 정지를 제거하고 6종 모두에 연속 협대역 순수 A/D(`0/±450`) 제어, 앉기/서기 1틱 `m_flMaxspeed` 지연 보정, 최적 투영각 및 등속 선회 제어를 적용했습니다. 지상 도움닫기와 폴백 이동도 8방향 이산 `0/±450`으로 통일해 Charger(250)와 Jockey(275)의 달리기 속도 잘림을 해소했습니다.
+- 공용 `AIPathMovement_AirInput`의 `TeleportEntity` 시선 덮어쓰기를 제거하고, 동적 난이도별 자연스러운 회전 속도 상한(`300–1140 deg/s`) 내에서 `OnPlayerRunCmd` 명령 각도만으로 `AirMove`를 구동해 `|delta| > 60°` 전체 점프 교착과 시선 오염으로 인한 무시아 자가 거부를 해결했습니다.
+- 6종 모두 일반 개활지 이륙 시 `IN_DUCK`과 `IN_BACK`을 해제하고 이륙 프레임부터 `AirInput`을 실행하도록 개선했습니다. `player_jump` 이벤트 확인과 공중 점프 키 해제를 추가하고 착지 연속 점프 허용 창을 완화했으며, 속도 상한 초과 시 착지 강제 감속 대신 등속 선회로 유지하도록 수정했습니다. 또한 `dynamic_ai_difficulty.cfg`의 Smoker 1–3단계 `ai_smoker3_bhop_min_speed`를 `260/240/220`에서 `180`으로 낮췄습니다.
+- 남아 있던 속도 덮어쓰기와 이동 정지 폴백을 정리했습니다. `ai_jockey_2`의 헛손질 반격·고점프 속도 쓰기와 `MOVETYPE_NONE` 유도 정지를 제거해 순수 키 해제/이산 입력으로 전환하고 고속 연점 직후 빗나감을 줄이는 동일 높이 수평 사전 조준을 추가했으며, `ai_tank3`의 사다리 앞/철기 타격 전 감속 및 `ai_charger3`의 `action_bait=0` 폴백 이동도 모두 순수 이산 입력과 자연 마찰 감속으로 교체했습니다.
+- 100-tick 실서버 프레임 로그 분석에서 확인된 잔여 감속 병목을 해소했습니다. 첫 점프 최소 속도 비율을 `0.85`에서 `0.97×m_flMaxspeed`로 높이고(연속 착지 점프는 `0.70×` 유지) 4–5단계 `sync`를 `0.90–0.96`으로 상향했으며, 전반구 판정과 리셋을 넘어 유지되는 직전 항로 저장을 추가해 무시아 시선 이중 거부와 큰 편각 역추진을 차단했습니다. Charger는 실제 공중 선회가 `18°`를 넘을 때만 상한을 감산하고 공중 `enterPathWait`가 점프를 중단하지 않도록 수정했습니다. 또한 Boomer가 지난 경로점 이후 공회전하던 버그와 Smoker가 시야 내 횡이동/후퇴 중 무시아 오판으로 점프하지 못하던 버그를 수정하고, `dynamic_ai_difficulty.cfg`의 4–6단계 Charger/Tank 가속 허용량·첫 점프 비율 및 Jockey 연속 점프 시작 거리를 상향했습니다.
+- L1–L6 전 6단계 순수 PC 키보드/마우스 공중 가속 효율을 매끄럽게 계층화했습니다. `ai_path_movement.inc`에 `AIPathMovement_GetAirGainScale()`(L1–L6 기준 `0.38/0.54/0.72/0.88/1.00/1.00`, 동적 난이도 비활성 시 기본 `0.92`)을 추가하고 `AIPathMovement_GetYawRate()`를 `300/400/560/840/1020/1140 deg/s`(기본 `900 deg/s`)로 정렬해, 모든 단계에서 100% 연속 점프 유지와 공회전 제로를 지키면서 실제 마우스 리드 각도 정밀도와 회전 속도만으로 자연스러운 속도 계단을 만들고 L5 극한과 L6 음리 모두 순수 입력 물리 한계에 도달하도록 했습니다. 함께 `dynamic_ai_difficulty.cfg`의 L1–L4 첫 점프 비율(`0.65/0.75/0.85/0.95`)과 Charger/Tank/Spitter/Jockey 허용 가속량·소프트 상한을 완만하게 조정했으며, `scripts/check_si_bhop_purity.py`를 6종 × 6단계(총 36개 조합) 100-tick 물리 회귀 검증으로 확장했습니다.
+
+### 2026년 12월 25일 연속 점프 착지 안전성, Charger 근접 동작 및 Tank 모퉁이 수정
+
+- Boomer, Spitter, Smoker, Jockey, Charger가 이륙할 때 목표 방향 회전을 위험하다고 판정하고도 공중에서 목표 쪽으로 조금씩 도는 문제를 수정했습니다. 목표 쪽에 안전한 착지점이 없으면 해당 점프는 원래 관성을 유지합니다. Tank는 계속 공중에서 경로를 다시 확인합니다.
+- Charger가 공중에서 견제, 고정, 돌진 준비 상태로 들어가면 목표를 더 이상 추적하지 않는 문제를 수정했습니다. 시선 회전과 A/D 측면 이동으로 목표를 향해 계속 돌며, 속도는 늘지 않고 점프당 회전 상한도 유지됩니다.
+- Charger가 가까이 있지만 속도가 부족할 때 접근, 견제, 고정, 돌진 준비 상태를 반복해서 오가는 문제를 수정했습니다. 이제 목표를 향해 곧장 달려 돌진 거리 안으로 들어갑니다. 근접 무기를 든 목표에게는 최대 1.5초만 직진한 뒤 다시 견제합니다.
+- Tank가 우회로를 연속 점프로 지날 때 모퉁이를 지나쳤다가 되돌아오는 문제를 수정했습니다. 이륙 전에 예상 착지점을 경로와 비교하고, 크게 벗어나면 모퉁이를 달려서 지난 뒤 점프합니다. 직선 추격에는 영향이 없습니다.
+
+### 2026년 12월 25일 빈 서버 자동 재시작 타이머 해제, 맵 전환 중 언로드 중단 고착 및 절전 하트비트 누락 수정
+
+- `cfg/protectedplugins.cfg`와 `plugin_manager.smx`(`1.2.4`) 기본 보호 목록에 `linux_auto_restart.smx`를 추가하여, 마지막 플레이어가 퇴장할 때 `confogl_off.cfg`의 `pm_unload_plugins refresh`가 `linux_auto_restart.smx`를 언로드하면서 방금 시작된 30초 빈 서버 자동 재시작 타이머까지 소멸시키던 문제를 수정했습니다.
+- `plugin_manager.smx`(`1.2.4`)에 `OnMapEnd` / `OnMapStart` 맵 전환 중단 복구 로직을 추가했습니다. 프레임 분할 언로드 또는 분할 로드 도중 맵이 바뀌어 예약된 `RequestFrame`이 유실되면 전환 상태를 초기화하고 다음 맵 시작 시 `sm plugins load_unlock`, `sm plugins refresh`, `pm_refresh_execcfg`를 실행하여, 서버가 30~50개 플러그인만 남은 반쪽 상태(`confoglcompmod`, `linux_auto_restart`, `l4d_player_count_unload_mode`, `l4d_stats` 누락)로 영구 고착되던 문제를 해결했습니다.
+- `cfg/server.cfg`에 `sm_cvar sv_hibernate_when_empty 0`을 추가하고 `plugin_manager.smx`(`1.2.4`)와 `extend/l4d_player_count_unload_mode.smx`(`1.1.4`)에서 `sv_hibernate_when_empty = 0`을 유지하도록 했으며, 콜드 스타트 시 `SteamWorks_GetPublicIP` 준비보다 DB 연결이 먼저 완료된 경우 `SteamWorks_SteamServersConnected` 직후 즉시 최초 `l4d_server_status`를 기록하도록 개선하여 빈 서버 절전으로 인한 하트비트 중단과 웹 온라인 서버 총수 누락을 방지했습니다.
+
 ### 2026년 12월 25일 표준 Anne 1티어 무기를 템포와 대가 기준으로 역할 분담
 
 - `cfg/vote/weapon/AnneHappy.cfg`: 12월 22일 항목의 1티어 주무기 수치를 대체한다. 밸런스 기준은 종합 강도를 2026년 8월 Anne과 Anne+ 사이에 두는 것만 제한하며, 다른 약점으로 상쇄하는 한 개별 성능은 Anne+를 넘을 수 있다. AnneHappyPlus 설정은 변경하지 않았다. 특수 감염자 연속 점프가 순수 입력 방식으로 바뀌어 접근이 느려지는 데 맞춰 특수 감염자 대상 종합 지속 화력을 12월 19일 버전보다 약 15% 낮췄다. 탱크 접근 속도는 거의 변하지 않으므로 탱크 대상 종합 화력은 12월 19일 버전보다 약 6% 낮은 정도로 유지했다. 이 무기 설정을 불러오는 `annehappy`, `witchparty`, `allcharger` 모드에 함께 적용된다.

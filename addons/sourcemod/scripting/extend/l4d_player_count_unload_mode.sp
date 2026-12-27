@@ -25,7 +25,7 @@
 #include <SteamWorks>
 #include <anne_db>
 
-#define PLUGIN_VERSION			"1.1.3-2026/07/30"
+#define PLUGIN_VERSION			"1.1.4-2026/12/25"
 #define PLUGIN_NAME			    "l4d_player_count_unload_mode"
 #define DEBUG 0
 
@@ -67,7 +67,7 @@ enum ERestrictionReason
     RestrictionReason_TimeRestricted
 }
 
-ConVar survivor_limit, z_max_player_zombies;
+ConVar survivor_limit, z_max_player_zombies, sv_hibernate_when_empty;
 int g_iCvarSurvivorLimit, g_iCvarInfectedMax;
 
 ConVar g_hCvarEnable, g_hCvarTime, g_hCvarCount, g_hCvarFlag, g_hCvarDelay;
@@ -117,6 +117,7 @@ public void OnPluginStart()
 	LoadTranslations("l4d_player_count_unload_mode.phrases");
     survivor_limit = FindConVar("survivor_limit");
     z_max_player_zombies = FindConVar("z_max_player_zombies");
+    sv_hibernate_when_empty = FindConVar("sv_hibernate_when_empty");
 
     g_hCvarEnable 		= CreateConVar( PLUGIN_NAME ... "_enable",        "1",              "0=Plugin off, 1=Plugin on.", CVAR_FLAGS, true, 0.0, true, 1.0);
     g_hCvarTime 		= CreateConVar(	PLUGIN_NAME ... "_time", 		  "18:00~22:59",    "檢測的時間段, 寫法xx:xx~xx:xx (二十四小時制), 寫多時間段請用逗號區隔", CVAR_FLAGS);
@@ -242,6 +243,19 @@ void GetCvars()
 
         g_bAutoServerId = false;
     }
+
+    EnsurePeakNoHibernate();
+}
+
+void EnsurePeakNoHibernate()
+{
+    if (g_iCvarPeakMode != 1)
+        return;
+
+    if (sv_hibernate_when_empty == null)
+        sv_hibernate_when_empty = FindConVar("sv_hibernate_when_empty");
+    if (sv_hibernate_when_empty != null && sv_hibernate_when_empty.IntValue != 0)
+        sv_hibernate_when_empty.IntValue = 0;
 }
 
 void GetTimeCvars()
@@ -278,6 +292,13 @@ void GetTimeCvars()
 public void OnMapStart()
 {
     g_iRoundCounter = 1;
+    EnsurePeakNoHibernate();
+}
+
+public void SteamWorks_SteamServersConnected()
+{
+    if (g_iCvarPeakMode == 1 && g_bDBReady && g_hDB != null && g_iLastStatusWriteTime == 0)
+        UpdateServerStatus(true);
 }
 
 public void OnMapEnd()

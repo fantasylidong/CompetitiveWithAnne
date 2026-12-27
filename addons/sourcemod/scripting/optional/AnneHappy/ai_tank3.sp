@@ -46,7 +46,7 @@ public Plugin myinfo =
     name        = "Ai-Tank 3",
     author      = "夜羽真白, AnneHappy",
     description = "Ai Tank 增强 3.0 版本（路径感知连跳、梯子让行、寻路距离选目标、反头顶卡、骑头反制、投石瞄准、Actions 事件反射与主动打铁等）",
-    version     = "2.4.1",
+    version     = "2.4.5",
     url         = "https://steamcommunity.com/id/saku_ra/"
 };
 
@@ -83,16 +83,16 @@ public void OnPluginStart()
     g_cvBhopMaxDist = CreateConVar("ai_tank3_bhop_max_dist", "9999", "开始连跳的最大距离", CVAR_FLAGS, true, 0.0);
     g_cvBhopMinSpeed = CreateConVar("ai_tank3_bhop_min_speed", "200", "连跳的最小速度", CVAR_FLAGS, true, 0.0);
     g_cvBhopMaxSpeed = CreateConVar("ai_tank3_bhop_max_speed", "1000", "连跳的最大速度", CVAR_FLAGS, true, 0.0);
-    g_cvBhopImpulse = CreateConVar("ai_tank3_bhop_impulse", "60", "连跳的加速度（落地后紧接着再起跳时追加，从跑动直接起跳的第一跳按 ai_tank3_bhop_first_hop_ratio 折算）", CVAR_FLAGS, true, 0.0);
-    g_cvBhopFirstHopRatio = CreateConVar("ai_tank3_bhop_first_hop_ratio", "1.0", "从跑动直接起跳的第一跳可拿到的加速度比例，0.0=不加速只改方向，1.0=与落地跳相同（旧行为）", CVAR_FLAGS, true, 0.0, true, 1.0);
+    g_cvBhopImpulse = CreateConVar("ai_tank3_bhop_impulse", "60", "普通连跳每跳可通过空中侧移积累的速度上限，受最高速度和落点安全限制", CVAR_FLAGS, true, 0.0);
+    g_cvBhopFirstHopRatio = CreateConVar("ai_tank3_bhop_first_hop_ratio", "1.0", "首跳的空中增速额度比例，0.0=只改方向，1.0=与落地跳相同", CVAR_FLAGS, true, 0.0, true, 1.0);
     g_cvBhopNoVision = CreateConVar("ai_tank3_bhop_no_vision", "1", "无视野是否允许连跳", CVAR_FLAGS, true, 0.0, true, 1.0);
     g_cvBhopNoVisionMaxAng = CreateConVar("_ai_tank3_bhop_nvis_maxang", "75.0", "无视野时速度向量与视角前向向量阈值（度）", CVAR_FLAGS, true, 0.0);
     g_cvPathLookAheadMaxDepth = CreateConVar("ai_tank3_path_lookahead_maxdepth", "10", "沿路径连跳时向前搜索 PathSegment 的最大深度", CVAR_FLAGS, true, 1.0);
     g_cvDirectChaseMaxAngle = CreateConVar("_ai_tank3_direct_chase_max_angle", "45.0", "有视野时，路径前瞻方向与目标方向的夹角不超过该值才朝目标预测点直追，否则沿路径连跳（度）", CVAR_FLAGS, true, 0.0, true, 180.0);
     g_cvBhopStrafeAngle = CreateConVar("ai_tank3_bhop_strafe_angle", "15.0", "远距离安全直追时逐跳左右交替的偏角，0=关闭（度）", CVAR_FLAGS, true, 0.0, true, 35.0);
     g_cvBhopStrafeMinDist = CreateConVar("ai_tank3_bhop_strafe_min_dist", "600.0", "距离目标超过该值才主动左右连跳", CVAR_FLAGS, true, 0.0);
-    g_cvBhopReverseHop = CreateConVar("ai_tank3_bhop_reverse_hop", "1", "直追时目标跑到身后（速度方向与目标方向夹角超过空中修正上限）落地改为掉头跳：对准目标、按跑速起跳、不给加速度；0=旧行为，叠加推速会顺着原方向继续跳", CVAR_FLAGS, true, 0.0, true, 1.0);
-    g_cvBhopReverseBrake = CreateConVar("ai_tank3_bhop_reverse_brake", "1500", "直追起的这一跳目标跑到身后时，空中每秒减掉的水平速度（单位/秒²），最多减到跑速，落地再掉头；0=不刹车", CVAR_FLAGS, true, 0.0);
+    g_cvBhopReverseHop = CreateConVar("ai_tank3_bhop_reverse_hop", "1", "直追时目标跑到身后且空中无法转向时，落地先让原生寻路掉头，0=允许沿惯性起跳", CVAR_FLAGS, true, 0.0, true, 1.0);
+    g_cvBhopReverseBrake = CreateConVar("ai_tank3_bhop_reverse_brake", "1500", "直追时目标跑到身后时用于检查刹车落点的减速度（单位/秒²），实际反向输入由引擎处理，0=不刹车", CVAR_FLAGS, true, 0.0);
 
     // 空速矫正
     g_cvAirVecModifyDegree = CreateConVar("ai_tank3_airvec_modify_degree", "45.0", "追人时空速方向与目标方向角 >=此值 开始修正；路径跟随固定从1度开始", CVAR_FLAGS, true, 0.0);
@@ -155,6 +155,7 @@ public void OnPluginStart()
     HookEvent("round_end", Event_RoundReset, EventHookMode_PostNoCopy);
     HookEvent("player_death", Event_PlayerDeath);
     HookEvent("player_hurt", Event_PlayerHurt);
+    HookEvent("player_jump", Event_PlayerJump);
 
     g_hLadderNavList = new ArrayList();
     g_hMapLadders = new ArrayList(sizeof(CachedLadder));
@@ -349,6 +350,13 @@ void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
     State_ResetClient(client, 0);
 }
 
+void Event_PlayerJump(Event event, const char[] name, bool dontBroadcast)
+{
+    int client = GetClientOfUserId(event.GetInt("userid"));
+    if (isAiTank(client))
+        AIPathMovement_OnPlayerJump(client);
+}
+
 // =========================================================================
 // 主循环
 // =========================================================================
@@ -379,7 +387,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
     MoveType moveType = GetEntityMoveType(client);
     bool onLadder = moveType == MOVETYPE_LADDER;
     bool onGround = IsClientOnGround(client);
-    // 地面/梯子登记必须每帧、在任何提前返回之前完成，否则停顿后的第一跳会白拿一份加速度
+    // 地面/梯子登记必须每帧、在任何提前返回之前完成，否则停顿后的第一跳会误算成续跳
     if (onLadder || onGround)
         AIPathMovement_NotifyGrounded(client, onLadder);
 
@@ -457,16 +465,24 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 
     if (ladderZone)
     {
-        if (onGround || AIPathMovement_IsPathHopActive(client))
-            Movement_BleedSpeed(client);
+        if (Movement_LadderBrake(client, buttons, vel, angles, onGround))
+            result = Plugin_Changed;
         Movement_Reset(client);
         return result;
     }
 
+    float previousAttack = g_Tank[client].nextAttackTime;
     Combat_PunchLockVision(client, pos, targetPos);
+    // 出拳锁视角可能发生在攻击键松开后的一帧，不能被摇头或空中刹车抢回。
+    if (g_Tank[client].nextAttackTime > previousAttack || (buttons & (IN_ATTACK | IN_ATTACK2)) ||
+        g_Tank[client].throwing || g_Tank[client].rockPendingUntil > now)
+    {
+        Movement_Reset(client);
+        return result;
+    }
 
     bool visible = Target_IsVisible(client, target, targetPos);
-    if (Movement_Bhop(client, buttons, pos, target, targetPos, dist, visible) == Plugin_Changed)
+    if (Movement_Bhop(client, buttons, vel, angles, pos, target, targetPos, dist, visible) == Plugin_Changed)
         result = Plugin_Changed;
     return result;
 }

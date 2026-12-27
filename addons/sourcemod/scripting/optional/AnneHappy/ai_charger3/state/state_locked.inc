@@ -31,7 +31,6 @@ stock void StateLocked_OnEnter(int client) {
 // OnUpdate 函数
 // ============================================================
 stock Action StateLocked_OnUpdate(int client, int& buttons, float vel[3], float ang[3]) {
-    #pragma unused vel
     if (!isAiCharger(client))
         return Plugin_Continue;
     
@@ -86,7 +85,7 @@ stock Action StateLocked_OnUpdate(int client, int& buttons, float vel[3], float 
     if (!IsClientOnGround(client)) {
         buttons &= ~(IN_ATTACK | IN_ATTACK2);
     }
-    preserveAirChargeLine(client, target, visible, buttons, ang);
+    preserveAirChargeLine(client, target, visible, buttons, vel, ang);
 
     // 转换为冲锋状态
     stateLog.debugAll("Charger (%N) locked target (%N), is better target %d, transition to CHARGING STATE",

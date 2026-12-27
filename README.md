@@ -2,7 +2,7 @@
 
 **Left 4 Dead 2 AnneHappy 药役 / 战役 / 竞技对抗一体化服务端整合包**
 
-简体中文 | [English](README.en.md) · [更新日志](Update_log.md) · [原生扩展手册](docs/extensions.md) · [插件命令索引](docs/plugin_commands.md) · [服务器安装指南](docs/dedicated_server_install.md)
+简体中文 | [English](README.en.md) · [更新日志](Update_log.md) · [原生扩展手册](docs/extensions.md) · [数据库部署说明](docs/database.md) · [插件命令索引](docs/plugin_commands.md) · [服务器安装指南](docs/dedicated_server_install.md)
 
 ---
 
@@ -63,6 +63,26 @@
 
 ---
 
+## 游戏内投票菜单与特感 AI 版本体系
+
+### 1. 高频游戏内管理与投票入口
+完整命令表（共 460+ 条）见 **[插件命令索引](docs/plugin_commands.md)**，日常游玩与服主管理最常使用的入口如下：
+
+| 聊天 / 控制台命令 | 功能说明 |
+| --- | --- |
+| `!match`（`sm_match`） | 打开模式切换投票菜单（加载/切换药役、战役、写实、绝境或竞技对抗模式） |
+| `!vote`（`sm_vote`） | 打开当前模式的玩法投票菜单（基于 `cfg/vote/` 切换特感数量、刷新间隔、武器伤害表 `AnneHappy` / `AnneHappyPlus` / `zonemod`、Tank 开关/连跳、多人生还配置及历史特感 AI 版本） |
+| `!spawnvote` | Anne 药役模式下的刷特策略与距离预设投票菜单（`spawn_vote_menu.smx`） |
+| `!mapvote` / `!chmap` | 发起官方地图或已安装的第三方地图换图投票 |
+| `!slots` | 动态投票调整当前服务器开放的玩家槽位数 |
+
+### 2. 特感 AI 历史版本归档与回退机制
+除当前活跃迭代的最新特感 AI 与刷特架构外，本仓库在 `addons/sourcemod/plugins/optional/AnneHappy/ai_versions/` 与 [`scripts/anne_ai_profiles.json`](scripts/anne_ai_profiles.json) 中完整冻结归档了多个历史里程碑版本（从早期兼容层 `compat`、`22-06` 到近期月度归档快照）：
+- **一键游戏内切换**：玩家可通过 `!vote` 菜单随时回退体验历史时期的特感 AI 行为、刷特节奏与时代专属参数；切换或卸载时会自动还原引擎 ConVar 上下界，互不污染。
+- **二次开发边界**：日常 Bug 修复或 ConVar 调优直接修改当前活跃源码，**请勿擅自滚动月度版本号或改动 `scripting/archive/AnneHappy/` 下的冻结快照**；归档完整性由 `scripts/check_anne_ai_archive.py`、`scripts/build_anne_ai_archive.py --check` 与 `scripts/check_infected_version_wiring.py` 自动保护。
+
+---
+
 ## 下载与快速部署
 
 ### 1. 选择合适的 Release 整合包
@@ -71,7 +91,7 @@
 
 | 发布包名称 | 外部 MySQL 依赖 | 适用场景 |
 | --- | --- | --- |
-| `CompetitiveWithAnne-<日期>.tar.gz` | **需要** | 完整功能部署（含积分统计、SourceBans++、MySQL 版 RPG 商店、反作弊入库、动态 AI 难度持久化等），需使用根目录 [`database.sql`](database.sql)（及 [`database/migrations/`](database/migrations/)）初始化数据库 |
+| `CompetitiveWithAnne-<日期>.tar.gz` | **需要** | 完整功能部署（含积分统计、SourceBans++、MySQL 版 RPG 商店、反作弊入库、动态 AI 难度持久化等），使用根目录完整 [`database.sql`](database.sql) 一步建表（详见 **[数据库部署说明](docs/database.md)**） |
 | `CompetitiveWithAnne-<日期>-nomysql.tar.gz` | **不需要** | 个人或社区开箱即用部署；自动移除 17 个外部数据库依赖插件及其 `.cfg` 加载项，并将 `extend/rpg.smx` 替换为无数据库构建 |
 
 > 首次在 Linux VPS / 独立服务器上从零安装 L4D2 服务端，请参考 **[Linux 独立服务器从零搭建指南](docs/dedicated_server_install.md)**。若需二次开发或重新编译插件，请直接 `git clone` 本仓库。
@@ -98,7 +118,7 @@
 
 #### (3) `join` 核心插件自动更新与数据库配置
 - `join.smx` 不生成独立 cfg，而是在各模式的 `shared_settings.cfg` 中控制 `join_autoupdate`：无外部数据库时保持 **`join_autoupdate 1`**；配置好自身数据库后可设为 **`2`**。
-- 使用完整数据库包时，请在 `addons/sourcemod/configs/databases.cfg` 中填入你自己的 MySQL 连接信息（Anne 私服数据库不对外开放）。
+- 使用完整数据库包时，请阅读 **[MySQL 数据库部署与 `anne_db` 连接中枢说明](docs/database.md)**：导入根目录完整的 [`database.sql`](database.sql) 初始化 `chat` 与 `l4d2stats` 库（本仓库只维护最新完整 `database.sql`，不单独提供历史增量迁移脚本；旧库升级可直接对比新旧 `database.sql` 交由 AI 生成差异 SQL），并在 `addons/sourcemod/configs/databases.cfg` 中统一填入你自己的 MySQL 连接凭据（Anne 私服数据库不对外开放）。
 
 <details>
 <summary><strong>点击展开：<code>nomysql</code> 无外部数据库包裁剪与替换明细</strong></summary>
@@ -179,8 +199,8 @@ CompetitiveWithAnne/
 │   ├── vscripts/nav_fixes/         # VScript 地图 Nav 动态修复脚本
 │   ├── spcomp-docker.sh            # SourcePawn 容器化 / 远程 Linux 编译脚本
 │   └── check_*.py / test_*.py      # 仓库策略门禁、Stripper 审计与回归测试套件
-├── database.sql & database/        # MySQL 初始化建表脚本与增量迁移目录
-└── docs/                           # 架构文档、命令索引、Tank 3D 行为演示与安装指南
+├── database.sql                    # MySQL 最新完整表结构基线（chat 与 l4d2stats 库）
+└── docs/                           # 架构文档、数据库指南、命令索引、Tank 3D 演示与安装指南
 ```
 
 ### 编译插件与本地校验
@@ -194,7 +214,11 @@ CompetitiveWithAnne/
    # 或显式指定输出路径
    SPCOMP_BACKEND=docker scripts/spcomp-docker.sh addons/sourcemod/scripting/extend/join.sp addons/sourcemod/plugins/extend/join.smx
    ```
-2. **运行仓库策略与回归检查**：
+2. **地图修改（Stripper `zonemod_anne`）与第三方地图 Nav 适配规范**：
+   - **双轨镜像同步**：官方地图实体修改如在 `cfg/stripper/zonemod` 调整并同样适用于药役模式，须同步镜像至 `cfg/stripper/zonemod_anne`。
+   - **全局过滤器展开**：修改 `cfg/stripper/zonemod_anne/global_filters.cfg` 后，须执行 `python3 scripts/stripper/expand_global_filters.py` 将全局过滤块展开同步到各地图配置。
+   - **第三方地图阻挡与路网一致性**：在第三方地图 `cfg/stripper/zonemod_anne/maps/<map>.cfg` 中新增阻挡实体（如 `env_physics_blocker`、`env_player_blocker`、实体道具堵路或梯子/Nav 阻挡块）时，**必须同步配套 [`scripts/vscripts/nav_fixes/`](scripts/vscripts/nav_fixes/) 下的对应 Nav 修复脚本或 [`maps/anne_nav/`](maps/anne_nav/) 定制 `.nav`**，否则 `anne_spawn_accel` 有向 Nav 路网仍会将被封堵区域判定为可达刷点，导致特感卡死（该规则由 `scripts/check_stripper_anne.py` 自动强制校验）。
+3. **运行仓库策略与回归检查**：
    修改插件、配置、翻译或 Stripper 规则后，请运行仓库统一策略校验脚本：
    ```bash
    python3 -B scripts/check_repo_policy.py --diff HEAD
@@ -216,10 +240,18 @@ CompetitiveWithAnne/
   - [`anne_nextbot` 调度、快照与引擎守护说明](docs/anne_nextbot.md)
   - [`anne_spawn_accel` 有向路网与刷点加速说明](docs/anne_spawn_accel.md)
   - [`actions` 定制补丁说明](extensions/actions/README.md)
+- **[MySQL 数据库部署与 `anne_db` 连接中枢说明](docs/database.md)**
 - **[插件命令索引（玩家 / 管理员 / 配置命令全表）](docs/plugin_commands.md)**
 - **[Tank AI 3D 行为对照交互演示](docs/tank3d/README.md)**
 - **[Linux 独立服务器从零搭建指南](docs/dedicated_server_install.md)**
 - **多语言更新日志**：[简体中文](Update_log.md) · [English](Update_log.en.md) · [日本語](Update_log.ja.md) · [한국어](Update_log.ko.md)
+
+---
+
+## 相关配套项目
+
+- **[Anne刷服器 (`fantasylidong/Anne-`)](https://github.com/fantasylidong/Anne-)**：跨平台（Windows / macOS / Linux）独立 L4D2 服务器查询与刷服客户端，支持 Steam Master Server、手动分组及 SourceBans 订阅源。
+- **[Anne 资源仓库 (`fantasylidong/anne`)](https://github.com/fantasylidong/anne)**：存放构建 Release 整合包时自动合并的模型、音效与材质资源文件（`models/`、`sound/`、`materials/`）。
 
 ---
 

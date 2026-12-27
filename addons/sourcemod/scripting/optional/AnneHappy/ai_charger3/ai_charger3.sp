@@ -43,7 +43,7 @@ public Plugin myinfo =
 	name 			= "Ai-Charger 3.0",
 	author 			= "夜羽真白",
 	description 	= "Ai Charger 增强 3.0 版本",
-	version 		= "1.0.1.24",
+	version 		= "1.0.1.25",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
@@ -59,10 +59,8 @@ public void OnPluginStart() {
 	g_cvBhopMinDist = CreateConVar("ai_charger3_bhop_min_dist", "100.0", "禁止连跳的最小距离, 小于这个距离转换为博弈状态", CVAR_FLAGS, true, 0.0);
 	g_cvBhopMaxDist = CreateConVar("ai_charger3_bhop_max_dist", "9999.0", "允许连跳的最大距离", CVAR_FLAGS, true, 0.0);
 	g_cvDirectBhopDist = CreateConVar("ai_charger3_bhop_direct_dist", "400.0", "Charger 在接近状态中切换到朝目标方向直线连跳的距离阈值", CVAR_FLAGS, true, 0.0);
-	// the bhop impulse, added only when charger re-jumps right after landing from a previous hop; the first hop taken straight from running keeps its run speed
-	g_cvBhopImpulse = CreateConVar("ai_charger3_bhop_impulse", "100.0", "连跳的加速度, 落地后紧接着再起跳时追加, 从跑动直接起跳的第一跳按 ai_charger3_bhop_first_hop_ratio 折算", CVAR_FLAGS, true, 0.0);
-	// the fraction of bhop impulse granted to the first hop taken straight from running (0.0 = none, 1.0 = same as a landing hop / legacy behavior)
-	g_cvBhopFirstHopRatio = CreateConVar("ai_charger3_bhop_first_hop_ratio", "0.8", "从跑动直接起跳的第一跳可拿到的加速度比例, 0.0=不加速只改方向, 1.0=与落地跳相同 (旧行为)", CVAR_FLAGS, true, 0.0, true, 1.0);
+	g_cvBhopImpulse = CreateConVar("ai_charger3_bhop_impulse", "100.0", "普通连跳每跳可通过空中侧移积累的速度上限，受最高速度和落点安全限制", CVAR_FLAGS, true, 0.0);
+	g_cvBhopFirstHopRatio = CreateConVar("ai_charger3_bhop_first_hop_ratio", "0.8", "第一跳的空中增速额度比例，0=只转向", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// when charger's speed is greater than 'ai_charger3_bhop_min_speed', it is allowed to bhop, and its max bhop speed will not greater than 'ai_charger3_bhop_max_speed'
 	g_cvBhopMinSpeed = CreateConVar("ai_charger3_bhop_min_speed", "200", "允许连跳的最小速度", CVAR_FLAGS, true, 0.0);
 	g_cvBhopMaxSpeed = CreateConVar("ai_charger3_bhop_max_speed", "800", "连跳的最大限制速度", CVAR_FLAGS, true, 0.0);
@@ -96,9 +94,9 @@ public void OnPluginStart() {
 	g_cvAirVecModifyInterval = CreateConVar("ai_charger3_airvec_modify_interval", "0.3", "空中平滑转向达到配置插值强度的基准时间, 实际以 0.05 秒短步长执行", CVAR_FLAGS, true, 0.0);
 	// The interpolation factor for charger's air velocity direction modification. Min: 0.0, Max: 1.0. Lower values result in smoother air turning, higher values result in sharper air turning
 	g_cvAirVecModifyLerp = CreateConVar("_ai_charger3_airvec_modify_lerp", "0.3", "空中速度方向修正的修正插值因子, 0.1~1.0, 越小转向越平滑, 但是需要更多的帧数, 越大转向越锐利, 需要较少的帧数就可以完成空中转向", CVAR_FLAGS, true, 0.0, true, 1.0);
-	// Horizontal speed loss per 90 degrees of actual in-air turning
-	g_cvAirTurnSpeedLoss = CreateConVar("ai_charger3_air_turn_speed_loss", "0.12", "空中实际转向 90 度时损失的水平速度比例", CVAR_FLAGS, true, 0.0, true, 0.5);
-	g_cvAirSpeedFloorRatio = CreateConVar("ai_charger3_air_speed_floor_ratio", "0.50", "空中方向修正使用的起跳保存速度下限比例", CVAR_FLAGS, true, 0.0, true, 1.0);
+	// Reduce the strafe speed limit with measured turning, without forcing deceleration.
+	g_cvAirTurnSpeedLoss = CreateConVar("ai_charger3_air_turn_speed_loss", "0.12", "每偏离起跳方向 90 度，按此比例扣减本跳的空中增速上限", CVAR_FLAGS, true, 0.0, true, 0.5);
+	g_cvAirSpeedFloorRatio = CreateConVar("ai_charger3_air_speed_floor_ratio", "0.50", "低于起跳速度的此比例时停止侧移，不补速", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// The maximum angle charger's in-air velocity may deviate from its takeoff direction within one hop (0 = unlimited)
 	g_cvAirTurnBudget = CreateConVar("ai_charger3_air_turn_budget", "30.0", "每次离地后空中速度方向最多偏离起跳方向的角度, 用完后按惯性落地, 0 = 不限制", CVAR_FLAGS, true, 0.0, true, 89.0);
 	// whether to allow charger to initiate charge while airborne in CHARGING state (Anne-Neri level6, needs l4d_air_abilities_patch_neri)
@@ -122,7 +120,7 @@ public void OnPluginStart() {
 
 	// 兼容 ai_charger_2 的配置。先查找旧 Cvar，支持同一局内从旧版本切换到新版本。
 	g_cvLegacyBhop = getOrCreateLegacyConVar("ai_ChargerBhop", "1", "是否开启 Charger 连跳", true, 0.0, true, 1.0);
-	g_cvLegacyBhopSpeed = getOrCreateLegacyConVar("ai_ChagrerBhopSpeed", "90.0", "Charger 连跳速度/加速度兼容值", true, 0.0, false, 0.0);
+	g_cvLegacyBhopSpeed = getOrCreateLegacyConVar("ai_ChagrerBhopSpeed", "90.0", "Charger 连跳空中增速额度兼容值", true, 0.0, false, 0.0);
 	g_cvLegacyChargeDistance = getOrCreateLegacyConVar("ai_ChargerChargeDistance", "250.0", "Charger 旧版冲锋距离，转换为 3.0 直线连跳阈值", true, 0.0, false, 0.0);
 	g_cvLegacyExtraTargetDistance = getOrCreateLegacyConVar("ai_ChargerExtraTargetDistance", "0,350", "Charger 额外目标范围，格式为最小距离,最大距离", false, 0.0, false, 0.0);
 	g_cvLegacyAimOffset = getOrCreateLegacyConVar("ai_ChargerAimOffset", "30.0", "目标视角与 Charger 的兼容判定角度", true, 0.0, false, 0.0);
@@ -153,6 +151,7 @@ public void OnPluginStart() {
 	HookEvent("round_end", evtRoundEnd);
 	HookEvent("player_spawn", evtPlayerSpawn);
 	HookEvent("player_death", evtPlayerDeath);
+	HookEvent("player_jump", evtPlayerJump);
 	HookEvent("ability_use", evtAbilityUse);
 
 	log = new Logger(PLUGIN_PREFIX, g_cvLogLevel.IntValue);
@@ -239,11 +238,12 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 
 	beginChargerVisibilityMemo(client);
 
-	// 地面/梯子登记必须每帧、在任何提前返回之前完成, 否则站在地上的帧漏登记会被误判成滞空落地, 让停顿后的第一跳白拿一份加速度
+	// 地面/梯子登记必须每帧、在任何提前返回之前完成, 否则站在地上的帧漏登记会被误判成滞空落地, 让停顿后的第一跳被误判成续跳
 	// 传入 onLadder 让梯顶 dismount 那段短暂离地不被当成落地
 	bool groundedOnLadder = GetEntityMoveType(client) == MOVETYPE_LADDER;
 	bool grounded = groundedOnLadder || IsClientOnGround(client);
 	if (grounded) {
+		AIPathMovement_Reset(client);
 		AIPathMovement_NotifyGrounded(client, groundedOnLadder);
 		// 先结算后跳，再允许换目标、退出博弈或处理贴脸威胁。
 		if (g_AiChargers[client].m_bBaitBackhopPending) {
@@ -257,8 +257,12 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 			}
 		}
 	}
-	// 离地登记同样要在提前返回之前完成, 空中转向预算和落地加速度折算都依赖它
+	// 离地登记同样要在提前返回之前完成, 空中转向预算和落地接跳额度都依赖它
 	updateAirTurnTracking(client, grounded);
+	if (L4D_IsPlayerStaggering(client) || GetEntityMoveType(client) != MOVETYPE_WALK
+		|| GetEntProp(client, Prop_Data, "m_nWaterLevel") > 1) {
+		AIPathMovement_Reset(client);
+	}
 
 	// BehaviorMoveTo 无法被 actions.ext 捕获, 因此从始终执行的 RunCmd 维护 BOT_CMD_MOVE 的目标坐标
 	maintainEvadeMoveCommand(client);
@@ -349,6 +353,16 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 		buttons &= ~IN_ATTACK;
 		stateResult = Plugin_Changed;
 	}
+	// 这里只接管普通追击连跳。进入 Bait / Locked / Charging 后的空中追踪由 preserveAirChargeLine 输出按键，后跳和原生技能保留自己的输入。
+	if (!grounded && AIPathMovement_IsPathHopActive(client) && !(buttons & (IN_ATTACK | IN_ATTACK2))
+		&& g_ChargerStateContext[client].currentStateId == CH_STATE_APPROACH && allowToBhop(client)) {
+		if (applyChargerAirInput(client, buttons, vel, angles))
+			stateResult = Plugin_Changed;
+	}
+	else if (!grounded && !groundedOnLadder && (buttons & IN_JUMP)) {
+		buttons &= ~IN_JUMP;
+		stateResult = Plugin_Changed;
+	}
 	if (ladderButtonsChanged && stateResult == Plugin_Continue)
 		stateResult = Plugin_Changed;
 	return stateResult;
@@ -401,8 +415,8 @@ bool tryClawBlockingDoor(int client, int& buttons, float vel[3], float angles[3]
 	GetVectorAngles(direction, angles);
 	TeleportEntity(client, NULL_VECTOR, angles, NULL_VECTOR);
 	if (moveSpeed > 1.0) {
-		// 视角转向寻路方向后同步换算指令速度, 保持原本的世界移动方向。
-		vel[0] = moveSpeed;
+		// 视角转向寻路方向后以离散满速前进键保持移动方向。
+		vel[0] = AI_PATH_MOVEMENT_KEY_SPEED;
 		vel[1] = 0.0;
 		setForwardBhopInput(buttons, false);
 	}
@@ -457,6 +471,12 @@ void evtPlayerDeath(Event event, const char[] name, bool dontBroadcast) {
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if (client >= 1 && client <= MaxClients)
 		resetChargerClientState(client);
+}
+
+void evtPlayerJump(Event event, const char[] name, bool dontBroadcast) {
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (isAiCharger(client))
+		AIPathMovement_OnPlayerJump(client);
 }
 
 void evtPlayerSpawn(Event event, const char[] name, bool dontBroadcast) {
