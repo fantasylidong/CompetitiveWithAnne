@@ -2267,9 +2267,9 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 ### 2026年12月25日 标准 Anne 一级武器改按节奏与代价分工
 
-- `cfg/vote/weapon/AnneHappy.cfg`：取代 12 月 22 日条目的一级主武器数值。平衡口径改为只约束总体强度介于 2026-08 老 Anne 与 Anne+ 之间，单项可以超过 Anne+，但须以其他短板抵偿；AnneHappyPlus 配置保持不变。为配合特感连跳改为纯输入后接近变慢，对特感的整体持续输出比 12 月 19 日版低约 15%；Tank 接近速度变化不大，对 Tank 的整体输出比 12 月 19 日版低约 6%。使用该武器配置的 `annehappy`、`witchparty`、`allcharger` 模式同步生效。
+- `cfg/vote/weapon/AnneHappy.cfg`：取代 12 月 22 日条目的一级主武器数值。平衡口径改为只约束总体强度介于 2026-08 老 Anne 与 Anne+ 之间，单项可以超过 Anne+，但须以其他短板抵偿；AnneHappyPlus 配置保持不变。为配合特感连跳改为纯输入后接近变慢，对特感的整体持续输出比 12 月 19 日版低约 16%；Tank 接近速度变化不大，对 Tank 的整体输出比 12 月 19 日版低约 6%。使用该武器配置的 `annehappy`、`witchparty`、`allcharger` 模式同步生效。
 - 消音冲锋枪（近距爆发最快，跑动散布大、远距衰减重）：`damage` 30 → 27、`reloadduration` 1.98 → 2.00、`range` 1750 → 2000、`gainrange` 330 → 300、`rangemod` 0.835 → 0.82、`minstandspread` 0.82 → 0.80、`minduckspread` 0.56 → 0.55、`maxmovespread` 1.62 → 1.90、`tankdamagemult` 0.835 → 0.96；250 HP 特感 10 枪击杀覆盖到 193u、11 枪覆盖到 396u。
 - Uzi（跑打最稳、远距衰减最小，单发最低、换弹放慢）：`damage` 26 → 22、`reloadduration` 1.78 → 2.00、`rangemod` 0.89 → 0.97、`minstandspread` 0.82 → 0.90、`minduckspread` 0.58 → 0.80、`maxmovespread` 1.24 → 0.90、`spreadpershot` 0.14 → 0.10、`tankdamagemult` 0.875 → 0.98；250 HP 特感 12 枪击杀覆盖到 763u，代价是失去 2 枪 Boomer、4 枪 Spitter 断点。
 - MP5（伤害中规中矩，站立很准、蹲下更准，跑打最差）：`damage` 31 → 26、`cycletime` 0.073 → 0.075、`reloadduration` 2.70 → 2.50、`range` 2000 → 2200、`gainrange` 480 → 600、`rangemod` 0.915 → 0.94、`minstandspread` 0.50 → 0.45、`minduckspread` 0.30 → 0.10、`maxmovespread` 2.20 → 3.60、`spreadpershot` 0.145 → 0.08、`spreaddecay` 5.5 → 6.0、`tankdamagemult` 0.82 → 0.96；250 HP 特感 10 枪击杀覆盖到 316u、11 枪覆盖到 809u。
 - 木喷（贴脸容错高，远距衰减大于铁喷）：保持 20 颗弹丸，`damage` 19 → 18、`scatterpitch` / `scatteryaw` 1.98 → 2.12、`rangemod` 0.55 → 0.56、`reloaddurationmult` 0.74 → 0.82、`tankdamagemult` 0.79 → 0.82；100u 击杀 250 HP 特感需要 16 颗弹丸、275 HP Jockey 需要 18 颗。
-- 铁喷（中距离稳定，装填放慢）：保持 20×15，`scatterpitch` / `scatteryaw` 1.72 → 1.74、`rangemod` 0.80 → 0.785、`reloaddurationmult` 0.82 → 0.90、`tankdamagemult` 0.83 → 0.86。
+- 铁喷（中距离稳定，装填放慢）：保持 20×15，`scatterpitch` / `scatteryaw` 1.72 → 1.74、`rangemod` 0.80 → 0.785、`reloaddurationmult` 0.82 → 1.00、`tankdamagemult` 0.83 → 0.86。
