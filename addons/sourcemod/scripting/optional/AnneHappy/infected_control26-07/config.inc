@@ -547,7 +547,7 @@ enum struct Config
         );
         this.TraitorClassMask = CreateConVar(
             "inf_traitor_class_mask", "127",
-            "Allowed traitor classes bitmask: 1 smoker, 2 boomer, 4 hunter, 8 spitter, 16 jockey, 32 charger, 64 tank. 0 = all.",
+            "Additional traitor class mask, intersected with the active spawn pool: 1 smoker, 2 boomer, 4 hunter, 8 spitter, 16 jockey, 32 charger; 64 tank is retained for rollback compatibility. 0 = all active classes.",
             CVAR_FLAG, true, 0.0, true, 127.0
         );
         this.TraitorPublicMinScore = CreateConVar(
@@ -860,17 +860,7 @@ enum struct Config
 
     int GetMaxPlayerZombieBound()
     {
-        int maxZombies = this.iSiLimit;
-
-        // z_max_player_zombies also limits human infected slots.  Reserve
-        // one additional slot for the optional traitor Tank; ordinary SI
-        // spawning still uses iSiLimit as its independent cap.
-        bool tankEnabled = this.bTraitorEnable
-            && (this.iTraitorClassMask == 0 || (this.iTraitorClassMask & (1 << SI_COUNT)) != 0);
-        if (tankEnabled)
-            maxZombies++;
-
-        return maxZombies;
+        return this.iSiLimit;
     }
 
     void ApplyMaxZombieBound()
