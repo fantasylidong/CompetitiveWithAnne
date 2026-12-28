@@ -4,24 +4,26 @@
 #pragma newdecls required
 
 public Plugin myinfo = {
-    name = "Anne 26-08 AI engine settings", author = "Anne", version = "1.1",
+    name = "Anne 26-08 AI engine settings", author = "Anne", version = "1.2",
     description = "Apply historical engine values after Confogl and restore on unload"
 };
 
 static const char g_Settings[][][64] = {
+    {"ah_ai_dynamic_config", "configs/AnneHappy/dynamic_ai_difficulty_26-08.cfg"},
     {"boomer_exposed_time_tolerance", "0.0"},
     {"boomer_vomit_delay", "0.0"},
     {"hunter_committed_attack_range", ""},
     {"hunter_leap_away_give_up_range", ""},
-    {"hunter_pounce_air_speed", "700"},
     {"hunter_pounce_loft_rate", "0.055"},
     {"hunter_pounce_max_loft_angle", ""},
     {"hunter_pounce_ready_range", ""},
     {"inf_ai_difficulty_fallback_level", "3"},
-    {"inf_ai_difficulty_link", "0"},
-    {"jockey_pounce_air_speed", "700"},
+    {"inf_ai_difficulty_link", "1"},
+    {"inf_ai_wave_check_time", "16.0 12.0 10.0 8.0 7.0 6.0"},
+    {"inf_ai_wave_low_si_ratio", "0.12 0.20 0.27 0.34 0.42 0.50"},
     {"l4d2_disable_si_friendly_staggers", "7"},
-    {"smoker_tongue_delay", "1.0"},
+    {"l4d2_m2_boomer_block_vomit_delay", "0"},
+    {"l4d2_si_push_enable", "1"},
     {"tank_attack_range", "75"},
     {"tank_swing_interval", "1.2"},
     {"tank_swing_miss_interval", "0.0"},
@@ -30,20 +32,15 @@ static const char g_Settings[][][64] = {
     {"tongue_dropping_to_ground_time", "0.5"},
     {"tongue_hit_delay", "13"},
     {"tongue_los_forgiveness_time", "1.0"},
-    {"tongue_miss_delay", "7"},
     {"tongue_vertical_choke_height", "99999.9"},
-    {"z_acquire_far_time", "5.0"},
-    {"z_acquire_near_time", "0.5"},
     {"z_attack_flow_range", "50000"},
     {"z_charge_warmup", "0"},
-    {"z_hunter_lunge_distance", "5000"},
     {"z_jockey_control_variance", "0.0"},
     {"z_jockey_leap_time", "0.4"},
     {"z_jockey_speed", "275"},
     {"z_pounce_crouch_delay", ""},
-    {"z_pounce_silence_range", ""},
+    {"z_pounce_silence_range", "999999"},
     {"z_spit_interval", "15"},
-    {"z_spit_latency", "0.3"},
     {"z_spitter_max_wait_time", "0"},
     {"z_tank_attack_interval", "0.0"},
     {"z_tank_speed_vs", "225"},
@@ -60,13 +57,8 @@ bool g_bMatchUnloading = false;
 public void OnPluginStart()
 {
     // This plugin loads BEFORE the AI and unloads AFTER it.
-    for (int i = 0; i < sizeof(g_Settings); i++)
-    {
-        g_Handles[i] = FindConVar(g_Settings[i][0]);
-        if (g_Handles[i] != null)
-            g_Handles[i].GetString(g_Previous[i], sizeof(g_Previous[]));
-    }
     ApplySettings();
+    RequestFrame(ApplyAfterConfigs);
 }
 
 public void OnConfigsExecuted()
@@ -87,8 +79,16 @@ void ApplySettings()
     if (g_bMatchUnloading)
         return;
     for (int i = 0; i < sizeof(g_Settings); i++)
+    {
+        if (g_Handles[i] == null)
+        {
+            g_Handles[i] = FindConVar(g_Settings[i][0]);
+            if (g_Handles[i] != null)
+                g_Handles[i].GetString(g_Previous[i], sizeof(g_Previous[]));
+        }
         if (g_Handles[i] != null && g_Settings[i][1][0] != '\0')
             g_Handles[i].SetString(g_Settings[i][1]);
+    }
 }
 
 void RestoreSettings()

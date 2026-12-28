@@ -53,7 +53,7 @@ public Plugin myinfo =
 }
 
 // ConVars
-ConVar g_hTankAttackRange, g_hVsBossFlowBuffer, g_hTankThrowForce, g_hSiLimit;
+ConVar g_hTankBhop, g_hTankAttackRange, g_hVsBossFlowBuffer, g_hTankThrowForce, g_hSiLimit;
 // Ints
 int g_iTankTarget, g_iTankThrowDist, g_iTankBlockThrowDist, g_iTreeDetect, g_iTreePlayer[MAXPLAYERS + 1] = -1, g_iTreeNewTarget, g_iTankConsumeLimit
 , g_iTankConsumeRaidus, g_iTankAttackVomitedNum, g_iVomitedPlayer = 0, g_iTeleportForwardPercent, g_iTankConsumeSurvivorProgress[MAXPLAYERS + 1] = 0
@@ -90,7 +90,7 @@ public void OnPluginStart()
 	LoadTranslations("ai_tank_new.phrases");
 	
 	
-	
+	g_hTankBhop = CreateConVar("ai_Tank_Bhop", "1", "是否开启Tank连跳功能：0=关闭，1=开启", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	
 	
 	
@@ -130,7 +130,7 @@ public void OnPluginStart()
 	// AddChangeHook
 	
 	g_hSiLimit.AddChangeHook(ConVarChanged_Cvars);
-	
+	g_hTankBhop.AddChangeHook(ConVarChanged_Cvars);
 	
 	
 	
@@ -224,7 +224,7 @@ void ConVarChanged_Cvars(ConVar convar, const char[] oldValue, const char[] newV
 
 void GetCvars()
 {
-	g_bTankBhop = true;
+	g_bTankBhop = g_hTankBhop.BoolValue;
 	g_iTankStopDistance = (135);
 	g_bTankThrow = true;
 	g_iTankTarget = (1);

@@ -55,10 +55,19 @@ native bool AIPathFollowerBroker_IsActive();
 // =========================================================================
 // ConVars
 // =========================================================================
-	// 向前搜索 PathSegment 的最大深度
+ConVar g_cvBhop, g_cvDirectBhopDist, g_cvBhopImpulse, g_cvTargetWatchMaxDeg, g_cvAirVecModifyLerp;	// 向前搜索 PathSegment 的最大深度
 
 // ai_charger_2 兼容配置。旧配置继续使用原名称，内部转换为 3.0 的行为参数。
-
+ConVar
+	g_cvLegacyBhop,
+	g_cvLegacyBhopSpeed,
+	g_cvLegacyChargeDistance,
+	g_cvLegacyExtraTargetDistance,
+	g_cvLegacyAimOffset,
+	g_cvLegacyMeleeAvoid,
+	g_cvLegacyMeleeDamage,
+	g_cvLegacyTarget,
+	g_cvLegacyChargeHeightDiff;
 
 float g_fLegacyExtraTargetMin;
 float g_fLegacyExtraTargetMax;

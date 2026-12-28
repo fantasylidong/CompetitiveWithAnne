@@ -249,7 +249,7 @@ bool DisplayBuiltinVoteCommandMenu(int client, const char[] category)
 				continue;
 			int itemStyle = ITEMDRAW_DEFAULT;
 			if (!IsWeaponVoteAllowed(sInfo)
-				|| (AnneAI_IsArchivedVersion() && IsAiVoteCommand(sInfo))
+				|| IsArchivedAiVoteBlocked(sInfo)
 				|| (L4D_HasAnySurvivorLeftSafeArea() && IsRestartMapVoteCommand(sInfo)))
 			{
 				itemStyle = ITEMDRAW_DISABLED;
@@ -516,6 +516,22 @@ bool IsAiVoteCommand(const char[] command)
 			|| StrEqual(target, "vote/Consume_off.cfg", false));
 }
 
+bool IsArchivedAiVoteBlocked(const char[] command)
+{
+	if (!AnneAI_IsArchivedVersion() || !IsAiVoteCommand(command))
+		return false;
+	if (IsDynamicAiVoteCommand(command))
+		return !AnneAI_IsDynamicDifficultyAvailable();
+
+	char name[64];
+	char target[128];
+	int next = BreakString(command, name, sizeof(name));
+	if (next == -1)
+		return true;
+	BreakString(command[next], target, sizeof(target));
+	return !AnneAI_IsArchivedVoteSupported(target);
+}
+
 // Called while the vote KV cursor is on a category; restore it before returning.
 bool IsDynamicAiVoteCategory()
 {
@@ -534,7 +550,7 @@ bool IsDynamicAiVoteCategory()
 
 bool IsAiVoteAllowed(const char[] command, int client = 0)
 {
-	if (AnneAI_IsArchivedVersion() && IsAiVoteCommand(command))
+	if (IsArchivedAiVoteBlocked(command))
 	{
 		if (client > 0)
 			CPrintToChat(client, "%t", "Vote_ArchivedAiPreset");

@@ -2301,4 +2301,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `cfg/cfgogl/{zonemod,zoneretro,zonehunters,neomod,nextmod,pmelite,acemodrv,eq,apex}/confogl.cfg`：新增 `confogl_addcvar survivor_limit 4`。这些 4v4 配置原先不设置人数上限，会沿用服务器当前值；若该值大于 4，换图开局时会反复补出多余的生还者 Bot，踢掉后仍会再出现（#209）。1v1、2v2、3v3 配置原本已固定，不受影响。
 ### 2026年12月27日 26-8月保底版本优化与历史版本切换重构
 
+- 26-8月版本恢复动态难度（归档时曾被固定为单一档位），档位表为 `configs/AnneHappy/dynamic_ai_difficulty_26-08.cfg`。极限档相对专家档的增强减半：有数值的取两档中点；Hunter 免蹲起扑和 Spitter 空中吐痰关闭，口水伤害不变，提前倒计时窗口 6 → 7 秒。26-7月版本同样恢复自己的动态难度，数值不变。
 - `infected_control26-08.smx`：卡点时不再无限停刷，改为与现版相同的诱敌放波：倒计时到点先刷出特感上限四分之一的 Hunter / Smoker，最多 8 秒后放出其余特感，交战、推进或散开时立即放行。`inf_antibait_lure_enable 0` 时不放诱饵，到点直接刷。同时把被胆汁覆盖的生还者算作破绽，并修正正在传送的特感被误算成已击杀。
+- 26-8月版本特感修复：Jockey 骗推冻结后不能再跳、旁人被推向错误方向；Charger 自然冷却被提前清零、身后墙体与伤害区判断方向错误；Smoker 侧跳加速方向错误、断舌后原地罚站；Boomer 扫喷队列残留；Hunter 起扑时未朝向目标，以及视线夹角算反。
+- 历史版本切换：`cfg/vote/Anne/*.cfg` 与 `unloadall.cfg` 改由 `scripts/build_anne_ai_archive.py` 从 `scripts/anne_ai_profiles.json` 生成。切换时按版本还原蹲伏 Hunter 静默、高台出生推力、断舌冷却、舌头穿队友、推 Boomer 封吐、Jockey 定时发声和刷特评分，切走时恢复。22-7 至 24-5月版本可再次投票消耗克，22-12 至 24-5月版本可再次投票狡猾克。

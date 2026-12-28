@@ -80,6 +80,7 @@
 除当前活跃迭代的最新特感 AI 与刷特架构外，本仓库在 `addons/sourcemod/plugins/optional/AnneHappy/ai_versions/` 与 [`scripts/anne_ai_profiles.json`](scripts/anne_ai_profiles.json) 中完整冻结归档了多个历史里程碑版本（从早期兼容层 `compat`、`22-06` 到近期月度归档快照）：
 - **一键游戏内切换**：玩家可通过 `!vote` 菜单随时回退体验历史时期的特感 AI 行为、刷特节奏与时代专属参数；切换或卸载时会自动还原引擎 ConVar 上下界，互不污染。
 - **二次开发边界**：日常 Bug 修复或 ConVar 调优直接修改当前活跃源码，**请勿擅自滚动月度版本号或改动 `scripting/archive/AnneHappy/` 下的冻结快照**；归档完整性由 `scripts/check_anne_ai_archive.py`、`scripts/build_anne_ai_archive.py --check` 与 `scripts/check_infected_version_wiring.py` 自动保护。
+- **切换配置生成**：`cfg/vote/Anne/*.cfg`、`unloadall.cfg` 与归档源码均由 `scripts/build_anne_ai_archive.py` 按 `scripts/anne_ai_profiles.json` 生成，不要手改；归档版本的 Bug 修复写成 `scripts/anne_ai_patches/<版本>.patch`。
 
 ---
 

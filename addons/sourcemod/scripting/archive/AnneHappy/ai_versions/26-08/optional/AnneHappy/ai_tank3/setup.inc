@@ -98,7 +98,7 @@ float g_fTravelBucketRatios[] = {1.15, 1.5, 2.25, 3.5, 6.0, 10.0};
 // =========================================================================
 // ConVar
 // =========================================================================
-
+ConVar g_cvEnable, g_cvTankBhop, g_cvBhopMinDist, g_cvBhopMaxDist, g_cvBhopMinSpeed, g_cvBhopMaxSpeed, g_cvBhopImpulse, g_cvBhopFirstHopRatio, g_cvBhopNoVision, g_cvBhopNoVisionMaxAng, g_cvBhopStrafeAngle, g_cvBhopStrafeMinDist, g_cvAirVecModifyDegree, g_cvAirVecModifyMaxDegree, g_cvAirVecModifyInterval, g_cvThrowMinDist, g_cvThrowMaxDist, g_cvRockTargetAdjust, g_cvBackFist, g_cvPunchLockVision, g_cvHeadBlockEnable;
 
 ConVar g_cvTankSwingRange;
 

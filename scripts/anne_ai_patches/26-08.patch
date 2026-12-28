@@ -1,0 +1,1214 @@
+diff --git a/addons/sourcemod/scripting/optional/AnneHappy/SI_Target_limit.sp b/addons/sourcemod/scripting/optional/AnneHappy/SI_Target_limit.sp
+index 0ec2b41..da2c8a3 100644
+--- a/addons/sourcemod/scripting/optional/AnneHappy/SI_Target_limit.sp
++++ b/addons/sourcemod/scripting/optional/AnneHappy/SI_Target_limit.sp
+@@ -663,12 +663,12 @@ stock bool IsValidClient(int client)
+ 		return false;
+ 	}
+ }
+-int ReadClassCap(const char[] infName, const char[] zName)
++int ReadCachedClassCap(int zIndex, int infIndex)
+ {
+-	ConVar inf = FindConVar(infName);
++	ConVar inf = g_hClassLimitCvars[infIndex];
+ 	if(inf != null && inf.IntValue >= 0)
+ 		return inf.IntValue;
+-	ConVar z = FindConVar(zName);
++	ConVar z = g_hClassLimitCvars[zIndex];
+ 	return z == null ? 0 : z.IntValue;
+ }
+ 
+@@ -676,13 +676,13 @@ int GetControlSIBudget()
+ {
+ 	int n = 0;
+ 	if(g_iSI_enable_option & ENABLE_SMOKER)
+-		n += ReadClassCap("inf_smoker_limit", "z_smoker_limit");
++		n += ReadCachedClassCap(0, 4);
+ 	if(g_iSI_enable_option & ENABLE_HUNTER)
+-		n += ReadClassCap("inf_hunter_limit", "z_hunter_limit");
++		n += ReadCachedClassCap(1, 5);
+ 	if(g_iSI_enable_option & ENABLE_JOCKEY)
+-		n += ReadClassCap("inf_jockey_limit", "z_jockey_limit");
++		n += ReadCachedClassCap(2, 6);
+ 	if(g_iSI_enable_option & ENABLE_CHARGER)
+-		n += ReadClassCap("inf_charger_limit", "z_charger_limit");
++		n += ReadCachedClassCap(3, 7);
+ 	if(n < 1)
+ 		n = g_iSILimit;
+ 	if(g_iSILimit > 0 && n > g_iSILimit)
+diff --git a/addons/sourcemod/scripting/optional/AnneHappy/ai_boomer_3.sp b/addons/sourcemod/scripting/optional/AnneHappy/ai_boomer_3.sp
+index f31cb58..6854dda 100644
+--- a/addons/sourcemod/scripting/optional/AnneHappy/ai_boomer_3.sp
++++ b/addons/sourcemod/scripting/optional/AnneHappy/ai_boomer_3.sp
+@@ -245,6 +245,14 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
+ 
+ 	has_sight = view_as<bool>(GetEntProp(client, Prop_Send, "m_hasVisibleThreats"));
+ 	isAbilityUsing = GetEntProp(ability, Prop_Send, "m_isSpraying");
++	// 引擎 AI 自己喷的那一次没有 Timer_ResetBile 清队列，残留队列会让下一次既不对准也不扫喷；每次开始喷吐都重建
++	static bool wasSpraying[MAXPLAYERS + 1];
++	if (isAbilityUsing && !wasSpraying[client] && targetList[client] != null)
++	{
++		targetList[client].Clear();
++		bile_frame[client][0] = bile_frame[client][1] = 0;
++	}
++	wasSpraying[client] = isAbilityUsing != 0;
+ 
+ 	GetEntPropVector(client, Prop_Data, "m_vecVelocity", vec_speed);
+ 	cur_speed = SquareRoot(Pow(vec_speed[0], 2.0) + Pow(vec_speed[1], 2.0));
+@@ -415,7 +423,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
+ 		{
+ 			float tgtEye[3];
+ 			GetClientEyePosition(target, tgtEye);
+-			if (L4D2_IsVisibleToPlayer(client, TEAM_SURVIVOR, TEAM_INFECTED, 0, tgtEye))
++			if (L4D2_IsVisibleToPlayer(client, TEAM_INFECTED, 0, 0, tgtEye))
+ 			{
+ 				// 只有喷吐不可用（在CD/被推）或当前没视线时，才允许右键
+ 				if (!can_bile[client] || in_bile_interval[client] || !has_sight)
+@@ -518,10 +526,11 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
+ 			}
+ 			return Plugin_Changed;
+ 		}
++		AIPathMovement_MarkRouteCheckFailure(client);
+ 	}
+ 
+ 	/* 爬梯子时，禁止连跳，蹲下与喷吐 */
+-	if (GetEntityMoveType(client) & MOVETYPE_LADDER)
++	if (GetEntityMoveType(client) == MOVETYPE_LADDER)
+ 	{
+ 		buttons &= ~IN_ATTACK;
+ 		buttons &= ~IN_ATTACK2;
+@@ -589,17 +598,21 @@ public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
+ {
+ 	if (IsBoomer(specialInfected) && IsPlayerAlive(specialInfected))
+ 	{
+-		float eyePos[3] = {0.0}, targetEyePos[3] = {0.0}, dist = 0.0;
++		float eyePos[3] = {0.0}, targetEyePos[3] = {0.0};
+ 		GetClientEyePosition(specialInfected, eyePos);
++		float maxRange = g_hBileFindRange.FloatValue;
++		if (maxRange <= 0.0)
++			return Plugin_Continue;
++		float maxRangeSq = maxRange * maxRange;
+ 		// 寻找范围内符合要求的玩家，优先找被控或者倒地的
+ 		for (int i = 1; i <= MaxClients; i++)
+ 		{
+ 			if (IsClientInGame(i) && GetClientTeam(i) == TEAM_SURVIVOR && IsPlayerAlive(i) && (IsClientIncapped(i) || IsClientPinned(i)))
+ 			{
+ 				GetClientEyePosition(i, targetEyePos);
+-				eyePos[2] = targetEyePos[2] = 0.0;
+-				dist = GetVectorDistance(eyePos, targetEyePos);
+-				if (g_hBileFindRange.FloatValue > 0.0 && dist <= g_hBileFindRange.FloatValue)
++				float dx = eyePos[0] - targetEyePos[0];
++				float dy = eyePos[1] - targetEyePos[1];
++				if ((dx * dx + dy * dy) <= maxRangeSq)
+ 				{
+ 					Handle hTrace = TR_TraceRayFilterEx(eyePos, targetEyePos, MASK_VISIBLE, RayType_EndPoint, TR_VomitClientFilter, specialInfected);
+ 					if (!TR_DidHit(hTrace) || TR_GetEntityIndex(hTrace) == i)
+diff --git a/addons/sourcemod/scripting/optional/AnneHappy/ai_charger3/ai_charger3.sp b/addons/sourcemod/scripting/optional/AnneHappy/ai_charger3/ai_charger3.sp
+index fb0b55b..f025293 100644
+--- a/addons/sourcemod/scripting/optional/AnneHappy/ai_charger3/ai_charger3.sp
++++ b/addons/sourcemod/scripting/optional/AnneHappy/ai_charger3/ai_charger3.sp
+@@ -143,6 +143,7 @@ public void OnPluginStart() {
+ 	HookEvent("round_start", evtRoundStart);
+ 	HookEvent("round_end", evtRoundEnd);
+ 	HookEvent("player_spawn", evtPlayerSpawn);
++	HookEvent("ability_use", evtAbilityUse);
+ 
+ 	log = new Logger(PLUGIN_PREFIX, g_cvLogLevel.IntValue);
+ 
+@@ -249,13 +250,17 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
+ 		return ladderButtonsChanged ? Plugin_Changed : Plugin_Continue;
+ 	static bool isCharging;
+ 	isCharging = view_as<bool>(GetEntProp(ability, Prop_Send, "m_isCharging"));
+-	if (isCharging && g_AiChargers[client].m_bChargeDelayed)
++	if (isCharging && g_AiChargers[client].m_bChargeDelayed) {
+ 		g_AiChargers[client].m_bChargeDelayed = false;
++		g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
++	}
+ 
+ 	// 所有状态统一让出原生冲锋、控人及撞停硬直；不能让 Bait 走位或空中修正绕过保护。
+ 	if (isChargerInNativeMotion(client)) {
+ 		AIPathMovement_Reset(client);
+ 		AIPathMovement_ResetHopChain(client);
++		g_AiChargers[client].m_bChargeDelayed = false;
++		g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
+ 		g_AiChargers[client].m_BhopType = BhopType_None;
+ 		g_AiChargers[client].m_AirStrafe.init();
+ 		ZeroVector(g_AiChargers[client].m_vecAirCorrGoal);
+@@ -379,6 +384,19 @@ void evtPlayerSpawn(Event event, const char[] name, bool dontBroadcast) {
+ 	g_ChargerStateContext[client].transitionTo(CH_STATE_APPROACH);
+ }
+ 
++void evtAbilityUse(Event event, const char[] name, bool dontBroadcast) {
++	int client = GetClientOfUserId(event.GetInt("userid"));
++	if (!isAiCharger(client))
++		return;
++
++	char abilityName[32];
++	event.GetString("ability", abilityName, sizeof(abilityName));
++	if (strcmp(abilityName, "ability_charge", false) == 0) {
++		g_AiChargers[client].m_bChargeDelayed = false;
++		g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
++	}
++}
++
+ public void OnMapStart() {
+ 	GetVectorShowSprite();
+ 	resetChargerClawRangeCache();
+diff --git a/addons/sourcemod/scripting/optional/AnneHappy/ai_charger3/setup.inc b/addons/sourcemod/scripting/optional/AnneHappy/ai_charger3/setup.inc
+index e0c69b1..3ad57fc 100644
+--- a/addons/sourcemod/scripting/optional/AnneHappy/ai_charger3/setup.inc
++++ b/addons/sourcemod/scripting/optional/AnneHappy/ai_charger3/setup.inc
+@@ -183,6 +183,7 @@ enum struct AiCharger {
+ 	int m_iTarget;						// 当前目标 userId
+ 	int m_iBetterTarget;				// 更好的目标 userId
+ 	bool m_bChargeDelayed;				// 目前冲撞能力是否被人为延时
++	float m_flChargeDelayedUntil;		// 最近一次人为延时写入的 m_timestamp，用于识别引擎自然冷却覆写
+ 	bool m_bHasAirBreaked;				// 在空中时是否急停过了
+ 	bool m_bBhopBeforeCharge;			// 冲锋之前是否进行了最后一次连跳
+ 	bool m_bEvadeMoveCommandActive;	// ChargerEvade 是否已经下发 BOT_CMD_MOVE 追击命令
+@@ -239,6 +240,10 @@ enum struct AiCharger {
+ 	void init() {
+ 		this.m_iTarget = -1;
+ 		this.m_iBetterTarget = -1;
++		this.m_bChargeDelayed = false;
++		this.m_flChargeDelayedUntil = 0.0;
++		this.m_bHasAirBreaked = false;
++		this.m_bBhopBeforeCharge = false;
+ 		this.m_flLastHopSpeed = 0.0;
+ 		this.m_flFinalBhopStartTime = 0.0;
+ 		this.m_flLastLookAheadTime = 0.0;
+diff --git a/addons/sourcemod/scripting/optional/AnneHappy/ai_charger3/state/state_charging.inc b/addons/sourcemod/scripting/optional/AnneHappy/ai_charger3/state/state_charging.inc
+index 972bda7..c6d0095 100644
+--- a/addons/sourcemod/scripting/optional/AnneHappy/ai_charger3/state/state_charging.inc
++++ b/addons/sourcemod/scripting/optional/AnneHappy/ai_charger3/state/state_charging.inc
+@@ -198,7 +198,7 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
+         buttons &= ~IN_ATTACK;
+         buttons &= ~IN_ATTACK2;
+         setChargerAbilityCooldown(client, 1.0);
+-        return Plugin_Continue;
++        return Plugin_Changed;
+     }
+ 
+     /*
+@@ -712,8 +712,8 @@ stock Action performFinalBhopBeforeCharge(int client, const float pos[3], const
+ // ============================================================
+ stock void StateCharging_OnExit(int client) {
+     stateLog.debugAll("\n========== Charger (%N) State Charging On Exit ===========", client);
+-    // 再次重置人为冲锋延迟标记
+-    g_AiChargers[client].m_bChargeDelayed = false;
++    // 不在此处盲清 m_bChargeDelayed：若因未起冲而中止 Charging，保留延迟标记与 m_timestamp 一致；
++    // 若已真实起冲，setChargerAbilityCooldown(-1.0)、ability_use 与原生运动态会自动清零。
+     g_AiChargers[client].m_bBhopBeforeCharge = false;
+     g_AiChargers[client].m_flFinalBhopStartTime = 0.0;
+     g_AiChargers[client].m_iBetterTarget = 0;
+diff --git a/addons/sourcemod/scripting/optional/AnneHappy/ai_charger3/stocks.inc b/addons/sourcemod/scripting/optional/AnneHappy/ai_charger3/stocks.inc
+index 6ceb033..8073356 100644
+--- a/addons/sourcemod/scripting/optional/AnneHappy/ai_charger3/stocks.inc
++++ b/addons/sourcemod/scripting/optional/AnneHappy/ai_charger3/stocks.inc
+@@ -209,6 +209,18 @@ stock bool isChargerClawInRange(int client, int target) {
+     return GetVectorDistance(pos, targetPos) <= getChargerClawRange();
+ }
+ 
++stock void syncChargeDelayFlag(int client, float timestamp, float gameTime) {
++    if (!g_AiChargers[client].m_bChargeDelayed)
++        return;
++
++    // 若 m_timestamp 高于本插件写入的人为延迟截止时间（引擎或外部插件写入了新的真实冷却），
++    // 或人为延迟已经到期，立即清掉人为延迟标记，避免掩盖自然冷却。
++    if (timestamp <= gameTime || timestamp > g_AiChargers[client].m_flChargeDelayedUntil + 0.05) {
++        g_AiChargers[client].m_bChargeDelayed = false;
++        g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
++    }
++}
++
+ /**
+ * 检查 Charger 冲撞能力是否就绪
+ * @param client 客户端索引
+@@ -223,15 +235,17 @@ stock bool isChargeAbilityReady(int client) {
+     if (!IsValidEdict(ability))
+         return false;
+     
+-    static float timestamp;
++    static float timestamp, now;
+     timestamp = GetEntPropFloat(ability, Prop_Send, "m_timestamp");
++    now = GetGameTime();
++    syncChargeDelayFlag(client, timestamp, now);
+     // ============================================================
+-    // 1. 如果技能就绪时刻大于当前时刻, 且是人为延时, 则说明技能其实可以准备就绪, 允许冲锋
+-    // 2. 如果技能就绪时刻小于当前时刻, 允许冲锋
++    // 1. 技能就绪时刻已过，允许冲锋
++    // 2. 仍在有效人为延迟窗口内，说明真实冷却已结束，允许冲锋
+     // ============================================================
+-    if (timestamp > GetGameTime() && g_AiChargers[client].m_bChargeDelayed)
++    if (timestamp <= now)
+         return true;
+-    if (timestamp <= GetGameTime())
++    if (g_AiChargers[client].m_bChargeDelayed)
+         return true;
+     
+     return false;
+@@ -283,7 +297,7 @@ stock bool isChargeTargetHeightReachable(int client, int target, float threshold
+ * @return void
+ **/
+ stock void setChargerAbilityCooldown(int client, float duration) {
+-    if (!isAiCharger(client))
++    if (!isAiCharger(client) || isChargerInNativeMotion(client))
+         return;
+     
+     static int ability;
+@@ -297,19 +311,21 @@ stock void setChargerAbilityCooldown(int client, float duration) {
+         return;
+     
+     // =========================================================================
+-    // 检查能力冷却时间, 若能力就绪时间大于当前时间, 且无论 duration > 0.0 还是小于 0.0
+-    // 则说明还在冷却, 不处理, 避免能力还没就绪就直接设置为 GetGameTime() ± 0.1 导致能力立即就绪
++    // 检查能力冷却时间：只要仍在自然冷却期内（timestamp > gameTime 且非人为延迟），
++    // 无论 duration > 0 还是 <= 0 均直接返回，禁止把自然冷却最后 duration 秒误标为
++    // 人为延迟后提前重置起冲。
+     // =========================================================================
+     static float timestamp, gameTime;
+     timestamp = GetEntPropFloat(ability, Prop_Send, "m_timestamp");
+     gameTime = GetGameTime();
++    syncChargeDelayFlag(client, timestamp, gameTime);
+     if (duration > 0.0) {
+-        // 如果当前已经处在自然冷却时间, 且 timestamp 远大于 gametime + duration, 返回
+-        if (timestamp > gameTime + duration && !g_AiChargers[client].m_bChargeDelayed)
++        if (timestamp > gameTime && !g_AiChargers[client].m_bChargeDelayed)
+             return;
+-        // 可以进行人为延迟, 进行标记
+-        SetEntPropFloat(ability, Prop_Send, "m_timestamp", gameTime + duration);
++        float delayedUntil = gameTime + duration;
++        SetEntPropFloat(ability, Prop_Send, "m_timestamp", delayedUntil);
+         g_AiChargers[client].m_bChargeDelayed = true;
++        g_AiChargers[client].m_flChargeDelayedUntil = delayedUntil;
+     } else {
+         // 如果是自然冷却, 不能重置
+         if (timestamp > gameTime && !g_AiChargers[client].m_bChargeDelayed)
+@@ -317,6 +333,7 @@ stock void setChargerAbilityCooldown(int client, float duration) {
+         // 只有是人为延迟的，或者已经就绪的，才允许重置, 并重置标记
+         SetEntPropFloat(ability, Prop_Send, "m_timestamp", gameTime + duration);
+         g_AiChargers[client].m_bChargeDelayed = false;
++        g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
+     }
+ }
+ 
+@@ -398,7 +415,7 @@ stock bool isTargetVulnerable(int client, int target) {
+         health = GetEntProp(client, Prop_Data, "m_iHealth");
+ 		meleeDamageCharger = getLegacyMeleeDamage();
+         if (health > meleeDamageCharger) {
+-            stockLog.debugAll("Charger (%N)'s target (%N) is holding melee weapon %s, charger health %d is greater than melee damage charger %.2f, can charge",
++            stockLog.debugAll("Charger (%N)'s target (%N) is holding melee weapon %s, charger health %d is greater than melee damage charger %d, can charge",
+                 client, target, weaponName, health, meleeDamageCharger);
+             return true;
+         }
+@@ -411,9 +428,14 @@ stock bool isTargetVulnerable(int client, int target) {
+     }
+ 
+     // 进阶检查, 检查朝着目标方向冲撞位置后若干距离是否有墙体或向下是否有足够高差或必杀
+-    static float eyeAng[3];
+-	GetClientEyeAngles(target, eyeAng);
+-    if (isDirectionBlockedOrFall(target, eyeAng, TARGET_VULNERABLE_ADV_CHECK_DIST)) {
++    // 沿 Charger->目标 的实际冲锋方向检查目标身后，而不是目标自己的朝向（面对面时正好差 180 度）
++    static float chargerPos[3], targetOrigin[3], chargeDir[3], chargeAng[3];
++    GetClientAbsOrigin(client, chargerPos);
++    GetClientAbsOrigin(target, targetOrigin);
++    SubtractVectors(targetOrigin, chargerPos, chargeDir);
++    chargeDir[2] = 0.0;
++    GetVectorAngles(chargeDir, chargeAng);
++    if (GetVectorLength(chargeDir, true) > 1.0 && isDirectionBlockedOrFall(target, chargeAng, TARGET_VULNERABLE_ADV_CHECK_DIST)) {
+         stockLog.debugAll("Ahead charger (%N)'s target (%N)'s direction %.2f distance, will hit wall or fall down, can charge",
+             client, target, TARGET_VULNERABLE_ADV_CHECK_DIST);
+         return true;
+@@ -429,6 +451,9 @@ stock bool isTargetVulnerable(int client, int target) {
+ * @param checkDist 检测距离
+ * @return book, true 存在障碍, false 无障碍
+ **/
++// 由 _EnumChargeHurtTrigger 写入: 下落线段是否穿过 trigger_hurt
++static bool g_bChargeHurtTriggerFound;
++
+ stock bool isDirectionBlockedOrFall(int target, float ang[3], float checkDist) {
+     if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
+         return false;
+@@ -463,23 +488,34 @@ stock bool isDirectionBlockedOrFall(int target, float ang[3], float checkDist) {
+         delete hTrace;
+         return true;
+     }
+-    static int hitEnt;
+     static float endPos[3];
+-    hitEnt = TR_GetEntityIndex(hTrace);
+     TR_GetEndPosition(endPos, hTrace);
+     delete hTrace;
+ 
+     // 检查落点高度, 若距离目标当前位置高差大于阈值, 则允许冲锋
+     if (targetPos[2] - endPos[2] > DROP_DOWN_THRESHOLD)
+         return true;
+-    // 检查落点是否有危险
+-    static char clsName[64];
+-    if (IsValidEntity(hitEnt)) {
+-        GetEntityClassname(hitEnt, clsName, sizeof(clsName));
+-        if (strcmp(clsName, "trigger_hurt", false) == 0)
+-            return true;
+-    }
++    // 射线 filter 会跳过所有 trigger_*，伤害体要单独枚举下落线段
++    g_bChargeHurtTriggerFound = false;
++    TR_EnumerateEntities(dir, endPos, PARTITION_TRIGGER_EDICTS, RayType_EndPoint, _EnumChargeHurtTrigger);
++    return g_bChargeHurtTriggerFound;
++}
+ 
++stock bool _EnumChargeHurtTrigger(int entity, any data) {
++    if (entity <= MaxClients || !IsValidEntity(entity))
++        return true;
++    static char clsName[32];
++    GetEntityClassname(entity, clsName, sizeof(clsName));
++    if (strcmp(clsName, "trigger_hurt", false) != 0)
++        return true;
++    if (HasEntProp(entity, Prop_Data, "m_bDisabled") && GetEntProp(entity, Prop_Data, "m_bDisabled") != 0)
++        return true;
++    if (HasEntProp(entity, Prop_Data, "m_flDamage") && GetEntPropFloat(entity, Prop_Data, "m_flDamage") <= 0.0)
++        return true;
++    TR_ClipCurrentRayToEntity(MASK_ALL, entity);
++    if (!TR_DidHit())
++        return true;
++    g_bChargeHurtTriggerFound = true;
+     return false;
+ }
+ 
+@@ -845,7 +881,7 @@ stock bool _TraceWallFilter(int entity, int contentsMask, any data) {
+ 
+     // 忽略普通感染者和 witch
+     static char clsName[32];
+-    if (IsValidEntity(data)) {
++    if (IsValidEntity(entity)) {
+         GetEntityClassname(entity, clsName, sizeof(clsName));
+         if (strcmp(clsName, "infected", false) == 0 ||
+             strcmp(clsName, "witch", false) == 0)
+@@ -1051,12 +1087,13 @@ stock int isAnySurvivorWatchingCharger(int client, int target, float fovDeg = 60
+ 		float meleeRange = cvMeleeRange != null ? cvMeleeRange.FloatValue : DEFAULT_MELEE_RANGE;
+ 		if (dist > meleeRange + g_cvMeleeBaitZoneMaxRange.FloatValue)
+                 continue;
++        } else {
++            // 非近战武器的情况；近战武器读不到 Range 属性，不能再落到这个分支
++            weaponRange = L4D2_GetFloatWeaponAttribute(clsName, L4D2FWA_Range);
++            rangeModifier = L4D2_GetFloatWeaponAttribute(clsName, L4D2FWA_RangeModifier);
++            if (dist > (weaponRange * rangeModifier))
++                continue;
+         }
+-        // 非近战武器的情况
+-        weaponRange = L4D2_GetFloatWeaponAttribute(clsName, L4D2FWA_Range);
+-        rangeModifier = L4D2_GetFloatWeaponAttribute(clsName, L4D2FWA_RangeModifier);
+-        if (dist > (weaponRange * rangeModifier))
+-            continue;
+ 
+         if (!isTargetWatchingCharger(client, i, fovDeg))
+             continue;
+@@ -1069,14 +1106,11 @@ stock int isAnySurvivorWatchingCharger(int client, int target, float fovDeg = 60
+ stock int getClosestSurvivorAndValid(int charger, int excludeTar = -1) {
+ 	if (!isAiCharger(charger))
+ 		return -1;
+-	
+-	static int target;
+-	static float pos[3], targetPos[3];
+-	static ArrayList targets;
+-	if (!targets)
+-		targets = new ArrayList(2);
+ 
++	static float pos[3], targetPos[3];
+ 	GetClientAbsOrigin(charger, pos);
++	int bestTarget = -1;
++	float bestDistSq = 1.0e18;
+ 	for (int i = 1; i <= MaxClients; i++) {
+ 		if (i == charger || i == excludeTar)
+ 			continue;
+@@ -1084,18 +1118,13 @@ stock int getClosestSurvivorAndValid(int charger, int excludeTar = -1) {
+ 			continue;
+ 
+ 		GetClientAbsOrigin(i, targetPos);
+-		targets.Set(targets.Push(GetVectorDistance(pos, targetPos)), i, 1);
+-	}
+-
+-	if (targets.Length < 1) {
+-		delete targets;
+-		return -1;
++		float distSq = GetVectorDistance(pos, targetPos, true);
++		if (distSq < bestDistSq) {
++			bestDistSq = distSq;
++			bestTarget = i;
++		}
+ 	}
+-
+-	SortADTArray(targets, Sort_Ascending, Sort_Float);
+-	target = targets.Get(0, 1);
+-	delete targets;
+-	return target;
++	return bestTarget;
+ }
+ 
+ stock bool vectorsEqual(const float vec1[3], const float vec2[3]) {
+@@ -1332,7 +1361,7 @@ stock bool getLookAheadGoalPos(int client, const float pos[3], float maxDist, fl
+ 		
+ 		static Handle hTrace;
+         static bool isHit;
+-		hTrace = TR_TraceHullFilterEx(vStart, vEnd, {-16.0, -16.0, -16.0}, {16.0, 16.0, 16.0}, MASK_PLAYERSOLID, _TraceWallFilter);
++		hTrace = TR_TraceHullFilterEx(vStart, vEnd, {-16.0, -16.0, -16.0}, {16.0, 16.0, 16.0}, MASK_PLAYERSOLID, _TraceWallFilter, client);
+         isHit = TR_DidHit(hTrace);
+         delete hTrace;
+ 
+diff --git a/addons/sourcemod/scripting/optional/AnneHappy/ai_hunter_2.sp b/addons/sourcemod/scripting/optional/AnneHappy/ai_hunter_2.sp
+index f4e939e..c4ef1a8 100644
+--- a/addons/sourcemod/scripting/optional/AnneHappy/ai_hunter_2.sp
++++ b/addons/sourcemod/scripting/optional/AnneHappy/ai_hunter_2.sp
+@@ -8,6 +8,7 @@
+ #include <treeutil>
+ #undef REQUIRE_PLUGIN
+ #include <si_target_limit>
++#include <anne_ai_blackboard>
+ #define REQUIRE_PLUGIN
+ 
+ // ===== 兼容常量（若环境里已有则不会重复定义）=====
+@@ -171,6 +172,19 @@ public void OnPluginStart()
+     setCvarValue(true);
+ }
+ 
++#define HUNTER_LURE_ATTACK_DIST    240.0
++#define HUNTER_LURE_INNER_DIST     420.0
++#define HUNTER_LURE_OUTER_DIST     850.0
++#define HUNTER_LURE_SOUND_INTERVAL 2.4
++#define HUNTER_LURE_SIDE_INTERVAL  1.8
++#define INTERCEPT_AIM_HEIGHT       36.0
++
++int g_iHunterLureSide[MAXPLAYERS + 1] = { 1, ... };
++int g_iHunterLureSoundToggle[MAXPLAYERS + 1];
++float g_fHunterLureNextSound[MAXPLAYERS + 1];
++float g_fHunterLureNextSideFlip[MAXPLAYERS + 1];
++bool g_bHunterLureSoundsPrecached;
++
+ public void OnPluginEnd()
+ {
+     setCvarValue(false);
+@@ -304,6 +318,14 @@ public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3
+     if (!isOnGround(hunter)) return Plugin_Continue;
+     canBackVision[hunter][0] = false;
+ 
++    // 诱敌窗口：只在外圈游走发声；生还者贴近且可见时允许反扑，扑中后立即放行主力波
++    if (AnneAI_IsLureActiveSafe(hunter) && !(hasSight && targetDistance <= HUNTER_LURE_ATTACK_DIST))
++    {
++        applyHunterLureRoamCmd(hunter, gametime, selfPos, targetPos, targetDistance, buttons, vel, angles);
++        hasQueuedLunge[hunter] = false;
++        return Plugin_Changed;
++    }
++
+     // ===== 无视野：允许“排队起扑”与“近身右键” =====
+     if (!hasSight && IsValidSurvivor(target))
+     {
+@@ -329,6 +351,7 @@ public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3
+             }
+             else if (gametime > canLungeTime[hunter])
+             {
++                faceHunterTowardTarget(selfPos, targetPos, angles); // 不对准就起扑会朝背后/侧面盲扑
+                 buttons |= IN_ATTACK;
+                 hasQueuedLunge[hunter] = false;
+             }
+@@ -357,6 +380,7 @@ public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3
+     }
+     else if (canLungeTime[hunter] < gametime)
+     {
++        faceHunterTowardTarget(selfPos, targetPos, angles);
+         buttons |= IN_ATTACK;
+         hasQueuedLunge[hunter] = false;
+     }
+@@ -383,6 +407,8 @@ public void playerSpawnHandler(Event event, const char[] name, bool dontBroadcas
+     canBackVision[client][1]    = false;
+     canLungeTime[client]        = 0.0;
+     lastGroundTime[client]      = 0.0;
++    g_fHunterLureNextSound[client] = 0.0;
++    g_fHunterLureNextSideFlip[client] = 0.0;
+     anglePounceCount[client][POUNCE_LEFT_IDX]  = 0;
+     anglePounceCount[client][POUNCE_RIGHT_IDX] = 0;
+ }
+@@ -532,7 +558,7 @@ public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
+     float targetPos[3];
+     GetEntPropVector(curTarget, Prop_Send, "m_vecOrigin", targetPos);
+ 
+-    if (!L4D2_IsVisibleToPlayer(specialInfected, TEAM_INFECTED, curTarget, INVALID_NAV_AREA, targetPos))
++    if (!L4D2_IsVisibleToPlayer(specialInfected, TEAM_INFECTED, 0, INVALID_NAV_AREA, targetPos))
+     {
+         int newTarget = getClosestSurvivor(specialInfected);
+         // 新目标已达到控制类锁定上限时不换靶，保持引擎/底层分配结果
+@@ -577,12 +603,12 @@ static int getClosestSurvivor(int client)
+     float targetPos[3];
+     for (int i = 1; i <= MaxClients; i++)
+     {
+-        if (!IsValidSurvivor(i)) continue;
++        if (!IsValidSurvivor(i) || !IsPlayerAlive(i) || L4D_IsPlayerIncapacitated(i)) continue;
+         // 若你的环境没有 IsClientPinned，可去掉或替换为你自己的判断
+         if (IsClientPinned(i)) continue;
+ 
+         GetEntPropVector(i, Prop_Send, "m_vecOrigin", targetPos);
+-        if (!L4D2_IsVisibleToPlayer(client, TEAM_INFECTED, i, INVALID_NAV_AREA, targetPos))
++        if (!L4D2_IsVisibleToPlayer(client, TEAM_INFECTED, 0, INVALID_NAV_AREA, targetPos))
+             continue;
+ 
+         float d = GetVectorDistance(selfPos, targetPos);
+@@ -608,7 +634,7 @@ float getPlayerAimingOffset(int hunter, int target)
+ {
+     float look[3], selfPos[3], targetPos[3];
+ 
+-    GetClientEyeAngles(hunter, look);
++    GetClientEyeAngles(target, look);
+     look[0] = look[2] = 0.0;
+     GetAngleVectors(look, look, NULL_VECTOR, NULL_VECTOR);
+     NormalizeVector(look, look);
+@@ -618,7 +644,7 @@ float getPlayerAimingOffset(int hunter, int target)
+     selfPos[2] = targetPos[2] = 0.0;
+ 
+     float toSelf[3];
+-    MakeVectorFromPoints(selfPos, targetPos, toSelf); // 注意方向：用 self->target 或 target->self 皆可，只要一致
++    MakeVectorFromPoints(targetPos, selfPos, toSelf);
+     NormalizeVector(toSelf, toSelf);
+ 
+     return RadToDeg(ArcCosine(GetVectorDotProduct(look, toSelf)));
+@@ -774,3 +800,132 @@ void noSightPounceRangeChangedHandler(ConVar convar, const char[] oldValue, cons
+ {
+     getNoSightPounceRange();
+ }
++
++// ===== 诱敌（移植自 2026-12：由 infected_control + 共享黑板下发）=====
++public void OnMapStart()
++{
++    g_bHunterLureSoundsPrecached = false;
++    ensureHunterLureSoundsPrecached();
++}
++
++void faceHunterTowardTarget(const float selfPos[3], const float targetPos[3], float angles[3])
++{
++    if (CvarFloat(g_hBackVision, 0.0) > 0.0)
++        return;
++
++    float aimVec[3];
++    aimVec[0] = targetPos[0] - selfPos[0];
++    aimVec[1] = targetPos[1] - selfPos[1];
++    aimVec[2] = (targetPos[2] + INTERCEPT_AIM_HEIGHT) - (selfPos[2] + CROUCH_HEIGHT);
++    if (aimVec[0] * aimVec[0] + aimVec[1] * aimVec[1] <= 1.0)
++        return;
++
++    GetVectorAngles(aimVec, angles);
++    angles[2] = 0.0;
++}
++
++void ensureHunterLureSoundsPrecached()
++{
++    if (g_bHunterLureSoundsPrecached)
++        return;
++
++    PrecacheScriptSound("HunterZombie.Stalk");
++    PrecacheScriptSound("HunterZombie.Recognize");
++    g_bHunterLureSoundsPrecached = true;
++}
++
++void applyHunterLureRoamCmd(int hunter, float now, const float selfPos[3], const float targetPos[3],
++    float targetDist, int &buttons, float vel[3], const float angles[3])
++{
++    buttons &= ~(IN_ATTACK | IN_ATTACK2 | IN_JUMP);
++
++    if (now >= g_fHunterLureNextSound[hunter])
++    {
++        ensureHunterLureSoundsPrecached();
++        if ((g_iHunterLureSoundToggle[hunter] & 1) == 0)
++            EmitGameSoundToAll("HunterZombie.Stalk", hunter);
++        else
++            EmitGameSoundToAll("HunterZombie.Recognize", hunter);
++        g_iHunterLureSoundToggle[hunter]++;
++        g_fHunterLureNextSound[hunter] = now + HUNTER_LURE_SOUND_INTERVAL;
++    }
++
++    if (now >= g_fHunterLureNextSideFlip[hunter])
++    {
++        g_iHunterLureSide[hunter] = (g_iHunterLureSide[hunter] >= 0) ? -1 : 1;
++        g_fHunterLureNextSideFlip[hunter] = now + HUNTER_LURE_SIDE_INTERVAL;
++    }
++
++    if (targetDist > HUNTER_LURE_OUTER_DIST)
++        return;
++
++    float toTarget[3];
++    toTarget[0] = targetPos[0] - selfPos[0];
++    toTarget[1] = targetPos[1] - selfPos[1];
++    toTarget[2] = 0.0;
++    if (!normalizeHunterHoriz(toTarget))
++        return;
++
++    float sideSign = float(g_iHunterLureSide[hunter]);
++    float sideX = -toTarget[1] * sideSign;
++    float sideY =  toTarget[0] * sideSign;
++    float moveDir[3];
++    moveDir[2] = 0.0;
++
++    if (targetDist < HUNTER_LURE_INNER_DIST)
++    {
++        moveDir[0] = -toTarget[0] * 0.55 + sideX * 0.80;
++        moveDir[1] = -toTarget[1] * 0.55 + sideY * 0.80;
++        buttons &= ~IN_DUCK;
++    }
++    else
++    {
++        moveDir[0] = sideX;
++        moveDir[1] = sideY;
++        // 外围游走期间间歇蹲伏，配合默认 z_pounce_silence_range 触发原生蹲伏低吼声
++        if (FloatAbs(g_fHunterLureNextSideFlip[hunter] - now) <= (HUNTER_LURE_SIDE_INTERVAL * 0.5))
++            buttons |= IN_DUCK;
++        else
++            buttons &= ~IN_DUCK;
++    }
++
++    if (normalizeHunterHoriz(moveDir))
++        applyHunterWorldSteerCmd(moveDir, angles, buttons, vel);
++}
++
++bool normalizeHunterHoriz(float vec[3])
++{
++    vec[2] = 0.0;
++    float len = SquareRoot(vec[0] * vec[0] + vec[1] * vec[1]);
++    if (len <= 0.001)
++    {
++        vec[0] = vec[1] = 0.0;
++        return false;
++    }
++    vec[0] /= len;
++    vec[1] /= len;
++    return true;
++}
++
++void applyHunterWorldSteerCmd(const float worldDir[3], const float angles[3], int &buttons, float vel[3])
++{
++    float flatAng[3], fwd[3], right[3];
++    flatAng[0] = 0.0;
++    flatAng[1] = angles[1];
++    flatAng[2] = 0.0;
++    GetAngleVectors(flatAng, fwd, right, NULL_VECTOR);
++
++    float fwdProj = worldDir[0] * fwd[0] + worldDir[1] * fwd[1];
++    float rightProj = worldDir[0] * right[0] + worldDir[1] * right[1];
++    vel[0] = fwdProj * 450.0;
++    vel[1] = rightProj * 450.0;
++    buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
++    if (fwdProj > 0.25)
++        buttons |= IN_FORWARD;
++    else if (fwdProj < -0.25)
++        buttons |= IN_BACK;
++    if (rightProj > 0.25)
++        buttons |= IN_MOVERIGHT;
++    else if (rightProj < -0.25)
++        buttons |= IN_MOVELEFT;
++}
+diff --git a/addons/sourcemod/scripting/optional/AnneHappy/ai_jockey_2.sp b/addons/sourcemod/scripting/optional/AnneHappy/ai_jockey_2.sp
+index a4795b2..6aafb6c 100644
+--- a/addons/sourcemod/scripting/optional/AnneHappy/ai_jockey_2.sp
++++ b/addons/sourcemod/scripting/optional/AnneHappy/ai_jockey_2.sp
+@@ -96,7 +96,8 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
+ 	if (moveType == MOVETYPE_NONE)
+ 		return Plugin_Continue;
+ 	// 在梯子上，禁止跳与蹲
+-	if (moveType & MOVETYPE_LADDER)
++	// 位与会把解冻后的 MOVETYPE_CUSTOM(11) 误判成梯子(9)，导致 Jockey 永久不能跳
++	if (moveType == MOVETYPE_LADDER)
+ 	{
+ 		buttons &= ~IN_JUMP;
+ 		buttons &= ~IN_DUCK;
+@@ -126,7 +127,7 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
+ 	float fCurrentSpeed = SquareRoot(fSpeed[0] * fSpeed[0] + fSpeed[1] * fSpeed[1]);
+ 	if (fCurrentSpeed <= 130.0) { return Plugin_Continue; }
+ 
+-	int iTarget = g_bCanAttackPinned[jockey] ? GetClientAimTarget(jockey, true) : GetClosetMobileSurvivor(jockey);
++	int iTarget = g_bCanAttackPinned[jockey] ? GetClientAimTarget(jockey, true) : GetClosestMobileSurvivorFast(jockey);
+ 	if (!IsValidSurvivor(iTarget) || !IsPlayerAlive(iTarget)) { return Plugin_Continue; }
+ 
+ 	// 当前 Jockey 有效，目标有效，进行其他操作
+@@ -166,7 +167,7 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
+ 				SubtractVectors(fTargetPos, fJockeyPos, subtractVec);
+ 				NormalizeVector(subtractVec, subtractVec);
+ 				GetVectorAngles(subtractVec, eyeAngleVec);
+-				ScaleVector(subtractVec, g_hBhopSpeed.FloatValue * 2.5);			
++				ScaleVector(subtractVec, g_hBhopSpeed.FloatValue * 2.5);
+ 				TeleportEntity(jockey, NULL_VECTOR, eyeAngleVec, subtractVec);
+ 				SetState(jockey, 0, IN_ATTACK);
+ 				return Plugin_Changed;
+@@ -182,12 +183,12 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
+ 					g_fNoActionTime[jockey][0] = GetGameTime();
+ 					g_fNoActionTime[jockey][1] = getRandomFloatInRange(0.0, FREEZE_MAX_TIME);
+ 					SetEntityMoveType(jockey, MOVETYPE_NONE);
+-					CreateTimer(g_fNoActionTime[jockey][1], setMoveTypeToCustomHandler, jockey);
++					CreateTimer(g_fNoActionTime[jockey][1], setMoveTypeToCustomHandler, GetClientUserId(jockey), TIMER_FLAG_NO_MAPCHANGE);
+ 					#if DEBUG_ALL
+ 						PrintToConsoleAll("[Ai-Jockey]：目前概率：%d，冻结 Jockey：%.2f 秒，时间戳：%.2f", actionPercent, g_fNoActionTime[jockey][1], GetGameTime());
+ 					#endif
+ 				}
+-				else if (actionPercent > g_iActionArray[ACTION_FROZEN] 
++				else if (actionPercent > g_iActionArray[ACTION_FROZEN]
+ 					&& actionPercent <= g_iActionArray[ACTION_JUMP_BACK]
+ 					&& (fDistance > 0.0 && fDistance <= SPECIAL_JUMP_DIST))
+ 				{
+@@ -205,7 +206,7 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
+ 						PrintToConsoleAll("[Ai-Jockey]：目前概率：%d，Jockey 向后跳", actionPercent);
+ 					#endif
+ 				}
+-				else if (actionPercent > g_iActionArray[ACTION_JUMP_BACK] 
++				else if (actionPercent > g_iActionArray[ACTION_JUMP_BACK]
+ 					&& actionPercent <= g_iActionArray[ACTION_JUMP_HIGH])
+ 				{
+ 					// 高跳
+@@ -233,7 +234,7 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
+ 			GetVectorAngles(eyeAngleVec, eyeAngles);
+ 			// Jockey 和生还者距离超过 SPECIAL_JUMP_DIST，正常连跳靠近生还者
+ 			if (IsTargetWatchingAttacker(jockey, iTarget, g_hSpecialJumpAngle.IntValue))
+-			{				
++			{
+ 				// 50% 概率向左向右跳
+ 				if (getRandomIntInRange(0, 1)) { eyeAngles[1] += getRandomIntInRange(10, 30); }
+ 				else { eyeAngles[1] -= getRandomIntInRange(10, 30); }
+@@ -258,7 +259,8 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
+ 				eyeAngleVec[2] = 0.0;
+ 				float tempspeed = CapJockeyBhopBaseSpeed(fCurrentSpeed);
+ 				ScaleVector(eyeAngleVec, tempspeed + g_hBhopSpeed.FloatValue);
+-				if(jockeyDoBhop(jockey, buttons, eyeAngleVec, eyeAngleVec))
++				buttons |= IN_JUMP;
++				if (jockeyDoBhop(jockey, buttons, eyeAngles, eyeAngleVec))
+ 					SetState(jockey, 0, IN_JUMP);
+ 				#if DEBUG_ALL
+ 					PrintToConsoleAll("[Ai-Jockey]：目标没有看着 Jockey，对着目标开始普通连跳");
+@@ -325,10 +327,11 @@ public void L4D_OnSwingStart(int client, int weapon)
+ // ***************
+ //		Stuff
+ // ***************
+-public Action setMoveTypeToCustomHandler(Handle timer, int client)
++public Action setMoveTypeToCustomHandler(Handle timer, int userId)
+ {
++	int client = GetClientOfUserId(userId);
+ 	if (!IsAiJockey(client)) { return Plugin_Continue; }
+-	SetEntityMoveType(client, MOVETYPE_CUSTOM);
++	SetEntityMoveType(client, MOVETYPE_WALK);
+ 	g_fNoActionTime[client][0] = g_fNoActionTime[client][1] = 0.0;
+ 	#if (DEBUG_ALL)
+ 	{
+@@ -338,6 +341,27 @@ public Action setMoveTypeToCustomHandler(Handle timer, int client)
+ 	return Plugin_Continue;
+ }
+ 
++int GetClosestMobileSurvivorFast(int client)
++{
++	float selfPos[3], targetPos[3];
++	GetClientAbsOrigin(client, selfPos);
++	int best = -1;
++	float bestDistSq = 1.0e18;
++	for (int i = 1; i <= MaxClients; i++)
++	{
++		if (!IsClientInGame(i) || GetClientTeam(i) != TEAM_SURVIVOR || !IsPlayerAlive(i) || IsClientIncapped(i) || IsClientPinned(i))
++			continue;
++		GetClientAbsOrigin(i, targetPos);
++		float distSq = GetVectorDistance(selfPos, targetPos, true);
++		if (distSq < bestDistSq)
++		{
++			bestDistSq = distSq;
++			best = i;
++		}
++	}
++	return best;
++}
++
+ public Action evt_PlayerShoved(Event event, const char[] name, bool dontBroadcast)
+ {
+ 	int iShovedPlayer = GetClientOfUserId(event.GetInt("userid"));
+@@ -366,7 +390,7 @@ public void evt_JockeyRide(Event event, const char[] name, bool dontBroadcast)
+ 	{
+ 		if (GetEntityMoveType(attacker) == MOVETYPE_NONE)
+ 		{
+-			SetEntityMoveType(attacker, MOVETYPE_CUSTOM);
++			SetEntityMoveType(attacker, MOVETYPE_WALK);
+ 		}
+ 		g_fNoActionTime[attacker][0] = g_fNoActionTime[attacker][1] = 0.0;
+ 		g_bCanBackVision[attacker] = false;
+@@ -401,7 +425,7 @@ void StumbleByStanders(int pinnedSurvivor, int pinner)
+ 				if(GetVectorLength(dir) <= g_hJockeyStumbleRadius.FloatValue) 
+ 				{
+ 					NormalizeVector(dir, dir); 
+-					L4D_StaggerPlayer(i, pinnedSurvivor, dir);
++					L4D_StaggerPlayer(i, pinnedSurvivor, pinnedSurvivorPos);
+ 				}
+ 			}
+ 		} 
+@@ -503,7 +527,7 @@ void getActionPercent()
+ 	int total = 0;
+ 	char cvarString[64] = {'\0'}, actionArray[ACTION_COUNT][4];
+ 	g_hActionChance.GetString(cvarString, sizeof(cvarString));
+-	ExplodeString(cvarString, ",", actionArray, 4, 4);
++	ExplodeString(cvarString, ",", actionArray, ACTION_COUNT, 4);
+ 	for (int i = 0; i < ACTION_COUNT; i++)
+ 	{
+ 		g_iActionArray[i] = total + StringToInt(actionArray[i]);
+diff --git a/addons/sourcemod/scripting/optional/AnneHappy/ai_smoker3.sp b/addons/sourcemod/scripting/optional/AnneHappy/ai_smoker3.sp
+index 61231e1..260ee82 100644
+--- a/addons/sourcemod/scripting/optional/AnneHappy/ai_smoker3.sp
++++ b/addons/sourcemod/scripting/optional/AnneHappy/ai_smoker3.sp
+@@ -9,6 +9,9 @@
+ #include <treeutil>
+ #include <logger2>
+ #include <actions>
++#undef REQUIRE_PLUGIN
++#include <anne_ai_blackboard>
++#define REQUIRE_PLUGIN
+ 
+ #define CVAR_FLAGS FCVAR_NONE
+ // 将插件日志前缀改成自己插件的日志前缀
+@@ -103,6 +106,15 @@ enum struct AiSmoker {
+ }
+ AiSmoker g_AiSmokers[MAXPLAYERS + 1];
+ 
++#define SMOKER_LURE_ATTACK_DIST						320.0
++#define SMOKER_LURE_INNER_DIST						450.0
++#define SMOKER_LURE_OUTER_DIST						900.0
++#define SMOKER_LURE_SOUND_INTERVAL					2.6
++#define SMOKER_LURE_SIDE_INTERVAL					1.8
++bool g_bSmokerLureSoundsPrecached;
++float g_flLureNextSound[MAXPLAYERS + 1], g_flLureNextSideFlip[MAXPLAYERS + 1];
++int g_iLureSide[MAXPLAYERS + 1] = { 1, ... }, g_iLureSoundToggle[MAXPLAYERS + 1];
++
+ #include "../../archive/AnneHappy/stocks.sp"
+ 
+ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max) {
+@@ -242,6 +254,7 @@ void evtPlayerSpawn(Event event, const char[] name, bool dontBroadcast) {
+ 	if (g_AiSmokers[client].m_bTongueCutMoveActive || g_AiSmokers[client].m_bTongueCutMovePending)
+ 		L4D2_CommandABot(client, 0, BOT_CMD_RESET);
+ 	g_AiSmokers[client].initData();
++	g_flLureNextSound[client] = g_flLureNextSideFlip[client] = 0.0;
+ }
+ 
+ void evtTonguePullStopped(Event event, const char[] name, bool dontBroadcast) {
+@@ -290,6 +303,12 @@ void issueTongueCutRetreatMoveNextFrame(any userId) {
+ 	if (!isAiSmoker(smoker) || !g_AiSmokers[smoker].m_bTongueCutRetreat || !g_AiSmokers[smoker].m_bTongueCutMovePending)
+ 		return;
+ 
++	// 收舌定身或被推硬直期间下发的移动命令会被引擎吞掉，Smoker 会原地罚站；等可动后再下发
++	if (isTongueOut(smoker) || L4D_IsPlayerStaggering(smoker)) {
++		RequestFrame(issueTongueCutRetreatMoveNextFrame, userId);
++		return;
++	}
++
+ 	g_AiSmokers[smoker].m_bTongueCutMovePending = false;
+ 	g_AiSmokers[smoker].m_bTongueCutMoveActive = true;
+ 	bool accepted = L4D2_CommandABot(smoker, 0, BOT_CMD_MOVE, g_AiSmokers[smoker].m_vecTongueCutRetreatPos);
+@@ -420,6 +439,13 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
+ 	visible = L4D2_IsVisibleToPlayer(client, TEAM_INFECTED, 0, 0, targetPos);
+ 	g_AiSmokers[client].m_bIsVisible2Target = visible;
+ 
++	// 诱敌窗口：外圈游走发声；生还者贴近、可见且技能就绪时允许拉人
++	if (AnneAI_IsLureActiveSafe(client)
++		&& !(isSmokerReadyToAttack(client) && visible && dist <= SMOKER_LURE_ATTACK_DIST)) {
++		applySmokerLureRoamCmd(client, pos, targetPos, dist, buttons, vel, angles);
++		return Plugin_Changed;
++	}
++
+ 	// 无法立刻攻击时, 判断是否允许进行连跳操作
+ 	Action bhopResult = checkeEnableBhop(client, target, buttons, pos, targetPos, dist, visible);
+ 	// 梯子上同样没有 m_hGroundEntity，但爬梯不算空中，不能在梯子上强制吐舌
+@@ -524,18 +550,11 @@ stock bool isSmokerReadyToAttack(int client) {
+ 	if (!isAiSmoker(client))
+ 		return false;
+ 
+-	static int ability;
+-	ability = GetEntPropEnt(client, Prop_Send, "m_customAbility");
+-	if (!IsValidEdict(ability))
+-		return false;
+-	static char clsName[32];
+-	GetEntityClassname(ability, clsName, sizeof(clsName));
+-	if (strcmp(clsName, "ability_tongue", false) != 0)
++	int ability = GetEntPropEnt(client, Prop_Send, "m_customAbility");
++	if (ability <= MaxClients || !IsValidEdict(ability))
+ 		return false;
+-	
+-	static float timestamp;
+-	timestamp = GetEntPropFloat(ability, Prop_Send, "m_timestamp");
+-	return GetGameTime() >= timestamp;
++
++	return GetGameTime() >= GetEntPropFloat(ability, Prop_Send, "m_timestamp");
+ }
+ 
+ // ============================================================
+@@ -572,6 +591,8 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
+ 		if (!visible) {
+ 			GetVectorAngles(vecVel, vDir);
+ 			GetAngleVectors(vDir, vFwd, vRight, NULL_VECTOR);
++			// 下方把 vDir 当方向向量求叉积，这里不能留着角度
++			vDir = vFwd;
+ 		} else {
+ 			// 计算目标下一帧的位置, 然后根据这个位置进行连跳加速
+ 			AddVectors(targetPos, vTargetAbsVelVec, vPredict);
+@@ -601,8 +622,8 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
+ 		static bool fwdOnly, backOnly, leftOnly, rightOnly;
+ 		fwdOnly = ((buttons & IN_FORWARD) && !(buttons & IN_BACK));
+ 		backOnly = ((buttons & IN_BACK) && !(buttons & IN_FORWARD));
+-		leftOnly = ((buttons & IN_LEFT) && !(buttons & IN_RIGHT));
+-		rightOnly = ((buttons & IN_RIGHT) && !(buttons & IN_LEFT));
++		leftOnly = ((buttons & IN_MOVELEFT) && !(buttons & IN_MOVERIGHT));
++		rightOnly = ((buttons & IN_MOVERIGHT) && !(buttons & IN_MOVELEFT));
+ 
+ 		// Smoker 在有生还者视野时可能也会向后走, 因此要 IN_FORWARD 和 IN_BACK 要分开处理
+ 		if (fwdOnly) {
+@@ -646,7 +667,7 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
+ 				baseFwd[1] = vDir[1];
+ 				baseFwd[2] = 0.0;
+ 			}
+-			GetVectorCrossProduct({0.0, 0.0, 1.0}, baseFwd, vRight);
++			GetVectorCrossProduct(baseFwd, {0.0, 0.0, 1.0}, vRight);
+ 			NormalizeVector(vRight, vRight);
+ 			// 避免左右键同时按下仍触发侧向加速
+ 			if (rightOnly ^ leftOnly) {
+@@ -806,7 +827,8 @@ public Action L4D2_OnChooseVictim(int smoker, int &curTarget) {
+ 	if (g_AiSmokers[smoker].m_bIsMove2ChangeTar)
+ 		return Plugin_Continue;
+ 
+-	if (!IsValidSurvivor(g_AiSmokers[smoker].m_iTarget) || GetClientOfUserId(g_AiSmokers[smoker].m_iTarget) != curTarget)
++	int prevTarget = GetClientOfUserId(g_AiSmokers[smoker].m_iTarget);
++	if (!IsValidSurvivor(prevTarget) || prevTarget != curTarget)
+ 		g_AiSmokers[smoker].m_iTarget = GetClientUserId(curTarget);
+ 
+ 	return Plugin_Continue;
+@@ -955,6 +977,9 @@ Action onMove2Change2Attack(BehaviorAction action, int actor, float interval, Ac
+ 	}
+ 
+ 	// 每隔一定时间间隔, 检测是否还有比当前目标更近的生还者, 如果有, 则改为追更近的生还者
++	if (GetEngineTime() - g_AiSmokers[actor].m_flLastMoveToTime <= g_cvMove2NewTarInterval.FloatValue)
++		return Plugin_Continue;
++
+ 	nearestTar = getClosestSurvivorAndValid(actor, -1);
+ 	static float targetPos[3];
+ 	static bool shouldInvalidate;
+@@ -963,10 +988,7 @@ Action onMove2Change2Attack(BehaviorAction action, int actor, float interval, Ac
+ 	if (IsValidSurvivor(nearestTar)) {
+ 		// 获取最近目标位置, 定时与 Smoker 结构体中的 m_vecMoveToPos 比对
+ 		GetClientAbsOrigin(nearestTar, targetPos);
+-		shouldInvalidate = (
+-			!vectorsEqual(g_AiSmokers[actor].m_vecMoveToPos, targetPos) &&
+-			GetEngineTime() - g_AiSmokers[actor].m_flLastMoveToTime > g_cvMove2NewTarInterval.FloatValue
+-		);
++		shouldInvalidate = !vectorsEqual(g_AiSmokers[actor].m_vecMoveToPos, targetPos);
+ 		// 最近目标不是当前目标或者位置变了
+ 		if (target != nearestTar) {
+ 			// 更换当前目标到最近的生还者
+@@ -976,10 +998,7 @@ Action onMove2Change2Attack(BehaviorAction action, int actor, float interval, Ac
+ 		}
+ 	} else {
+ 		GetClientAbsOrigin(target, targetPos);
+-		shouldInvalidate = (
+-			!vectorsEqual(g_AiSmokers[actor].m_vecMoveToPos, targetPos) &&
+-			GetEngineTime() - g_AiSmokers[actor].m_flLastMoveToTime > g_cvMove2NewTarInterval.FloatValue
+-		);
++		shouldInvalidate = !vectorsEqual(g_AiSmokers[actor].m_vecMoveToPos, targetPos);
+ 	}
+ 	if (shouldInvalidate) {
+ 		// 结束当前 BehaviorMoveTo 移动行为, 若舌头 CD 还没好, 则回到 RetreatToCover 重新触发移动到新的目标位置
+@@ -998,7 +1017,7 @@ Action onMove2Change2Attack(BehaviorAction action, int actor, float interval, Ac
+ stock BehaviorAction createSmokerMoveToPosition(int target) {
+ 	if (!IsValidSurvivor(target))
+ 		return INVALID_ACTION;
+-	
++
+ 	// 调用构造函数初始化申请的内存块
+ 	return g_hSmokerMove2AtkPosConstructor.Execute(target);
+ }
+@@ -1006,14 +1025,11 @@ stock BehaviorAction createSmokerMoveToPosition(int target) {
+ stock int getClosestSurvivorAndValid(int smoker, int excludeTar = -1) {
+ 	if (!isAiSmoker(smoker))
+ 		return -1;
+-	
+-	static int target;
+-	static float pos[3], targetPos[3];
+-	static ArrayList targets;
+-	if (!targets)
+-		targets = new ArrayList(2);
+ 
++	static float pos[3], targetPos[3];
+ 	GetClientAbsOrigin(smoker, pos);
++	int bestTarget = -1;
++	float bestDistSq = 1.0e18;
+ 	for (int i = 1; i <= MaxClients; i++) {
+ 		if (i == smoker || i == excludeTar)
+ 			continue;
+@@ -1021,16 +1037,100 @@ stock int getClosestSurvivorAndValid(int smoker, int excludeTar = -1) {
+ 			continue;
+ 
+ 		GetClientAbsOrigin(i, targetPos);
+-		targets.Set(targets.Push(GetVectorDistance(pos, targetPos)), i, 1);
++		float distSq = GetVectorDistance(pos, targetPos, true);
++		if (distSq < bestDistSq) {
++			bestDistSq = distSq;
++			bestTarget = i;
++		}
+ 	}
++	return bestTarget;
++}
+ 
+-	if (targets.Length < 1) {
+-		delete targets;
+-		return -1;
++// ===== 诱敌（移植自 2026-12）=====
++public void OnMapStart() {
++	g_bSmokerLureSoundsPrecached = false;
++	ensureSmokerLureSoundsPrecached();
++}
++
++void ensureSmokerLureSoundsPrecached() {
++	if (g_bSmokerLureSoundsPrecached)
++		return;
++
++	PrecacheScriptSound("SmokerZombie.Recognize");
++	PrecacheScriptSound("SmokerZombie.Warn");
++	PrecacheScriptSound("SmokerZombie.Breathe");
++	g_bSmokerLureSoundsPrecached = true;
++}
++
++void applySmokerLureRoamCmd(int client, const float selfPos[3], const float targetPos[3],
++	float dist, int& buttons, float vel[3], const float angles[3]) {
++	buttons &= ~(IN_ATTACK | IN_ATTACK2 | IN_JUMP);
++
++	float now = GetGameTime();
++	if (now >= g_flLureNextSound[client]) {
++		ensureSmokerLureSoundsPrecached();
++		if ((g_iLureSoundToggle[client] & 1) == 0)
++			EmitGameSoundToAll("SmokerZombie.Recognize", client);
++		else if (!g_cvStopSmokerWarnSnd.BoolValue)
++			EmitGameSoundToAll("SmokerZombie.Warn", client);
++		else
++			EmitGameSoundToAll("SmokerZombie.Breathe", client);
++		g_iLureSoundToggle[client]++;
++		g_flLureNextSound[client] = now + SMOKER_LURE_SOUND_INTERVAL;
++	}
++
++	if (now >= g_flLureNextSideFlip[client]) {
++		if (g_flLureNextSideFlip[client] <= 0.0)
++			g_iLureSide[client] = (GetRandomInt(0, 1) == 0) ? -1 : 1;
++		else
++			g_iLureSide[client] = (g_iLureSide[client] >= 0) ? -1 : 1;
++		g_flLureNextSideFlip[client] = now + SMOKER_LURE_SIDE_INTERVAL;
+ 	}
+ 
+-	SortADTArray(targets, Sort_Ascending, Sort_Float);
+-	target = targets.Get(0, 1);
+-	delete targets;
+-	return target;
++	if (dist > SMOKER_LURE_OUTER_DIST)
++		return;
++
++	float dx = targetPos[0] - selfPos[0];
++	float dy = targetPos[1] - selfPos[1];
++	float hLen = SquareRoot(dx * dx + dy * dy);
++	if (hLen <= 1.0)
++		return;
++	dx /= hLen;
++	dy /= hLen;
++
++	float sideSign = float(g_iLureSide[client]);
++	float sideX = -dy * sideSign;
++	float sideY =  dx * sideSign;
++	float moveX = sideX;
++	float moveY = sideY;
++	if (dist < SMOKER_LURE_INNER_DIST) {
++		moveX = -dx * 0.55 + sideX * 0.80;
++		moveY = -dy * 0.55 + sideY * 0.80;
++	}
++
++	float mLen = SquareRoot(moveX * moveX + moveY * moveY);
++	if (mLen <= 0.001)
++		return;
++	moveX /= mLen;
++	moveY /= mLen;
++
++	float flatAng[3], fwd[3], right[3];
++	flatAng[0] = 0.0;
++	flatAng[1] = angles[1];
++	flatAng[2] = 0.0;
++	GetAngleVectors(flatAng, fwd, right, NULL_VECTOR);
++
++	float fwdProj = moveX * fwd[0] + moveY * fwd[1];
++	float rightProj = moveX * right[0] + moveY * right[1];
++	vel[0] = fwdProj * 320.0;
++	vel[1] = rightProj * 320.0;
++	buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
++	if (fwdProj > 0.25)
++		buttons |= IN_FORWARD;
++	else if (fwdProj < -0.25)
++		buttons |= IN_BACK;
++	if (rightProj > 0.25)
++		buttons |= IN_MOVERIGHT;
++	else if (rightProj < -0.25)
++		buttons |= IN_MOVELEFT;
+ }
+diff --git a/addons/sourcemod/scripting/optional/AnneHappy/ai_spitter_3.sp b/addons/sourcemod/scripting/optional/AnneHappy/ai_spitter_3.sp
+index dffff0a..97f7578 100644
+--- a/addons/sourcemod/scripting/optional/AnneHappy/ai_spitter_3.sp
++++ b/addons/sourcemod/scripting/optional/AnneHappy/ai_spitter_3.sp
+@@ -121,21 +121,44 @@ void pinnedPriorityCvarChangedHandler(ConVar convar, const char[] oldValue, cons
+ 
+ public void abilityUseHandler(Event event, const char[] name, bool dontBroadcast)
+ {
+-	int client = GetClientOfUserId(event.GetInt("userid"));
++	int userId = event.GetInt("userid");
++	int client = GetClientOfUserId(userId);
+ 	if (!isAiSpitter(client)) { return; }
+ 	// 痰已经吐出去了, 欠账清掉
+ 	spitOweClear(client);
+ 	if (!g_hKilledAfterSpit.BoolValue) { return; }
+-	if (IsPlayerAlive(client)) { CreateTimer(SPITTER_KILL_DELAY, killSpitterHandler, client); }
++	if (IsPlayerAlive(client)) { CreateTimer(SPITTER_KILL_DELAY, killSpitterHandler, userId, TIMER_FLAG_NO_MAPCHANGE); }
+ }
+ 
+-public Action killSpitterHandler(Handle timer, int client)
++public Action killSpitterHandler(Handle timer, int userId)
+ {
++	int client = GetClientOfUserId(userId);
+ 	if (!isAiSpitter(client) || !IsPlayerAlive(client)) { return Plugin_Continue; }
+ 	ForcePlayerSuicide(client);
+ 	return Plugin_Continue;
+ }
+ 
++int GetClosestSurvivorDistFast(int spitter)
++{
++	float selfPos[3], targetPos[3];
++	GetClientAbsOrigin(spitter, selfPos);
++	float minDistSq = 1.0e18;
++	bool found = false;
++	for (int i = 1; i <= MaxClients; i++)
++	{
++		if (!IsClientInGame(i) || GetClientTeam(i) != TEAM_SURVIVOR || !IsPlayerAlive(i))
++			continue;
++		GetClientAbsOrigin(i, targetPos);
++		float distSq = GetVectorDistance(selfPos, targetPos, true);
++		if (distSq < minDistSq)
++		{
++			minDistSq = distSq;
++			found = true;
++		}
++	}
++	return found ? RoundToNearest(SquareRoot(minDistSq)) : -1;
++}
++
+ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[3], float angles[3], int& weapon, int& subtype, int& cmdnum, int& tickcount, int& seed, int mouse[2])
+ {
+ 	if (!isAiSpitter(spitter) || !IsPlayerAlive(spitter)) { return Plugin_Continue; }
+@@ -143,7 +166,6 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
+ 	static int targetDist;
+ 	GetEntPropVector(spitter, Prop_Data, "m_vecVelocity", velVec);
+ 	curSpeed = SquareRoot(Pow(velVec[0], 2.0) + Pow(velVec[1], 2.0));
+-	targetDist = GetClosetSurvivorDistance(spitter);
+ 	if (buttons & (IN_ATTACK | IN_ATTACK2))
+ 		AIPathMovement_Reset(spitter);
+ 	bool onGround = (GetEntityFlags(spitter) & FL_ONGROUND) != 0;
+@@ -217,7 +239,9 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
+ 		buttons &= ~(IN_JUMP | IN_DUCK);
+ 		return Plugin_Changed;
+ 	}
+-	if (!(targetDist < g_hBhopStartDistance.FloatValue && curSpeed > 150.0) || !g_hAllowBhop.BoolValue) { return Plugin_Continue; }
++	if (curSpeed <= 150.0 || !g_hAllowBhop.BoolValue) { return Plugin_Continue; }
++	targetDist = GetClosestSurvivorDistFast(spitter);
++	if (targetDist < 0 || targetDist >= g_hBhopStartDistance.FloatValue) { return Plugin_Continue; }
+ 	// 上次起跳安全检查因地形失败且仍在冷却期内时跳过尝试，避免受阻时每帧重复整套 trace
+ 	if (AIPathMovement_IsRouteCheckThrottled(spitter)) { return Plugin_Continue; }
+ 	GetClientEyeAngles(spitter, eyeAngle);

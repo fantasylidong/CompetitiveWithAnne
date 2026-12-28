@@ -52,32 +52,32 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
 
 public void OnPluginStart() {
 	// allow charger to bhop?
-	
+	g_cvBhop = CreateConVar("ai_charger3_bhop", "1", "是否允许 Charger 进行在接近状态时连跳操作, 0=禁止, 1=允许", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// charger is allowed to bhop when its distance from the target is between [ai_charger3_bhop_min_dist, ai_charger3_bhop_max_dist], if the distance is less than this value, charger will transition to bait state
+	g_cvBhopMinDist = CreateConVar("ai_charger3_bhop_min_dist", "100.0", "禁止连跳的最小距离, 小于这个距离转换为博弈状态", CVAR_FLAGS, true, 0.0);
 	
-	
-	
+	g_cvDirectBhopDist = CreateConVar("ai_charger3_bhop_direct_dist", "400.0", "Charger 在接近状态中切换到朝目标方向直线连跳的距离阈值", CVAR_FLAGS, true, 0.0);
 	// the bhop impulse, added only when charger re-jumps right after landing from a previous hop; the first hop taken straight from running keeps its run speed
-	
+	g_cvBhopImpulse = CreateConVar("ai_charger3_bhop_impulse", "100.0", "连跳的加速度, 落地后紧接着再起跳时追加, 从跑动直接起跳的第一跳按 ai_charger3_bhop_first_hop_ratio 折算", CVAR_FLAGS, true, 0.0);
 	// the fraction of bhop impulse granted to the first hop taken straight from running (0.0 = none, 1.0 = same as a landing hop / legacy behavior)
-	
+	g_cvBhopFirstHopRatio = CreateConVar("ai_charger3_bhop_first_hop_ratio", "0.8", "从跑动直接起跳的第一跳可拿到的加速度比例, 0.0=不加速只改方向, 1.0=与落地跳相同 (旧行为)", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// when charger's speed is greater than 'ai_charger3_bhop_min_speed', it is allowed to bhop, and its max bhop speed will not greater than 'ai_charger3_bhop_max_speed'
 	
-	
+	g_cvBhopMaxSpeed = CreateConVar("ai_charger3_bhop_max_speed", "800", "连跳的最大限制速度", CVAR_FLAGS, true, 0.0);
 	// Whether charger is allowed to perform bhop before charging. 0=Disabled, 1=Enabled
 	
 	// when charger has no vision of the target survivor, allow it to bhop?
-	
+	g_cvBhopNoVision = CreateConVar("ai_charger3_bhop_no_vision", "1", "是否允许Charger无目标视野时进行连跳, 0=禁止, 1=允许", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// when charger has no sight of target, it is allowed to bhop when its speed vector and eye angle forward vector within this degree
-	
+	g_cvBhopNoVisionMaxAng = CreateConVar("ai_charger3_bhop_nvis_maxang", "90.0", "无生还者视野时速度向量与视角前向向量在这个角度范围内, 允许连跳", CVAR_FLAGS, true, 0.0);
 	// when the vector of charger to target and charger's eye angle forward vector within this degree, consider the target is looking at charger
-	
+	g_cvTargetWatchMaxDeg = CreateConVar("ai_charger3_target_watch_maxdeg", "22.5", "目标视角与到 Charger 位置向量夹角小于这个值时, 认为目标正在看着 Charger", CVAR_FLAGS, true, 0.0, true, 180.0);
 	// when the distance between charger and target is less than this value, disable left/right strafing offset of charger's bhop direction
-	
+	g_cvBhopStrafeMinDist = CreateConVar("ai_charger3_bhop_strafe_mindist", "400.0", "与目标小于这个距离时, 禁止连跳方向左右偏移", CVAR_FLAGS, true, 0.0);
 	// the minimum angle of random left/right strafing offset for charger's bhop direction. Enable if greater than 0.0, disable this feature if set to -1.0
-	
+	g_cvBhopStrafeMinDeg = CreateConVar("ai_charger3_bhop_strafe_mindeg", "30.0", "Charger 连跳方向左右随机偏移 (侧向连跳) 的最小偏移角度, 大于 0.0 启用, -1.0 禁用此功能", CVAR_FLAGS, true, -1.0);
 	// the maximum angle of random left/right strafing offset for charger's bhop direction
-	
+	g_cvBhopStrafeMaxDeg = CreateConVar("ai_charger3_bhop_strafe_maxdeg", "55.0", "Charger 侧向连跳的最大角度", CVAR_FLAGS, true, 0.0, true, 89.0);
 	// The minimum distance from target required for charger to perform single strafe bhop (bhopping is disabled when closer than this distance)
 	
 	// The minimum distance from target required for charger to perform double strafe bhop (bhopping is disabled when closer than this distance)
@@ -87,18 +87,18 @@ public void OnPluginStart() {
 	// when the target is holding a melee weapon, the maximum range of the melee bait zone (calculated as melee_range plus this value)
 	
 	// when the angle between charger's air velocity direction and the direction from charger to target exceeds this value, perform air velocity modification (air modification: set charger's current velocity direction to the target direction)
-	
+	g_cvAirVecModifyMinDegree = CreateConVar("ai_charger3_airvec_modify_min_deg", "45.0", "在空中速度方向与自身到目标方向角度超过这个值进行速度修正", CVAR_FLAGS, true, 0.0);
 	// When the angle between charger's air velocity direction and the direction from charger to target exceeds this value, abandon air velocity modification
-	
+	g_cvAirVecModifyMaxDegree = CreateConVar("ai_charger3_airvec_modify_max_deg", "89.0", "空中转向允许的最大目标偏角, 最大 89 度以禁止反向修正", CVAR_FLAGS, true, 0.0, true, 89.0);
 	// the interval (in seconds) between consecutive air velocity vector modifications for charger
 	
 	// The interpolation factor for charger's air velocity direction modification. Min: 0.0, Max: 1.0. Lower values result in smoother air turning, higher values result in sharper air turning
-	
+	g_cvAirVecModifyLerp = CreateConVar("_ai_charger3_airvec_modify_lerp", "0.3", "空中速度方向修正的修正插值因子, 0.1~1.0, 越小转向越平滑, 但是需要更多的帧数, 越大转向越锐利, 需要较少的帧数就可以完成空中转向", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// Horizontal speed loss per 90 degrees of actual in-air turning
-	
-	
+	g_cvAirTurnSpeedLoss = CreateConVar("ai_charger3_air_turn_speed_loss", "0.12", "空中实际转向 90 度时损失的水平速度比例", CVAR_FLAGS, true, 0.0, true, 0.5);
+	g_cvAirSpeedFloorRatio = CreateConVar("ai_charger3_air_speed_floor_ratio", "0.50", "空中方向修正使用的起跳保存速度下限比例", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// The maximum angle charger's in-air velocity may deviate from its takeoff direction within one hop (0 = unlimited)
-	
+	g_cvAirTurnBudget = CreateConVar("ai_charger3_air_turn_budget", "30.0", "每次离地后空中速度方向最多偏离起跳方向的角度, 用完后按惯性落地, 0 = 不限制", CVAR_FLAGS, true, 0.0, true, 89.0);
 	// the maximum allowed duration (in seconds) for charger to stay in the bait state
 	
 	
@@ -116,24 +116,24 @@ public void OnPluginStart() {
 	
 
 	// 兼容 ai_charger_2 的配置。先查找旧 Cvar，支持同一局内从旧版本切换到新版本。
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
+	g_cvLegacyBhop = CreateConVar("ai_ChargerBhop", "1", "是否开启 Charger 连跳", CVAR_FLAGS, true, 0.0, true, 1.0);
+	g_cvLegacyBhopSpeed = CreateConVar("ai_ChagrerBhopSpeed", "90.0", "Charger 连跳速度/加速度兼容值", CVAR_FLAGS, true, 0.0, false, 0.0);
+	g_cvLegacyChargeDistance = CreateConVar("ai_ChargerChargeDistance", "250.0", "Charger 旧版冲锋距离，转换为 3.0 直线连跳阈值", CVAR_FLAGS, true, 0.0, false, 0.0);
+	g_cvLegacyExtraTargetDistance = CreateConVar("ai_ChargerExtraTargetDistance", "0,350", "Charger 额外目标范围，格式为最小距离,最大距离", CVAR_FLAGS, false, 0.0, false, 0.0);
+	g_cvLegacyAimOffset = CreateConVar("ai_ChargerAimOffset", "30.0", "目标视角与 Charger 的兼容判定角度", CVAR_FLAGS, true, 0.0, false, 0.0);
+	g_cvLegacyMeleeAvoid = CreateConVar("ai_ChargerMeleeAvoid", "1", "是否启用 Charger 近战回避", CVAR_FLAGS, true, 0.0, true, 1.0);
+	g_cvLegacyMeleeDamage = CreateConVar("ai_ChargerMeleeDamage", "350", "Charger 血量低于该值时避免近战目标", CVAR_FLAGS, true, 0.0, false, 0.0);
+	g_cvLegacyTarget = CreateConVar("ai_ChargerTarget", "1", "Charger 目标选择：1=原生，2=最近，3=人群中心", CVAR_FLAGS, true, 1.0, true, 3.0);
+	g_cvLegacyChargeHeightDiff = CreateConVar("ai_ChargerChargeHeightDiff", "80.0", "允许直接冲锋的最大高度差，<=0 使用默认值", CVAR_FLAGS, false, 0.0, false, 0.0);
+	g_cvLegacyBhop.AddChangeHook(legacyChargerConfigChanged);
+	g_cvLegacyBhopSpeed.AddChangeHook(legacyChargerConfigChanged);
+	g_cvLegacyChargeDistance.AddChangeHook(legacyChargerConfigChanged);
+	g_cvLegacyExtraTargetDistance.AddChangeHook(legacyChargerConfigChanged);
+	g_cvLegacyAimOffset.AddChangeHook(legacyChargerConfigChanged);
+	g_cvLegacyMeleeAvoid.AddChangeHook(legacyChargerConfigChanged);
+	g_cvLegacyMeleeDamage.AddChangeHook(legacyChargerConfigChanged);
+	g_cvLegacyTarget.AddChangeHook(legacyChargerConfigChanged);
+	g_cvLegacyChargeHeightDiff.AddChangeHook(legacyChargerConfigChanged);
 
 	// 将插件名称改成自己插件名称
 	
@@ -147,6 +147,7 @@ public void OnPluginStart() {
 	HookEvent("round_start", evtRoundStart);
 	HookEvent("round_end", evtRoundEnd);
 	HookEvent("player_spawn", evtPlayerSpawn);
+	HookEvent("ability_use", evtAbilityUse);
 
 	log = new Logger(PLUGIN_PREFIX, (1));
 
@@ -176,13 +177,22 @@ public void OnConfigsExecuted() {
 
 void syncLegacyChargerConfig()
 {
+	if (g_cvLegacyBhop != null)
+		g_cvBhop.SetInt(g_cvLegacyBhop.IntValue);
+	if (g_cvLegacyBhopSpeed != null)
+		g_cvBhopImpulse.SetFloat(g_cvLegacyBhopSpeed.FloatValue);
+	if (g_cvLegacyChargeDistance != null)
+		g_cvDirectBhopDist.SetFloat(g_cvLegacyChargeDistance.FloatValue);
+	if (g_cvLegacyAimOffset != null)
+		g_cvTargetWatchMaxDeg.SetFloat(g_cvLegacyAimOffset.FloatValue);
+
 	g_fLegacyExtraTargetMin = 0.0;
 	g_fLegacyExtraTargetMax = 350.0;
-	if (true)
+	if (g_cvLegacyExtraTargetDistance != null)
 	{
 		char range[64];
 		char values[2][32];
-		strcopy(range, sizeof(range), "100,600");
+		g_cvLegacyExtraTargetDistance.GetString(range, sizeof(range));
 		int count = ExplodeString(range, ",", values, sizeof(values), sizeof(values[]));
 		if (count >= 1)
 			g_fLegacyExtraTargetMin = StringToFloat(values[0]);
@@ -232,13 +242,17 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 		return ladderButtonsChanged ? Plugin_Changed : Plugin_Continue;
 	static bool isCharging;
 	isCharging = view_as<bool>(GetEntProp(ability, Prop_Send, "m_isCharging"));
-	if (isCharging && g_AiChargers[client].m_bChargeDelayed)
+	if (isCharging && g_AiChargers[client].m_bChargeDelayed) {
 		g_AiChargers[client].m_bChargeDelayed = false;
+		g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
+	}
 
 	// 所有状态统一让出原生冲锋、控人及撞停硬直；不能让 Bait 走位或空中修正绕过保护。
 	if (isChargerInNativeMotion(client)) {
 		AIPathMovement_Reset(client);
 		AIPathMovement_ResetHopChain(client);
+		g_AiChargers[client].m_bChargeDelayed = false;
+		g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
 		g_AiChargers[client].m_BhopType = BhopType_None;
 		g_AiChargers[client].m_AirStrafe.init();
 		ZeroVector(g_AiChargers[client].m_vecAirCorrGoal);
@@ -362,6 +376,19 @@ void evtPlayerSpawn(Event event, const char[] name, bool dontBroadcast) {
 	g_ChargerStateContext[client].transitionTo(CH_STATE_APPROACH);
 }
 
+void evtAbilityUse(Event event, const char[] name, bool dontBroadcast) {
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (!isAiCharger(client))
+		return;
+
+	char abilityName[32];
+	event.GetString("ability", abilityName, sizeof(abilityName));
+	if (strcmp(abilityName, "ability_charge", false) == 0) {
+		g_AiChargers[client].m_bChargeDelayed = false;
+		g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
+	}
+}
+
 public void OnMapStart() {
 	GetVectorShowSprite();
 	resetChargerClawRangeCache();
@@ -425,7 +452,7 @@ bool isLegacyTargetCandidate(int client, int target, const float origin[3], floa
 
 int selectLegacyCompatibleTarget(int client, int currentTarget)
 {
-	if (false || (1) <= 1)
+	if (!g_cvLegacyTarget || g_cvLegacyTarget.IntValue <= 1)
 	{
 		if (IsValidSurvivor(currentTarget) && IsPlayerAlive(currentTarget) && !isBaitTargetBlacklisted(client, currentTarget))
 			return currentTarget;
@@ -439,7 +466,7 @@ int selectLegacyCompatibleTarget(int client, int currentTarget)
 	int bestTarget = -1;
 	float bestDistance = 999999.0;
 	float bestScore = 999999999.0;
-	int mode = (1);
+	int mode = g_cvLegacyTarget.IntValue;
 
 	for (int i = 1; i <= MaxClients; i++)
 	{

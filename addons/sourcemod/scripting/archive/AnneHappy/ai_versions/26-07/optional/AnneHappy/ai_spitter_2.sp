@@ -22,7 +22,13 @@ public Plugin myinfo =
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
-ConVar g_hSpitRange;
+ConVar
+	g_hAllowBhop,
+	g_hBhopSpeed,
+	g_hTargetPolicy,
+	g_hPinnedPriority,
+	g_hKilledAfterSpit,
+	g_hSpitRange;
 float
 	clientDelay[MAXPLAYERS + 1][8];
 int
@@ -42,16 +48,16 @@ enum
 
 public void OnPluginStart()
 {
-	
-	
-	
-	
-	
+	g_hAllowBhop = CreateConVar("ai_SpitterBhop", "1", "是否开启 Spitter 连跳功能", CVAR_FLAG, true, 0.0, true, 1.0);
+	g_hBhopSpeed = CreateConVar("ai_SpitterBhopSpeed", "100", "Spitter 连跳的速度", CVAR_FLAG, true, 0.0);
+	g_hTargetPolicy = CreateConVar("ai_SpitterTarget", "3", "Spitter 目标选择：1=默认 2=最近 3=被控优先，否则第一个生还 4=人多处", CVAR_FLAG, true, 1.0, true, 4.0);
+	g_hPinnedPriority = CreateConVar("ai_SpitterPinnedPr", "6,3,1,5", "被控目标优先级（被控特感编号，逗号分隔）", CVAR_FLAG);
+	g_hKilledAfterSpit = CreateConVar("ai_SpiiterDieAfterSpit", "0", "是否开启 Spitter 吐完痰后处死功能", CVAR_FLAG, true, 0.0, true, 1.0);
 	// HookEvent
 	HookEvent("ability_use", abilityUseHandler);
 	// AddChangeHook
 	g_hSpitRange = FindConVar("z_spit_range");
-	
+	g_hPinnedPriority.AddChangeHook(pinnedPriorityCvarChangedHandler);
 	// GetPriority
 	getPinnedPriority();
 	// CreateTimer
@@ -70,7 +76,7 @@ void pinnedPriorityCvarChangedHandler(ConVar convar, const char[] oldValue, cons
 
 public void abilityUseHandler(Event event, const char[] name, bool dontBroadcast)
 {
-	if (!false) { return; }
+	if (!g_hKilledAfterSpit.BoolValue) { return; }
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if (isAiSpitter(client) && IsPlayerAlive(client)) { CreateTimer(SPITTER_KILL_DELAY, killSpitterHandler, client); }
 }
@@ -101,7 +107,7 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 		buttons |= IN_JUMP;
 		return Plugin_Changed;
 	}
-	if (!(targetDist < 1000.0 && curSpeed > 150.0) || !(GetEntityFlags(spitter) & FL_ONGROUND) || !true) { return Plugin_Continue; }
+	if (!(targetDist < 1000.0 && curSpeed > 150.0) || !(GetEntityFlags(spitter) & FL_ONGROUND) || !g_hAllowBhop.BoolValue) { return Plugin_Continue; }
 	GetClientEyeAngles(spitter, eyeAngle);
 	buttons |= IN_JUMP;
 	buttons |= IN_DUCK;
@@ -115,7 +121,7 @@ public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
 	static int newTarget;
 	static float selfPos[3], targetPos[3];
 	GetClientAbsOrigin(specialInfected, selfPos);
-	switch ((3))
+	switch (g_hTargetPolicy.IntValue)
 	{
 		case NEAREST_TARGET:
 		{
@@ -151,7 +157,7 @@ public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
 // 方法
 void spitterDoBhop(int client, int& buttons, float eyeAngle[3])
 {
-	if ((buttons & IN_FORWARD) || (buttons & IN_MOVELEFT) || (buttons & IN_MOVERIGHT)) { clientPush(client, eyeAngle, (100.0)); }
+	if ((buttons & IN_FORWARD) || (buttons & IN_MOVELEFT) || (buttons & IN_MOVERIGHT)) { clientPush(client, eyeAngle, g_hBhopSpeed.FloatValue); }
 }
 
 void clientPush(int client, float eyeAngle[3], float force)
@@ -184,7 +190,7 @@ bool delayExpired(int client, int no, float ttl)
 void getPinnedPriority()
 {
 	char priority[32] = {'\0'}, result[6][4];
-	strcopy(priority, sizeof(priority), "6,3,1,5");
+	g_hPinnedPriority.GetString(priority, sizeof(priority));
 	ExplodeString(priority, ",", result, 6, 4);
 	for (int i = 0; i < 6; i++)
 	{

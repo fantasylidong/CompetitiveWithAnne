@@ -4,7 +4,7 @@
 #pragma newdecls required
 
 public Plugin myinfo = {
-    name = "Anne compat AI engine settings", author = "Anne", version = "1.1",
+    name = "Anne compat AI engine settings", author = "Anne", version = "1.2",
     description = "Apply historical engine values after Confogl and restore on unload"
 };
 
@@ -16,9 +16,15 @@ static const char g_Settings[][][64] = {
     {"hunter_pounce_max_loft_angle", ""},
     {"hunter_pounce_ready_range", ""},
     {"l4d2_disable_si_friendly_staggers", "7"},
+    {"l4d2_m2_boomer_block_vomit_delay", "0"},
+    {"l4d2_si_push_enable", "0"},
+    {"l4d2_tongue_delay_survivor", "0"},
+    {"l4d2_tongue_delay_tank", "0"},
     {"tank_throw_min_interval", ""},
+    {"tongue_fly_through_teammate", "0"},
+    {"tongue_tip_through_teammate", "0"},
     {"z_pounce_crouch_delay", ""},
-    {"z_pounce_silence_range", ""},
+    {"z_pounce_silence_range", "999999"},
     {"z_tank_throw_force", ""},
     {"z_tank_throw_interval", ""}
 };
@@ -36,12 +42,6 @@ bool g_bMatchUnloading = false;
 public void OnPluginStart()
 {
     // This plugin loads BEFORE the AI and unloads AFTER it.
-    for (int i = 0; i < sizeof(g_Settings); i++)
-    {
-        g_Handles[i] = FindConVar(g_Settings[i][0]);
-        if (g_Handles[i] != null)
-            g_Handles[i].GetString(g_Previous[i], sizeof(g_Previous[]));
-    }
     g_hMaxPlayerZombies = FindConVar("z_max_player_zombies");
     if (g_hMaxPlayerZombies != null)
     {
@@ -52,6 +52,7 @@ public void OnPluginStart()
     HookSiLimitConVar();
     ApplySettings();
     SyncMaxPlayerZombies();
+    RequestFrame(ApplyAfterConfigs);
 }
 
 void HookSiLimitConVar()
@@ -107,8 +108,16 @@ void ApplySettings()
     if (g_bMatchUnloading)
         return;
     for (int i = 0; i < sizeof(g_Settings); i++)
+    {
+        if (g_Handles[i] == null)
+        {
+            g_Handles[i] = FindConVar(g_Settings[i][0]);
+            if (g_Handles[i] != null)
+                g_Handles[i].GetString(g_Previous[i], sizeof(g_Previous[]));
+        }
         if (g_Handles[i] != null && g_Settings[i][1][0] != '\0')
             g_Handles[i].SetString(g_Settings[i][1]);
+    }
 }
 
 void RestoreSettings()

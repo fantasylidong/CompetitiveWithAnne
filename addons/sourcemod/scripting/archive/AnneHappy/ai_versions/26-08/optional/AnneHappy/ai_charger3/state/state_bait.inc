@@ -123,7 +123,7 @@ stock Action StateBait_OnUpdate(int client, int& buttons, float vel[3], float an
     // ============================================================
     if (isOnGround) {
         static int betterTarget;
-        betterTarget = getChargeUnavoidableTarget(client, target, pos, dist, (100.0));
+        betterTarget = getChargeUnavoidableTarget(client, target, pos, dist, g_cvBhopMinDist.FloatValue);
         if (IsValidSurvivor(betterTarget) && IsPlayerAlive(betterTarget) &&
             isChargeAbilityReady(client) &&
             isChargeTargetHeightReachable(client, betterTarget) &&
@@ -183,8 +183,8 @@ stock Action StateBait_OnUpdate(int client, int& buttons, float vel[3], float an
         // 只有近战博弈会使用 watcher 数据，避免枪械目标每 tick 扫描所有生还者。
         static bool isWatching;
         static int watchers;
-        isWatching = isTargetWatchingCharger(client, target, (30.0));
-        watchers = isAnySurvivorWatchingCharger(client, target, (30.0));
+        isWatching = isTargetWatchingCharger(client, target, g_cvTargetWatchMaxDeg.FloatValue);
+        watchers = isAnySurvivorWatchingCharger(client, target, g_cvTargetWatchMaxDeg.FloatValue);
 
         // handleMeleeThreat 的返回值为 Plugin_Changed 表示执行了后跳动作, 需要结束这一帧
         resAction = handleMeleeThreat(client, target, dist, visible, isWatching, watchers, buttons, ang);
@@ -506,7 +506,7 @@ bool shouldExitBaitState(int client, int target, float dist, bool visible, Targe
     }
 
     static float minDist;
-    minDist = (100.0) + STATE_TOLERANCE_DIST;
+    minDist = g_cvBhopMinDist.FloatValue + STATE_TOLERANCE_DIST;
     
     // 连续失去目标视野超过宽限期才转换为 APPROACH STATE
     if (!visible &&
@@ -939,7 +939,7 @@ Action performBackwardBhop(int client, int target, bool visible, int& buttons, f
 Action handleShotgunThreat(int client, int target, float dist, bool visible) {
     if (!isChargeAbilityReady(client))
         return Plugin_Continue;
-    if (!visible || dist > (100.0))
+    if (!visible || dist > g_cvBhopMinDist.FloatValue)
         return Plugin_Continue;
 
     stateLog.debugAll("Charger (%N) handling shotgun threat, charging to target (%N), transition to LOCKED STATE", client, target);
@@ -956,7 +956,7 @@ Action handleShotgunThreat(int client, int target, float dist, bool visible) {
 Action handleNonMeleeThreat(int client, int target, float dist, bool visible, int& buttons, float ang[3]) {
     if (!isChargeAbilityReady(client))
         return Plugin_Continue;
-    if (!visible || dist > (100.0))
+    if (!visible || dist > g_cvBhopMinDist.FloatValue)
         return Plugin_Continue;
 
     if (g_AiChargers[client].m_iBaitClawSwings >= BAIT_CLAW_HITS_BEFORE_CHARGE)
@@ -979,7 +979,7 @@ Action handleNonMeleeThreat(int client, int target, float dist, bool visible, in
         return performBaitClaw(client, target, buttons, ang);
 
     if (!midCombo) {
-        if (isTargetWatchingCharger(client, target, (30.0)))
+        if (isTargetWatchingCharger(client, target, g_cvTargetWatchMaxDeg.FloatValue))
             return beginNonMeleeCharge(client, target, dist, "target watching");
 
         if (GetEntProp(client, Prop_Data, "m_iHealth") <= getLegacyMeleeDamage())

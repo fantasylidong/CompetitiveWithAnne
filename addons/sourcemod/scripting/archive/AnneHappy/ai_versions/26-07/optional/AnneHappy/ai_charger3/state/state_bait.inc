@@ -171,8 +171,8 @@ stock Action StateBait_OnUpdate(int client, int& buttons, float vel[3], float an
         // 只有近战博弈会使用 watcher 数据，避免枪械目标每 tick 扫描所有生还者。
         static bool isWatching;
         static int watchers;
-        isWatching = isTargetWatchingCharger(client, target, (30.0));
-        watchers = isAnySurvivorWatchingCharger(client, target, (30.0));
+        isWatching = isTargetWatchingCharger(client, target, g_cvTargetWatchMaxDeg.FloatValue);
+        watchers = isAnySurvivorWatchingCharger(client, target, g_cvTargetWatchMaxDeg.FloatValue);
 
         // handleMeleeThreat 的返回值为 Plugin_Changed 表示执行了后跳动作, 需要结束这一帧
         resAction = handleMeleeThreat(client, target, dist, visible, isWatching, watchers, buttons, ang);

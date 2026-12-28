@@ -14,7 +14,7 @@
 
 public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
 {
-    if (!true || !isAiTank(specialInfected))
+    if (!g_cvEnable.BoolValue || !isAiTank(specialInfected))
         return Plugin_Continue;
 
     int tank = specialInfected;
@@ -47,7 +47,7 @@ int Target_GetCurrent(int tank)
 
 bool Target_IsIgnored(int tank, int survivor)
 {
-    if (!true || survivor < 1 || survivor > MaxClients || !IsClientInGame(survivor))
+    if (!g_cvHeadBlockEnable.BoolValue || survivor < 1 || survivor > MaxClients || !IsClientInGame(survivor))
         return false;
     return g_Tank[tank].ignoreUser[survivor] == GetClientUserId(survivor) && g_Tank[tank].ignoreUntil[survivor] > GetEngineTime();
 }

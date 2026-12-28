@@ -58,10 +58,19 @@
 // =========================================================================
 // ConVars
 // =========================================================================
-	// 向前搜索 PathSegment 的最大深度
+ConVar g_cvBhop, g_cvBhopMinDist, g_cvDirectBhopDist, g_cvBhopMaxSpeed, g_cvBhopImpulse, g_cvBhopFirstHopRatio, g_cvBhopNoVision, g_cvBhopNoVisionMaxAng, g_cvTargetWatchMaxDeg, g_cvBhopStrafeMinDist, g_cvBhopStrafeMinDeg, g_cvBhopStrafeMaxDeg, g_cvAirVecModifyMinDegree, g_cvAirVecModifyMaxDegree, g_cvAirVecModifyLerp, g_cvAirTurnSpeedLoss, g_cvAirSpeedFloorRatio, g_cvAirTurnBudget;	// 向前搜索 PathSegment 的最大深度
 
 // ai_charger_2 兼容配置。旧配置继续使用原名称，内部转换为 3.0 的行为参数。
-
+ConVar
+	g_cvLegacyBhop,
+	g_cvLegacyBhopSpeed,
+	g_cvLegacyChargeDistance,
+	g_cvLegacyExtraTargetDistance,
+	g_cvLegacyAimOffset,
+	g_cvLegacyMeleeAvoid,
+	g_cvLegacyMeleeDamage,
+	g_cvLegacyTarget,
+	g_cvLegacyChargeHeightDiff;
 
 float g_fLegacyExtraTargetMin;
 float g_fLegacyExtraTargetMax;
@@ -140,6 +149,7 @@ enum struct AiCharger {
 	int m_iTarget;						// 当前目标 userId
 	int m_iBetterTarget;				// 更好的目标 userId
 	bool m_bChargeDelayed;				// 目前冲撞能力是否被人为延时
+	float m_flChargeDelayedUntil;		// 最近一次人为延时写入的 m_timestamp，用于识别引擎自然冷却覆写
 	bool m_bHasAirBreaked;				// 在空中时是否急停过了
 	bool m_bBhopBeforeCharge;			// 冲锋之前是否进行了最后一次连跳
 	bool m_bEvadeMoveCommandActive;	// ChargerEvade 是否已经下发 BOT_CMD_MOVE 追击命令
@@ -196,6 +206,10 @@ enum struct AiCharger {
 	void init() {
 		this.m_iTarget = -1;
 		this.m_iBetterTarget = -1;
+		this.m_bChargeDelayed = false;
+		this.m_flChargeDelayedUntil = 0.0;
+		this.m_bHasAirBreaked = false;
+		this.m_bBhopBeforeCharge = false;
 		this.m_flLastHopSpeed = 0.0;
 		this.m_flFinalBhopStartTime = 0.0;
 		this.m_flLastLookAheadTime = 0.0;

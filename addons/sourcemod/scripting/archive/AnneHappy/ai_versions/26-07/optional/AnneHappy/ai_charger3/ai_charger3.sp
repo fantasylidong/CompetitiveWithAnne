@@ -51,13 +51,13 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
 
 public void OnPluginStart() {
 	// allow charger to bhop?
-	
+	g_cvBhop = CreateConVar("ai_charger3_bhop", "1", "是否允许 Charger 进行在接近状态时连跳操作, 0=禁止, 1=允许", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// charger is allowed to bhop when its distance from the target is between [ai_charger3_bhop_min_dist, ai_charger3_bhop_max_dist], if the distance is less than this value, charger will transition to bait state
 	
 	
-	
+	g_cvDirectBhopDist = CreateConVar("ai_charger3_bhop_direct_dist", "400.0", "Charger 在接近状态中切换到朝目标方向直线连跳的距离阈值", CVAR_FLAGS, true, 0.0);
 	// the bhop impulse, when charger is allowed to bhop, each time it jumps up from the ground, it will gain a speed impulse with the value of ai_charger3_bhop_impulse
-	
+	g_cvBhopImpulse = CreateConVar("ai_charger3_bhop_impulse", "100.0", "连跳的加速度", CVAR_FLAGS, true, 0.0);
 	// when charger's speed is greater than 'ai_charger3_bhop_min_speed', it is allowed to bhop, and its max bhop speed will not greater than 'ai_charger3_bhop_max_speed'
 	
 	
@@ -68,7 +68,7 @@ public void OnPluginStart() {
 	// when charger has no sight of target, it is allowed to bhop when its speed vector and eye angle forward vector within this degree
 	
 	// when the vector of charger to target and charger's eye angle forward vector within this degree, consider the target is looking at charger
-	
+	g_cvTargetWatchMaxDeg = CreateConVar("ai_charger3_target_watch_maxdeg", "22.5", "目标视角与到 Charger 位置向量夹角小于这个值时, 认为目标正在看着 Charger", CVAR_FLAGS, true, 0.0, true, 180.0);
 	// when the distance between charger and target is less than this value, disable left/right strafing offset of charger's bhop direction
 	
 	// the minimum angle of random left/right strafing offset for charger's bhop direction. Enable if greater than 0.0, disable this feature if set to -1.0
@@ -90,7 +90,7 @@ public void OnPluginStart() {
 	// the interval (in seconds) between consecutive air velocity vector modifications for charger
 	
 	// The interpolation factor for charger's air velocity direction modification. Min: 0.0, Max: 1.0. Lower values result in smoother air turning, higher values result in sharper air turning
-	
+	g_cvAirVecModifyLerp = CreateConVar("_ai_charger3_airvec_modify_lerp", "0.3", "空中速度方向修正的修正插值因子, 0.1~1.0, 越小转向越平滑, 但是需要更多的帧数, 越大转向越锐利, 需要较少的帧数就可以完成空中转向", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// Horizontal speed loss per 90 degrees of actual in-air turning
 	
 	// the maximum allowed duration (in seconds) for charger to stay in the bait state
@@ -107,24 +107,24 @@ public void OnPluginStart() {
 	
 
 	// 兼容 ai_charger_2 的配置。先查找旧 Cvar，支持同一局内从旧版本切换到新版本。
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
-	
+	g_cvLegacyBhop = CreateConVar("ai_ChargerBhop", "1", "是否开启 Charger 连跳", CVAR_FLAGS, true, 0.0, true, 1.0);
+	g_cvLegacyBhopSpeed = CreateConVar("ai_ChagrerBhopSpeed", "90.0", "Charger 连跳速度/加速度兼容值", CVAR_FLAGS, true, 0.0, false, 0.0);
+	g_cvLegacyChargeDistance = CreateConVar("ai_ChargerChargeDistance", "250.0", "Charger 旧版冲锋距离，转换为 3.0 直线连跳阈值", CVAR_FLAGS, true, 0.0, false, 0.0);
+	g_cvLegacyExtraTargetDistance = CreateConVar("ai_ChargerExtraTargetDistance", "0,350", "Charger 额外目标范围，格式为最小距离,最大距离", CVAR_FLAGS, false, 0.0, false, 0.0);
+	g_cvLegacyAimOffset = CreateConVar("ai_ChargerAimOffset", "30.0", "目标视角与 Charger 的兼容判定角度", CVAR_FLAGS, true, 0.0, false, 0.0);
+	g_cvLegacyMeleeAvoid = CreateConVar("ai_ChargerMeleeAvoid", "1", "是否启用 Charger 近战回避", CVAR_FLAGS, true, 0.0, true, 1.0);
+	g_cvLegacyMeleeDamage = CreateConVar("ai_ChargerMeleeDamage", "350", "Charger 血量低于该值时避免近战目标", CVAR_FLAGS, true, 0.0, false, 0.0);
+	g_cvLegacyTarget = CreateConVar("ai_ChargerTarget", "1", "Charger 目标选择：1=原生，2=最近，3=人群中心", CVAR_FLAGS, true, 1.0, true, 3.0);
+	g_cvLegacyChargeHeightDiff = CreateConVar("ai_ChargerChargeHeightDiff", "80.0", "允许直接冲锋的最大高度差，<=0 使用默认值", CVAR_FLAGS, false, 0.0, false, 0.0);
+	g_cvLegacyBhop.AddChangeHook(legacyChargerConfigChanged);
+	g_cvLegacyBhopSpeed.AddChangeHook(legacyChargerConfigChanged);
+	g_cvLegacyChargeDistance.AddChangeHook(legacyChargerConfigChanged);
+	g_cvLegacyExtraTargetDistance.AddChangeHook(legacyChargerConfigChanged);
+	g_cvLegacyAimOffset.AddChangeHook(legacyChargerConfigChanged);
+	g_cvLegacyMeleeAvoid.AddChangeHook(legacyChargerConfigChanged);
+	g_cvLegacyMeleeDamage.AddChangeHook(legacyChargerConfigChanged);
+	g_cvLegacyTarget.AddChangeHook(legacyChargerConfigChanged);
+	g_cvLegacyChargeHeightDiff.AddChangeHook(legacyChargerConfigChanged);
 
 	// 将插件名称改成自己插件名称
 	
@@ -194,13 +194,22 @@ public void OnConfigsExecuted() {
 
 void syncLegacyChargerConfig()
 {
+	if (g_cvLegacyBhop != null)
+		g_cvBhop.SetInt(g_cvLegacyBhop.IntValue);
+	if (g_cvLegacyBhopSpeed != null)
+		g_cvBhopImpulse.SetFloat(g_cvLegacyBhopSpeed.FloatValue);
+	if (g_cvLegacyChargeDistance != null)
+		g_cvDirectBhopDist.SetFloat(g_cvLegacyChargeDistance.FloatValue);
+	if (g_cvLegacyAimOffset != null)
+		g_cvTargetWatchMaxDeg.SetFloat(g_cvLegacyAimOffset.FloatValue);
+
 	g_fLegacyExtraTargetMin = 0.0;
 	g_fLegacyExtraTargetMax = 350.0;
-	if (true)
+	if (g_cvLegacyExtraTargetDistance != null)
 	{
 		char range[64];
 		char values[2][32];
-		strcopy(range, sizeof(range), "100,600");
+		g_cvLegacyExtraTargetDistance.GetString(range, sizeof(range));
 		int count = ExplodeString(range, ",", values, sizeof(values), sizeof(values[]));
 		if (count >= 1)
 			g_fLegacyExtraTargetMin = StringToFloat(values[0]);
@@ -318,7 +327,7 @@ bool isLegacyTargetCandidate(int client, int target, const float origin[3], floa
 
 int selectLegacyCompatibleTarget(int client, int currentTarget)
 {
-	if (false || (1) <= 1)
+	if (!g_cvLegacyTarget || g_cvLegacyTarget.IntValue <= 1)
 		return (IsValidSurvivor(currentTarget) && IsPlayerAlive(currentTarget)) ? currentTarget : getClosestSurvivorAndValid(client);
 
 	float origin[3];
@@ -327,7 +336,7 @@ int selectLegacyCompatibleTarget(int client, int currentTarget)
 	int bestTarget = -1;
 	float bestDistance = 999999.0;
 	float bestScore = 999999999.0;
-	int mode = (1);
+	int mode = g_cvLegacyTarget.IntValue;
 
 	for (int i = 1; i <= MaxClients; i++)
 	{

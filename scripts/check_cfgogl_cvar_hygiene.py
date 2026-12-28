@@ -205,9 +205,18 @@ def check_plugin_manager_baseline(violations: list[str]) -> None:
         covered = resets | snap_only
 
         spec = json.loads(AI_PROFILES_PATH.read_text(encoding="utf-8"))
+        tracked = {
+            m.lower()
+            for cfg in (REPO_ROOT / "cfg" / "cfgogl" / "annehappy").glob("*.cfg")
+            for m in re.findall(r"^\s*confogl_addcvar\s+(\S+)", cfg.read_text(encoding="utf-8", errors="replace"), re.M)
+        }
         required = set(spec.get("restore_engine_parameters", []))
         for prof in spec.get("profiles", {}).values():
             required.update(prof.get("engine_parameters", {}).keys())
+            # 模式配置没有用 confogl_addcvar 跟踪的切版参数也必须登记，否则退出模式后会残留。
+            required.update(n for n in prof.get("environment", {}) if n.lower() not in tracked)
+            if prof.get("difficulty_config"):
+                required.add("ah_ai_dynamic_config")
         required.update(("tongue_miss_delay", "sgspread_ring1_bullets", "sgspread_ring1_factor", "sgspread_center_pellet"))
 
         missing = sorted(c for c in required if c.lower() not in covered)

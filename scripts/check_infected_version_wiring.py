@@ -341,12 +341,12 @@ def check_version_gates_and_l4d_stats(violations: list[str], active_yyyymm: int)
                     f"anne_ai_version.inc: AnneAI_IsArchivedVersion() must gate < {active_yyyymm}"
                 )
             if not re.search(
-                rf"AnneAI_IsDynamicDifficultyAvailable\s*\(\s*\)\s*\{{[^}}]*<\s*{active_yyyymm}\b",
+                r"AnneAI_IsDynamicDifficultyAvailable\s*\(\s*\)\s*\{[^}]*<\s*202607\b",
                 inc_clean,
                 re.DOTALL,
             ):
                 violations.append(
-                    f"anne_ai_version.inc: AnneAI_IsDynamicDifficultyAvailable() must gate < {active_yyyymm}"
+                    f"anne_ai_version.inc: AnneAI_IsDynamicDifficultyAvailable() must gate < 202607"
                 )
 
     # Check 2026-07 traitor floor in spawn_vote_menu.sp & text.sp

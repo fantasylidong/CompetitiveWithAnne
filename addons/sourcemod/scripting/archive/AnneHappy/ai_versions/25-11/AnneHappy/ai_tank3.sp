@@ -40,7 +40,7 @@
 // ===== ConVar =====
 
 
-
+ConVar g_cvTankBhop;
 
 
 ConVar cvTankSwingRange;
@@ -123,7 +123,7 @@ public void OnPluginStart()
     
 
     // 连跳
-    
+    g_cvTankBhop   = CreateConVar("ai_tank_bhop", "1", "是否允许坦克连跳", CVAR_FLAGS, true, 0.0, true, 1.0);
     
     
     
@@ -684,7 +684,7 @@ Action punchLockVision(int client, int target, const float pos[3], const float t
 // ===== 连跳 =====
 Action checkEnableBhop(int client, int target, int& buttons, const float pos[3], const float targetPos[3], float dist)
 {
-    if (!true || !isAiTank(client) || !IsValidSurvivor(target))
+    if (!g_cvTankBhop.BoolValue || !isAiTank(client) || !IsValidSurvivor(target))
         return Plugin_Continue;
 
     if (L4D_IsPlayerStaggering(client))

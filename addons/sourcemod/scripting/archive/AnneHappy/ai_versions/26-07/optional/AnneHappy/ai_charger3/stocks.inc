@@ -71,7 +71,7 @@ stock bool allowToBhop(int client) {
     
     // 处于 APPROACH STATE 且不允许接近状态时连跳或处于 CHARGING STATE 时不允许冲锋前连跳
     if (
-        (g_ChargerStateContext[client].currentStateId == CH_STATE_APPROACH && !true) ||
+        (g_ChargerStateContext[client].currentStateId == CH_STATE_APPROACH && !g_cvBhop.BoolValue) ||
         (g_ChargerStateContext[client].currentStateId == CH_STATE_CHARGING && !true)
     ) {
         return false;
@@ -187,8 +187,8 @@ stock bool isChargeAbilityReady(int client) {
 stock float getChargeHeightLimit(float threshold = -1.0) {
 	if (threshold > 0.0)
 		return threshold;
-	if (true && (80.0) > 0.0)
-		return (80.0);
+	if (g_cvLegacyChargeHeightDiff != null && g_cvLegacyChargeHeightDiff.FloatValue > 0.0)
+		return g_cvLegacyChargeHeightDiff.FloatValue;
 	return CHARGE_Z_THRESHOLD;
 }
 
@@ -424,8 +424,8 @@ stock bool isDirectionBlockedOrFall(int target, float ang[3], float checkDist) {
 }
 
 stock int getLegacyMeleeDamage() {
-	if (true)
-		return (420);
+	if (g_cvLegacyMeleeDamage != null)
+		return g_cvLegacyMeleeDamage.IntValue;
 	if (cvMeleeDamageCharger != null)
 		return cvMeleeDamageCharger.IntValue;
 	return DEFAULT_MELEE_DMG_CHARGER;
@@ -636,7 +636,7 @@ stock TargetThreatType getTargetThreatType(int client, int target) {
         return Threat_Shotgun;
 	else if (StrContains(clsName, "melee", false) >= 0 || StrContains(clsName, "chainsaw", false) >= 0)
 	{
-		if (true && !true)
+		if (g_cvLegacyMeleeAvoid != null && !g_cvLegacyMeleeAvoid.BoolValue)
 			return Threat_Normal;
 		return Threat_Melee;
 	}

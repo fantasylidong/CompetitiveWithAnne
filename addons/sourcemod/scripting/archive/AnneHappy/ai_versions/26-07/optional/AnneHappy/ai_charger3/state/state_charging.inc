@@ -610,7 +610,7 @@ stock Action performFinalBhopBeforeCharge(int client, const float pos[3], const 
     if (maxHopSpeed < baseSpeed)
         maxHopSpeed = baseSpeed;
 
-    maxHopSpeed += (90.0);
+    maxHopSpeed += g_cvBhopImpulse.FloatValue;
 
     if (maxHopSpeed > (800.0))
         maxHopSpeed = (800.0);

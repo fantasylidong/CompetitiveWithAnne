@@ -24,7 +24,7 @@ float Movement_GetRunSpeed(int tank)
 // 空中修正能处理的最大偏角：cvar 上限，共享移动代码另外封顶 89°。超过这个角度的方向空中完全转不过来
 float Movement_GetMaxAirTurn()
 {
-    float maxTurn = (135.0);
+    float maxTurn = g_cvAirVecModifyMaxDegree.FloatValue;
     return maxTurn < AI_PATH_MOVEMENT_MAX_TURN_DEG ? maxTurn : AI_PATH_MOVEMENT_MAX_TURN_DEG;
 }
 
@@ -150,7 +150,7 @@ void Movement_RotateHorizontal(const float input[3], float yaw, float output[3])
 
 bool Movement_CanStrafe(int tank, float targetDist, float reach)
 {
-    return (15.0) > 0.0 && targetDist > (600.0) &&
+    return g_cvBhopStrafeAngle.FloatValue > 0.0 && targetDist > g_cvBhopStrafeMinDist.FloatValue &&
         g_TankPath[tank].fresh && (g_TankPath[tank].blockHopDist < 0.0 ||
         g_TankPath[tank].blockHopDist > reach + LADDER_HOP_MARGIN) &&
         (g_TankPath[tank].dropDist < 0.0 || g_TankPath[tank].dropDist > reach + LADDER_HOP_MARGIN);
@@ -158,7 +158,7 @@ bool Movement_CanStrafe(int tank, float targetDist, float reach)
 
 Action Movement_Bhop(int tank, int &buttons, const float pos[3], int target, const float targetPos[3], float dist, bool visible)
 {
-    if (!true || L4D_IsPlayerStaggering(tank) || GetEntProp(tank, Prop_Data, "m_nWaterLevel") > 1)
+    if (!g_cvTankBhop.BoolValue || L4D_IsPlayerStaggering(tank) || GetEntProp(tank, Prop_Data, "m_nWaterLevel") > 1)
     {
         Movement_Reset(tank);
         return Plugin_Continue;
@@ -168,7 +168,7 @@ Action Movement_Bhop(int tank, int &buttons, const float pos[3], int target, con
     float velocity[3];
     GetEntPropVector(tank, Prop_Data, "m_vecAbsVelocity", velocity);
     float speed = AIPathMovement_GetHorizontalSpeed(velocity);
-    if (speed < (200.0) || dist < (135.0) || dist > (9999.0))
+    if (speed < g_cvBhopMinSpeed.FloatValue || dist < g_cvBhopMinDist.FloatValue || dist > g_cvBhopMaxDist.FloatValue)
     {
         if (onGround)
             Movement_Reset(tank);
@@ -185,14 +185,14 @@ Action Movement_GroundHop(int tank, int &buttons, const float pos[3], const floa
     // 落地先结束上一跳的空中修正：这一帧不起跳时，NextBot 自己的跳跃/下落不会再被插件拽
     Movement_Reset(tank);
 
-    if (!visible && !true)
+    if (!visible && !g_cvBhopNoVision.BoolValue)
         return Plugin_Continue;
     // 上次起跳安全检查因地形失败且仍在冷却期内时跳过，避免受阻时每帧重复整套 trace
     if (AIPathMovement_IsRouteCheckThrottled(tank))
         return Plugin_Continue;
 
     float airTime = AIPathMovement_GetJumpAirTime(JUMP_HEIGHT);
-    float maxSpeed = (1000.0);
+    float maxSpeed = g_cvBhopMaxSpeed.FloatValue;
     bool pathFresh = g_TankPath[tank].fresh;
 
     // 梯子入口/高攀爬/过深下落/跳跃间隙仍需让行；普通下落验证真实落点后保速续跳。
@@ -216,7 +216,7 @@ Action Movement_GroundHop(int tank, int &buttons, const float pos[3], const floa
     // 朝目标加速只会把 Tank 拽到平台下的墙根，偏离去梯子的路线
     bool direct = Movement_CanDirectChase(tank, pos, targetPos, visible, hasLook, lookGoal);
 
-    float hopImpulse = AIPathMovement_GetHopImpulse(tank, (60.0), (1.0));
+    float hopImpulse = AIPathMovement_GetHopImpulse(tank, g_cvBhopImpulse.FloatValue, g_cvBhopFirstHopRatio.FloatValue);
     float hopVelocity[3], hopGoal[3], direction[3];
     TankHopMode mode;
     bool reverse;
@@ -294,7 +294,7 @@ Action Movement_GroundHop(int tank, int &buttons, const float pos[3], const floa
             strafeSide = GetRandomInt(0, 1) == 0 ? -1 : 1;
         else if (AIPathMovement_IsLandingHop(tank))
             strafeSide = -strafeSide;
-        strafeYaw = (15.0) * float(strafeSide);
+        strafeYaw = g_cvBhopStrafeAngle.FloatValue * float(strafeSide);
         float lateral[3];
         Movement_RotateHorizontal(direction, strafeYaw, lateral);
         ScaleVector(lateral, AIPathMovement_GetHorizontalSpeed(hopVelocity));
@@ -307,7 +307,7 @@ Action Movement_GroundHop(int tank, int &buttons, const float pos[3], const floa
         else
             strafeYaw = 0.0;
     }
-    if (!routeSafe && !AIPathMovement_IsJumpRouteSafe(tank, hopVelocity, airTime, JUMP_HEIGHT, visible, (75.0)))
+    if (!routeSafe && !AIPathMovement_IsJumpRouteSafe(tank, hopVelocity, airTime, JUMP_HEIGHT, visible, g_cvBhopNoVisionMaxAng.FloatValue))
     {
         if (!hasLook || !Movement_IsDropHopSafe(tank, pos, hopVelocity, visible))
         {
@@ -441,7 +441,7 @@ bool Movement_IsDropHopSafe(int tank, const float pos[3], const float velocity[3
             FloatAbs(supportZ - groundZ) > AI_PATH_MOVEMENT_MAX_LOCAL_STEP_UP)
             return false;
     }
-    return AIPathMovement_IsJumpRouteSafe(tank, velocity, airTime, TANK_HOP_MAX_DROP, visible, (75.0)) &&
+    return AIPathMovement_IsJumpRouteSafe(tank, velocity, airTime, TANK_HOP_MAX_DROP, visible, g_cvBhopNoVisionMaxAng.FloatValue) &&
         Movement_IsTurnRouteSafe(tank, pos, pos, velocity, airTime, true, TANK_HOP_MAX_DROP);
 }
 
@@ -450,7 +450,7 @@ bool Movement_TrySafeAirCorrection(int tank, const float pos[3], const float gro
 {
     float previousTime = g_AIPathMovementState[tank].lastCorrectionTime;
     if (!AIPathMovement_ComputeAirCorrectionToward(tank, velocity, direction, goalDist, PATH_GOAL_TOLERANCE_DIST,
-        minAngle, (135.0), 0.3, (0.300000012), 0.12, output))
+        minAngle, g_cvAirVecModifyMaxDegree.FloatValue, 0.3, g_cvAirVecModifyInterval.FloatValue, 0.12, output))
         return false;
     if (Movement_IsTurnRouteSafe(tank, pos, ground, output, remaining))
         return true;
@@ -508,7 +508,7 @@ bool Movement_UpdateAirDirection(int tank, int buttons, const float pos[3], cons
     if (direct)
     {
         goal = targetPos;
-        minAngle = (45.0);
+        minAngle = g_cvAirVecModifyDegree.FloatValue;
     }
     else if (hasLook)
     {
@@ -561,7 +561,7 @@ Action Movement_AirControl(int tank, int &buttons, const float pos[3], const flo
     float corrected[3];
     corrected = velocity;
     bool changed = false;
-    float maxSpeed = (1000.0);
+    float maxSpeed = g_cvBhopMaxSpeed.FloatValue;
     if (maxSpeed > 0.0 && speed > maxSpeed)
     {
         AIPathMovement_ClampHorizontalSpeed(corrected, maxSpeed);

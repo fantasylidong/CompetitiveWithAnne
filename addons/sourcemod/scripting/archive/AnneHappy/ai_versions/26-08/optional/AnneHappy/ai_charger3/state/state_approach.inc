@@ -99,7 +99,7 @@ stock Action StateApproach_OnUpdate(int client, int& buttons, float vel[3], floa
     if (isOnGround && now >= g_AiChargers[client].m_flNextBetterTargetCheck) {
         g_AiChargers[client].m_flNextBetterTargetCheck = now + BETTER_TARGET_CHECK_INTERVAL;
         static int betterTarget;
-        betterTarget = getChargeUnavoidableTarget(client, target, pos, dist, (100.0));
+        betterTarget = getChargeUnavoidableTarget(client, target, pos, dist, g_cvBhopMinDist.FloatValue);
         if (IsValidSurvivor(betterTarget) && IsPlayerAlive(betterTarget) &&
             isChargeAbilityReady(client) &&
             isChargeTargetHeightReachable(client, betterTarget) &&
@@ -129,7 +129,7 @@ stock Action StateApproach_OnUpdate(int client, int& buttons, float vel[3], floa
         }
     }
     // 3. 常规距离达标后的博弈 or 准备冲锋 (转换到 BAIT 博弈逻辑)
-    if (visible && chargeHeightReachable && dist <= (100.0)) {
+    if (visible && chargeHeightReachable && dist <= g_cvBhopMinDist.FloatValue) {
         /**
          * charger 面对持枪生还者, 连跳到 g_cvBhopMinDist.FloatValue 时空中急停
          * 急停可能会出现的问题: charger 下落时间内, 目标又跑出去一段路, 此时 charger 冲锋无法准确命中目标
@@ -141,7 +141,7 @@ stock Action StateApproach_OnUpdate(int client, int& buttons, float vel[3], floa
             }
          */
         // 到目标距离小于允许连跳的最小距离, 转换为博弈状态
-        stateLog.debugAll("Charger (%N) to target (%N) dist %.2f <= %.2f, transition to BAIT", client, target, dist, (100.0));
+        stateLog.debugAll("Charger (%N) to target (%N) dist %.2f <= %.2f, transition to BAIT", client, target, dist, g_cvBhopMinDist.FloatValue);
         g_ChargerStateContext[client].transitionTo(CH_STATE_BAIT);
         return Plugin_Continue;
     }
@@ -443,8 +443,8 @@ stock void setupGroundAirStrafe(int client, float targetDist, float airCorrDist)
     */
     static bool strafeEnable;
     strafeEnable = (
-        (30.0) > 0.0 &&
-        targetDist > (400.0) &&
+        g_cvBhopStrafeMinDeg.FloatValue > 0.0 &&
+        targetDist > g_cvBhopStrafeMinDist.FloatValue &&
         airCorrDist > GOAL_POS_TOLERANCE_DIST
     );
 
@@ -482,7 +482,7 @@ stock void setupGroundAirStrafe(int client, float targetDist, float airCorrDist)
     * 使用一个角度, 根据 forward 速度向量算出需要偏移的方向向量, 然后 desired = forward + (right * amp)
     * amp = tan(theta) 可以让 desired 最终向量相对于 forward 前向向量偏转 theta 度
     */
-    airStrafe.m_flStrafeAmp = Tangent(DegToRad(GetRandomFloatInRange((30.0), (55.0))));
+    airStrafe.m_flStrafeAmp = Tangent(DegToRad(GetRandomFloatInRange(g_cvBhopStrafeMinDeg.FloatValue, g_cvBhopStrafeMaxDeg.FloatValue)));
 
     g_AiChargers[client].m_AirStrafe = airStrafe;
 }
@@ -491,10 +491,10 @@ stock void limitGroundBhopVel(float vel[3]) {
     static float horizontalSpeed;
     horizontalSpeed = getVectorLength2D(vel);
 
-    if (horizontalSpeed <= 0.0 || horizontalSpeed <= (800.0))
+    if (horizontalSpeed <= 0.0 || horizontalSpeed <= g_cvBhopMaxSpeed.FloatValue)
         return;
     
-    ScaleVector(vel, ((800.0) / horizontalSpeed));
+    ScaleVector(vel, (g_cvBhopMaxSpeed.FloatValue / horizontalSpeed));
 }
 
 stock Action performPathGroundBhop(int client, float targetDist, const float pos[3], const float targetPos[3], float speed, bool visible, int& buttons, float ang[3]) {
@@ -571,7 +571,7 @@ stock Action performPathGroundBhop(int client, float targetDist, const float pos
     g_AiChargers[client].m_flLastHopSpeed = getVectorLength2D(vFwd);
     g_AiChargers[client].m_flLastAirVecModifyTime = GetEngineTime();
 
-    AIPathMovement_BeginPathHop(client, lookAheadPos, g_AiChargers[client].m_flLastHopSpeed * (0.5), (800.0));
+    AIPathMovement_BeginPathHop(client, lookAheadPos, g_AiChargers[client].m_flLastHopSpeed * g_cvAirSpeedFloorRatio.FloatValue, g_cvBhopMaxSpeed.FloatValue);
 
     stateLog.debugAll("Charger(%N) Path Ground Bhop, speed: %.2f (ground %.2f, landing hop: %d, hop turn: %.1f, impulse scale: %.2f), target dist: %.2f, air correction dist: %.2f, strafe type: %d",
         client, g_AiChargers[client].m_flLastHopSpeed, speed, landingHop, g_AiChargers[client].m_flLastHopTurn, g_AiChargers[client].m_flLastHopImpulseScale, targetDist, airCorrDist, g_AiChargers[client].m_AirStrafe.m_StrafeType);
@@ -626,7 +626,7 @@ stock Action performDirectGrounBhop(int client, float targetDist, const float po
     g_AiChargers[client].m_flLastHopSpeed = getVectorLength2D(vFwd);
     g_AiChargers[client].m_flLastAirVecModifyTime = GetEngineTime();
 
-    AIPathMovement_BeginPathHop(client, targetPos, g_AiChargers[client].m_flLastHopSpeed * (0.5), (800.0));
+    AIPathMovement_BeginPathHop(client, targetPos, g_AiChargers[client].m_flLastHopSpeed * g_cvAirSpeedFloorRatio.FloatValue, g_cvBhopMaxSpeed.FloatValue);
 
     stateLog.debugAll("Charger(%N) Direct Ground Bhop, speed: %.2f (ground %.2f, landing hop: %d, hop turn: %.1f, impulse scale: %.2f), target dist: %.2f, air correction dist: %.2f, strafe type: %d",
         client, g_AiChargers[client].m_flLastHopSpeed, speed, landingHop, g_AiChargers[client].m_flLastHopTurn, g_AiChargers[client].m_flLastHopImpulseScale, targetDist, airCorrDist, g_AiChargers[client].m_AirStrafe.m_StrafeType);
@@ -652,7 +652,7 @@ stock Action executeGroundBhop(
     const float pos[3], const float targetPos[3], const float vVel[3], int& buttons, float ang[3]
 ) {
     // 如果无视野, 且不允许连跳, 返回
-    if (!visible && !true)
+    if (!visible && !g_cvBhopNoVision.BoolValue)
         return Plugin_Continue;
 
     /*
@@ -720,7 +720,7 @@ stock Action executeGroundBhop(
     * 直接连跳模式加入退出缓冲距离, 避免在 direct bhop 距离阈值附近来回切换模式
     */
     static float directBhopDist;
-    directBhopDist = (350.0);
+    directBhopDist = g_cvDirectBhopDist.FloatValue;
     if (g_AiChargers[client].m_BhopType == BhopType_Normal) {
         directBhopDist += DIRECT_BHOP_TOLERANCE_BUFFER;
     }
@@ -845,7 +845,7 @@ stock bool buildStrafedDesiredVector(int client, const float baseDir[3], float c
     static StrafeType strafeType;
     strafeType = g_AiChargers[client].m_AirStrafe.m_StrafeType;
 
-    if (strafeType == StrafeType_None || (30.0) <= 0.0 || curDist <= GOAL_POS_TOLERANCE_DIST) {
+    if (strafeType == StrafeType_None || g_cvBhopStrafeMinDeg.FloatValue <= 0.0 || curDist <= GOAL_POS_TOLERANCE_DIST) {
         return false;
     }
 
@@ -1005,12 +1005,12 @@ stock Action executeAirCorrection(
         isStrafing = buildStrafedDesiredVector(client, vDir, d2Goal, vDesired);
 
         static float maxTurnAngle;
-        maxTurnAngle = (89.0);
+        maxTurnAngle = g_cvAirVecModifyMaxDegree.FloatValue;
         if (maxTurnAngle > AIR_CORRECTION_MAX_TURN_DEG)
             maxTurnAngle = AIR_CORRECTION_MAX_TURN_DEG;
 
         static float minTurnAngle;
-        minTurnAngle = isStrafing ? AIR_CORRECTION_MIN_TARGET_DEG : (45.0);
+        minTurnAngle = isStrafing ? AIR_CORRECTION_MIN_TARGET_DEG : g_cvAirVecModifyMinDegree.FloatValue;
         if (AIPathMovement_ComputeAirCorrectionToward(
             client,
             vVel,
@@ -1019,9 +1019,9 @@ stock Action executeAirCorrection(
             GOAL_POS_TOLERANCE_DIST,
             minTurnAngle,
             maxTurnAngle,
+            g_cvAirVecModifyLerp.FloatValue,
             (0.300000012),
-            (0.300000012),
-            (0.119999997),
+            g_cvAirTurnSpeedLoss.FloatValue,
             vFwd
         )) {
             // 本跳的空中转向预算用完后不再写回速度, 按惯性飞完这一跳
@@ -1066,7 +1066,7 @@ stock Action executeAirCorrection(
     directDesiredAngle = calcVectorAngle(vVel, vDirectDesired, true);
 
     static float directMaxTurnAngle;
-    directMaxTurnAngle = (89.0);
+    directMaxTurnAngle = g_cvAirVecModifyMaxDegree.FloatValue;
     if (directMaxTurnAngle > AIR_CORRECTION_MAX_TURN_DEG)
         directMaxTurnAngle = AIR_CORRECTION_MAX_TURN_DEG;
 
@@ -1075,15 +1075,15 @@ stock Action executeAirCorrection(
         (
             (isDirectStrafing && directDesiredAngle >= AIR_CORRECTION_MIN_TARGET_DEG) ||
             (
-                dot >= (45.0) &&
-                dist <= (350.0)
+                dot >= g_cvAirVecModifyMinDegree.FloatValue &&
+                dist <= g_cvDirectBhopDist.FloatValue
             )
         )
     ) {
         stateLog.debugAll("Charger: %N triggered air speed modify, current vector angle: %.2f", client, dot);
 
         static float directMinTurnAngle;
-        directMinTurnAngle = isDirectStrafing ? AIR_CORRECTION_MIN_TARGET_DEG : (45.0);
+        directMinTurnAngle = isDirectStrafing ? AIR_CORRECTION_MIN_TARGET_DEG : g_cvAirVecModifyMinDegree.FloatValue;
         if (AIPathMovement_ComputeAirCorrectionToward(
             client,
             vVel,
@@ -1092,9 +1092,9 @@ stock Action executeAirCorrection(
             GOAL_POS_TOLERANCE_DIST,
             directMinTurnAngle,
             directMaxTurnAngle,
+            g_cvAirVecModifyLerp.FloatValue,
             (0.300000012),
-            (0.300000012),
-            (0.119999997),
+            g_cvAirTurnSpeedLoss.FloatValue,
             vFwd
         ) && clampAirTurnToBudget(client, vVel, vFwd)) {
             alignChargerFacingWithMovement(client, vFwd, ang);
@@ -1112,7 +1112,7 @@ stock void buildAirCorrectionVelocity2D(const float curVel[3], const float desir
         desiredVec,
         lerp,
         finalSpeed,
-        (0.119999997),
+        g_cvAirTurnSpeedLoss.FloatValue,
         outVel
     );
 }
@@ -1238,7 +1238,7 @@ stock bool preserveAirChargeLine(int client, int target, bool visible, int& butt
     alignChargerFacingWithMovement(client, curVel, ang);
 
     static float now, smoothLerp;
-    if (!prepareSmoothAirCorrection(client, (0.300000012), now, smoothLerp))
+    if (!prepareSmoothAirCorrection(client, g_cvAirVecModifyLerp.FloatValue, now, smoothLerp))
         return true;
 
     /*
@@ -1269,8 +1269,8 @@ stock bool preserveAirChargeLine(int client, int target, bool visible, int& butt
     // 空中修正只改变方向，不补回起跳速度，也不额外增加速度。
     finalSpeed = curSpeed;
     // 最大速度不能超过设置的连跳速度上限
-    if (finalSpeed > (800.0)) {
-        finalSpeed = (800.0);
+    if (finalSpeed > g_cvBhopMaxSpeed.FloatValue) {
+        finalSpeed = g_cvBhopMaxSpeed.FloatValue;
     }
 
     static float predictTime;
@@ -1297,7 +1297,7 @@ stock bool preserveAirChargeLine(int client, int target, bool visible, int& butt
     static float turnAngle;
     turnAngle = calcVectorAngle(curVel, desiredDir, true);
     static float maxTurnAngle;
-    maxTurnAngle = (89.0);
+    maxTurnAngle = g_cvAirVecModifyMaxDegree.FloatValue;
     if (maxTurnAngle > AIR_CORRECTION_MAX_TURN_DEG)
         maxTurnAngle = AIR_CORRECTION_MAX_TURN_DEG;
     if (turnAngle > maxTurnAngle) {

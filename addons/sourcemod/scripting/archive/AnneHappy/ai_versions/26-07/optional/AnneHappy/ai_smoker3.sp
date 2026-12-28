@@ -26,7 +26,7 @@
 
 #define DEFAULT_TONGUE_RANGE						750.0
 
-
+ConVar g_cvEnableBhop, g_cvBhopImpulse, g_cvBhopNoVision, g_cvBhopMinSpeed, g_cvBhopMaxSpeed, g_cvBhopSideMinAng, g_cvBhopSideMaxAng, g_cvAirVecModifyDegree, g_cvBhopNoVisionMaxAng, g_cvAirVecModifyMaxDegree, g_cvAirVecModifyInterval, g_cvJumpPull, g_cvAntiRetreat;
 
 ConVar
 	cvTongueRange;
@@ -93,32 +93,32 @@ public Plugin myinfo =
 public void OnPluginStart() {
 
 	// bhop enable?
-	
+	g_cvEnableBhop = CreateConVar("ai_smoker3_bhop", "1", "是否允许Smoker进行连跳操作", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// Smoker can continue to bhop when he has no target survivor's sight
-	
+	g_cvBhopNoVision = CreateConVar("ai_smoker3_bhop_no_vision", "1", "是否允许无目标视野情况下进行连跳操作", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// used to control the speed acceleration during Smoker each jump from the ground
-	
+	g_cvBhopImpulse = CreateConVar("ai_SmokerBhopSpeed", "120", "连跳加速度", CVAR_FLAGS, true, 0.0);
 	// when Smoker's speed is higher than 'ai_smoker3_bhop_min_speed', he is allowed to bhop, and his max bhop speed will not above 'ai_smoker3_bhop_max_speed'
-	
-	
+	g_cvBhopMinSpeed = CreateConVar("ai_smoker3_bhop_min_speed", "200", "允许连跳的最小速度", CVAR_FLAGS, true, 0.0);
+	g_cvBhopMaxSpeed = CreateConVar("ai_smoker3_bhop_max_speed", "1000", "连跳时的最大速度", CVAR_FLAGS, true, 0.0);
 	// Smoker can bhop when he and his target are within the distance (ai_smoker3_bhop_min_dist, ai_smoker3_bhop_max_dist) 
 	
 	
 	// when Smoker bhop towards his target, the direction of velocity vector will deviate horizontally by [ai_smoker3_bhop_side_minang, ai_smoker3_bhop_side_maxang]
-	
-	
+	g_cvBhopSideMinAng = CreateConVar("ai_smoker3_bhop_side_minang", "15.0", "连跳时连跳方向最小左右侧偏角度", CVAR_FLAGS, true, 0.0, true, 180.0);
+	g_cvBhopSideMaxAng = CreateConVar("ai_smoker3_bhop_side_maxang", "30.0", "连跳时连跳方向最大左右侧偏角度", CVAR_FLAGS, true, 0.0, true, 180.0);
 	// when Smoker has no sight of any survivors, he is allowed to bhop when his speed vector and eye angle forward vector within this degree
-	
+	g_cvBhopNoVisionMaxAng = CreateConVar("_ai_smoker3_bhop_nvis_maxang", "75.0", "无生还者视野时速度向量与视角前向向量在这个角度范围内, 允许连跳", CVAR_FLAGS, true, 0.0);
 	// when the angle that Smoker's speed vector and his direction vector towards the target is within (ai_smoker3_airvec_modify_degree, ai_smoker3_airvec_modify_degree_max), when Smoker is in air, Smoker will modify the speed vector at interval: ai_smoker3_airvec_modify_interval (this will push Smoker to his target direction)
-	
-	
-	
-	
+	g_cvAirVecModifyDegree = CreateConVar("ai_smoker3_airvec_modify_degree", "50.0", "在空中速度方向与自身到目标方向角度超过这个值进行速度修正", CVAR_FLAGS, true, 0.0);
+	g_cvAirVecModifyMaxDegree = CreateConVar("ai_smoker3_airvec_modify_degree_max", "105.0", "在空中速度方向与自身到目标方向角度超过这个值不进行速度修正", CVAR_FLAGS, true, 0.0);
+	g_cvAirVecModifyInterval = CreateConVar("ai_smoker3_airvec_modify_interval", "0.3", "空中速度修正间隔", CVAR_FLAGS, true, 0.1);
+	g_cvJumpPull = CreateConVar("ai_smoker3_jump_pull", "0", "是否允许 Smoker 已在空中时主动吐舌；不额外强制起跳，原连跳逻辑照常", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// allow Smoker to turn it's vision to behind when he is pulling survivor
 	
 
 	// prevent smoker from retreating to cover when he has no ability?
-	
+	g_cvAntiRetreat = CreateConVar("ai_smoker3_anti_retreat", "0", "是否防止Smoker无技能时逃跑 (将无技能逃跑改为追击)", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// when move to target and has no ability, the time interval for detecting the nearest survivor and changing targets (it is recommended not to be less than 0.5, otherwise it will cause Smoker movement lagging)
 	
 
@@ -240,7 +240,7 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 
 	// 无法立刻攻击时, 判断是否允许进行连跳操作
 	Action bhopResult = checkeEnableBhop(client, target, buttons, pos, targetPos, dist, visible);
-	bool forceAirPull = false && !IsClientOnGround(client)
+	bool forceAirPull = g_cvJumpPull.BoolValue && !IsClientOnGround(client)
 		&& isSmokerReadyToAttack(client) && isTargetEnterAttackRange(client, target, dist);
 	if (forceAirPull)
 		buttons |= IN_ATTACK;
@@ -346,10 +346,10 @@ stock bool isSmokerReadyToAttack(int client) {
 // Bhop 连跳操作
 // ============================================================
 Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3], const float targetPos[3], const float dist, const bool visible) {
-	if (!true || !isAiSmoker(client) || !IsValidSurvivor(target))
+	if (!g_cvEnableBhop.BoolValue || !isAiSmoker(client) || !IsValidSurvivor(target))
 		return Plugin_Continue;
 	// 无生还视野不允许连跳
-	if (!true && !visible)
+	if (!g_cvBhopNoVision.BoolValue && !visible)
 		return Plugin_Continue;
 	if (L4D_IsPlayerStaggering(client))
 		return Plugin_Continue;
@@ -360,7 +360,7 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 	static float vecVel[3], speed;
 	GetEntPropVector(client, Prop_Data, "m_vecVelocity", vecVel);
 	speed = SquareRoot(Pow(vecVel[0], 2.0) + Pow(vecVel[1], 2.0));
-	if (speed < (200.0))
+	if (speed < g_cvBhopMinSpeed.FloatValue)
 		return Plugin_Continue;
 
 	if (dist < (75.0) || dist > (9999.0))
@@ -385,10 +385,10 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 			// vFwd 为加速度方向向量, vDir 为到目标方向向量
 			vFwd = vDir;
 			// 增加水平偏移让跳跃轨迹稍微左右摆动
-			if ((30.0) > 0.0) {
+			if (g_cvBhopSideMaxAng.FloatValue > 0.0) {
 				static float vFwdAng[3], yawOff;
 				GetVectorAngles(vFwd, vFwdAng);
-				yawOff = GetRandomFloatInRange((15.0), (30.0));
+				yawOff = GetRandomFloatInRange(g_cvBhopSideMinAng.FloatValue, g_cvBhopSideMaxAng.FloatValue);
 				if (!g_AiSmokers[client].m_bToggleSide)
 					yawOff = -yawOff;
 				g_AiSmokers[client].m_bToggleSide = !g_AiSmokers[client].m_bToggleSide;
@@ -413,13 +413,13 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 			if (!visible) {
 				// 无生还者视野, vFwd 为当前速度方向, 使用当前速度方向作为加速度方向
 				NormalizeVector(vFwd, vFwd);
-				ScaleVector(vFwd, (90.0));
+				ScaleVector(vFwd, g_cvBhopImpulse.FloatValue);
 				AddVectors(vAbsVelVec, vFwd, vAbsVelVec);
 				TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vAbsVelVec);
 			} else {
 				// 有生还者视野, 向前时, 直接使用原来已经计算好的前向向量替换当前速度向量, 达到轨迹左右摆动效果
 				NormalizeVector(vFwd, vFwd);
-				ScaleVector(vFwd, (speed + (90.0)));
+				ScaleVector(vFwd, (speed + g_cvBhopImpulse.FloatValue));
 				AddVectors(vAbsVelVec, vFwd, vAbsVelVec);
 				TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vFwd);
 			}
@@ -428,7 +428,7 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 			vFwd[1] = vecVel[1];
 			vFwd[2] = 0.0;
 			NormalizeVector(vFwd, vFwd);
-			ScaleVector(vFwd, (90.0));
+			ScaleVector(vFwd, g_cvBhopImpulse.FloatValue);
 			AddVectors(vAbsVelVec, vFwd, vAbsVelVec);
 			// 向后连跳, 使用当前速度方向作为加速度方向
 			TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vAbsVelVec);
@@ -451,7 +451,7 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 			NormalizeVector(vRight, vRight);
 			// 避免左右键同时按下仍触发侧向加速
 			if (rightOnly ^ leftOnly) {
-				ScaleVector(vRight, (90.0) * (rightOnly ? 1.0 : -1.0));
+				ScaleVector(vRight, g_cvBhopImpulse.FloatValue * (rightOnly ? 1.0 : -1.0));
 				AddVectors(vAbsVelVec, vRight, vAbsVelVec);
 				TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vAbsVelVec);
 			}
@@ -460,9 +460,9 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 	}
 
 	// 检查空速是否大于限制速度
-	if (speed > (1000.0)) {
+	if (speed > g_cvBhopMaxSpeed.FloatValue) {
 		NormalizeVector(vecVel, vecVel);
-		ScaleVector(vecVel, (1000.0));
+		ScaleVector(vecVel, g_cvBhopMaxSpeed.FloatValue);
 		SetEntPropVector(client, Prop_Data, "m_vecVelocity", vecVel);
 	}
 	// 在空中的时候, 检查是否连跳过头
@@ -485,13 +485,13 @@ Action checkeEnableBhop(int client, int target, int& buttons, const float pos[3]
 	// 计算夹角, 夹角不超过范围, 且可视, 没有按后退键才允许修正
 	angle = RadToDeg(ArcCosine(GetVectorDotProduct(vAbsVelVec, vDir)));
 	if (visible
-		&& angle > (50.0) && angle < (105.0)
-		&& GetEngineTime() - g_AiSmokers[client].m_flLastAirModifyTime > (0.300000012)
+		&& angle > g_cvAirVecModifyDegree.FloatValue && angle < g_cvAirVecModifyMaxDegree.FloatValue
+		&& GetEngineTime() - g_AiSmokers[client].m_flLastAirModifyTime > g_cvAirVecModifyInterval.FloatValue
 		&& ((buttons & IN_FORWARD) && !(buttons & IN_BACK))) {
 			log.debugAll("%N triggered air speed modify, current vector angle: %.2f", client, angle);
 			static float runTopSpeed;
 			runTopSpeed = SDKCall(g_hSdkGetRunTopSpeed, client);
-			ScaleVector(vDir, runTopSpeed + (90.0));
+			ScaleVector(vDir, runTopSpeed + g_cvBhopImpulse.FloatValue);
 			log.debugAll("%N's run top speed: %.2f, speed vec len: %.2f, new vector length: %.2f", client, runTopSpeed, speed, GetVectorLength(vDir));
 			vDir[2] = vAbsVelVecCpy[2];
 			// 应用新的速度方向
@@ -546,7 +546,7 @@ stock bool nextTickPosCheck(int client, bool visible) {
 		NormalizeVector(vecVel, vecVel);
 		dir[2] = vecVel[2] = 0.0;
 		angle = RadToDeg(ArcCosine(GetVectorDotProduct(dir, vecVel)));
-		if (floatIsNan(angle) || angle > (75.0)) {
+		if (floatIsNan(angle) || angle > g_cvBhopNoVisionMaxAng.FloatValue) {
 			delete hTrace;
 			return false;
 		}
@@ -606,7 +606,7 @@ public void OnActionCreated(BehaviorAction action, int actor, const char[] name)
 		action.OnUpdate = onSmokerTongueVictimOnUpdate;
 	}
 
-	if (false) {
+	if (g_cvAntiRetreat.BoolValue) {
 		// Smoker 正在逃跑的时候, hook OnUpdate 每帧更新函数
 		// 需要检测能力 timestamp 因为 Smoker 拉人的时候也是 RetreatToCover 状态, 去除 tongueVictim 检测, 因为 tongueVictim 不会在舌头一断立即无效
 		if (strcmp(name, ACT_NAME_RETREAT, false) == 0 && !isSmokerReadyToAttack(actor)) {

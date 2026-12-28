@@ -13,6 +13,34 @@
     "boomer_exposed_time_tolerance",
     "boomer_vomit_delay"
   ],
+  "unload_active": [
+    "optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx",
+    "optional/AnneHappy/infected_control.smx",
+    "optional/AnneHappy/anne_traitor_quota.smx",
+    "optional/AnneHappy/ai_smoker_new.smx",
+    "optional/AnneHappy/ai_smoker3.smx",
+    "optional/AnneHappy/ai_hunter_new.smx",
+    "optional/AnneHappy/ai_hunter_2.smx",
+    "optional/AnneHappy/ai_jockey_new.smx",
+    "optional/AnneHappy/ai_jockey_2.smx",
+    "optional/AnneHappy/ai_spitter_new.smx",
+    "optional/AnneHappy/ai_spitter_2.smx",
+    "optional/AnneHappy/ai_charger_new.smx",
+    "optional/AnneHappy/ai_charger_2.smx",
+    "optional/AnneHappy/ai_charger3.smx",
+    "optional/AnneHappy/ai_boomer_new.smx",
+    "optional/AnneHappy/ai_boomer_2.smx",
+    "optional/AnneHappy/ai_spitter_3.smx",
+    "optional/AnneHappy/ai_boomer_3.smx",
+    "optional/AnneHappy/l4d2_boomer_human_vomit.smx",
+    "optional/AnneHappy/AI_HardSI_new.smx",
+    "optional/AnneHappy/AI_HardSI_2.smx",
+    "optional/AnneHappy/ai_tank_new.smx",
+    "optional/AnneHappy/ai_tank_2.smx",
+    "optional/AnneHappy/ai_tank3.smx",
+    "optional/AnneHappy/SI_Target_limit.smx",
+    "optional/smart_ai_rock.smx"
+  ],
   "profiles": {
     "compat": {
       "commit": null,
@@ -48,7 +76,38 @@
       "sync_max_player_zombies": true,
       "adaptations": [
         "早期 21-7-7 ~ 22-2 刷特二进制不维护 z_max_player_zombies 及其上界；由 compat/settings.smx 跟随 l4d_infected_limit 同步并在卸载时恢复原值与原上界。"
-      ]
+      ],
+      "switch": {
+        "Anne7-7.cfg": {
+          "spawn": "optional/AnneHappy/infected_control7-7.smx",
+          "label": "21-7-7"
+        },
+        "Anne10-10.cfg": {
+          "spawn": "optional/AnneHappy/infected_control10-10.smx",
+          "label": "21-10-10"
+        },
+        "Anne11-28.cfg": {
+          "spawn": "optional/AnneHappy/infected_control11-28.smx",
+          "label": "21-11-28"
+        },
+        "Anne22-2.cfg": {
+          "spawn": "optional/AnneHappy/infected_control2-2.smx",
+          "label": "2022-02"
+        }
+      },
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "0",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0",
+        "tongue_tip_through_teammate": "0",
+        "tongue_fly_through_teammate": "0"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {}
     },
     "22-06": {
       "commit": "dd6b12c6d5567dfbb1a6b236adbc26e326281c86",
@@ -878,7 +937,28 @@
       "adaptations": [
         "Charger/Tank UpdatePosition 声明数组返回类型；Charger 冷却计时显式转 float。",
         "Tank 未提供的调试绘图 include 在 DEBUG_DOWNLINE/DEBUG_EYELINE 均为 0 时移除；聊天沿用 ai_tank_new.phrases 翻译。"
-      ]
+      ],
+      "switch": {
+        "Anne22-6.cfg": {
+          "spawn": "optional/AnneHappy/infected_control22-7.smx",
+          "label": "2022-06"
+        }
+      },
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "0",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0",
+        "tongue_tip_through_teammate": "0",
+        "tongue_fly_through_teammate": "0"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {
+        "ai_Tank_Bhop": "1"
+      }
     },
     "22-07": {
       "commit": "dd6b12c6d5567dfbb1a6b236adbc26e326281c86",
@@ -1816,7 +1896,38 @@
         "optional/AnneHappy/AI_HardSI_2_old.smx",
         "optional/AnneHappy/ai_versions/22-07/ai_tank_2.smx"
       ],
-      "adaptations": []
+      "adaptations": [],
+      "switch": {
+        "Anne22-7.cfg": {
+          "spawn": "optional/AnneHappy/infected_control22-7.smx",
+          "label": "2022-07"
+        },
+        "Anne22-9.cfg": {
+          "spawn": "optional/AnneHappy/infected_control22-9.smx",
+          "label": "2022-09"
+        },
+        "Anne22-10.cfg": {
+          "spawn": "optional/AnneHappy/infected_control22-10.smx",
+          "label": "2022-10"
+        }
+      },
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "0",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0",
+        "tongue_tip_through_teammate": "0",
+        "tongue_fly_through_teammate": "0"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {
+        "ai_Tank_Bhop": "1",
+        "ai_TankConsume": "0",
+        "ai_TankThrowRange": "250,500"
+      }
     },
     "22-11": {
       "commit": "f155da70f53e549fe56d7fd200476f5a2e650bf2",
@@ -2686,7 +2797,30 @@
         "optional/AnneHappy/ai_versions/22-11/ai_tank_2.smx",
         "optional/AnneHappy/AI_HardSI_2_old.smx"
       ],
-      "adaptations": []
+      "adaptations": [],
+      "switch": {
+        "Anne22-11.cfg": {
+          "spawn": "optional/AnneHappy/infected_control22-11.smx",
+          "label": "2022-11"
+        }
+      },
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "0",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0",
+        "tongue_tip_through_teammate": "0",
+        "tongue_fly_through_teammate": "0"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {
+        "ai_Tank_Bhop": "1",
+        "ai_TankConsume": "0",
+        "ai_TankThrowRange": "250,500"
+      }
     },
     "22-12": {
       "commit": "7792ac49ef57012e1f6e039bfbf337c914050ce7",
@@ -3575,7 +3709,31 @@
         "optional/AnneHappy/ai_versions/22-12/ai_tank_2.smx",
         "optional/AnneHappy/ai_versions/22-12/AI_HardSI_2.smx"
       ],
-      "adaptations": []
+      "adaptations": [],
+      "switch": {
+        "Anne22-12.cfg": {
+          "spawn": "optional/AnneHappy/infected_control22-12.smx",
+          "label": "2022-12"
+        }
+      },
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "1",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0",
+        "tongue_tip_through_teammate": "0",
+        "tongue_fly_through_teammate": "0"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {
+        "ai_Tank_Bhop": "1",
+        "ai_TankConsume": "0",
+        "ai_TankThrowRange": "250,500",
+        "ai_TankSneakTime": "0.0"
+      }
     },
     "23-01": {
       "commit": "5f7646a8fdefa3f76b99605d13d467ffe169ada5",
@@ -4456,7 +4614,29 @@
       ],
       "adaptations": [
         "Smoker 补回 7792ac49ef57012e1f6e039bfbf337c914050ce7 同名源码中缺失的 GetRandomMobileSurvivor 函数。"
-      ]
+      ],
+      "switch": {
+        "Anne23-1.cfg": {
+          "spawn": "optional/AnneHappy/infected_control23-1.smx",
+          "label": "2023-01"
+        }
+      },
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "1",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {
+        "ai_Tank_Bhop": "1",
+        "ai_TankConsume": "0",
+        "ai_TankThrowRange": "250,500",
+        "ai_TankSneakTime": "0.0"
+      }
     },
     "24-05": {
       "commit": "4d048703f6bb4e596e246605bc104d7b02d1385b",
@@ -5335,7 +5515,29 @@
         "optional/AnneHappy/ai_versions/24-05/ai_tank_2.smx",
         "optional/AnneHappy/ai_versions/24-05/AI_HardSI_2.smx"
       ],
-      "adaptations": []
+      "adaptations": [],
+      "switch": {
+        "Anne24-5.cfg": {
+          "spawn": "optional/AnneHappy/infected_control24-5.smx",
+          "label": "2024-05"
+        }
+      },
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "1",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {
+        "ai_Tank_Bhop": "1",
+        "ai_TankConsume": "0",
+        "ai_TankThrowRange": "250,500",
+        "ai_TankSneakTime": "0.0"
+      }
     },
     "25-10": {
       "commit": "c4b6e0efd33e3b82727017f4c2d0b6aeec1689d1",
@@ -6078,7 +6280,30 @@
       ],
       "adaptations": [
         "沿用 1a1670470a915d27d43dd83ffe389ce7791c42f3 的已知崩服修复：禁用立即拉人，并移除原始地址构造器 SDKCall 的无条件准备。其余历史行为保留。"
-      ]
+      ],
+      "switch": {
+        "Anne25-10.cfg": {
+          "spawn": "optional/AnneHappy/infected_control25-10.smx",
+          "label": "2025-10"
+        }
+      },
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "1",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0",
+        "inf_score_w_dist": "1.35 1.10 1.20 1.05 1.20 1.25",
+        "inf_score_w_hght": "2.20 1.10 1.60 1.40 0.60 0.60",
+        "inf_score_w_flow": "1.40 1.00 1.20 1.35 1.10 1.20",
+        "inf_score_w_disp": "1.25 1.05 1.15 1.30 0.90 0.80"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {
+        "ai_Tank_Bhop": "1"
+      }
     },
     "25-11": {
       "commit": "42f473b3436db8005d362bbd0e1a47e08aa4300b",
@@ -6821,7 +7046,32 @@
       ],
       "adaptations": [
         "沿用 1a1670470a915d27d43dd83ffe389ce7791c42f3 的已知崩服修复：禁用立即拉人，并移除原始地址构造器 SDKCall 的无条件准备。其余历史行为保留。"
-      ]
+      ],
+      "switch": {
+        "Anne25-11.cfg": {
+          "spawn": "optional/AnneHappy/infected_control25-11.smx",
+          "label": "2025-11"
+        }
+      },
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "1",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0",
+        "inf_score_w_dist": "1.35 1.10 1.20 1.05 1.20 1.25",
+        "inf_score_w_hght": "2.20 1.10 1.60 1.40 0.60 0.60",
+        "inf_score_w_flow": "1.40 1.00 1.20 1.35 1.10 1.20",
+        "inf_score_w_disp": "1.25 1.05 1.15 1.30 0.90 0.80",
+        "inf_spawn_score_floor": "50.0",
+        "inf_spawn_bucket_ratio": "1.0"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {
+        "ai_Tank_Bhop": "1"
+      }
     },
     "26-07": {
       "commit": "10153ba7b68ace374ccbec9732c2f2aca3099401",
@@ -7312,7 +7562,7 @@
         "tongue_miss_delay": "7",
         "tongue_dropping_to_ground_time": "0.5",
         "tongue_los_forgiveness_time": "1.5",
-        "inf_ai_difficulty_link": "0",
+        "inf_ai_difficulty_link": "1",
         "inf_ai_difficulty_fallback_level": "3",
         "l4d2_disable_si_friendly_staggers": "7"
       },
@@ -7632,7 +7882,32 @@
         "optional/AnneHappy/ai_versions/26-07/ai_tank3.smx",
         "optional/AnneHappy/ai_versions/26-07/smart_ai_rock.smx"
       ],
-      "adaptations": []
+      "adaptations": [],
+      "switch": {
+        "Anne26-07.cfg": {
+          "spawn": "optional/AnneHappy/infected_control26-07.smx",
+          "label": "2026-07",
+          "before_spawn": [
+            "optional/AnneHappy/anne_traitor_quota.smx"
+          ]
+        }
+      },
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "1",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0",
+        "inf_score_w_disp": "2.20 1.90 1.35 1.60 1.15 1.00",
+        "inf_spawn_score_floor": "50.0",
+        "inf_spawn_bucket_ratio": "0.50",
+        "inf_antibait_progress_pct": "2"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {},
+      "difficulty_config": "addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty_26-07.cfg"
     },
     "26-08": {
       "commit": "acd50462523420749ec48e5ae92ac63b08b226ce",
@@ -8250,7 +8525,7 @@
         "tongue_miss_delay": "7",
         "tongue_dropping_to_ground_time": "0.5",
         "tongue_los_forgiveness_time": "1.0",
-        "inf_ai_difficulty_link": "0",
+        "inf_ai_difficulty_link": "1",
         "inf_ai_difficulty_fallback_level": "3",
         "l4d2_disable_si_friendly_staggers": "7"
       },
@@ -8570,7 +8845,30 @@
         "optional/AnneHappy/ai_versions/26-08/ai_tank3.smx",
         "optional/AnneHappy/ai_versions/26-08/smart_ai_rock.smx"
       ],
-      "adaptations": []
+      "adaptations": [
+        "在快照上叠加 scripts/anne_ai_patches/26-08.patch：修复 Jockey 冻结后误判梯子、Charger 冷却提前重置与身后墙体/伤害体判断、Smoker 侧跳方向与断舌罚站、Boomer 扫喷队列残留、Hunter 起扑朝向；并移植 Hunter/Smoker 诱敌行为。",
+        "极限档相对专家档的增强减半，见 dynamic_ai_difficulty_26-08.cfg。"
+      ],
+      "switch": {
+        "Anne26-08.cfg": {
+          "spawn": "optional/AnneHappy/infected_control26-08.smx",
+          "label": "2026-08",
+          "before_spawn": [
+            "optional/AnneHappy/anne_traitor_quota.smx"
+          ]
+        }
+      },
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "1",
+        "inf_ai_wave_check_time": "16.0 12.0 10.0 8.0 7.0 6.0",
+        "inf_ai_wave_low_si_ratio": "0.12 0.20 0.27 0.34 0.42 0.50"
+      },
+      "environment_plugins": [],
+      "vote_parameters": {},
+      "difficulty_config": "addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty_26-08.cfg",
+      "patch": "scripts/anne_ai_patches/26-08.patch"
     }
   }
 }

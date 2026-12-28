@@ -42,7 +42,7 @@ public Plugin myinfo =
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
-ConVar g_hVomitRange, g_hVomitDuration, g_hVomitInterval;
+ConVar g_hAllowBhop, g_hBhopSpeed, g_hBhopFirstHopRatio, g_hBhopMaxSpeed, g_hJumpVomit, g_hUpVision, g_hTurnVision, g_hForceBile, g_hBileFindRange, g_hVomitRange, g_hVomitDuration, g_hVomitInterval, g_hTurnInterval, g_hAllowInDegreeForceBile, g_hAllowAutoFrame;
 
 // Bools
 bool
@@ -81,27 +81,27 @@ int GetCachedClosestSurvivor(int client)
 public void OnPluginStart()
 {
 	// CreateConVars
-	
-	
-	
+	g_hAllowBhop = CreateConVar("ai_BoomerBhop", "1", "是否开启 Boomer 连跳", CVAR_FLAG, true, 0.0, true, 1.0);
+	g_hBhopSpeed = CreateConVar("ai_BoomerBhopSpeed", "150.0", "Boomer 连跳推力, 落地后紧接着再起跳时追加, 从跑动直接起跳的第一跳按 ai_BoomerBhopFirstHopRatio 折算", CVAR_FLAG, true, 0.0);
+	g_hBhopFirstHopRatio = CreateConVar("ai_BoomerBhopFirstHopRatio", "0.8", "从跑动直接起跳的第一跳可拿到的推力比例, 0.0=不加推力, 1.0=与落地跳相同 (旧行为)", CVAR_FLAG, true, 0.0, true, 1.0);
 	// Boomer 使用独立的水平速度上限；动态难度按本职业六档值配置，不再与 Charger 上限联动
+	g_hBhopMaxSpeed = CreateConVar("ai_BoomerBhopMaxSpeed", "1000.0", "Boomer 连跳的最大水平速度, 0=不限制", CVAR_FLAG, true, 0.0);
+	
+	g_hJumpVomit = CreateConVar("ai_BoomerJumpVomit", "0", "是否允许 Boomer 已在空中时主动喷吐；不额外强制起跳，原连跳逻辑照常", CVAR_FLAG, true, 0.0, true, 1.0);
 	
 	
 	
-	
-	
-	
-	
-	
+	g_hUpVision = CreateConVar("ai_BoomerUpVision", "1", "Boomer 喷吐时是否上抬视角", CVAR_FLAG, true, 0.0, true, 1.0);
+	g_hTurnVision = CreateConVar("ai_BoomerTurnVision", "1", "Boomer 喷吐时是否旋转视角", CVAR_FLAG, true, 0.0, true, 1.0);
 
 	// 注意：保持默认 0（关闭），以符合“不要打开强制胆汁”的要求
-	
+	g_hForceBile = CreateConVar("ai_BoomerForceBile", "0", "是否开启生还者到 Boomer 喷吐范围内强制被喷", CVAR_FLAG, true, 0.0, true, 1.0);
 
-	
-	
+	g_hBileFindRange = CreateConVar("ai_BoomerBileFindRange", "300", "在这个距离内有被控或倒地的生还 Boomer 会优先攻击，0 = 禁用", CVAR_FLAG, true, 0.0);
+	g_hTurnInterval = CreateConVar("ai_BoomerTurnInterval", "15", "Boomer 喷吐旋转视角时每隔多少帧转移一个目标", CVAR_FLAG, true, 0.0);
 	// 在角度内是否允许强制喷吐
-	
-	
+	g_hAllowInDegreeForceBile = CreateConVar("ai_BoomerDegreeForceBile", "10", "是否允许目标和 Boomer 视角处在这个角度内且能看到目标头部强制喷吐，0 = 禁用", CVAR_FLAG, true, 0.0);
+	g_hAllowAutoFrame = CreateConVar("ai_BoomerAutoFrame", "1", "是否允许 Boomer 根据目标的角度自动计算视野在下一个目标的帧数", CVAR_FLAG, true, 0.0, true, 1.0);
 
 	/* 其他 Cvar */
 	g_hVomitRange = FindConVar("z_vomit_range");
@@ -230,6 +230,14 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 
 	has_sight = view_as<bool>(GetEntProp(client, Prop_Send, "m_hasVisibleThreats"));
 	isAbilityUsing = GetEntProp(ability, Prop_Send, "m_isSpraying");
+	// 引擎 AI 自己喷的那一次没有 Timer_ResetBile 清队列，残留队列会让下一次既不对准也不扫喷；每次开始喷吐都重建
+	static bool wasSpraying[MAXPLAYERS + 1];
+	if (isAbilityUsing && !wasSpraying[client] && targetList[client] != null)
+	{
+		targetList[client].Clear();
+		bile_frame[client][0] = bile_frame[client][1] = 0;
+	}
+	wasSpraying[client] = isAbilityUsing != 0;
 
 	GetEntPropVector(client, Prop_Data, "m_vecVelocity", vec_speed);
 	cur_speed = SquareRoot(Pow(vec_speed[0], 2.0) + Pow(vec_speed[1], 2.0));
@@ -266,14 +274,14 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 			ComputeAimAngles(client, target, aim_angles, AimEye);
 
 				// 保留 26-07 AI2 的喷吐仰角修复。
-				if (true)
+				if (g_hUpVision.BoolValue)
 					LiftVomitAim(aim_angles[0], targetDist, self_eye_pos[2] - target_eye_pos[2]);
 			TeleportEntity(client, NULL_VECTOR, aim_angles, NULL_VECTOR);
 
 			/* 判断第一个目标是否需要强行被喷，boomer 能力使用后过一个目标帧数延时再做一次检测 */
-			if (true && isInAimOffset(client, target, (10.0)) && !isInBileState[target] && isAbilityUsing)
+			if (g_hAllowInDegreeForceBile.BoolValue && isInAimOffset(client, target, g_hAllowInDegreeForceBile.FloatValue) && !isInBileState[target] && isAbilityUsing)
 			{
-				if (secondCheckFrame[target] < (25) && !isInBileState[target]) { secondCheckFrame[target]++; }
+				if (secondCheckFrame[target] < g_hTurnInterval.IntValue && !isInBileState[target]) { secondCheckFrame[target]++; }
 				else if (!isInBileState[target] && secondCheck(client, target))
 				{
 					#if DEBUG_ALL
@@ -288,7 +296,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	}
 
 	// === 旋转多目标（修正 B：重算距离 + 眼睛高度差 + 贴脸仰角兜底） =================
-	if (!pathAirFacing && targetList[client].Length >= 1 && !in_bile_interval[client] && true)
+	if (!pathAirFacing && targetList[client].Length >= 1 && !in_bile_interval[client] && g_hTurnVision.BoolValue)
 	{
 		/* 当前喷吐目标索引小于胖子目标数 */
 		if (bile_frame[client][0] < targetList[client].Length)
@@ -311,18 +319,18 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 
 			/* 视野转向 & 上抬 */
 			ComputeAimAngles(client, turnTarget, aim_angles, AimEye);
-				if (true)
+				if (g_hUpVision.BoolValue)
 					LiftVomitAim(aim_angles[0], turnDist, self_eye_pos[2] - turnTargetEye[2]);
 			TeleportEntity(client, NULL_VECTOR, aim_angles, NULL_VECTOR);
 
 			/* 强制喷吐检测，帧数确认 */
-			int targetFrame = true ? RoundToNearest(turnAngle / TURN_ANGLE_DIVIDE) : (25);
+			int targetFrame = g_hAllowAutoFrame.BoolValue ? RoundToNearest(turnAngle / TURN_ANGLE_DIVIDE) : g_hTurnInterval.IntValue;
 			#if DEBUG_ALL
 				PrintToConsoleAll("[Ai-Boomer]：下一个目标是：%N，角度：%.2f°，检测帧数：%d", turnTarget, turnAngle, targetFrame);
 			#endif
 
 			/* 当前 targetFrame = 0，代表目标就在面前，无需再次检测，直接强制被喷即可 */
-			if (true && true && targetFrame == 0)
+			if (g_hAllowInDegreeForceBile.BoolValue && g_hAllowAutoFrame.BoolValue && targetFrame == 0)
 			{
 				L4D_CTerrorPlayer_OnVomitedUpon(turnTarget, client);
 				isInBileState[turnTarget] = true;
@@ -334,7 +342,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 			if (bile_frame[client][1] < targetFrame)
 			{
 				/* 动态目标帧数，强制喷吐 */
-				if (true)
+				if (g_hAllowInDegreeForceBile.BoolValue)
 				{
 					if (secondCheckFrame[turnTarget] < targetFrame && !isInBileState[turnTarget])
 					{
@@ -383,7 +391,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 
 	// 默认只允许落地主动喷吐；音理开关仅解除空中限制，不改变连跳决策和触发距离。
 	bool validVomitTarget = IsValidSurvivor(target) && has_sight;
-	bool canUseVomitHere = onGround || false;
+	bool canUseVomitHere = onGround || g_hJumpVomit.BoolValue;
 	if (validVomitTarget && canUseVomitHere && targetDist <= 0.8 * g_hVomitRange.FloatValue
 		&& !in_bile_interval[client] && can_bile[client])
 	{
@@ -400,7 +408,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 		{
 			float tgtEye[3];
 			GetClientEyePosition(target, tgtEye);
-			if (L4D2_IsVisibleToPlayer(client, TEAM_SURVIVOR, TEAM_INFECTED, 0, tgtEye))
+			if (L4D2_IsVisibleToPlayer(client, TEAM_INFECTED, 0, 0, tgtEye))
 			{
 				// 只有喷吐不可用（在CD/被推）或当前没视线时，才允许右键
 				if (!can_bile[client] || in_bile_interval[client] || !has_sight)
@@ -418,7 +426,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	}
 
 	// === 强行被喷（保持存在，但默认 Cvar=0 不会生效；你说“不要打开”） ============
-	if (false && (buttons & IN_ATTACK) && !in_bile_interval[client] && IsValidSurvivor(target))
+	if (g_hForceBile.BoolValue && (buttons & IN_ATTACK) && !in_bile_interval[client] && IsValidSurvivor(target))
 	{
 		in_bile_interval[client] = true;
 		for (i = 1; i <= MaxClients; i++)
@@ -445,7 +453,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	// 有有效路径时允许在拐角等无直视场景继续沿 PathFollower 连跳。
 	// 上次起跳安全检查因地形失败且仍在冷却期内时跳过尝试，避免受阻时每帧重复整套 trace。
 	bool canUsePath = true && AIPathSnapshot_IsReady(client) && !AIPathSnapshot_HasSpecialMoveAhead(client, 2);
-	if (true && IsValidSurvivor(target) && (has_sight || canUsePath) && (flags & FL_ONGROUND)
+	if (g_hAllowBhop.BoolValue && IsValidSurvivor(target) && (has_sight || canUsePath) && (flags & FL_ONGROUND)
 		&& ((0.5 * g_hVomitRange.FloatValue) < targetDist && targetDist < (2500.0))
 		&& cur_speed > 160.0 && !AIPathMovement_IsRouteCheckThrottled(client))
 	{
@@ -461,7 +469,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 			pathGuided = AIPathSnapshot_GetLookAheadGoal(client, maxEstimateDist, laneOffset, bhopTarget, (5));
 		}
 		// 从跑动直接起跳的第一跳按 first_hop_ratio 折算推力 (0 = 不加), 完整推力留到落地再起跳时追加, 否则离地瞬间凭空多出一整份速度
-		float hopImpulse = AIPathMovement_GetHopImpulse(client, (150.0), (0.800000012));
+		float hopImpulse = AIPathMovement_GetHopImpulse(client, g_hBhopSpeed.FloatValue, g_hBhopFirstHopRatio.FloatValue);
 		vel_buffer = CalculateVel(self_pos, bhopTarget, hopImpulse);
 		float proposedVelocity[3];
 		BuildBhopVelocity(client, vel_buffer, hopImpulse > 0.0, proposedVelocity);
@@ -499,14 +507,15 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 			if (pathGuided)
 			{
 				AIPathMovement_AlignFacing(proposedVelocity, angles);
-				AIPathMovement_BeginPathHop(client, bhopTarget, AIPathMovement_GetHorizontalSpeed(proposedVelocity), (1000.0));
+				AIPathMovement_BeginPathHop(client, bhopTarget, AIPathMovement_GetHorizontalSpeed(proposedVelocity), g_hBhopMaxSpeed.FloatValue);
 			}
 			return Plugin_Changed;
 		}
+		AIPathMovement_MarkRouteCheckFailure(client);
 	}
 
 	/* 爬梯子时，禁止连跳，蹲下与喷吐 */
-	if (GetEntityMoveType(client) & MOVETYPE_LADDER)
+	if (GetEntityMoveType(client) == MOVETYPE_LADDER)
 	{
 		buttons &= ~IN_ATTACK;
 		buttons &= ~IN_ATTACK2;
@@ -524,7 +533,7 @@ bool secondCheck(int client, int target)
 	GetClientEyePosition(client, selfPos);
 	GetClientEyePosition(target, targetPos);
 	dist = GetVectorDistance(selfPos, targetPos);
-	if (dist > g_hVomitRange.FloatValue || !isInAimOffset(client, target, (10.0)) || isInBileState[target]) { return false; }
+	if (dist > g_hVomitRange.FloatValue || !isInAimOffset(client, target, g_hAllowInDegreeForceBile.FloatValue) || isInBileState[target]) { return false; }
 	Handle trace = TR_TraceRayFilterEx(selfPos, targetPos, MASK_VISIBLE, RayType_EndPoint, TR_VomitClientFilter, client);
 	if (!TR_DidHit(trace) || TR_GetEntityIndex(trace) == target)
 	{
@@ -574,17 +583,21 @@ public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
 {
 	if (IsBoomer(specialInfected) && IsPlayerAlive(specialInfected))
 	{
-		float eyePos[3] = {0.0}, targetEyePos[3] = {0.0}, dist = 0.0;
+		float eyePos[3] = {0.0}, targetEyePos[3] = {0.0};
 		GetClientEyePosition(specialInfected, eyePos);
+		float maxRange = g_hBileFindRange.FloatValue;
+		if (maxRange <= 0.0)
+			return Plugin_Continue;
+		float maxRangeSq = maxRange * maxRange;
 		// 寻找范围内符合要求的玩家，优先找被控或者倒地的
 		for (int i = 1; i <= MaxClients; i++)
 		{
 			if (IsClientInGame(i) && GetClientTeam(i) == TEAM_SURVIVOR && IsPlayerAlive(i) && (IsClientIncapped(i) || IsClientPinned(i)))
 			{
 				GetClientEyePosition(i, targetEyePos);
-				eyePos[2] = targetEyePos[2] = 0.0;
-				dist = GetVectorDistance(eyePos, targetEyePos);
-				if ((300.0) > 0.0 && dist <= (300.0))
+				float dx = eyePos[0] - targetEyePos[0];
+				float dy = eyePos[1] - targetEyePos[1];
+				if ((dx * dx + dy * dy) <= maxRangeSq)
 				{
 					Handle hTrace = TR_TraceRayFilterEx(eyePos, targetEyePos, MASK_VISIBLE, RayType_EndPoint, TR_VomitClientFilter, specialInfected);
 					if (!TR_DidHit(hTrace) || TR_GetEntityIndex(hTrace) == i)
@@ -739,7 +752,7 @@ void BuildBhopVelocity(int client, const float push[3], bool applyMinSpeed, floa
 	GetEntPropVector(client, Prop_Data, "m_vecAbsVelocity", outVelocity);
 	AddVectors(outVelocity, push, outVelocity);
 	// 叠加式推速必须封顶, 否则连续连跳会无限累积出“飞天大跳”
-	AIPathMovement_ClampHorizontalSpeed(outVelocity, (1000.0));
+	AIPathMovement_ClampHorizontalSpeed(outVelocity, g_hBhopMaxSpeed.FloatValue);
 	// 连跳最低速度只在真正追加推力的那一跳兜底; 第一跳保持跑动速度起跳, 不能借这里偷偷加速
 	if (applyMinSpeed && GetVectorLength(outVelocity) <= 250.0)
 	{

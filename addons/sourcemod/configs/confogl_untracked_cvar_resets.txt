@@ -4,6 +4,7 @@
 // with pm_cvar_restore_enable 0, Confogl falls back to defaults for this list.
 // Keep server.cfg/rate/base server settings out of this file.
 
+ah_ai_dynamic_config
 ah_ai_dynamic_fixed_level
 ah_ai_dynamic_tank_bhop_override
 ai_BoomerAirAngles
@@ -87,13 +88,22 @@ hunter_pounce_air_speed
 hunter_pounce_loft_rate
 inf_ai_difficulty_fallback_level
 inf_ai_difficulty_link
+inf_ai_wave_check_time
+inf_ai_wave_low_si_ratio
+inf_antibait_progress_pct
 inf_boomer_limit
 inf_charger_limit
 inf_DebugMode
 inf_EnableAutoSpawnTime
 inf_hunter_limit
 inf_jockey_limit
+inf_score_w_disp
+inf_score_w_dist
+inf_score_w_flow
+inf_score_w_hght
 inf_smoker_limit
+inf_spawn_bucket_ratio
+inf_spawn_score_floor
 inf_SpawnDistanceMin
 inf_spitter_limit
 inf_TeleportCheckTime
@@ -106,6 +116,7 @@ l4d2_chainsaw_switchspeed
 l4d2_disable_si_friendly_staggers
 l4d2_hunter_patch_convert_leap
 l4d2_hunter_patch_crouch_pounce
+l4d2_m2_boomer_block_vomit_delay
 l4d2_m2_boomer_only
 l4d2_nav_variant_name
 l4d2_player_attr_db_weapon_config

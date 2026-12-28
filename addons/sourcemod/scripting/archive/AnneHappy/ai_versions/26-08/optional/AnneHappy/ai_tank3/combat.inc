@@ -17,7 +17,7 @@ bool Combat_IsClawReady(int tank)
 
 void Combat_PunchLockVision(int tank, const float pos[3], const float targetPos[3])
 {
-    if (!true)
+    if (!g_cvPunchLockVision.BoolValue)
         return;
 
     int claw = GetEntPropEnt(tank, Prop_Send, "m_hActiveWeapon");
@@ -72,7 +72,7 @@ bool Combat_IsBackFistAllowed(int tank)
 
 public void L4D_TankClaw_DoSwing_Post(int tank, int claw)
 {
-    if (!true || !isAiTank(tank) || claw <= 0 || !IsValidEdict(claw))
+    if (!g_cvEnable.BoolValue || !isAiTank(tank) || claw <= 0 || !IsValidEdict(claw))
         return;
     if (GetEntityMoveType(tank) == MOVETYPE_LADDER)
         return;
@@ -81,7 +81,7 @@ public void L4D_TankClaw_DoSwing_Post(int tank, int claw)
     GetClientEyePosition(tank, tankEye);
 
     // 骑头者额外向上扫一拳
-    bool upSwing = true && true && true;
+    bool upSwing = g_cvHeadBlockEnable.BoolValue && true && true;
     if (upSwing)
     {
         for (int survivor = 1; survivor <= MaxClients; survivor++)
@@ -99,7 +99,7 @@ public void L4D_TankClaw_DoSwing_Post(int tank, int claw)
     }
 
     // 通背拳：爪击命中后的窗口内、几乎静止时，顺带扫到身后近处的人
-    if (!true)
+    if (!g_cvBackFist.BoolValue)
         return;
 
     float velocity[3];
@@ -282,7 +282,7 @@ int Combat_SelectNormalRockTarget(int tank, bool limitDistance = true)
     float bestDist = 0.0;
     for (int survivor = 1; survivor <= MaxClients; survivor++)
     {
-        if (!true && survivor != current)
+        if (!g_cvRockTargetAdjust.BoolValue && survivor != current)
             continue;
         if (!Combat_IsNormalRockTarget(survivor))
             continue;
@@ -292,7 +292,7 @@ int Combat_SelectNormalRockTarget(int tank, bool limitDistance = true)
         float survivorPos[3];
         GetClientAbsOrigin(survivor, survivorPos);
         float dist = GetVectorDistance(tankPos, survivorPos);
-        if (limitDistance && (dist < (200.0) || dist > (450.0)))
+        if (limitDistance && (dist < g_cvThrowMinDist.FloatValue || dist > g_cvThrowMaxDist.FloatValue))
             continue;
         if (best == -1 || dist < bestDist)
         {
@@ -305,7 +305,7 @@ int Combat_SelectNormalRockTarget(int tank, bool limitDistance = true)
 
 public Action L4D_TankRock_OnRelease(int tank, int rock, float vecPos[3], float vecAng[3], float vecVel[3], float vecRot[3])
 {
-    if (!true || !isAiTank(tank) || !IsValidEntity(rock) || !HasEntProp(rock, Prop_Data, "m_flGravity"))
+    if (!g_cvEnable.BoolValue || !isAiTank(tank) || !IsValidEntity(rock) || !HasEntProp(rock, Prop_Data, "m_flGravity"))
         return Plugin_Continue;
 
     // 强制投石计划指定的目标优先，否则按目标调整规则选

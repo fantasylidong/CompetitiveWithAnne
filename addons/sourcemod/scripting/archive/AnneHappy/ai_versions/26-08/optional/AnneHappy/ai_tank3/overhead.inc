@@ -52,7 +52,7 @@ bool Riding_Detect(int tank, int survivor)
 
 bool Riding_IsRiding(int tank, int survivor)
 {
-    if (!true || !true)
+    if (!g_cvHeadBlockEnable.BoolValue || !true)
         return false;
     if (!IsValidSurvivor(survivor) || !IsPlayerAlive(survivor) || IsClientIncapped(survivor) || IsClientHanging(survivor))
         return false;
@@ -152,7 +152,7 @@ void HeadBlock_Reset(int tank)
 
 bool HeadBlock_Update(int tank, int target, const float tankPos[3], const float targetPos[3], float now)
 {
-    if (!true || IsClientIncapped(target) || IsClientHanging(target) ||
+    if (!g_cvHeadBlockEnable.BoolValue || IsClientIncapped(target) || IsClientHanging(target) ||
         Target_IsIgnored(tank, target) || Riding_IsRiding(tank, target))
     {
         HeadBlock_Reset(tank);
@@ -218,7 +218,7 @@ void HeadBlock_OnFlagged(int tank, int blocked, float now)
 
 void RockPlan_Start(int tank, TankRockReason reason, int survivor, float now)
 {
-    if (!true || !IsValidSurvivor(survivor) || !IsPlayerAlive(survivor))
+    if (!g_cvHeadBlockEnable.BoolValue || !IsValidSurvivor(survivor) || !IsPlayerAlive(survivor))
         return;
 
     int userId = GetClientUserId(survivor);
@@ -276,7 +276,7 @@ bool RockPlan_CanSee(int tank, int target)
 
 void RockPlan_TryThrow(int tank, int &buttons, int target, const float tankPos[3], const float targetPos[3], float now)
 {
-    float throwMax = (450.0);
+    float throwMax = g_cvThrowMaxDist.FloatValue;
     if (throwMax > 0.0 && GetVectorDistance(tankPos, targetPos) > throwMax)
         return;
     if (RockPlan_CanSee(tank, target))
@@ -341,7 +341,7 @@ Action RockPlan_Update(int tank, int &buttons, const float tankPos[3], bool onGr
     holdMovement = false;
     if (g_Tank[tank].rockReason == TankRock_None)
         return Plugin_Continue;
-    if (!true)
+    if (!g_cvHeadBlockEnable.BoolValue)
     {
         RockPlan_End(tank, "disabled");
         return Plugin_Continue;

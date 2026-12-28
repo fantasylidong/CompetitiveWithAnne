@@ -24,12 +24,31 @@
       "adaptations": [
         "早期 21-7-7 ~ 22-2 刷特二进制不维护 z_max_player_zombies 及其上界；由 compat/settings.smx 跟随 l4d_infected_limit 同步并在卸载时恢复原值与原上界。"
       ],
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "0",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0",
+        "tongue_tip_through_teammate": "0",
+        "tongue_fly_through_teammate": "0"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
       "plugins": [],
       "settings": {
         "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/compat/settings.sp",
         "smx": "optional/AnneHappy/ai_versions/compat/settings.smx",
         "parameters": {
-          "l4d2_disable_si_friendly_staggers": "7"
+          "l4d2_disable_si_friendly_staggers": "7",
+          "z_pounce_silence_range": "999999",
+          "l4d2_m2_boomer_block_vomit_delay": "0",
+          "l4d2_si_push_enable": "0",
+          "l4d2_tongue_delay_survivor": "0",
+          "l4d2_tongue_delay_tank": "0",
+          "tongue_tip_through_teammate": "0",
+          "tongue_fly_through_teammate": "0"
         }
       }
     },
@@ -55,6 +74,21 @@
         "Charger/Tank UpdatePosition 声明数组返回类型；Charger 冷却计时显式转 float。",
         "Tank 未提供的调试绘图 include 在 DEBUG_DOWNLINE/DEBUG_EYELINE 均为 0 时移除；聊天沿用 ai_tank_new.phrases 翻译。"
       ],
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "0",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0",
+        "tongue_tip_through_teammate": "0",
+        "tongue_fly_through_teammate": "0"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {
+        "ai_Tank_Bhop": "1"
+      },
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-06/AnneHappy/ai_smoker_new.sp",
@@ -119,7 +153,8 @@
               "numeric_clamped": false,
               "line": 78
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-06/AnneHappy/ai_hunter_new.sp",
@@ -193,7 +228,8 @@
               "numeric_clamped": false,
               "line": 51
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-06/AnneHappy/ai_jockey_new.sp",
@@ -240,7 +276,8 @@
               "numeric_clamped": false,
               "line": 49
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-06/AnneHappy/ai_spitter_new.sp",
@@ -305,7 +342,8 @@
               "numeric_clamped": false,
               "line": 41
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-06/AnneHappy/ai_charger_new.sp",
@@ -388,7 +426,8 @@
               "numeric_clamped": false,
               "line": 50
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-06/AnneHappy/ai_boomer_new.sp",
@@ -426,7 +465,8 @@
               "numeric_clamped": false,
               "line": 44
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-06/AnneHappy/AI_HardSI_new.sp",
@@ -446,7 +486,8 @@
               "numeric_clamped": false,
               "line": 82
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-06/AnneHappy/ai_tank_new.sp",
@@ -474,15 +515,6 @@
               "numeric": 135.0,
               "numeric_clamped": false,
               "line": 96
-            },
-            {
-              "handle": "g_hTankBhop",
-              "name": "ai_Tank_Bhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 97
             },
             {
               "handle": "g_hTankThrow",
@@ -709,6 +741,9 @@
               "numeric_clamped": false,
               "line": 123
             }
+          ],
+          "live_cvars": [
+            "ai_Tank_Bhop"
           ]
         }
       ],
@@ -747,7 +782,14 @@
           "tank_attack_range": "75",
           "tank_swing_range": "75",
           "z_tank_speed_vs": "225",
-          "l4d2_disable_si_friendly_staggers": "7"
+          "l4d2_disable_si_friendly_staggers": "7",
+          "z_pounce_silence_range": "999999",
+          "l4d2_m2_boomer_block_vomit_delay": "0",
+          "l4d2_si_push_enable": "0",
+          "l4d2_tongue_delay_survivor": "0",
+          "l4d2_tongue_delay_tank": "0",
+          "tongue_tip_through_teammate": "0",
+          "tongue_fly_through_teammate": "0"
         }
       }
     },
@@ -774,6 +816,23 @@
         "optional/AnneHappy/ai_versions/22-07/ai_tank_2.smx"
       ],
       "adaptations": [],
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "0",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0",
+        "tongue_tip_through_teammate": "0",
+        "tongue_fly_through_teammate": "0"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {
+        "ai_Tank_Bhop": "1",
+        "ai_TankConsume": "0",
+        "ai_TankThrowRange": "250,500"
+      },
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-07/AnneHappy/ai_smoker_new.sp",
@@ -838,7 +897,8 @@
               "numeric_clamped": false,
               "line": 78
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-07/AnneHappy/ai_hunter_new.sp",
@@ -912,7 +972,8 @@
               "numeric_clamped": false,
               "line": 51
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-07/AnneHappy/ai_jockey_new.sp",
@@ -959,7 +1020,8 @@
               "numeric_clamped": false,
               "line": 49
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-07/AnneHappy/ai_spitter_new.sp",
@@ -1024,7 +1086,8 @@
               "numeric_clamped": false,
               "line": 41
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-07/AnneHappy/ai_charger_2.sp",
@@ -1108,7 +1171,8 @@
               "numeric_clamped": false,
               "line": 44
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-07/AnneHappy/ai_boomer_new.sp",
@@ -1146,7 +1210,8 @@
               "numeric_clamped": false,
               "line": 44
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-07/AnneHappy/ai_tank_2.sp",
@@ -1159,15 +1224,6 @@
           },
           "gamedata": {},
           "private_cvars": [
-            {
-              "handle": "g_hAllowBhop",
-              "name": "ai_Tank_Bhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 122
-            },
             {
               "handle": "g_hBhopSpeed",
               "name": "ai_TankBhopSpeed",
@@ -1185,15 +1241,6 @@
               "numeric": 135.0,
               "numeric_clamped": false,
               "line": 124
-            },
-            {
-              "handle": "g_hAllowConsume",
-              "name": "ai_TankConsume",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 126
             },
             {
               "handle": "g_hConsumeInfSub",
@@ -1338,16 +1385,12 @@
               "numeric": 1.0,
               "numeric_clamped": false,
               "line": 144
-            },
-            {
-              "handle": "g_hAllowThrowRange",
-              "name": "ai_TankThrowRange",
-              "value": "250,500",
-              "default": "250,500",
-              "numeric": 250.0,
-              "numeric_clamped": false,
-              "line": 145
             }
+          ],
+          "live_cvars": [
+            "ai_Tank_Bhop",
+            "ai_TankConsume",
+            "ai_TankThrowRange"
           ]
         }
       ],
@@ -1386,7 +1429,14 @@
           "tank_attack_range": "75",
           "tank_swing_range": "75",
           "z_tank_speed_vs": "225",
-          "l4d2_disable_si_friendly_staggers": "7"
+          "l4d2_disable_si_friendly_staggers": "7",
+          "z_pounce_silence_range": "999999",
+          "l4d2_m2_boomer_block_vomit_delay": "0",
+          "l4d2_si_push_enable": "0",
+          "l4d2_tongue_delay_survivor": "0",
+          "l4d2_tongue_delay_tank": "0",
+          "tongue_tip_through_teammate": "0",
+          "tongue_fly_through_teammate": "0"
         }
       }
     },
@@ -1412,6 +1462,23 @@
         "optional/AnneHappy/AI_HardSI_2_old.smx"
       ],
       "adaptations": [],
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "0",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0",
+        "tongue_tip_through_teammate": "0",
+        "tongue_fly_through_teammate": "0"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {
+        "ai_Tank_Bhop": "1",
+        "ai_TankConsume": "0",
+        "ai_TankThrowRange": "250,500"
+      },
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-11/AnneHappy/ai_smoker_new.sp",
@@ -1476,7 +1543,8 @@
               "numeric_clamped": false,
               "line": 78
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-11/AnneHappy/ai_hunter_new.sp",
@@ -1550,7 +1618,8 @@
               "numeric_clamped": false,
               "line": 51
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-11/AnneHappy/ai_jockey_2.sp",
@@ -1634,7 +1703,8 @@
               "numeric_clamped": false,
               "line": 65
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-11/AnneHappy/ai_spitter_new.sp",
@@ -1699,7 +1769,8 @@
               "numeric_clamped": false,
               "line": 41
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-11/AnneHappy/ai_charger_2.sp",
@@ -1783,7 +1854,8 @@
               "numeric_clamped": false,
               "line": 44
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-11/AnneHappy/ai_boomer_2.sp",
@@ -1858,7 +1930,8 @@
               "numeric_clamped": false,
               "line": 54
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-11/AnneHappy/SI_Target_limit.sp",
@@ -1905,7 +1978,8 @@
               "numeric_clamped": false,
               "line": 134
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-11/AnneHappy/ai_tank_2.sp",
@@ -1918,15 +1992,6 @@
           },
           "gamedata": {},
           "private_cvars": [
-            {
-              "handle": "g_hAllowBhop",
-              "name": "ai_Tank_Bhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 122
-            },
             {
               "handle": "g_hBhopSpeed",
               "name": "ai_TankBhopSpeed",
@@ -1944,15 +2009,6 @@
               "numeric": 135.0,
               "numeric_clamped": false,
               "line": 124
-            },
-            {
-              "handle": "g_hAllowConsume",
-              "name": "ai_TankConsume",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 126
             },
             {
               "handle": "g_hConsumeInfSub",
@@ -2097,16 +2153,12 @@
               "numeric": 1.0,
               "numeric_clamped": false,
               "line": 144
-            },
-            {
-              "handle": "g_hAllowThrowRange",
-              "name": "ai_TankThrowRange",
-              "value": "250,500",
-              "default": "250,500",
-              "numeric": 250.0,
-              "numeric_clamped": false,
-              "line": 145
             }
+          ],
+          "live_cvars": [
+            "ai_Tank_Bhop",
+            "ai_TankConsume",
+            "ai_TankThrowRange"
           ]
         }
       ],
@@ -2145,7 +2197,14 @@
           "tongue_miss_delay": "3",
           "tongue_dropping_to_ground_time": "0.5",
           "tongue_los_forgiveness_time": "1.5",
-          "l4d2_disable_si_friendly_staggers": "7"
+          "l4d2_disable_si_friendly_staggers": "7",
+          "z_pounce_silence_range": "999999",
+          "l4d2_m2_boomer_block_vomit_delay": "0",
+          "l4d2_si_push_enable": "0",
+          "l4d2_tongue_delay_survivor": "0",
+          "l4d2_tongue_delay_tank": "0",
+          "tongue_tip_through_teammate": "0",
+          "tongue_fly_through_teammate": "0"
         }
       }
     },
@@ -2169,6 +2228,24 @@
         "optional/AnneHappy/ai_versions/22-12/AI_HardSI_2.smx"
       ],
       "adaptations": [],
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "1",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0",
+        "tongue_tip_through_teammate": "0",
+        "tongue_fly_through_teammate": "0"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {
+        "ai_Tank_Bhop": "1",
+        "ai_TankConsume": "0",
+        "ai_TankThrowRange": "250,500",
+        "ai_TankSneakTime": "0.0"
+      },
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-12/AnneHappy/ai_smoker_new.sp",
@@ -2233,7 +2310,8 @@
               "numeric_clamped": false,
               "line": 78
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-12/AnneHappy/ai_hunter_new.sp",
@@ -2307,7 +2385,8 @@
               "numeric_clamped": false,
               "line": 51
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-12/AnneHappy/ai_jockey_2.sp",
@@ -2391,7 +2470,8 @@
               "numeric_clamped": false,
               "line": 67
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-12/AnneHappy/ai_spitter_new.sp",
@@ -2456,7 +2536,8 @@
               "numeric_clamped": false,
               "line": 41
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-12/AnneHappy/ai_charger_2.sp",
@@ -2540,7 +2621,8 @@
               "numeric_clamped": false,
               "line": 44
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-12/AnneHappy/ai_boomer_2.sp",
@@ -2615,7 +2697,8 @@
               "numeric_clamped": false,
               "line": 54
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-12/AnneHappy/SI_Target_limit.sp",
@@ -2662,7 +2745,8 @@
               "numeric_clamped": false,
               "line": 134
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-12/AnneHappy/ai_tank_2.sp",
@@ -2676,15 +2760,6 @@
           },
           "gamedata": {},
           "private_cvars": [
-            {
-              "handle": "g_hAllowBhop",
-              "name": "ai_Tank_Bhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 127
-            },
             {
               "handle": "g_hBhopSpeed",
               "name": "ai_TankBhopSpeed",
@@ -2702,24 +2777,6 @@
               "numeric": 135.0,
               "numeric_clamped": false,
               "line": 129
-            },
-            {
-              "handle": "g_hAllowConsume",
-              "name": "ai_TankConsume",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 131
-            },
-            {
-              "handle": "g_hSneakTank",
-              "name": "ai_TankSneakTime",
-              "value": "0.0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 132
             },
             {
               "handle": "g_hConsumeInfSub",
@@ -2864,16 +2921,13 @@
               "numeric": 1.0,
               "numeric_clamped": false,
               "line": 150
-            },
-            {
-              "handle": "g_hAllowThrowRange",
-              "name": "ai_TankThrowRange",
-              "value": "250,500",
-              "default": "250,500",
-              "numeric": 250.0,
-              "numeric_clamped": false,
-              "line": 151
             }
+          ],
+          "live_cvars": [
+            "ai_Tank_Bhop",
+            "ai_TankConsume",
+            "ai_TankSneakTime",
+            "ai_TankThrowRange"
           ]
         },
         {
@@ -2894,7 +2948,8 @@
               "numeric_clamped": false,
               "line": 81
             }
-          ]
+          ],
+          "live_cvars": []
         }
       ],
       "settings": {
@@ -2932,7 +2987,14 @@
           "tongue_miss_delay": "3",
           "tongue_dropping_to_ground_time": "0.5",
           "tongue_los_forgiveness_time": "1.5",
-          "l4d2_disable_si_friendly_staggers": "7"
+          "l4d2_disable_si_friendly_staggers": "7",
+          "z_pounce_silence_range": "999999",
+          "l4d2_m2_boomer_block_vomit_delay": "0",
+          "l4d2_si_push_enable": "1",
+          "l4d2_tongue_delay_survivor": "0",
+          "l4d2_tongue_delay_tank": "0",
+          "tongue_tip_through_teammate": "0",
+          "tongue_fly_through_teammate": "0"
         }
       }
     },
@@ -2958,6 +3020,22 @@
       "adaptations": [
         "Smoker 补回 7792ac49ef57012e1f6e039bfbf337c914050ce7 同名源码中缺失的 GetRandomMobileSurvivor 函数。"
       ],
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "1",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {
+        "ai_Tank_Bhop": "1",
+        "ai_TankConsume": "0",
+        "ai_TankThrowRange": "250,500",
+        "ai_TankSneakTime": "0.0"
+      },
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/23-01/AnneHappy/ai_smoker_new.sp",
@@ -3023,7 +3101,8 @@
               "numeric_clamped": false,
               "line": 80
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/23-01/AnneHappy/ai_hunter_2.sp",
@@ -3143,7 +3222,8 @@
               "numeric_clamped": false,
               "line": 83
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/23-01/AnneHappy/ai_jockey_2.sp",
@@ -3227,7 +3307,8 @@
               "numeric_clamped": false,
               "line": 67
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/23-01/AnneHappy/ai_spitter_2.sp",
@@ -3284,7 +3365,8 @@
               "numeric_clamped": false,
               "line": 56
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/23-01/AnneHappy/ai_charger_2.sp",
@@ -3368,7 +3450,8 @@
               "numeric_clamped": false,
               "line": 47
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/23-01/AnneHappy/ai_boomer_2.sp",
@@ -3461,7 +3544,8 @@
               "numeric_clamped": false,
               "line": 76
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/23-01/AnneHappy/SI_Target_limit.sp",
@@ -3508,7 +3592,8 @@
               "numeric_clamped": false,
               "line": 134
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/23-01/AnneHappy/ai_tank_2.sp",
@@ -3522,15 +3607,6 @@
           },
           "gamedata": {},
           "private_cvars": [
-            {
-              "handle": "g_hAllowBhop",
-              "name": "ai_Tank_Bhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 126
-            },
             {
               "handle": "g_hBhopSpeed",
               "name": "ai_TankBhopSpeed",
@@ -3548,24 +3624,6 @@
               "numeric": 135.0,
               "numeric_clamped": false,
               "line": 128
-            },
-            {
-              "handle": "g_hAllowConsume",
-              "name": "ai_TankConsume",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 130
-            },
-            {
-              "handle": "g_hSneakTank",
-              "name": "ai_TankSneakTime",
-              "value": "0.0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 131
             },
             {
               "handle": "g_hConsumeInfSub",
@@ -3710,16 +3768,13 @@
               "numeric": 1.0,
               "numeric_clamped": false,
               "line": 149
-            },
-            {
-              "handle": "g_hAllowThrowRange",
-              "name": "ai_TankThrowRange",
-              "value": "250,500",
-              "default": "250,500",
-              "numeric": 250.0,
-              "numeric_clamped": false,
-              "line": 150
             }
+          ],
+          "live_cvars": [
+            "ai_Tank_Bhop",
+            "ai_TankConsume",
+            "ai_TankSneakTime",
+            "ai_TankThrowRange"
           ]
         },
         {
@@ -3740,7 +3795,8 @@
               "numeric_clamped": false,
               "line": 81
             }
-          ]
+          ],
+          "live_cvars": []
         }
       ],
       "settings": {
@@ -3779,7 +3835,12 @@
           "tongue_dropping_to_ground_time": "0.5",
           "tongue_los_forgiveness_time": "1.5",
           "tongue_vertical_choke_height": "99999.9",
-          "l4d2_disable_si_friendly_staggers": "7"
+          "l4d2_disable_si_friendly_staggers": "7",
+          "z_pounce_silence_range": "999999",
+          "l4d2_m2_boomer_block_vomit_delay": "0",
+          "l4d2_si_push_enable": "1",
+          "l4d2_tongue_delay_survivor": "0",
+          "l4d2_tongue_delay_tank": "0"
         }
       }
     },
@@ -3803,6 +3864,22 @@
         "optional/AnneHappy/ai_versions/24-05/AI_HardSI_2.smx"
       ],
       "adaptations": [],
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "1",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {
+        "ai_Tank_Bhop": "1",
+        "ai_TankConsume": "0",
+        "ai_TankThrowRange": "250,500",
+        "ai_TankSneakTime": "0.0"
+      },
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/24-05/AnneHappy/ai_smoker_new.sp",
@@ -3868,7 +3945,8 @@
               "numeric_clamped": false,
               "line": 82
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/24-05/AnneHappy/ai_hunter_2.sp",
@@ -3988,7 +4066,8 @@
               "numeric_clamped": false,
               "line": 83
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/24-05/AnneHappy/ai_jockey_2.sp",
@@ -4072,7 +4151,8 @@
               "numeric_clamped": false,
               "line": 67
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/24-05/AnneHappy/ai_spitter_2.sp",
@@ -4129,7 +4209,8 @@
               "numeric_clamped": false,
               "line": 56
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/24-05/AnneHappy/ai_charger_2.sp",
@@ -4213,7 +4294,8 @@
               "numeric_clamped": false,
               "line": 47
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/24-05/AnneHappy/ai_boomer_2.sp",
@@ -4306,7 +4388,8 @@
               "numeric_clamped": false,
               "line": 76
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/24-05/AnneHappy/SI_Target_limit.sp",
@@ -4353,7 +4436,8 @@
               "numeric_clamped": false,
               "line": 134
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/24-05/AnneHappy/ai_tank_2.sp",
@@ -4367,15 +4451,6 @@
           },
           "gamedata": {},
           "private_cvars": [
-            {
-              "handle": "g_hAllowBhop",
-              "name": "ai_Tank_Bhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 126
-            },
             {
               "handle": "g_hBhopSpeed",
               "name": "ai_TankBhopSpeed",
@@ -4393,24 +4468,6 @@
               "numeric": 135.0,
               "numeric_clamped": false,
               "line": 128
-            },
-            {
-              "handle": "g_hAllowConsume",
-              "name": "ai_TankConsume",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 130
-            },
-            {
-              "handle": "g_hSneakTank",
-              "name": "ai_TankSneakTime",
-              "value": "0.0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 131
             },
             {
               "handle": "g_hConsumeInfSub",
@@ -4555,16 +4612,13 @@
               "numeric": 1.0,
               "numeric_clamped": false,
               "line": 149
-            },
-            {
-              "handle": "g_hAllowThrowRange",
-              "name": "ai_TankThrowRange",
-              "value": "250,500",
-              "default": "250,500",
-              "numeric": 250.0,
-              "numeric_clamped": false,
-              "line": 150
             }
+          ],
+          "live_cvars": [
+            "ai_Tank_Bhop",
+            "ai_TankConsume",
+            "ai_TankSneakTime",
+            "ai_TankThrowRange"
           ]
         },
         {
@@ -4585,7 +4639,8 @@
               "numeric_clamped": false,
               "line": 81
             }
-          ]
+          ],
+          "live_cvars": []
         }
       ],
       "settings": {
@@ -4624,7 +4679,12 @@
           "tongue_dropping_to_ground_time": "0.5",
           "tongue_los_forgiveness_time": "1.5",
           "tongue_vertical_choke_height": "99999.9",
-          "l4d2_disable_si_friendly_staggers": "7"
+          "l4d2_disable_si_friendly_staggers": "7",
+          "z_pounce_silence_range": "999999",
+          "l4d2_m2_boomer_block_vomit_delay": "0",
+          "l4d2_si_push_enable": "1",
+          "l4d2_tongue_delay_survivor": "0",
+          "l4d2_tongue_delay_tank": "0"
         }
       }
     },
@@ -4650,6 +4710,23 @@
       "adaptations": [
         "沿用 1a1670470a915d27d43dd83ffe389ce7791c42f3 的已知崩服修复：禁用立即拉人，并移除原始地址构造器 SDKCall 的无条件准备。其余历史行为保留。"
       ],
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "1",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0",
+        "inf_score_w_dist": "1.35 1.10 1.20 1.05 1.20 1.25",
+        "inf_score_w_hght": "2.20 1.10 1.60 1.40 0.60 0.60",
+        "inf_score_w_flow": "1.40 1.00 1.20 1.35 1.10 1.20",
+        "inf_score_w_disp": "1.25 1.05 1.15 1.30 0.90 0.80"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {
+        "ai_Tank_Bhop": "1"
+      },
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-10/AnneHappy/ai_smoker3.sp",
@@ -4845,7 +4922,8 @@
               "numeric_clamped": false,
               "line": 162
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-10/AnneHappy/ai_hunter_2.sp",
@@ -4965,7 +5043,8 @@
               "numeric_clamped": false,
               "line": 136
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-10/AnneHappy/ai_jockey_2.sp",
@@ -5049,7 +5128,8 @@
               "numeric_clamped": false,
               "line": 67
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-10/AnneHappy/ai_spitter_2.sp",
@@ -5106,7 +5186,8 @@
               "numeric_clamped": false,
               "line": 56
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-10/AnneHappy/ai_charger_2.sp",
@@ -5190,7 +5271,8 @@
               "numeric_clamped": false,
               "line": 47
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-10/AnneHappy/ai_boomer_2.sp",
@@ -5283,7 +5365,8 @@
               "numeric_clamped": false,
               "line": 82
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-10/AnneHappy/SI_Target_limit.sp",
@@ -5330,7 +5413,8 @@
               "numeric_clamped": false,
               "line": 134
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-10/AnneHappy/ai_tank3.sp",
@@ -5354,15 +5438,6 @@
               "numeric": 1.0,
               "numeric_clamped": false,
               "line": 136
-            },
-            {
-              "handle": "g_cvTankBhop",
-              "name": "ai_tank_bhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 138
             },
             {
               "handle": "g_cvBhopMinDist",
@@ -5562,6 +5637,9 @@
               "numeric_clamped": false,
               "line": 182
             }
+          ],
+          "live_cvars": [
+            "ai_tank_bhop"
           ]
         },
         {
@@ -5572,7 +5650,8 @@
             "addons/sourcemod/scripting/smart_ai_rock.sp": "90fa14411307644877ce45e5fed291952121a8ae"
           },
           "gamedata": {},
-          "private_cvars": []
+          "private_cvars": [],
+          "live_cvars": []
         }
       ],
       "settings": {
@@ -5611,7 +5690,16 @@
           "tongue_miss_delay": "7",
           "tongue_dropping_to_ground_time": "0.5",
           "tongue_los_forgiveness_time": "1.5",
-          "l4d2_disable_si_friendly_staggers": "7"
+          "l4d2_disable_si_friendly_staggers": "7",
+          "z_pounce_silence_range": "999999",
+          "l4d2_m2_boomer_block_vomit_delay": "0",
+          "l4d2_si_push_enable": "1",
+          "l4d2_tongue_delay_survivor": "0",
+          "l4d2_tongue_delay_tank": "0",
+          "inf_score_w_dist": "1.35 1.10 1.20 1.05 1.20 1.25",
+          "inf_score_w_hght": "2.20 1.10 1.60 1.40 0.60 0.60",
+          "inf_score_w_flow": "1.40 1.00 1.20 1.35 1.10 1.20",
+          "inf_score_w_disp": "1.25 1.05 1.15 1.30 0.90 0.80"
         }
       }
     },
@@ -5637,6 +5725,25 @@
       "adaptations": [
         "沿用 1a1670470a915d27d43dd83ffe389ce7791c42f3 的已知崩服修复：禁用立即拉人，并移除原始地址构造器 SDKCall 的无条件准备。其余历史行为保留。"
       ],
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "1",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0",
+        "inf_score_w_dist": "1.35 1.10 1.20 1.05 1.20 1.25",
+        "inf_score_w_hght": "2.20 1.10 1.60 1.40 0.60 0.60",
+        "inf_score_w_flow": "1.40 1.00 1.20 1.35 1.10 1.20",
+        "inf_score_w_disp": "1.25 1.05 1.15 1.30 0.90 0.80",
+        "inf_spawn_score_floor": "50.0",
+        "inf_spawn_bucket_ratio": "1.0"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
+      "vote_parameters": {
+        "ai_Tank_Bhop": "1"
+      },
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-11/AnneHappy/ai_smoker3.sp",
@@ -5832,7 +5939,8 @@
               "numeric_clamped": false,
               "line": 162
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-11/AnneHappy/ai_hunter_2.sp",
@@ -5952,7 +6060,8 @@
               "numeric_clamped": false,
               "line": 136
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-11/AnneHappy/ai_jockey_2.sp",
@@ -6036,7 +6145,8 @@
               "numeric_clamped": false,
               "line": 67
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-11/AnneHappy/ai_spitter_2.sp",
@@ -6093,7 +6203,8 @@
               "numeric_clamped": false,
               "line": 56
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-11/AnneHappy/ai_charger_2.sp",
@@ -6186,7 +6297,8 @@
               "numeric_clamped": false,
               "line": 48
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-11/AnneHappy/ai_boomer_2.sp",
@@ -6279,7 +6391,8 @@
               "numeric_clamped": false,
               "line": 82
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-11/AnneHappy/SI_Target_limit.sp",
@@ -6326,7 +6439,8 @@
               "numeric_clamped": false,
               "line": 134
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-11/AnneHappy/ai_tank3.sp",
@@ -6350,15 +6464,6 @@
               "numeric": 1.0,
               "numeric_clamped": false,
               "line": 156
-            },
-            {
-              "handle": "g_cvTankBhop",
-              "name": "ai_tank_bhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 159
             },
             {
               "handle": "g_cvBhopMinDist",
@@ -6657,6 +6762,9 @@
               "numeric_clamped": false,
               "line": 208
             }
+          ],
+          "live_cvars": [
+            "ai_tank_bhop"
           ]
         },
         {
@@ -6667,7 +6775,8 @@
             "addons/sourcemod/scripting/smart_ai_rock.sp": "90fa14411307644877ce45e5fed291952121a8ae"
           },
           "gamedata": {},
-          "private_cvars": []
+          "private_cvars": [],
+          "live_cvars": []
         }
       ],
       "settings": {
@@ -6706,7 +6815,18 @@
           "tongue_miss_delay": "7",
           "tongue_dropping_to_ground_time": "0.5",
           "tongue_los_forgiveness_time": "1.5",
-          "l4d2_disable_si_friendly_staggers": "7"
+          "l4d2_disable_si_friendly_staggers": "7",
+          "z_pounce_silence_range": "999999",
+          "l4d2_m2_boomer_block_vomit_delay": "0",
+          "l4d2_si_push_enable": "1",
+          "l4d2_tongue_delay_survivor": "0",
+          "l4d2_tongue_delay_tank": "0",
+          "inf_score_w_dist": "1.35 1.10 1.20 1.05 1.20 1.25",
+          "inf_score_w_hght": "2.20 1.10 1.60 1.40 0.60 0.60",
+          "inf_score_w_flow": "1.40 1.00 1.20 1.35 1.10 1.20",
+          "inf_score_w_disp": "1.25 1.05 1.15 1.30 0.90 0.80",
+          "inf_spawn_score_floor": "50.0",
+          "inf_spawn_bucket_ratio": "1.0"
         }
       }
     },
@@ -6730,6 +6850,21 @@
         "optional/AnneHappy/ai_versions/26-07/smart_ai_rock.smx"
       ],
       "adaptations": [],
+      "difficulty_config": "addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty_26-07.cfg",
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "1",
+        "l4d2_tongue_delay_survivor": "0",
+        "l4d2_tongue_delay_tank": "0",
+        "inf_score_w_disp": "2.20 1.90 1.35 1.60 1.15 1.00",
+        "inf_spawn_score_floor": "50.0",
+        "inf_spawn_bucket_ratio": "0.50",
+        "inf_antibait_progress_pct": "2"
+      },
+      "environment_plugins": [
+        "optional/l4d2_unsilent_jockey.smx"
+      ],
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/26-07/optional/AnneHappy/ai_smoker3.sp",
@@ -6745,51 +6880,6 @@
             "addons/sourcemod/gamedata/l4d2_ai_smoker3.txt": "addons/sourcemod/gamedata/anne_ai_26_07_smoker3.txt"
           },
           "private_cvars": [
-            {
-              "handle": "g_cvEnableBhop",
-              "name": "ai_smoker3_bhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1521
-            },
-            {
-              "handle": "g_cvBhopNoVision",
-              "name": "ai_smoker3_bhop_no_vision",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1523
-            },
-            {
-              "handle": "g_cvBhopImpulse",
-              "name": "ai_SmokerBhopSpeed",
-              "value": "90",
-              "default": "120",
-              "numeric": 90.0,
-              "numeric_clamped": false,
-              "line": 1525
-            },
-            {
-              "handle": "g_cvBhopMinSpeed",
-              "name": "ai_smoker3_bhop_min_speed",
-              "value": "200",
-              "default": "200",
-              "numeric": 200.0,
-              "numeric_clamped": false,
-              "line": 1527
-            },
-            {
-              "handle": "g_cvBhopMaxSpeed",
-              "name": "ai_smoker3_bhop_max_speed",
-              "value": "1000",
-              "default": "1000",
-              "numeric": 1000.0,
-              "numeric_clamped": false,
-              "line": 1528
-            },
             {
               "handle": "g_cvBhopMinDist",
               "name": "ai_smoker3_bhop_min_dist",
@@ -6809,69 +6899,6 @@
               "line": 1531
             },
             {
-              "handle": "g_cvBhopSideMinAng",
-              "name": "ai_smoker3_bhop_side_minang",
-              "value": "15.0",
-              "default": "15.0",
-              "numeric": 15.0,
-              "numeric_clamped": false,
-              "line": 1533
-            },
-            {
-              "handle": "g_cvBhopSideMaxAng",
-              "name": "ai_smoker3_bhop_side_maxang",
-              "value": "30.0",
-              "default": "30.0",
-              "numeric": 30.0,
-              "numeric_clamped": false,
-              "line": 1534
-            },
-            {
-              "handle": "g_cvBhopNoVisionMaxAng",
-              "name": "_ai_smoker3_bhop_nvis_maxang",
-              "value": "75.0",
-              "default": "75.0",
-              "numeric": 75.0,
-              "numeric_clamped": false,
-              "line": 1536
-            },
-            {
-              "handle": "g_cvAirVecModifyDegree",
-              "name": "ai_smoker3_airvec_modify_degree",
-              "value": "50.0",
-              "default": "50.0",
-              "numeric": 50.0,
-              "numeric_clamped": false,
-              "line": 1538
-            },
-            {
-              "handle": "g_cvAirVecModifyMaxDegree",
-              "name": "ai_smoker3_airvec_modify_degree_max",
-              "value": "105.0",
-              "default": "105.0",
-              "numeric": 105.0,
-              "numeric_clamped": false,
-              "line": 1539
-            },
-            {
-              "handle": "g_cvAirVecModifyInterval",
-              "name": "ai_smoker3_airvec_modify_interval",
-              "value": "0.3",
-              "default": "0.3",
-              "numeric": 0.30000001192092896,
-              "numeric_clamped": false,
-              "line": 1540
-            },
-            {
-              "handle": "g_cvJumpPull",
-              "name": "ai_smoker3_jump_pull",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 1541
-            },
-            {
               "handle": "g_cvPullBackVision",
               "name": "ai_smoker3_pull_back_vision",
               "value": "0",
@@ -6879,15 +6906,6 @@
               "numeric": 0.0,
               "numeric_clamped": false,
               "line": 1543
-            },
-            {
-              "handle": "g_cvAntiRetreat",
-              "name": "ai_smoker3_anti_retreat",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 1546
             },
             {
               "handle": "g_cvMove2NewTarInterval",
@@ -6925,6 +6943,21 @@
               "numeric_clamped": false,
               "line": 1559
             }
+          ],
+          "live_cvars": [
+            "ai_smoker3_bhop",
+            "ai_smoker3_bhop_no_vision",
+            "ai_SmokerBhopSpeed",
+            "ai_smoker3_bhop_min_speed",
+            "ai_smoker3_bhop_max_speed",
+            "ai_smoker3_bhop_side_minang",
+            "ai_smoker3_bhop_side_maxang",
+            "_ai_smoker3_bhop_nvis_maxang",
+            "ai_smoker3_airvec_modify_degree",
+            "ai_smoker3_airvec_modify_degree_max",
+            "ai_smoker3_airvec_modify_interval",
+            "ai_smoker3_jump_pull",
+            "ai_smoker3_anti_retreat"
           ]
         },
         {
@@ -6938,51 +6971,6 @@
           "gamedata": {},
           "private_cvars": [
             {
-              "handle": "g_hFastPounceDistance",
-              "name": "ai_hunter_fast_pounce_distance",
-              "value": "1000.0",
-              "default": "1000.0",
-              "numeric": 1000.0,
-              "numeric_clamped": false,
-              "line": 805
-            },
-            {
-              "handle": "g_hPounceVerticalAngle",
-              "name": "ai_hunter_vertical_angle",
-              "value": "7.0",
-              "default": "7.0",
-              "numeric": 7.0,
-              "numeric_clamped": false,
-              "line": 807
-            },
-            {
-              "handle": "g_hPounceAngleMean",
-              "name": "ai_hunter_angle_mean",
-              "value": "10.0",
-              "default": "10.0",
-              "numeric": 10.0,
-              "numeric_clamped": false,
-              "line": 809
-            },
-            {
-              "handle": "g_hPounceAngleStd",
-              "name": "ai_hunter_angle_std",
-              "value": "20.0",
-              "default": "20.0",
-              "numeric": 20.0,
-              "numeric_clamped": false,
-              "line": 811
-            },
-            {
-              "handle": "g_hStraightPounceDistance",
-              "name": "ai_hunter_straight_pounce_distance",
-              "value": "200.0",
-              "default": "200.0",
-              "numeric": 200.0,
-              "numeric_clamped": false,
-              "line": 813
-            },
-            {
               "handle": "g_hAimOffset",
               "name": "ai_hunter_aim_offset",
               "value": "360.0",
@@ -6992,42 +6980,6 @@
               "line": 815
             },
             {
-              "handle": "g_hNoSightPounceRange",
-              "name": "ai_hunter_no_sight_pounce_range",
-              "value": "300.0,250.0",
-              "default": "300.0,250.0",
-              "numeric": 300.0,
-              "numeric_clamped": false,
-              "line": 819
-            },
-            {
-              "handle": "g_hBackVision",
-              "name": "ai_hunter_back_vision",
-              "value": "0",
-              "default": "25",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 822
-            },
-            {
-              "handle": "g_hMeleeFirst",
-              "name": "ai_hunter_melee_first",
-              "value": "300.0,1000.0",
-              "default": "300.0,1000.0",
-              "numeric": 300.0,
-              "numeric_clamped": false,
-              "line": 825
-            },
-            {
-              "handle": "g_hHighPounceHeight",
-              "name": "ai_hunter_high_pounce",
-              "value": "400",
-              "default": "400",
-              "numeric": 400.0,
-              "numeric_clamped": false,
-              "line": 828
-            },
-            {
               "handle": "g_hWallDetectDistance",
               "name": "ai_hunter_wall_detect_distance",
               "value": "-1.0",
@@ -7035,16 +6987,19 @@
               "numeric": -1.0,
               "numeric_clamped": false,
               "line": 832
-            },
-            {
-              "handle": "g_hAnglePounceCount",
-              "name": "ai_hunter_angle_diff",
-              "value": "2",
-              "default": "3",
-              "numeric": 2.0,
-              "numeric_clamped": false,
-              "line": 835
             }
+          ],
+          "live_cvars": [
+            "ai_hunter_fast_pounce_distance",
+            "ai_hunter_vertical_angle",
+            "ai_hunter_angle_mean",
+            "ai_hunter_angle_std",
+            "ai_hunter_straight_pounce_distance",
+            "ai_hunter_no_sight_pounce_range",
+            "ai_hunter_back_vision",
+            "ai_hunter_melee_first",
+            "ai_hunter_high_pounce",
+            "ai_hunter_angle_diff"
           ]
         },
         {
@@ -7056,79 +7011,16 @@
             "addons/sourcemod/scripting/include/treeutil.inc": "2ea467d660de762781251fb70b15674701dcdddd"
           },
           "gamedata": {},
-          "private_cvars": [
-            {
-              "handle": "g_hBhopSpeed",
-              "name": "ai_JockeyBhopSpeed",
-              "value": "80",
-              "default": "80.0",
-              "numeric": 80.0,
-              "numeric_clamped": false,
-              "line": 757
-            },
-            {
-              "handle": "g_hStartHopDistance",
-              "name": "ai_JockeyStartHopDistance",
-              "value": "600.0",
-              "default": "800",
-              "numeric": 600.0,
-              "numeric_clamped": false,
-              "line": 758
-            },
-            {
-              "handle": "g_hJockeyStumbleRadius",
-              "name": "ai_JockeyStumbleRadius",
-              "value": "50.0",
-              "default": "50",
-              "numeric": 50.0,
-              "numeric_clamped": false,
-              "line": 759
-            },
-            {
-              "handle": "g_hSpecialJumpAngle",
-              "name": "ai_JockeySpecialJumpAngle",
-              "value": "60.0",
-              "default": "60",
-              "numeric": 60.0,
-              "numeric_clamped": false,
-              "line": 761
-            },
-            {
-              "handle": "g_hSpecialJumpChance",
-              "name": "ai_JockeySpecialJumpChance",
-              "value": "60.0",
-              "default": "60",
-              "numeric": 60.0,
-              "numeric_clamped": false,
-              "line": 762
-            },
-            {
-              "handle": "g_hActionChance",
-              "name": "ai_jockeyNoActionChance",
-              "value": "40,10,50",
-              "default": "20,20,60",
-              "numeric": 40.0,
-              "numeric_clamped": false,
-              "line": 763
-            },
-            {
-              "handle": "g_hAllowInterControl",
-              "name": "ai_JockeyAllowInterControl",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 764
-            },
-            {
-              "handle": "g_hBackVision",
-              "name": "ai_JockeyBackVision",
-              "value": "50",
-              "default": "50",
-              "numeric": 50.0,
-              "numeric_clamped": false,
-              "line": 765
-            }
+          "private_cvars": [],
+          "live_cvars": [
+            "ai_JockeyBhopSpeed",
+            "ai_JockeyStartHopDistance",
+            "ai_JockeyStumbleRadius",
+            "ai_JockeySpecialJumpAngle",
+            "ai_JockeySpecialJumpChance",
+            "ai_jockeyNoActionChance",
+            "ai_JockeyAllowInterControl",
+            "ai_JockeyBackVision"
           ]
         },
         {
@@ -7140,52 +7032,13 @@
             "addons/sourcemod/scripting/include/treeutil.inc": "2ea467d660de762781251fb70b15674701dcdddd"
           },
           "gamedata": {},
-          "private_cvars": [
-            {
-              "handle": "g_hAllowBhop",
-              "name": "ai_SpitterBhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 749
-            },
-            {
-              "handle": "g_hBhopSpeed",
-              "name": "ai_SpitterBhopSpeed",
-              "value": "100",
-              "default": "100",
-              "numeric": 100.0,
-              "numeric_clamped": false,
-              "line": 750
-            },
-            {
-              "handle": "g_hTargetPolicy",
-              "name": "ai_SpitterTarget",
-              "value": "3",
-              "default": "3",
-              "numeric": 3.0,
-              "numeric_clamped": false,
-              "line": 751
-            },
-            {
-              "handle": "g_hPinnedPriority",
-              "name": "ai_SpitterPinnedPr",
-              "value": "6,3,1,5",
-              "default": "6,3,1,5",
-              "numeric": 6.0,
-              "numeric_clamped": false,
-              "line": 752
-            },
-            {
-              "handle": "g_hKilledAfterSpit",
-              "name": "ai_SpiiterDieAfterSpit",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 753
-            }
+          "private_cvars": [],
+          "live_cvars": [
+            "ai_SpitterBhop",
+            "ai_SpitterBhopSpeed",
+            "ai_SpitterTarget",
+            "ai_SpitterPinnedPr",
+            "ai_SpiiterDieAfterSpit"
           ]
         },
         {
@@ -7211,15 +7064,6 @@
           },
           "private_cvars": [
             {
-              "handle": "g_cvBhop",
-              "name": "ai_charger3_bhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1221
-            },
-            {
               "handle": "g_cvBhopMinDist",
               "name": "ai_charger3_bhop_min_dist",
               "value": "75.0",
@@ -7236,24 +7080,6 @@
               "numeric": 9999.0,
               "numeric_clamped": false,
               "line": 1224
-            },
-            {
-              "handle": "g_cvDirectBhopDist",
-              "name": "ai_charger3_bhop_direct_dist",
-              "value": "350.0",
-              "default": "400.0",
-              "numeric": 350.0,
-              "numeric_clamped": false,
-              "line": 1225
-            },
-            {
-              "handle": "g_cvBhopImpulse",
-              "name": "ai_charger3_bhop_impulse",
-              "value": "90",
-              "default": "100.0",
-              "numeric": 90.0,
-              "numeric_clamped": false,
-              "line": 1227
             },
             {
               "handle": "g_cvBhopMinSpeed",
@@ -7299,15 +7125,6 @@
               "numeric": 90.0,
               "numeric_clamped": false,
               "line": 1236
-            },
-            {
-              "handle": "g_cvTargetWatchMaxDeg",
-              "name": "ai_charger3_target_watch_maxdeg",
-              "value": "30.0",
-              "default": "22.5",
-              "numeric": 30.0,
-              "numeric_clamped": false,
-              "line": 1238
             },
             {
               "handle": "g_cvBhopStrafeMinDist",
@@ -7400,15 +7217,6 @@
               "line": 1258
             },
             {
-              "handle": "g_cvAirVecModifyLerp",
-              "name": "_ai_charger3_airvec_modify_lerp",
-              "value": "0.3",
-              "default": "0.3",
-              "numeric": 0.30000001192092896,
-              "numeric_clamped": false,
-              "line": 1260
-            },
-            {
               "handle": "g_cvAirTurnSpeedLoss",
               "name": "ai_charger3_air_turn_speed_loss",
               "value": "0.12",
@@ -7472,87 +7280,6 @@
               "line": 1274
             },
             {
-              "handle": "g_cvLegacyBhop",
-              "name": "ai_ChargerBhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1277
-            },
-            {
-              "handle": "g_cvLegacyBhopSpeed",
-              "name": "ai_ChagrerBhopSpeed",
-              "value": "90",
-              "default": "90.0",
-              "numeric": 90.0,
-              "numeric_clamped": false,
-              "line": 1278
-            },
-            {
-              "handle": "g_cvLegacyChargeDistance",
-              "name": "ai_ChargerChargeDistance",
-              "value": "350.0",
-              "default": "250.0",
-              "numeric": 350.0,
-              "numeric_clamped": false,
-              "line": 1279
-            },
-            {
-              "handle": "g_cvLegacyExtraTargetDistance",
-              "name": "ai_ChargerExtraTargetDistance",
-              "value": "100,600",
-              "default": "0,350",
-              "numeric": 100.0,
-              "numeric_clamped": false,
-              "line": 1280
-            },
-            {
-              "handle": "g_cvLegacyAimOffset",
-              "name": "ai_ChargerAimOffset",
-              "value": "30.0",
-              "default": "30.0",
-              "numeric": 30.0,
-              "numeric_clamped": false,
-              "line": 1281
-            },
-            {
-              "handle": "g_cvLegacyMeleeAvoid",
-              "name": "ai_ChargerMeleeAvoid",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1282
-            },
-            {
-              "handle": "g_cvLegacyMeleeDamage",
-              "name": "ai_ChargerMeleeDamage",
-              "value": "420",
-              "default": "350",
-              "numeric": 420.0,
-              "numeric_clamped": false,
-              "line": 1283
-            },
-            {
-              "handle": "g_cvLegacyTarget",
-              "name": "ai_ChargerTarget",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1284
-            },
-            {
-              "handle": "g_cvLegacyChargeHeightDiff",
-              "name": "ai_ChargerChargeHeightDiff",
-              "value": "80.0",
-              "default": "80.0",
-              "numeric": 80.0,
-              "numeric_clamped": false,
-              "line": 1285
-            },
-            {
               "handle": "g_cvPluginName",
               "name": "ai_charger3_plugin_name",
               "value": "ai_charger3",
@@ -7577,7 +7304,7 @@
               "default": "1",
               "numeric": 1.0,
               "numeric_clamped": false,
-              "line": 2614
+              "line": 2623
             },
             {
               "handle": "g_cvStockLogLevel",
@@ -7586,8 +7313,24 @@
               "default": "1",
               "numeric": 1.0,
               "numeric_clamped": false,
-              "line": 5436
+              "line": 5445
             }
+          ],
+          "live_cvars": [
+            "ai_charger3_bhop",
+            "ai_charger3_bhop_direct_dist",
+            "ai_charger3_bhop_impulse",
+            "ai_charger3_target_watch_maxdeg",
+            "_ai_charger3_airvec_modify_lerp",
+            "ai_ChargerBhop",
+            "ai_ChagrerBhopSpeed",
+            "ai_ChargerChargeDistance",
+            "ai_ChargerExtraTargetDistance",
+            "ai_ChargerAimOffset",
+            "ai_ChargerMeleeAvoid",
+            "ai_ChargerMeleeDamage",
+            "ai_ChargerTarget",
+            "ai_ChargerChargeHeightDiff"
           ]
         },
         {
@@ -7599,97 +7342,18 @@
             "addons/sourcemod/scripting/include/treeutil.inc": "2ea467d660de762781251fb70b15674701dcdddd"
           },
           "gamedata": {},
-          "private_cvars": [
-            {
-              "handle": "g_hAllowBhop",
-              "name": "ai_BoomerBhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 768
-            },
-            {
-              "handle": "g_hBhopSpeed",
-              "name": "ai_BoomerBhopSpeed",
-              "value": "150",
-              "default": "150.0",
-              "numeric": 150.0,
-              "numeric_clamped": false,
-              "line": 769
-            },
-            {
-              "handle": "g_hJumpVomit",
-              "name": "ai_BoomerJumpVomit",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 770
-            },
-            {
-              "handle": "g_hUpVision",
-              "name": "ai_BoomerUpVision",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 771
-            },
-            {
-              "handle": "g_hTurnVision",
-              "name": "ai_BoomerTurnVision",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 772
-            },
-            {
-              "handle": "g_hForceBile",
-              "name": "ai_BoomerForceBile",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 775
-            },
-            {
-              "handle": "g_hBileFindRange",
-              "name": "ai_BoomerBileFindRange",
-              "value": "300",
-              "default": "300",
-              "numeric": 300.0,
-              "numeric_clamped": false,
-              "line": 777
-            },
-            {
-              "handle": "g_hTurnInterval",
-              "name": "ai_BoomerTurnInterval",
-              "value": "25",
-              "default": "15",
-              "numeric": 25.0,
-              "numeric_clamped": false,
-              "line": 778
-            },
-            {
-              "handle": "g_hAllowInDegreeForceBile",
-              "name": "ai_BoomerDegreeForceBile",
-              "value": "10",
-              "default": "10",
-              "numeric": 10.0,
-              "numeric_clamped": false,
-              "line": 780
-            },
-            {
-              "handle": "g_hAllowAutoFrame",
-              "name": "ai_BoomerAutoFrame",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 781
-            }
+          "private_cvars": [],
+          "live_cvars": [
+            "ai_BoomerBhop",
+            "ai_BoomerBhopSpeed",
+            "ai_BoomerJumpVomit",
+            "ai_BoomerUpVision",
+            "ai_BoomerTurnVision",
+            "ai_BoomerForceBile",
+            "ai_BoomerBileFindRange",
+            "ai_BoomerTurnInterval",
+            "ai_BoomerDegreeForceBile",
+            "ai_BoomerAutoFrame"
           ]
         },
         {
@@ -7737,7 +7401,8 @@
               "numeric_clamped": false,
               "line": 133
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/26-07/optional/AnneHappy/ai_tank3.sp",
@@ -7754,87 +7419,6 @@
             "addons/sourcemod/gamedata/l4d2_ai_tank3.txt": "addons/sourcemod/gamedata/anne_ai_26_07_tank3.txt"
           },
           "private_cvars": [
-            {
-              "handle": "g_cvEnable",
-              "name": "ai_tank3_enable",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1699
-            },
-            {
-              "handle": "g_cvTankBhop",
-              "name": "ai_tank_bhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1702
-            },
-            {
-              "handle": "g_cvBhopMinDist",
-              "name": "ai_Tank_StopDistance",
-              "value": "135",
-              "default": "135",
-              "numeric": 135.0,
-              "numeric_clamped": false,
-              "line": 1703
-            },
-            {
-              "handle": "g_cvBhopMaxDist",
-              "name": "ai_tank3_bhop_max_dist",
-              "value": "9999",
-              "default": "9999",
-              "numeric": 9999.0,
-              "numeric_clamped": false,
-              "line": 1704
-            },
-            {
-              "handle": "g_cvBhopMinSpeed",
-              "name": "ai_tank3_bhop_min_speed",
-              "value": "200",
-              "default": "200",
-              "numeric": 200.0,
-              "numeric_clamped": false,
-              "line": 1705
-            },
-            {
-              "handle": "g_cvBhopMaxSpeed",
-              "name": "ai_tank3_bhop_max_speed",
-              "value": "1000",
-              "default": "1000",
-              "numeric": 1000.0,
-              "numeric_clamped": false,
-              "line": 1706
-            },
-            {
-              "handle": "g_cvBhopImpulse",
-              "name": "ai_tank3_bhop_impulse",
-              "value": "60",
-              "default": "60",
-              "numeric": 60.0,
-              "numeric_clamped": false,
-              "line": 1707
-            },
-            {
-              "handle": "g_cvBhopNoVision",
-              "name": "ai_tank3_bhop_no_vision",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1708
-            },
-            {
-              "handle": "g_cvBhopNoVisionMaxAng",
-              "name": "_ai_tank3_bhop_nvis_maxang",
-              "value": "75.0",
-              "default": "75.0",
-              "numeric": 75.0,
-              "numeric_clamped": false,
-              "line": 1709
-            },
             {
               "handle": "g_cvBhopPathFallbackDist",
               "name": "ai_tank3_bhop_path_fallback_dist",
@@ -7854,33 +7438,6 @@
               "line": 1711
             },
             {
-              "handle": "g_cvAirVecModifyDegree",
-              "name": "ai_tank3_airvec_modify_degree",
-              "value": "45.0",
-              "default": "45.0",
-              "numeric": 45.0,
-              "numeric_clamped": false,
-              "line": 1714
-            },
-            {
-              "handle": "g_cvAirVecModifyMaxDegree",
-              "name": "ai_tank3_airvec_modify_degree_max",
-              "value": "135.0",
-              "default": "135.0",
-              "numeric": 135.0,
-              "numeric_clamped": false,
-              "line": 1715
-            },
-            {
-              "handle": "g_cvAirVecModifyInterval",
-              "name": "ai_tank3_airvec_modify_interval",
-              "value": "0.3",
-              "default": "0.3",
-              "numeric": 0.30000001192092896,
-              "numeric_clamped": false,
-              "line": 1716
-            },
-            {
               "handle": "g_cvThrowMinDist",
               "name": "ai_tank3_throw_min_dist",
               "value": "0",
@@ -7888,33 +7445,6 @@
               "numeric": 0.0,
               "numeric_clamped": false,
               "line": 1719
-            },
-            {
-              "handle": "g_cvThrowMaxDist",
-              "name": "ai_tank3_throw_max_dist",
-              "value": "800",
-              "default": "800",
-              "numeric": 800.0,
-              "numeric_clamped": false,
-              "line": 1720
-            },
-            {
-              "handle": "g_cvRockTargetAdjust",
-              "name": "ai_tank3_rock_target_adjust",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1723
-            },
-            {
-              "handle": "g_cvBackFist",
-              "name": "ai_tank3_back_fist",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1724
             },
             {
               "handle": "g_cvBackFistRange",
@@ -7935,24 +7465,6 @@
               "line": 1726
             },
             {
-              "handle": "g_cvPunchLockVision",
-              "name": "ai_tank3_punch_lock_vision",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1727
-            },
-            {
-              "handle": "g_cvJumpRock",
-              "name": "ai_tank3_jump_rock",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1728
-            },
-            {
               "handle": "g_cvBackFistWindow",
               "name": "ai_tank3_back_fist_window",
               "value": "3.0",
@@ -7960,15 +7472,6 @@
               "numeric": 3.0,
               "numeric_clamped": false,
               "line": 1729
-            },
-            {
-              "handle": "g_cvHeadBlockEnable",
-              "name": "ai_tank3_head_block_enable",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1732
             },
             {
               "handle": "g_cvHeadBlockTime",
@@ -8096,6 +7599,26 @@
               "numeric_clamped": false,
               "line": 1753
             }
+          ],
+          "live_cvars": [
+            "ai_tank3_enable",
+            "ai_tank_bhop",
+            "ai_Tank_StopDistance",
+            "ai_tank3_bhop_max_dist",
+            "ai_tank3_bhop_min_speed",
+            "ai_tank3_bhop_max_speed",
+            "ai_tank3_bhop_impulse",
+            "ai_tank3_bhop_no_vision",
+            "_ai_tank3_bhop_nvis_maxang",
+            "ai_tank3_airvec_modify_degree",
+            "ai_tank3_airvec_modify_degree_max",
+            "ai_tank3_airvec_modify_interval",
+            "ai_tank3_throw_max_dist",
+            "ai_tank3_rock_target_adjust",
+            "ai_tank3_back_fist",
+            "ai_tank3_punch_lock_vision",
+            "ai_tank3_jump_rock",
+            "ai_tank3_head_block_enable"
           ]
         },
         {
@@ -8106,18 +7629,14 @@
             "addons/sourcemod/scripting/optional/smart_ai_rock.sp": "90fa14411307644877ce45e5fed291952121a8ae"
           },
           "gamedata": {},
-          "private_cvars": []
+          "private_cvars": [],
+          "live_cvars": []
         }
       ],
       "settings": {
         "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/26-07/settings.sp",
         "smx": "optional/AnneHappy/ai_versions/26-07/settings.smx",
         "parameters": {
-          "z_acquire_far_time": "5.0",
-          "z_acquire_near_time": "0.5",
-          "hunter_pounce_air_speed": "700",
-          "jockey_pounce_air_speed": "700",
-          "z_spit_latency": "0.3",
           "z_jockey_control_variance": "0.0",
           "z_vomit_interval": "15",
           "z_spit_interval": "15",
@@ -8127,8 +7646,6 @@
           "z_jockey_speed": "275",
           "z_jockey_leap_time": "0.4",
           "z_spitter_max_wait_time": "0",
-          "smoker_tongue_delay": "0.0",
-          "z_hunter_lunge_distance": "5000",
           "hunter_pounce_loft_rate": "0.055",
           "z_attack_flow_range": "50000",
           "z_tank_walk_speed": "225",
@@ -8142,12 +7659,21 @@
           "z_tank_speed_vs": "225",
           "tongue_hit_delay": "13",
           "tongue_vertical_choke_height": "99999.9",
-          "tongue_miss_delay": "7",
           "tongue_dropping_to_ground_time": "0.5",
           "tongue_los_forgiveness_time": "1.5",
-          "inf_ai_difficulty_link": "0",
+          "inf_ai_difficulty_link": "1",
           "inf_ai_difficulty_fallback_level": "3",
-          "l4d2_disable_si_friendly_staggers": "7"
+          "l4d2_disable_si_friendly_staggers": "7",
+          "z_pounce_silence_range": "999999",
+          "l4d2_m2_boomer_block_vomit_delay": "0",
+          "l4d2_si_push_enable": "1",
+          "l4d2_tongue_delay_survivor": "0",
+          "l4d2_tongue_delay_tank": "0",
+          "inf_score_w_disp": "2.20 1.90 1.35 1.60 1.15 1.00",
+          "inf_spawn_score_floor": "50.0",
+          "inf_spawn_bucket_ratio": "0.50",
+          "inf_antibait_progress_pct": "2",
+          "ah_ai_dynamic_config": "configs/AnneHappy/dynamic_ai_difficulty_26-07.cfg"
         }
       }
     },
@@ -8170,7 +7696,19 @@
         "optional/AnneHappy/ai_versions/26-08/ai_tank3.smx",
         "optional/AnneHappy/ai_versions/26-08/smart_ai_rock.smx"
       ],
-      "adaptations": [],
+      "adaptations": [
+        "在快照上叠加 scripts/anne_ai_patches/26-08.patch：修复 Jockey 冻结后误判梯子、Charger 冷却提前重置与身后墙体/伤害体判断、Smoker 侧跳方向与断舌罚站、Boomer 扫喷队列残留、Hunter 起扑朝向；并移植 Hunter/Smoker 诱敌行为。",
+        "极限档相对专家档的增强减半，见 dynamic_ai_difficulty_26-08.cfg。"
+      ],
+      "patch": "scripts/anne_ai_patches/26-08.patch",
+      "difficulty_config": "addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty_26-08.cfg",
+      "environment": {
+        "z_pounce_silence_range": "999999",
+        "l4d2_m2_boomer_block_vomit_delay": "0",
+        "l4d2_si_push_enable": "1",
+        "inf_ai_wave_check_time": "16.0 12.0 10.0 8.0 7.0 6.0",
+        "inf_ai_wave_low_si_ratio": "0.12 0.20 0.27 0.34 0.42 0.50"
+      },
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/26-08/optional/AnneHappy/ai_smoker3.sp",
@@ -8187,58 +7725,13 @@
           },
           "private_cvars": [
             {
-              "handle": "g_cvEnableBhop",
-              "name": "ai_smoker3_bhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1539
-            },
-            {
-              "handle": "g_cvBhopNoVision",
-              "name": "ai_smoker3_bhop_no_vision",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1541
-            },
-            {
-              "handle": "g_cvBhopImpulse",
-              "name": "ai_SmokerBhopSpeed",
-              "value": "90",
-              "default": "120",
-              "numeric": 90.0,
-              "numeric_clamped": false,
-              "line": 1543
-            },
-            {
-              "handle": "g_cvBhopMinSpeed",
-              "name": "ai_smoker3_bhop_min_speed",
-              "value": "200",
-              "default": "200",
-              "numeric": 200.0,
-              "numeric_clamped": false,
-              "line": 1545
-            },
-            {
-              "handle": "g_cvBhopMaxSpeed",
-              "name": "ai_smoker3_bhop_max_speed",
-              "value": "1000",
-              "default": "1000",
-              "numeric": 1000.0,
-              "numeric_clamped": false,
-              "line": 1546
-            },
-            {
               "handle": "g_cvBhopMinDist",
               "name": "ai_smoker3_bhop_min_dist",
               "value": "75",
               "default": "75",
               "numeric": 75.0,
               "numeric_clamped": false,
-              "line": 1548
+              "line": 1560
             },
             {
               "handle": "g_cvBhopMaxDist",
@@ -8247,70 +7740,7 @@
               "default": "9999",
               "numeric": 9999.0,
               "numeric_clamped": false,
-              "line": 1549
-            },
-            {
-              "handle": "g_cvBhopSideMinAng",
-              "name": "ai_smoker3_bhop_side_minang",
-              "value": "15.0",
-              "default": "15.0",
-              "numeric": 15.0,
-              "numeric_clamped": false,
-              "line": 1551
-            },
-            {
-              "handle": "g_cvBhopSideMaxAng",
-              "name": "ai_smoker3_bhop_side_maxang",
-              "value": "30.0",
-              "default": "30.0",
-              "numeric": 30.0,
-              "numeric_clamped": false,
-              "line": 1552
-            },
-            {
-              "handle": "g_cvBhopNoVisionMaxAng",
-              "name": "_ai_smoker3_bhop_nvis_maxang",
-              "value": "75.0",
-              "default": "75.0",
-              "numeric": 75.0,
-              "numeric_clamped": false,
-              "line": 1554
-            },
-            {
-              "handle": "g_cvAirVecModifyDegree",
-              "name": "ai_smoker3_airvec_modify_degree",
-              "value": "50.0",
-              "default": "50.0",
-              "numeric": 50.0,
-              "numeric_clamped": false,
-              "line": 1556
-            },
-            {
-              "handle": "g_cvAirVecModifyMaxDegree",
-              "name": "ai_smoker3_airvec_modify_degree_max",
-              "value": "105.0",
-              "default": "105.0",
-              "numeric": 105.0,
-              "numeric_clamped": false,
-              "line": 1557
-            },
-            {
-              "handle": "g_cvAirVecModifyInterval",
-              "name": "ai_smoker3_airvec_modify_interval",
-              "value": "0.3",
-              "default": "0.3",
-              "numeric": 0.30000001192092896,
-              "numeric_clamped": false,
-              "line": 1558
-            },
-            {
-              "handle": "g_cvJumpPull",
-              "name": "ai_smoker3_jump_pull",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 1559
+              "line": 1561
             },
             {
               "handle": "g_cvPullBackVision",
@@ -8319,16 +7749,7 @@
               "default": "0",
               "numeric": 0.0,
               "numeric_clamped": false,
-              "line": 1561
-            },
-            {
-              "handle": "g_cvAntiRetreat",
-              "name": "ai_smoker3_anti_retreat",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 1564
+              "line": 1573
             },
             {
               "handle": "g_cvMove2NewTarInterval",
@@ -8337,7 +7758,7 @@
               "default": "1.0",
               "numeric": 1.0,
               "numeric_clamped": false,
-              "line": 1566
+              "line": 1578
             },
             {
               "handle": "g_cvStopSmokerWarnSnd",
@@ -8346,7 +7767,7 @@
               "default": "0",
               "numeric": 0.0,
               "numeric_clamped": false,
-              "line": 1569
+              "line": 1581
             },
             {
               "handle": "g_cvPluginName",
@@ -8355,7 +7776,7 @@
               "default": "ai_smoker3",
               "numeric": 0.0,
               "numeric_clamped": false,
-              "line": 1572
+              "line": 1584
             },
             {
               "handle": "g_cvLogLevel",
@@ -8364,8 +7785,23 @@
               "default": "32",
               "numeric": 32.0,
               "numeric_clamped": false,
-              "line": 1577
+              "line": 1589
             }
+          ],
+          "live_cvars": [
+            "ai_smoker3_bhop",
+            "ai_smoker3_bhop_no_vision",
+            "ai_SmokerBhopSpeed",
+            "ai_smoker3_bhop_min_speed",
+            "ai_smoker3_bhop_max_speed",
+            "ai_smoker3_bhop_side_minang",
+            "ai_smoker3_bhop_side_maxang",
+            "_ai_smoker3_bhop_nvis_maxang",
+            "ai_smoker3_airvec_modify_degree",
+            "ai_smoker3_airvec_modify_degree_max",
+            "ai_smoker3_airvec_modify_interval",
+            "ai_smoker3_jump_pull",
+            "ai_smoker3_anti_retreat"
           ]
         },
         {
@@ -8379,94 +7815,13 @@
           "gamedata": {},
           "private_cvars": [
             {
-              "handle": "g_hFastPounceDistance",
-              "name": "ai_hunter_fast_pounce_distance",
-              "value": "1000.0",
-              "default": "1000.0",
-              "numeric": 1000.0,
-              "numeric_clamped": false,
-              "line": 812
-            },
-            {
-              "handle": "g_hPounceVerticalAngle",
-              "name": "ai_hunter_vertical_angle",
-              "value": "7.0",
-              "default": "7.0",
-              "numeric": 7.0,
-              "numeric_clamped": false,
-              "line": 814
-            },
-            {
-              "handle": "g_hPounceAngleMean",
-              "name": "ai_hunter_angle_mean",
-              "value": "10.0",
-              "default": "10.0",
-              "numeric": 10.0,
-              "numeric_clamped": false,
-              "line": 816
-            },
-            {
-              "handle": "g_hPounceAngleStd",
-              "name": "ai_hunter_angle_std",
-              "value": "20.0",
-              "default": "20.0",
-              "numeric": 20.0,
-              "numeric_clamped": false,
-              "line": 818
-            },
-            {
-              "handle": "g_hStraightPounceDistance",
-              "name": "ai_hunter_straight_pounce_distance",
-              "value": "200.0",
-              "default": "200.0",
-              "numeric": 200.0,
-              "numeric_clamped": false,
-              "line": 820
-            },
-            {
               "handle": "g_hAimOffset",
               "name": "ai_hunter_aim_offset",
               "value": "360.0",
               "default": "360.0",
               "numeric": 360.0,
               "numeric_clamped": false,
-              "line": 822
-            },
-            {
-              "handle": "g_hNoSightPounceRange",
-              "name": "ai_hunter_no_sight_pounce_range",
-              "value": "300.0,250.0",
-              "default": "300.0,250.0",
-              "numeric": 300.0,
-              "numeric_clamped": false,
-              "line": 826
-            },
-            {
-              "handle": "g_hBackVision",
-              "name": "ai_hunter_back_vision",
-              "value": "0",
-              "default": "25",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 829
-            },
-            {
-              "handle": "g_hMeleeFirst",
-              "name": "ai_hunter_melee_first",
-              "value": "300.0,1000.0",
-              "default": "300.0,1000.0",
-              "numeric": 300.0,
-              "numeric_clamped": false,
-              "line": 832
-            },
-            {
-              "handle": "g_hHighPounceHeight",
-              "name": "ai_hunter_high_pounce",
-              "value": "400",
-              "default": "400",
-              "numeric": 400.0,
-              "numeric_clamped": false,
-              "line": 835
+              "line": 823
             },
             {
               "handle": "g_hWallDetectDistance",
@@ -8475,17 +7830,20 @@
               "default": "-1.0",
               "numeric": -1.0,
               "numeric_clamped": false,
-              "line": 839
-            },
-            {
-              "handle": "g_hAnglePounceCount",
-              "name": "ai_hunter_angle_diff",
-              "value": "2",
-              "default": "3",
-              "numeric": 2.0,
-              "numeric_clamped": false,
-              "line": 842
+              "line": 840
             }
+          ],
+          "live_cvars": [
+            "ai_hunter_fast_pounce_distance",
+            "ai_hunter_vertical_angle",
+            "ai_hunter_angle_mean",
+            "ai_hunter_angle_std",
+            "ai_hunter_straight_pounce_distance",
+            "ai_hunter_no_sight_pounce_range",
+            "ai_hunter_back_vision",
+            "ai_hunter_melee_first",
+            "ai_hunter_high_pounce",
+            "ai_hunter_angle_diff"
           ]
         },
         {
@@ -8497,88 +7855,17 @@
             "addons/sourcemod/scripting/include/treeutil.inc": "2ea467d660de762781251fb70b15674701dcdddd"
           },
           "gamedata": {},
-          "private_cvars": [
-            {
-              "handle": "g_hBhopSpeed",
-              "name": "ai_JockeyBhopSpeed",
-              "value": "80",
-              "default": "80.0",
-              "numeric": 80.0,
-              "numeric_clamped": false,
-              "line": 759
-            },
-            {
-              "handle": "g_hStartHopDistance",
-              "name": "ai_JockeyStartHopDistance",
-              "value": "600.0",
-              "default": "800",
-              "numeric": 600.0,
-              "numeric_clamped": false,
-              "line": 760
-            },
-            {
-              "handle": "g_hJockeyStumbleRadius",
-              "name": "ai_JockeyStumbleRadius",
-              "value": "50.0",
-              "default": "50",
-              "numeric": 50.0,
-              "numeric_clamped": false,
-              "line": 761
-            },
-            {
-              "handle": "g_hSpecialJumpAngle",
-              "name": "ai_JockeySpecialJumpAngle",
-              "value": "60.0",
-              "default": "60",
-              "numeric": 60.0,
-              "numeric_clamped": false,
-              "line": 763
-            },
-            {
-              "handle": "g_hSpecialJumpChance",
-              "name": "ai_JockeySpecialJumpChance",
-              "value": "60.0",
-              "default": "60",
-              "numeric": 60.0,
-              "numeric_clamped": false,
-              "line": 764
-            },
-            {
-              "handle": "g_hActionChance",
-              "name": "ai_jockeyNoActionChance",
-              "value": "40,10,50",
-              "default": "20,20,60",
-              "numeric": 40.0,
-              "numeric_clamped": false,
-              "line": 765
-            },
-            {
-              "handle": "g_hAllowInterControl",
-              "name": "ai_JockeyAllowInterControl",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 766
-            },
-            {
-              "handle": "g_hBackVision",
-              "name": "ai_JockeyBackVision",
-              "value": "0",
-              "default": "50",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 767
-            },
-            {
-              "handle": "g_hShovedCooldown",
-              "name": "ai_JockeyShovedCooldown",
-              "value": "3.0",
-              "default": "3.0",
-              "numeric": 3.0,
-              "numeric_clamped": false,
-              "line": 768
-            }
+          "private_cvars": [],
+          "live_cvars": [
+            "ai_JockeyBhopSpeed",
+            "ai_JockeyStartHopDistance",
+            "ai_JockeyStumbleRadius",
+            "ai_JockeySpecialJumpAngle",
+            "ai_JockeySpecialJumpChance",
+            "ai_jockeyNoActionChance",
+            "ai_JockeyAllowInterControl",
+            "ai_JockeyBackVision",
+            "ai_JockeyShovedCooldown"
           ]
         },
         {
@@ -8594,42 +7881,6 @@
           },
           "gamedata": {},
           "private_cvars": [
-            {
-              "handle": "g_hAllowBhop",
-              "name": "ai_SpitterBhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1777
-            },
-            {
-              "handle": "g_hBhopSpeed",
-              "name": "ai_SpitterBhopSpeed",
-              "value": "100",
-              "default": "100",
-              "numeric": 100.0,
-              "numeric_clamped": false,
-              "line": 1778
-            },
-            {
-              "handle": "g_hBhopFirstHopRatio",
-              "name": "ai_SpitterBhopFirstHopRatio",
-              "value": "0.8",
-              "default": "0.8",
-              "numeric": 0.800000011920929,
-              "numeric_clamped": false,
-              "line": 1779
-            },
-            {
-              "handle": "g_hBhopMaxSpeed",
-              "name": "ai_SpitterBhopMaxSpeed",
-              "value": "1000.0",
-              "default": "1000.0",
-              "numeric": 1000.0,
-              "numeric_clamped": false,
-              "line": 1780
-            },
             {
               "handle": "g_hBhopStartDistance",
               "name": "ai_SpitterBhopStartDistance",
@@ -8665,43 +7916,17 @@
               "numeric": 12.0,
               "numeric_clamped": false,
               "line": 1784
-            },
-            {
-              "handle": "g_hTargetPolicy",
-              "name": "ai_SpitterTarget",
-              "value": "3",
-              "default": "3",
-              "numeric": 3.0,
-              "numeric_clamped": false,
-              "line": 1785
-            },
-            {
-              "handle": "g_hPinnedPriority",
-              "name": "ai_SpitterPinnedPr",
-              "value": "6,3,1,5",
-              "default": "6,3,1,5",
-              "numeric": 6.0,
-              "numeric_clamped": false,
-              "line": 1786
-            },
-            {
-              "handle": "g_hKilledAfterSpit",
-              "name": "ai_SpiiterDieAfterSpit",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 1787
-            },
-            {
-              "handle": "g_hAirSpit",
-              "name": "ai_spitter3_air_spit",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 1788
             }
+          ],
+          "live_cvars": [
+            "ai_SpitterBhop",
+            "ai_SpitterBhopSpeed",
+            "ai_SpitterBhopFirstHopRatio",
+            "ai_SpitterBhopMaxSpeed",
+            "ai_SpitterTarget",
+            "ai_SpitterPinnedPr",
+            "ai_SpiiterDieAfterSpit",
+            "ai_spitter3_air_spit"
           ]
         },
         {
@@ -8728,24 +7953,6 @@
           },
           "private_cvars": [
             {
-              "handle": "g_cvBhop",
-              "name": "ai_charger3_bhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1260
-            },
-            {
-              "handle": "g_cvBhopMinDist",
-              "name": "ai_charger3_bhop_min_dist",
-              "value": "100.0",
-              "default": "100.0",
-              "numeric": 100.0,
-              "numeric_clamped": false,
-              "line": 1262
-            },
-            {
               "handle": "g_cvBhopMaxDist",
               "name": "ai_charger3_bhop_max_dist",
               "value": "9999.0",
@@ -8753,33 +7960,6 @@
               "numeric": 9999.0,
               "numeric_clamped": false,
               "line": 1263
-            },
-            {
-              "handle": "g_cvDirectBhopDist",
-              "name": "ai_charger3_bhop_direct_dist",
-              "value": "350.0",
-              "default": "400.0",
-              "numeric": 350.0,
-              "numeric_clamped": false,
-              "line": 1264
-            },
-            {
-              "handle": "g_cvBhopImpulse",
-              "name": "ai_charger3_bhop_impulse",
-              "value": "90",
-              "default": "100.0",
-              "numeric": 90.0,
-              "numeric_clamped": false,
-              "line": 1266
-            },
-            {
-              "handle": "g_cvBhopFirstHopRatio",
-              "name": "ai_charger3_bhop_first_hop_ratio",
-              "value": "0.8",
-              "default": "0.8",
-              "numeric": 0.800000011920929,
-              "numeric_clamped": false,
-              "line": 1268
             },
             {
               "handle": "g_cvBhopMinSpeed",
@@ -8791,15 +7971,6 @@
               "line": 1270
             },
             {
-              "handle": "g_cvBhopMaxSpeed",
-              "name": "ai_charger3_bhop_max_speed",
-              "value": "800",
-              "default": "800",
-              "numeric": 800.0,
-              "numeric_clamped": false,
-              "line": 1271
-            },
-            {
               "handle": "g_cvBhopBeforeCharge",
               "name": "ai_charger3_bhop_before_charge",
               "value": "1",
@@ -8807,60 +7978,6 @@
               "numeric": 1.0,
               "numeric_clamped": false,
               "line": 1273
-            },
-            {
-              "handle": "g_cvBhopNoVision",
-              "name": "ai_charger3_bhop_no_vision",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1275
-            },
-            {
-              "handle": "g_cvBhopNoVisionMaxAng",
-              "name": "ai_charger3_bhop_nvis_maxang",
-              "value": "90.0",
-              "default": "90.0",
-              "numeric": 90.0,
-              "numeric_clamped": false,
-              "line": 1277
-            },
-            {
-              "handle": "g_cvTargetWatchMaxDeg",
-              "name": "ai_charger3_target_watch_maxdeg",
-              "value": "30.0",
-              "default": "22.5",
-              "numeric": 30.0,
-              "numeric_clamped": false,
-              "line": 1279
-            },
-            {
-              "handle": "g_cvBhopStrafeMinDist",
-              "name": "ai_charger3_bhop_strafe_mindist",
-              "value": "400.0",
-              "default": "400.0",
-              "numeric": 400.0,
-              "numeric_clamped": false,
-              "line": 1281
-            },
-            {
-              "handle": "g_cvBhopStrafeMinDeg",
-              "name": "ai_charger3_bhop_strafe_mindeg",
-              "value": "30.0",
-              "default": "30.0",
-              "numeric": 30.0,
-              "numeric_clamped": false,
-              "line": 1283
-            },
-            {
-              "handle": "g_cvBhopStrafeMaxDeg",
-              "name": "ai_charger3_bhop_strafe_maxdeg",
-              "value": "55.0",
-              "default": "55.0",
-              "numeric": 55.0,
-              "numeric_clamped": false,
-              "line": 1285
             },
             {
               "handle": "g_cvBhopStrafeOnceDist",
@@ -8899,24 +8016,6 @@
               "line": 1293
             },
             {
-              "handle": "g_cvAirVecModifyMinDegree",
-              "name": "ai_charger3_airvec_modify_min_deg",
-              "value": "45.0",
-              "default": "45.0",
-              "numeric": 45.0,
-              "numeric_clamped": false,
-              "line": 1295
-            },
-            {
-              "handle": "g_cvAirVecModifyMaxDegree",
-              "name": "ai_charger3_airvec_modify_max_deg",
-              "value": "89.0",
-              "default": "89.0",
-              "numeric": 89.0,
-              "numeric_clamped": false,
-              "line": 1297
-            },
-            {
               "handle": "g_cvAirVecModifyInterval",
               "name": "ai_charger3_airvec_modify_interval",
               "value": "0.3",
@@ -8924,42 +8023,6 @@
               "numeric": 0.30000001192092896,
               "numeric_clamped": false,
               "line": 1299
-            },
-            {
-              "handle": "g_cvAirVecModifyLerp",
-              "name": "_ai_charger3_airvec_modify_lerp",
-              "value": "0.3",
-              "default": "0.3",
-              "numeric": 0.30000001192092896,
-              "numeric_clamped": false,
-              "line": 1301
-            },
-            {
-              "handle": "g_cvAirTurnSpeedLoss",
-              "name": "ai_charger3_air_turn_speed_loss",
-              "value": "0.12",
-              "default": "0.12",
-              "numeric": 0.11999999731779099,
-              "numeric_clamped": false,
-              "line": 1303
-            },
-            {
-              "handle": "g_cvAirSpeedFloorRatio",
-              "name": "ai_charger3_air_speed_floor_ratio",
-              "value": "0.50",
-              "default": "0.50",
-              "numeric": 0.5,
-              "numeric_clamped": false,
-              "line": 1304
-            },
-            {
-              "handle": "g_cvAirTurnBudget",
-              "name": "ai_charger3_air_turn_budget",
-              "value": "30.0",
-              "default": "30.0",
-              "numeric": 30.0,
-              "numeric_clamped": false,
-              "line": 1306
             },
             {
               "handle": "g_cvBaitMaxDuration",
@@ -9043,87 +8106,6 @@
               "line": 1321
             },
             {
-              "handle": "g_cvLegacyBhop",
-              "name": "ai_ChargerBhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1324
-            },
-            {
-              "handle": "g_cvLegacyBhopSpeed",
-              "name": "ai_ChagrerBhopSpeed",
-              "value": "90",
-              "default": "90.0",
-              "numeric": 90.0,
-              "numeric_clamped": false,
-              "line": 1325
-            },
-            {
-              "handle": "g_cvLegacyChargeDistance",
-              "name": "ai_ChargerChargeDistance",
-              "value": "350.0",
-              "default": "250.0",
-              "numeric": 350.0,
-              "numeric_clamped": false,
-              "line": 1326
-            },
-            {
-              "handle": "g_cvLegacyExtraTargetDistance",
-              "name": "ai_ChargerExtraTargetDistance",
-              "value": "100,600",
-              "default": "0,350",
-              "numeric": 100.0,
-              "numeric_clamped": false,
-              "line": 1327
-            },
-            {
-              "handle": "g_cvLegacyAimOffset",
-              "name": "ai_ChargerAimOffset",
-              "value": "30.0",
-              "default": "30.0",
-              "numeric": 30.0,
-              "numeric_clamped": false,
-              "line": 1328
-            },
-            {
-              "handle": "g_cvLegacyMeleeAvoid",
-              "name": "ai_ChargerMeleeAvoid",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1329
-            },
-            {
-              "handle": "g_cvLegacyMeleeDamage",
-              "name": "ai_ChargerMeleeDamage",
-              "value": "420",
-              "default": "350",
-              "numeric": 420.0,
-              "numeric_clamped": false,
-              "line": 1330
-            },
-            {
-              "handle": "g_cvLegacyTarget",
-              "name": "ai_ChargerTarget",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 1331
-            },
-            {
-              "handle": "g_cvLegacyChargeHeightDiff",
-              "name": "ai_ChargerChargeHeightDiff",
-              "value": "80.0",
-              "default": "80.0",
-              "numeric": 80.0,
-              "numeric_clamped": false,
-              "line": 1332
-            },
-            {
               "handle": "g_cvPluginName",
               "name": "ai_charger3_plugin_name",
               "value": "ai_charger3",
@@ -9148,7 +8130,7 @@
               "default": "1",
               "numeric": 1.0,
               "numeric_clamped": false,
-              "line": 2611
+              "line": 2643
             },
             {
               "handle": "g_cvStockLogLevel",
@@ -9157,8 +8139,37 @@
               "default": "1",
               "numeric": 1.0,
               "numeric_clamped": false,
-              "line": 5967
+              "line": 5999
             }
+          ],
+          "live_cvars": [
+            "ai_charger3_bhop",
+            "ai_charger3_bhop_min_dist",
+            "ai_charger3_bhop_direct_dist",
+            "ai_charger3_bhop_impulse",
+            "ai_charger3_bhop_first_hop_ratio",
+            "ai_charger3_bhop_max_speed",
+            "ai_charger3_bhop_no_vision",
+            "ai_charger3_bhop_nvis_maxang",
+            "ai_charger3_target_watch_maxdeg",
+            "ai_charger3_bhop_strafe_mindist",
+            "ai_charger3_bhop_strafe_mindeg",
+            "ai_charger3_bhop_strafe_maxdeg",
+            "ai_charger3_airvec_modify_min_deg",
+            "ai_charger3_airvec_modify_max_deg",
+            "_ai_charger3_airvec_modify_lerp",
+            "ai_charger3_air_turn_speed_loss",
+            "ai_charger3_air_speed_floor_ratio",
+            "ai_charger3_air_turn_budget",
+            "ai_ChargerBhop",
+            "ai_ChagrerBhopSpeed",
+            "ai_ChargerChargeDistance",
+            "ai_ChargerExtraTargetDistance",
+            "ai_ChargerAimOffset",
+            "ai_ChargerMeleeAvoid",
+            "ai_ChargerMeleeDamage",
+            "ai_ChargerTarget",
+            "ai_ChargerChargeHeightDiff"
           ]
         },
         {
@@ -9175,42 +8186,6 @@
           "gamedata": {},
           "private_cvars": [
             {
-              "handle": "g_hAllowBhop",
-              "name": "ai_BoomerBhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 879
-            },
-            {
-              "handle": "g_hBhopSpeed",
-              "name": "ai_BoomerBhopSpeed",
-              "value": "150",
-              "default": "150.0",
-              "numeric": 150.0,
-              "numeric_clamped": false,
-              "line": 880
-            },
-            {
-              "handle": "g_hBhopFirstHopRatio",
-              "name": "ai_BoomerBhopFirstHopRatio",
-              "value": "0.8",
-              "default": "0.8",
-              "numeric": 0.800000011920929,
-              "numeric_clamped": false,
-              "line": 881
-            },
-            {
-              "handle": "g_hBhopMaxSpeed",
-              "name": "ai_BoomerBhopMaxSpeed",
-              "value": "1000.0",
-              "default": "1000.0",
-              "numeric": 1000.0,
-              "numeric_clamped": false,
-              "line": 883
-            },
-            {
               "handle": "g_hBhopStartDistance",
               "name": "ai_BoomerBhopStartDistance",
               "value": "2500.0",
@@ -9218,15 +8193,6 @@
               "numeric": 2500.0,
               "numeric_clamped": false,
               "line": 884
-            },
-            {
-              "handle": "g_hJumpVomit",
-              "name": "ai_BoomerJumpVomit",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 885
             },
             {
               "handle": "g_hPathBhop",
@@ -9254,70 +8220,21 @@
               "numeric": 10.0,
               "numeric_clamped": false,
               "line": 888
-            },
-            {
-              "handle": "g_hUpVision",
-              "name": "ai_BoomerUpVision",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 889
-            },
-            {
-              "handle": "g_hTurnVision",
-              "name": "ai_BoomerTurnVision",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 890
-            },
-            {
-              "handle": "g_hForceBile",
-              "name": "ai_BoomerForceBile",
-              "value": "0",
-              "default": "0",
-              "numeric": 0.0,
-              "numeric_clamped": false,
-              "line": 893
-            },
-            {
-              "handle": "g_hBileFindRange",
-              "name": "ai_BoomerBileFindRange",
-              "value": "300",
-              "default": "300",
-              "numeric": 300.0,
-              "numeric_clamped": false,
-              "line": 895
-            },
-            {
-              "handle": "g_hTurnInterval",
-              "name": "ai_BoomerTurnInterval",
-              "value": "25",
-              "default": "15",
-              "numeric": 25.0,
-              "numeric_clamped": false,
-              "line": 896
-            },
-            {
-              "handle": "g_hAllowInDegreeForceBile",
-              "name": "ai_BoomerDegreeForceBile",
-              "value": "10",
-              "default": "10",
-              "numeric": 10.0,
-              "numeric_clamped": false,
-              "line": 898
-            },
-            {
-              "handle": "g_hAllowAutoFrame",
-              "name": "ai_BoomerAutoFrame",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 899
             }
+          ],
+          "live_cvars": [
+            "ai_BoomerBhop",
+            "ai_BoomerBhopSpeed",
+            "ai_BoomerBhopFirstHopRatio",
+            "ai_BoomerBhopMaxSpeed",
+            "ai_BoomerJumpVomit",
+            "ai_BoomerUpVision",
+            "ai_BoomerTurnVision",
+            "ai_BoomerForceBile",
+            "ai_BoomerBileFindRange",
+            "ai_BoomerTurnInterval",
+            "ai_BoomerDegreeForceBile",
+            "ai_BoomerAutoFrame"
           ]
         },
         {
@@ -9374,7 +8291,8 @@
               "numeric_clamped": false,
               "line": 137
             }
-          ]
+          ],
+          "live_cvars": []
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/26-08/optional/AnneHappy/ai_tank3.sp",
@@ -9400,96 +8318,6 @@
           },
           "private_cvars": [
             {
-              "handle": "g_cvEnable",
-              "name": "ai_tank3_enable",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 2190
-            },
-            {
-              "handle": "g_cvTankBhop",
-              "name": "ai_tank_bhop",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 2193
-            },
-            {
-              "handle": "g_cvBhopMinDist",
-              "name": "ai_Tank_StopDistance",
-              "value": "135",
-              "default": "135",
-              "numeric": 135.0,
-              "numeric_clamped": false,
-              "line": 2194
-            },
-            {
-              "handle": "g_cvBhopMaxDist",
-              "name": "ai_tank3_bhop_max_dist",
-              "value": "9999",
-              "default": "9999",
-              "numeric": 9999.0,
-              "numeric_clamped": false,
-              "line": 2195
-            },
-            {
-              "handle": "g_cvBhopMinSpeed",
-              "name": "ai_tank3_bhop_min_speed",
-              "value": "200",
-              "default": "200",
-              "numeric": 200.0,
-              "numeric_clamped": false,
-              "line": 2196
-            },
-            {
-              "handle": "g_cvBhopMaxSpeed",
-              "name": "ai_tank3_bhop_max_speed",
-              "value": "1000",
-              "default": "1000",
-              "numeric": 1000.0,
-              "numeric_clamped": false,
-              "line": 2197
-            },
-            {
-              "handle": "g_cvBhopImpulse",
-              "name": "ai_tank3_bhop_impulse",
-              "value": "60",
-              "default": "60",
-              "numeric": 60.0,
-              "numeric_clamped": false,
-              "line": 2198
-            },
-            {
-              "handle": "g_cvBhopFirstHopRatio",
-              "name": "ai_tank3_bhop_first_hop_ratio",
-              "value": "1.0",
-              "default": "1.0",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 2199
-            },
-            {
-              "handle": "g_cvBhopNoVision",
-              "name": "ai_tank3_bhop_no_vision",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 2200
-            },
-            {
-              "handle": "g_cvBhopNoVisionMaxAng",
-              "name": "_ai_tank3_bhop_nvis_maxang",
-              "value": "75.0",
-              "default": "75.0",
-              "numeric": 75.0,
-              "numeric_clamped": false,
-              "line": 2201
-            },
-            {
               "handle": "g_cvPathLookAheadMaxDepth",
               "name": "ai_tank3_path_lookahead_maxdepth",
               "value": "10",
@@ -9508,24 +8336,6 @@
               "line": 2203
             },
             {
-              "handle": "g_cvBhopStrafeAngle",
-              "name": "ai_tank3_bhop_strafe_angle",
-              "value": "15.0",
-              "default": "15.0",
-              "numeric": 15.0,
-              "numeric_clamped": false,
-              "line": 2204
-            },
-            {
-              "handle": "g_cvBhopStrafeMinDist",
-              "name": "ai_tank3_bhop_strafe_min_dist",
-              "value": "600.0",
-              "default": "600.0",
-              "numeric": 600.0,
-              "numeric_clamped": false,
-              "line": 2205
-            },
-            {
               "handle": "g_cvBhopReverseHop",
               "name": "ai_tank3_bhop_reverse_hop",
               "value": "1",
@@ -9542,69 +8352,6 @@
               "numeric": 1500.0,
               "numeric_clamped": false,
               "line": 2207
-            },
-            {
-              "handle": "g_cvAirVecModifyDegree",
-              "name": "ai_tank3_airvec_modify_degree",
-              "value": "45.0",
-              "default": "45.0",
-              "numeric": 45.0,
-              "numeric_clamped": false,
-              "line": 2210
-            },
-            {
-              "handle": "g_cvAirVecModifyMaxDegree",
-              "name": "ai_tank3_airvec_modify_degree_max",
-              "value": "135.0",
-              "default": "135.0",
-              "numeric": 135.0,
-              "numeric_clamped": false,
-              "line": 2211
-            },
-            {
-              "handle": "g_cvAirVecModifyInterval",
-              "name": "ai_tank3_airvec_modify_interval",
-              "value": "0.3",
-              "default": "0.3",
-              "numeric": 0.30000001192092896,
-              "numeric_clamped": false,
-              "line": 2212
-            },
-            {
-              "handle": "g_cvThrowMinDist",
-              "name": "ai_tank3_throw_min_dist",
-              "value": "200",
-              "default": "200",
-              "numeric": 200.0,
-              "numeric_clamped": false,
-              "line": 2215
-            },
-            {
-              "handle": "g_cvThrowMaxDist",
-              "name": "ai_tank3_throw_max_dist",
-              "value": "450",
-              "default": "450",
-              "numeric": 450.0,
-              "numeric_clamped": false,
-              "line": 2216
-            },
-            {
-              "handle": "g_cvRockTargetAdjust",
-              "name": "ai_tank3_rock_target_adjust",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 2217
-            },
-            {
-              "handle": "g_cvBackFist",
-              "name": "ai_tank3_back_fist",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 2218
             },
             {
               "handle": "g_cvBackFistRange",
@@ -9634,15 +8381,6 @@
               "line": 2221
             },
             {
-              "handle": "g_cvPunchLockVision",
-              "name": "ai_tank3_punch_lock_vision",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 2222
-            },
-            {
               "handle": "g_cvTargetSelect",
               "name": "ai_tank3_target_select",
               "value": "1",
@@ -9668,15 +8406,6 @@
               "numeric": 75.0,
               "numeric_clamped": false,
               "line": 2227
-            },
-            {
-              "handle": "g_cvHeadBlockEnable",
-              "name": "ai_tank3_head_block_enable",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 2230
             },
             {
               "handle": "g_cvHeadBlockTime",
@@ -9867,6 +8596,29 @@
               "numeric_clamped": false,
               "line": 2258
             }
+          ],
+          "live_cvars": [
+            "ai_tank3_enable",
+            "ai_tank_bhop",
+            "ai_Tank_StopDistance",
+            "ai_tank3_bhop_max_dist",
+            "ai_tank3_bhop_min_speed",
+            "ai_tank3_bhop_max_speed",
+            "ai_tank3_bhop_impulse",
+            "ai_tank3_bhop_first_hop_ratio",
+            "ai_tank3_bhop_no_vision",
+            "_ai_tank3_bhop_nvis_maxang",
+            "ai_tank3_bhop_strafe_angle",
+            "ai_tank3_bhop_strafe_min_dist",
+            "ai_tank3_airvec_modify_degree",
+            "ai_tank3_airvec_modify_degree_max",
+            "ai_tank3_airvec_modify_interval",
+            "ai_tank3_throw_min_dist",
+            "ai_tank3_throw_max_dist",
+            "ai_tank3_rock_target_adjust",
+            "ai_tank3_back_fist",
+            "ai_tank3_punch_lock_vision",
+            "ai_tank3_head_block_enable"
           ]
         },
         {
@@ -9877,18 +8629,14 @@
             "addons/sourcemod/scripting/optional/smart_ai_rock.sp": "98e7c2797e41c7d3bf16fb99f9a621e4efae28ec"
           },
           "gamedata": {},
-          "private_cvars": []
+          "private_cvars": [],
+          "live_cvars": []
         }
       ],
       "settings": {
         "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/26-08/settings.sp",
         "smx": "optional/AnneHappy/ai_versions/26-08/settings.smx",
         "parameters": {
-          "z_acquire_far_time": "5.0",
-          "z_acquire_near_time": "0.5",
-          "hunter_pounce_air_speed": "700",
-          "jockey_pounce_air_speed": "700",
-          "z_spit_latency": "0.3",
           "z_jockey_control_variance": "0.0",
           "z_vomit_interval": "15",
           "z_spit_interval": "15",
@@ -9898,8 +8646,6 @@
           "z_jockey_speed": "275",
           "z_jockey_leap_time": "0.4",
           "z_spitter_max_wait_time": "0",
-          "smoker_tongue_delay": "1.0",
-          "z_hunter_lunge_distance": "5000",
           "hunter_pounce_loft_rate": "0.055",
           "z_attack_flow_range": "50000",
           "z_tank_walk_speed": "225",
@@ -9913,12 +8659,17 @@
           "z_tank_speed_vs": "225",
           "tongue_hit_delay": "13",
           "tongue_vertical_choke_height": "99999.9",
-          "tongue_miss_delay": "7",
           "tongue_dropping_to_ground_time": "0.5",
           "tongue_los_forgiveness_time": "1.0",
-          "inf_ai_difficulty_link": "0",
+          "inf_ai_difficulty_link": "1",
           "inf_ai_difficulty_fallback_level": "3",
-          "l4d2_disable_si_friendly_staggers": "7"
+          "l4d2_disable_si_friendly_staggers": "7",
+          "z_pounce_silence_range": "999999",
+          "l4d2_m2_boomer_block_vomit_delay": "0",
+          "l4d2_si_push_enable": "1",
+          "inf_ai_wave_check_time": "16.0 12.0 10.0 8.0 7.0 6.0",
+          "inf_ai_wave_low_si_ratio": "0.12 0.20 0.27 0.34 0.42 0.50",
+          "ah_ai_dynamic_config": "configs/AnneHappy/dynamic_ai_difficulty_26-08.cfg"
         }
       }
     }

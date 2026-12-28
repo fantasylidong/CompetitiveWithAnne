@@ -11,6 +11,7 @@ import json
 import posixpath
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 from freeze_anne_ai import (FreezeError, arg_text, call_end,
@@ -27,6 +28,97 @@ INCLUDE = re.compile(r'^\s*#include\s*([<"])([^>"\n]+)[>"]', re.M)
 
 def git(commit: str, path: str) -> str:
     return subprocess.check_output(['git', 'show', commit + ':' + path], cwd=ROOT).decode('utf-8-sig')
+
+
+def patched_sources(commit: str, patch: str | None) -> dict[str, str]:
+    """Apply a reviewed bug-fix patch on top of the pinned commit, in a scratch tree."""
+    if not patch:
+        return {}
+    text = (ROOT / patch).read_text(encoding='utf-8')
+    paths = re.findall(r'^\+\+\+ b/(.+)$', text, re.M)
+    with tempfile.TemporaryDirectory(prefix='anne-ai-patch-') as tmp:
+        for path in paths:
+            target = Path(tmp) / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(git(commit, path), encoding='utf-8')
+        subprocess.run(['git', 'apply', str(ROOT / patch)], cwd=tmp, check=True)
+        return {path: (Path(tmp) / path).read_text(encoding='utf-8') for path in paths}
+
+
+def difficulty_levels(path: str) -> dict[int, dict[str, str]]:
+    text = re.sub(r'//.*', '', (ROOT / path).read_text(encoding='utf-8'))
+    return {int(m[1]): dict(re.findall(r'"([^"]+)"\s+"([^"]*)"', m[2]))
+            for m in re.finditer(r'"level(\d)"\s*\{(.*?)\}', text, re.S)}
+
+
+CHARGER_ALIAS_TARGETS = ('ai_charger3_bhop', 'ai_charger3_bhop_impulse', 'ai_charger3_bhop_direct_dist', 'ai_charger3_target_watch_maxdeg')
+
+
+def live_parameters(data: dict) -> frozenset[str]:
+    """Lower-case names that must stay real ConVars: difficulty levels and Tank votes."""
+    names = {n.lower() for n in data.get('vote_parameters', {})}
+    if data.get('difficulty_config'):
+        for level in difficulty_levels(data['difficulty_config']).values():
+            names.update(n.lower() for n in level)
+        names.update(CHARGER_ALIAS_TARGETS)
+    return frozenset(names)
+
+
+def applied_settings(data: dict) -> dict[str, str]:
+    """Values the settings plugin re-applies after every config run.
+
+    Parameters owned by the difficulty levels are left out: the settings plugin runs one
+    frame later than the difficulty plugin and would overwrite the selected level.
+    """
+    settings = {**data['engine_parameters'], **data.get('environment', {})}
+    if data.get('difficulty_config'):
+        owned = live_parameters(data)
+        settings = {k: v for k, v in settings.items() if k.lower() not in owned}
+        settings['ah_ai_dynamic_config'] = data['difficulty_config'].removeprefix('addons/sourcemod/')
+    return settings
+
+
+DIFFICULTY_PLUGIN = 'optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx'
+
+
+def version_cfg(profile: str, data: dict, entry: dict) -> str:
+    lines = ['// 由 scripts/build_anne_ai_archive.py 生成，请改 scripts/anne_ai_profiles.json。',
+             'exec vote/Anne/unloadall.cfg']
+    lines += ['sm plugins load ' + x for x in entry.get('before_spawn', [])]
+    lines += ['sm plugins load ' + entry['spawn'], 'sm_cvar AnnePluginVersion ' + entry['label']]
+    lines += ['// 历史 AI 预设；源码和参数出处见 ai_versions/manifest.json']
+    lines += ['sm plugins load ' + x for x in data['load_order']]
+    if data.get('environment_plugins'):
+        lines += ['// 该版本自带、现版已移除的插件'] + ['sm plugins load ' + x for x in data['environment_plugins']]
+    if data.get('difficulty_config'):
+        lines += ['// 动态难度：档位表由 settings.smx 指向该版本自己的配置', 'sm plugins load ' + DIFFICULTY_PLUGIN]
+    return '\n'.join(lines + ['sm plugins load_lock', 'sm_restartmap']) + '\n'
+
+
+def unload_cfg(spec: dict) -> str:
+    profiles = spec['profiles']
+    seen, lines = set(), ['// 由 scripts/build_anne_ai_archive.py 生成，请改 scripts/anne_ai_profiles.json。', 'sm plugins load_unlock']
+
+    def add(path):
+        if path not in seen:
+            seen.add(path)
+            lines.append('sm plugins unload ' + path)
+
+    # 动态难度最先卸载：先撤销档位写入，再停 AI，最后恢复引擎参数。
+    for path in spec['unload_active']:
+        add(path)
+    for data in profiles.values():
+        for entry in data['switch'].values():
+            add(entry['spawn'])
+        for path in data.get('environment_plugins', []) + data['compatibility_plugins']:
+            add(path)
+    lines += ['', '// 历史 AI：先停用行为插件，最后恢复加载前的引擎参数。']
+    for data in profiles.values():
+        for path in data['load_order'][1:]:
+            add(path)
+    for data in profiles.values():
+        add(data['load_order'][0])
+    return '\n'.join(lines) + '\n'
 
 
 def ensure_reachable(commit: str) -> None:
@@ -57,7 +149,7 @@ def replace_function(source: str, name: str, replacement: str) -> str:
     return source[:a] + replacement + source[b:]
 
 
-def prepare(source: str, path: str, values: dict[str, str]) -> str:
+def prepare(source: str, path: str, values: dict[str, str], live: frozenset[str] = frozenset()) -> str:
     """Explicit compatibility adaptations and the recorded Smoker crash fix."""
     if path.endswith('/ai_charger_new.sp'):
         source = source.replace('float UpdatePosition(', 'float[] UpdatePosition(')
@@ -92,10 +184,12 @@ def prepare(source: str, path: str, values: dict[str, str]) -> str:
             source = source[:a] + replacement + source[b:]
         # Alias writes are resolved in the parameter manifest. Keep the original
         # string parsing, including defaults/clamps, for the extra-target range.
-        a, b = function_span(source, 'syncLegacyChargerConfig')
-        body = source[a:b]
-        body = body[body.index('\tg_fLegacyExtraTargetMin ='):]
-        source = source[:a] + 'void syncLegacyChargerConfig()\n{\n' + body + source[b:]
+        # Live-difficulty profiles keep the alias writes: the levels drive the old names.
+        if not live:
+            a, b = function_span(source, 'syncLegacyChargerConfig')
+            body = source[a:b]
+            body = body[body.index('\tg_fLegacyExtraTargetMin ='):]
+            source = source[:a] + 'void syncLegacyChargerConfig()\n{\n' + body + source[b:]
         source = source.replace('State_OnModuleStart(g_cvPluginName)', 'State_OnModuleStart()')
         source = source.replace('Stock_OnModuleStart(g_cvPluginName)', 'Stock_OnModuleStart()')
     if '/ai_charger3/' in path and path.endswith(('/state.inc', '/stocks.inc')):
@@ -122,18 +216,18 @@ def prepare(source: str, path: str, values: dict[str, str]) -> str:
     return source
 
 
-def snapshot(commit: str, entry: str, values: dict[str, str]):
+def snapshot(commit: str, entry: str, values: dict[str, str], patched: dict[str, str], live: frozenset[str]):
     files = {}
     blobs = {}
 
     def visit(path):
         if path in files:
             return
-        original = git(commit, path)
+        original = patched.get(path) or git(commit, path)
         # Use git's blob identity (also preserves BOM and original line endings).
         blobs[path] = subprocess.check_output(['git', 'rev-parse', commit + ':' + path], cwd=ROOT, text=True).strip()
         files[path] = ''  # break cyclic guarded includes
-        source = prepare(original, path, values)
+        source = prepare(original, path, values, live)
 
         def include(match):
             delim, name = match.group(1), match.group(2)
@@ -159,7 +253,7 @@ def snapshot(commit: str, entry: str, values: dict[str, str]):
     paths = sorted(files)
     marker = '// ANNE_ARCHIVE_SOURCE_BOUNDARY '
     bundle = ''.join(marker + p + '\n' + files[p] + '\n' for p in paths)
-    transformed, report = freeze_source_with_report(bundle, values)
+    transformed, report = freeze_source_with_report(bundle, values, live)
     result = {}
     for part in transformed.split(marker)[1:]:
         path, contents = part.split('\n', 1)
@@ -169,9 +263,40 @@ def snapshot(commit: str, entry: str, values: dict[str, str]):
     return result, report, blobs
 
 
-def settings_source(profile: str, settings: dict, capture: list[str], sync_max_zombies: bool = False) -> str:
+def settings_source(profile: str, settings: dict, capture: list[str], sync_max_zombies: bool = False,
+                    once: dict | None = None) -> str:
     names = sorted(set(settings) | set(capture))
     rows = ',\n'.join('    {' + quote(n) + ', ' + quote(settings.get(n, '')) + '}' for n in names)
+    once = once or {}
+    once_rows = ',\n'.join('    {' + quote(n) + ', ' + quote(once[n]) + '}' for n in sorted(once))
+    # 投票可改的参数只在切入时复位一次，之后不再覆盖投票结果；
+    # 兼容晚于 settings.smx 加载的插件（如 ai_tank_2.smx）在后续帧补绑并记录初始值。
+    once_decl = f'''
+static const char g_VoteDefaults[][][64] = {{
+{once_rows}
+}};
+ConVar g_VoteHandles[sizeof(g_VoteDefaults)];
+char g_VotePrevious[sizeof(g_VoteDefaults)][128];
+bool g_VoteApplied[sizeof(g_VoteDefaults)];''' if once else ''
+    once_apply = '''
+    for (int i = 0; i < sizeof(g_VoteDefaults); i++)
+    {
+        if (g_VoteApplied[i])
+            continue;
+        if (g_VoteHandles[i] == null)
+        {
+            g_VoteHandles[i] = FindConVar(g_VoteDefaults[i][0]);
+            if (g_VoteHandles[i] == null)
+                continue;
+            g_VoteHandles[i].GetString(g_VotePrevious[i], sizeof(g_VotePrevious[]));
+        }
+        g_VoteHandles[i].SetString(g_VoteDefaults[i][1]);
+        g_VoteApplied[i] = true;
+    }''' if once else ''
+    once_restore = '''
+    for (int i = 0; i < sizeof(g_VoteDefaults); i++)
+        if (g_VoteHandles[i] != null)
+            g_VoteHandles[i].SetString(g_VotePrevious[i]);''' if once else ''
     if not sync_max_zombies:
         return f'''// Generated by scripts/build_anne_ai_archive.py. Historical engine settings.
 #include <sourcemod>
@@ -179,7 +304,7 @@ def settings_source(profile: str, settings: dict, capture: list[str], sync_max_z
 #pragma newdecls required
 
 public Plugin myinfo = {{
-    name = "Anne {profile} AI engine settings", author = "Anne", version = "1.1",
+    name = "Anne {profile} AI engine settings", author = "Anne", version = "1.2",
     description = "Apply historical engine values after Confogl and restore on unload"
 }};
 
@@ -187,20 +312,15 @@ static const char g_Settings[][][64] = {{
 {rows}
 }};
 ConVar g_Handles[sizeof(g_Settings)];
-char g_Previous[sizeof(g_Settings)][128];
+char g_Previous[sizeof(g_Settings)][128];{once_decl}
 bool g_bRestored = false;
 bool g_bMatchUnloading = false;
 
 public void OnPluginStart()
 {{
     // This plugin loads BEFORE the AI and unloads AFTER it.
-    for (int i = 0; i < sizeof(g_Settings); i++)
-    {{
-        g_Handles[i] = FindConVar(g_Settings[i][0]);
-        if (g_Handles[i] != null)
-            g_Handles[i].GetString(g_Previous[i], sizeof(g_Previous[]));
-    }}
     ApplySettings();
+    RequestFrame(ApplyAfterConfigs);
 }}
 
 public void OnConfigsExecuted()
@@ -221,8 +341,16 @@ void ApplySettings()
     if (g_bMatchUnloading)
         return;
     for (int i = 0; i < sizeof(g_Settings); i++)
+    {{
+        if (g_Handles[i] == null)
+        {{
+            g_Handles[i] = FindConVar(g_Settings[i][0]);
+            if (g_Handles[i] != null)
+                g_Handles[i].GetString(g_Previous[i], sizeof(g_Previous[]));
+        }}
         if (g_Handles[i] != null && g_Settings[i][1][0] != '\\0')
             g_Handles[i].SetString(g_Settings[i][1]);
+    }}{once_apply}
 }}
 
 void RestoreSettings()
@@ -232,7 +360,7 @@ void RestoreSettings()
     g_bRestored = true;
     for (int i = 0; i < sizeof(g_Settings); i++)
         if (g_Handles[i] != null)
-            g_Handles[i].SetString(g_Previous[i]);
+            g_Handles[i].SetString(g_Previous[i]);{once_restore}
 }}
 
 public void LGO_OnMatchModeUnloaded()
@@ -255,7 +383,7 @@ public void OnPluginEnd()
 #pragma newdecls required
 
 public Plugin myinfo = {{
-    name = "Anne {profile} AI engine settings", author = "Anne", version = "1.1",
+    name = "Anne {profile} AI engine settings", author = "Anne", version = "1.2",
     description = "Apply historical engine values after Confogl and restore on unload"
 }};
 
@@ -263,7 +391,7 @@ static const char g_Settings[][][64] = {{
 {rows}
 }};
 ConVar g_Handles[sizeof(g_Settings)];
-char g_Previous[sizeof(g_Settings)][128];
+char g_Previous[sizeof(g_Settings)][128];{once_decl}
 ConVar g_hMaxPlayerZombies = null;
 ConVar g_hSiLimit = null;
 bool g_bSavedMaxZombies = false;
@@ -276,12 +404,6 @@ bool g_bMatchUnloading = false;
 public void OnPluginStart()
 {{
     // This plugin loads BEFORE the AI and unloads AFTER it.
-    for (int i = 0; i < sizeof(g_Settings); i++)
-    {{
-        g_Handles[i] = FindConVar(g_Settings[i][0]);
-        if (g_Handles[i] != null)
-            g_Handles[i].GetString(g_Previous[i], sizeof(g_Previous[]));
-    }}
     g_hMaxPlayerZombies = FindConVar("z_max_player_zombies");
     if (g_hMaxPlayerZombies != null)
     {{
@@ -292,6 +414,7 @@ public void OnPluginStart()
     HookSiLimitConVar();
     ApplySettings();
     SyncMaxPlayerZombies();
+    RequestFrame(ApplyAfterConfigs);
 }}
 
 void HookSiLimitConVar()
@@ -347,8 +470,16 @@ void ApplySettings()
     if (g_bMatchUnloading)
         return;
     for (int i = 0; i < sizeof(g_Settings); i++)
+    {{
+        if (g_Handles[i] == null)
+        {{
+            g_Handles[i] = FindConVar(g_Settings[i][0]);
+            if (g_Handles[i] != null)
+                g_Handles[i].GetString(g_Previous[i], sizeof(g_Previous[]));
+        }}
         if (g_Handles[i] != null && g_Settings[i][1][0] != '\\0')
             g_Handles[i].SetString(g_Settings[i][1]);
+    }}{once_apply}
 }}
 
 void RestoreSettings()
@@ -369,7 +500,7 @@ void RestoreSettings()
     }}
     for (int i = 0; i < sizeof(g_Settings); i++)
         if (g_Handles[i] != null)
-            g_Handles[i].SetString(g_Previous[i]);
+            g_Handles[i].SetString(g_Previous[i]);{once_restore}
 }}
 
 public void LGO_OnMatchModeUnloaded()
@@ -396,7 +527,14 @@ def generate(check=False):
         if data['commit']:
             ensure_reachable(data['commit'])
         dest = DEST / profile
+        live = live_parameters(data)
+        patched = patched_sources(data['commit'], data.get('patch'))
         record = {k: data[k] for k in ('commit', 'basis', 'versions', 'compatibility_plugins', 'load_order', 'adaptations')}
+        for optional in ('patch', 'difficulty_config', 'environment', 'environment_plugins', 'vote_parameters'):
+            if data.get(optional):
+                record[optional] = data[optional]
+        for name, entry in data['switch'].items():
+            outputs[ROOT / 'cfg/vote/Anne' / name] = version_cfg(profile, data, entry)
         record['plugins'] = []
         for entry in data['sources']:
             # Dynamic log names are pinned explicitly by their assigned handle.
@@ -406,7 +544,7 @@ def generate(check=False):
                 values['g_cvLogLevel'] = values.get(name, '32')
             elif entry.endswith('/ai_charger3.sp'):
                 values['g_cvLogLevel'] = values.get('ai_charger3_log_level', '1')
-            files, report, blobs = snapshot(data['commit'], entry, values)
+            files, report, blobs = snapshot(data['commit'], entry, values, patched, live)
             gamedata = {}
             for path, contents in files.items():
                 for name in re.findall(r'#define\s+GAMEDATA\s+"(l4d2_ai_[^"]+)"', contents):
@@ -424,18 +562,21 @@ def generate(check=False):
             smx = f'{PLUGIN_ROOT}/{profile}/{Path(entry).stem}.smx'
             record['plugins'].append({
                 'source': source_path, 'smx': smx, 'original': entry,
-                'blobs': blobs, 'gamedata': gamedata, 'private_cvars': report['private_cvars']})
+                'blobs': blobs, 'gamedata': gamedata, 'private_cvars': report['private_cvars'],
+                'live_cvars': report['live_cvars']})
         settings = settings_source(
             profile,
-            data['engine_parameters'],
+            applied_settings(data),
             spec['restore_engine_parameters'],
             bool(data.get('sync_max_player_zombies', False)),
+            data.get('vote_parameters'),
         )
         outputs[dest / 'settings.sp'] = settings
         record['settings'] = {'source': str((dest / 'settings.sp').relative_to(ROOT)),
                               'smx': f'{PLUGIN_ROOT}/{profile}/settings.smx',
-                              'parameters': data['engine_parameters']}
+                              'parameters': applied_settings(data)}
         manifest['profiles'][profile] = record
+    outputs[ROOT / 'cfg/vote/Anne/unloadall.cfg'] = unload_cfg(spec)
     outputs[DEST / 'manifest.json'] = json.dumps(manifest, ensure_ascii=False, indent=2) + '\n'
     stale = []
     for path, text in outputs.items():

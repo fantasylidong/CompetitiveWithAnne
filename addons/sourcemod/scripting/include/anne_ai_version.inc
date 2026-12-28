@@ -81,6 +81,17 @@ stock int AnneAI_GetVersionMonth()
 	return AnneAI_ParseVersionMonth(version);
 }
 
+// 归档版本的 AI 参数固定，只放行该版本当时就有的 Tank 投票。
+stock bool AnneAI_IsArchivedVoteSupported(const char[] target)
+{
+	int version = AnneAI_GetVersionMonth();
+	if (StrEqual(target, "ai_TankSneakTime", false))
+		return version >= 202212 && version <= 202405;
+	if (StrEqual(target, "vote/Consume_on.cfg", false) || StrEqual(target, "vote/Consume_off.cfg", false))
+		return version >= 202207 && version <= 202405;
+	return false;
+}
+
 stock bool AnneAI_IsArchivedVersion()
 {
 	int version = AnneAI_GetVersionMonth();
@@ -94,9 +105,10 @@ stock bool AnneAI_UsesLegacyWeaponRules()
 	return version > 0 && version < 202612;
 }
 
+// 26-07 起自带动态难度；归档版本用各自的 dynamic_ai_difficulty_<版本>.cfg。
 stock bool AnneAI_IsDynamicDifficultyAvailable()
 {
-	if (AnneAI_GetVersionMonth() < 202612
+	if (AnneAI_GetVersionMonth() < 202607
 		|| !LibraryExists("annehappy_dynamic_ai_difficulty"))
 		return false;
 	Handle plugin = FindPluginByFile("optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx");

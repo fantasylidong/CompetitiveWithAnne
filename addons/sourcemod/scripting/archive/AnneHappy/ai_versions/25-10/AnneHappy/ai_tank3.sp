@@ -36,7 +36,7 @@
 
 
 
-
+ConVar g_cvTankBhop;
 
 
 
@@ -109,7 +109,7 @@ public void OnPluginStart() {
 	// plugin enable?
 	
 	// allow tank to bhop?
-	
+	g_cvTankBhop = CreateConVar("ai_tank_bhop", "1", "是否允许坦克连跳, 0=禁用, 1=启用", CVAR_FLAGS, true, 0.0, true, 1.0);
 	// tank can bhop when he and his target are within the distance (ai_tank3_bhop_min_dist, ai_tank3_bhop_max_dist) 
 	
 	
@@ -409,7 +409,7 @@ Action punchLockVision(int client, int target, const float pos[3], const float t
 // 连跳操作 BunnyHop
 // ============================================================
 Action checkEnableBhop(int client, int target, int& buttons, const float pos[3], const float targetPos[3], float dist) {
-	if (!true || !isAiTank(client) || !IsValidSurvivor(target))
+	if (!g_cvTankBhop.BoolValue || !isAiTank(client) || !IsValidSurvivor(target))
 		return Plugin_Continue;
 	
 	if (L4D_IsPlayerStaggering(client))

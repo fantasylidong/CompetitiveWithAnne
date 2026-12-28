@@ -59,9 +59,9 @@
 // ===== ConVar =====
 
 
+ConVar g_cvEnable, g_cvTankBhop, g_cvBhopMinDist, g_cvBhopMaxDist, g_cvBhopMinSpeed, g_cvBhopMaxSpeed, g_cvBhopImpulse, g_cvBhopNoVision, g_cvThrowMaxDist, g_cvAirVecModifyDegree, g_cvAirVecModifyMaxDegree, g_cvAirVecModifyInterval, g_cvRockTargetAdjust, g_cvBackFist, g_cvPunchLockVision, g_cvJumpRock, g_cvHeadBlockEnable;
 
-
-
+ConVar g_cvBhopNoVisionMaxAng;
 ConVar cvTankSwingRange;
 
 // ===== 运行时对象 =====
@@ -216,40 +216,40 @@ public void OnPluginStart()
         SetFailState("Failed to create PathFollower broker forwards.");
 
     // 总开关
-    
+    g_cvEnable = CreateConVar("ai_tank3_enable", "1", "是否启用插件, 0=禁用, 1=启用", CVAR_FLAGS, true, 0.0, true, 1.0);
 
     // 连跳
-    
-    
-    
-    
-    
-    
-    
-    
+    g_cvTankBhop   = CreateConVar("ai_tank_bhop", "1", "是否允许坦克连跳", CVAR_FLAGS, true, 0.0, true, 1.0);
+    g_cvBhopMinDist= CreateConVar("ai_Tank_StopDistance", "135", "停止连跳的最小距离", CVAR_FLAGS, true, 0.0);
+    g_cvBhopMaxDist= CreateConVar("ai_tank3_bhop_max_dist", "9999", "开始连跳的最大距离", CVAR_FLAGS, true, 0.0);
+    g_cvBhopMinSpeed=CreateConVar("ai_tank3_bhop_min_speed", "200", "连跳的最小速度", CVAR_FLAGS, true, 0.0);
+    g_cvBhopMaxSpeed=CreateConVar("ai_tank3_bhop_max_speed", "1000", "连跳的最大速度", CVAR_FLAGS, true, 0.0);
+    g_cvBhopImpulse =CreateConVar("ai_tank3_bhop_impulse", "60", "连跳的加速度（每次离地时追加）", CVAR_FLAGS, true, 0.0);
+    g_cvBhopNoVision=CreateConVar("ai_tank3_bhop_no_vision", "1", "无视野是否允许连跳", CVAR_FLAGS, true, 0.0, true, 1.0);
+    g_cvBhopNoVisionMaxAng = CreateConVar("_ai_tank3_bhop_nvis_maxang", "75.0", "无视野时速度向量与视角前向向量阈值（度）", CVAR_FLAGS, true, 0.0);
     
     
 
     // 空速矫正
-    
-    
-    
+    g_cvAirVecModifyDegree     = CreateConVar("ai_tank3_airvec_modify_degree", "45.0", "空速方向与目标方向角 >=此值 开始修正", CVAR_FLAGS, true, 0.0);
+    g_cvAirVecModifyMaxDegree  = CreateConVar("ai_tank3_airvec_modify_degree_max", "135.0", "角度 >此值 不再修正", CVAR_FLAGS, true, 0.0);
+    g_cvAirVecModifyInterval   = CreateConVar("ai_tank3_airvec_modify_interval", "0.3", "空速方向修正最小间隔(秒)", CVAR_FLAGS, true, 0.1);
 
     // 投石/距离
     
-    
+    g_cvThrowMaxDist = CreateConVar("ai_tank3_throw_max_dist", "800", "允许扔石头的最大距离", CVAR_FLAGS, true, 0.0);
 
     // 投石目标调整 / 通背拳 / 锁视角 / 跳砖
+    g_cvRockTargetAdjust  = CreateConVar("ai_tank3_rock_target_adjust", "1", "扔石头时若原目标不可见，允许切换至最近可视目标", CVAR_FLAGS, true, 0.0, true, 1.0);
+    g_cvBackFist          = CreateConVar("ai_tank3_back_fist", "1", "允许通背拳（可拍背后的人）", CVAR_FLAGS, true, 0.0, true, 1.0);
     
     
-    
-    
-    
-    
+    g_cvPunchLockVision   = CreateConVar("ai_tank3_punch_lock_vision", "1", "挥拳时视角锁定目标", CVAR_FLAGS, true, 0.0, true, 1.0);
+    g_cvJumpRock          = CreateConVar("ai_tank3_jump_rock", "1", "扔石头起手时允许“跳砖”", CVAR_FLAGS, true, 0.0, true, 1.0);
     
 
     // 反头顶卡
-    
+    g_cvHeadBlockEnable        = CreateConVar("ai_tank3_head_block_enable", "1", "是否启用 Tank 反头顶卡逻辑", CVAR_FLAGS, true, 0.0, true, 1.0);
     
     
     
@@ -578,7 +578,7 @@ stock void initAnimMap()
 // ===== 玩家指令帧 =====
 public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3], float angles[3])
 {
-    if (!true || !isAiTank(client))
+    if (!g_cvEnable.BoolValue || !isAiTank(client))
         return Plugin_Continue;
 
     float pos[3];
@@ -626,7 +626,7 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 
 bool isSurvivorIgnored(int survivor)
 {
-    if (!true)
+    if (!g_cvHeadBlockEnable.BoolValue)
         return false;
     if (!IsValidSurvivor(survivor))
         return false;
@@ -739,7 +739,7 @@ static bool isClientDownState(int client)
 
 void handleHeadBlock(int tank, int target, const float tankPos[3], const float targetPos[3])
 {
-    if (!true)
+    if (!g_cvHeadBlockEnable.BoolValue)
         return;
     if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
         return;
@@ -789,7 +789,7 @@ void handleHeadBlock(int tank, int target, const float tankPos[3], const float t
 
 void handleForceRock(int tank, int& buttons, const float tankPos[3])
 {
-    if (!true)
+    if (!g_cvHeadBlockEnable.BoolValue)
         return;
 
     float now = GetEngineTime();
@@ -902,7 +902,7 @@ int findAlternativeVictim(int tank, int ignoreTarget, bool &allOthersDown, int &
 
 bool trySwitchHeadBlockTarget(int tank, int blockedTarget, bool updateVictimOnly)
 {
-    if (!true || !isAiTank(tank) || !IsValidSurvivor(blockedTarget))
+    if (!g_cvHeadBlockEnable.BoolValue || !isAiTank(tank) || !IsValidSurvivor(blockedTarget))
         return false;
     if (!isSurvivorIgnored(blockedTarget))
         return false;
@@ -1045,7 +1045,7 @@ public Action L4D_OnTargetOverride(int attacker, int &victim, int order)
 // ===== 通背拳（背后扫击） =====
 stock bool IsBackFistAllowedNow(int tank)
 {
-    if (!true)                return false;
+    if (!g_cvBackFist.BoolValue)                return false;
     if (!isAiTank(tank))                        return false;
     if (!IsClientOnGround(tank))                return false;                    // 必须在地上
     if (GetEntityMoveType(tank) == MOVETYPE_LADDER) return false;               // 梯子上不允许
@@ -1055,7 +1055,7 @@ stock bool IsBackFistAllowedNow(int tank)
 
 public void L4D_TankClaw_DoSwing_Post(int tank, int claw)
 {
-    if (!true || !isAiTank(tank))
+    if (!g_cvBackFist.BoolValue || !isAiTank(tank))
         return;
 
     // 速度过快不允许通背拳
@@ -1118,7 +1118,7 @@ void evtPlayerHurt(Event event, const char[] name, bool dontBroadcast)
 // 挥拳锁视角
 Action punchLockVision(int client, int target, const float pos[3], const float targetPos[3])
 {
-    if (!true || !isAiTank(client) || !IsValidSurvivor(target))
+    if (!g_cvPunchLockVision.BoolValue || !isAiTank(client) || !IsValidSurvivor(target))
         return Plugin_Continue;
 
     int claw = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
@@ -1141,7 +1141,7 @@ Action punchLockVision(int client, int target, const float pos[3], const float t
 // ===== 连跳 =====
 Action checkEnableBhop(int client, int target, int& buttons, const float pos[3], const float targetPos[3], float dist)
 {
-    if (!true || !isAiTank(client) || !IsValidSurvivor(target))
+    if (!g_cvTankBhop.BoolValue || !isAiTank(client) || !IsValidSurvivor(target))
         return Plugin_Continue;
 
     if (L4D_IsPlayerStaggering(client))
@@ -1154,10 +1154,10 @@ Action checkEnableBhop(int client, int target, int& buttons, const float pos[3],
     float velVec[3];
     GetEntPropVector(client, Prop_Data, "m_vecVelocity", velVec);
     float vel = SquareRoot(Pow(velVec[0], 2.0) + Pow(velVec[1], 2.0));
-    if (vel < (200.0))
+    if (vel < g_cvBhopMinSpeed.FloatValue)
         return Plugin_Continue;
 
-    if (dist < (135.0) || dist > (9999.0))
+    if (dist < g_cvBhopMinDist.FloatValue || dist > g_cvBhopMaxDist.FloatValue)
         return Plugin_Continue;
 
     float vAbsVelVec[3], vTargetAbsVelVec[3];
@@ -1172,7 +1172,7 @@ Action checkEnableBhop(int client, int target, int& buttons, const float pos[3],
 
     if (IsClientOnGround(client))
     {
-        if (!true && !visible)
+        if (!g_cvBhopNoVision.BoolValue && !visible)
             return Plugin_Continue;
 
         if (!useCurrentBhop)
@@ -1215,14 +1215,14 @@ Action checkEnableBhop(int client, int target, int& buttons, const float pos[3],
         if (fwdOnly)
         {
             NormalizeVector(vFwd, vFwd);
-            ScaleVector(vFwd, (60.0));
+            ScaleVector(vFwd, g_cvBhopImpulse.FloatValue);
             AddVectors(vAbsVelVec, vFwd, vAbsVelVec);
         }
         else if (backOnly && (velVec[0] > 0.0 || velVec[1] > 0.0))
         {
             vFwd[0] = velVec[0]; vFwd[1] = velVec[1]; vFwd[2] = 0.0;
             NormalizeVector(vFwd, vFwd);
-            ScaleVector(vFwd, (60.0));
+            ScaleVector(vFwd, g_cvBhopImpulse.FloatValue);
             AddVectors(vAbsVelVec, vFwd, vAbsVelVec);
         }
         else
@@ -1246,7 +1246,7 @@ Action checkEnableBhop(int client, int target, int& buttons, const float pos[3],
             if (rightOnly ^ leftOnly)
             {
                 vRight[2] = 0.0;
-                ScaleVector(vRight, (60.0) * (rightOnly ? 1.0 : -1.0));
+                ScaleVector(vRight, g_cvBhopImpulse.FloatValue * (rightOnly ? 1.0 : -1.0));
                 AddVectors(vAbsVelVec, vRight, vAbsVelVec);
             }
         }
@@ -1258,10 +1258,10 @@ Action checkEnableBhop(int client, int target, int& buttons, const float pos[3],
     }
 
     // 限速（空中）
-    if (vel > (1000.0))
+    if (vel > g_cvBhopMaxSpeed.FloatValue)
     {
         NormalizeVector(velVec, velVec);
-        ScaleVector(velVec, (1000.0));
+        ScaleVector(velVec, g_cvBhopMaxSpeed.FloatValue);
         SetEntPropVector(client, Prop_Data, "m_vecVelocity", velVec);
     }
 
@@ -1287,9 +1287,9 @@ Action checkEnableBhop(int client, int target, int& buttons, const float pos[3],
         return Plugin_Continue;
 
     float angle = RadToDeg(ArcCosine(GetVectorDotProduct(vAbsVelVec, vDir2)));
-    bool inAngleRange = (angle >= (45.0) && angle <= (135.0));
+    bool inAngleRange = (angle >= g_cvAirVecModifyDegree.FloatValue && angle <= g_cvAirVecModifyMaxDegree.FloatValue);
     bool notPressBack = !(buttons & IN_BACK);
-    bool delayExpired = (GetEngineTime() - g_AiTanks[client].lastAirVecModifyTime) > (0.300000012);
+    bool delayExpired = (GetEngineTime() - g_AiTanks[client].lastAirVecModifyTime) > g_cvAirVecModifyInterval.FloatValue;
 
     if (visible && inAngleRange && notPressBack && delayExpired)
     {
@@ -1325,15 +1325,15 @@ Action tryPathGroundBhop(int client, int& buttons, const float pos[3], float spe
     MakeVectorFromPoints(pos, lookAheadPos, vFwd);
     vFwd[2] = 0.0;
     NormalizeVector(vFwd, vFwd);
-    ScaleVector(vFwd, speed + (60.0));
+    ScaleVector(vFwd, speed + g_cvBhopImpulse.FloatValue);
 
     if (!nextTickVelocityCheck(client, vFwd, visible))
         return Plugin_Continue;
 
     float vecLen = getVectorLength2D(vFwd);
-    if (vecLen > (1000.0))
+    if (vecLen > g_cvBhopMaxSpeed.FloatValue)
     {
-        float scale = (1000.0) / vecLen;
+        float scale = g_cvBhopMaxSpeed.FloatValue / vecLen;
         ScaleVector(vFwd, scale);
     }
 
@@ -1391,8 +1391,8 @@ Action tryPathAirCorrection(int client, const float pos[3], const float vAbsVelV
     if (d2Goal <= PATH_GOAL_TOLERANCE_DIST)
         return Plugin_Continue;
 
-    bool inAngleRange = (dotToGoal >= (45.0) && dotToGoal <= (135.0));
-    bool delayExpired = (now - g_AiTanks[client].lastAirVecModifyTime) > (0.300000012);
+    bool inAngleRange = (dotToGoal >= g_cvAirVecModifyDegree.FloatValue && dotToGoal <= g_cvAirVecModifyMaxDegree.FloatValue);
+    bool delayExpired = (now - g_AiTanks[client].lastAirVecModifyTime) > g_cvAirVecModifyInterval.FloatValue;
     if (!inAngleRange || !delayExpired)
         return Plugin_Continue;
 
@@ -1460,7 +1460,7 @@ stock bool nextTickVelocityCheck(int client, const float velocity[3], bool visib
         NormalizeVector(velVec, velVec);
         dir[2] = velVec[2] = 0.0;
         float ang = RadToDeg(ArcCosine(GetVectorDotProduct(dir, velVec)));
-        if (floatIsNan(ang) || ang > (75.0))
+        if (floatIsNan(ang) || ang > g_cvBhopNoVisionMaxAng.FloatValue)
             return false;
     }
 
@@ -1785,7 +1785,7 @@ Action tankAnimHookPostCb(int tank, int &sequence)
 
     if (isMatchedSequence(sequence, view_as<TankSequenceType>(tankSequence_Throw)))
     {
-        if (true && !g_AiTanks[tank].wasThrowing)
+        if (g_cvJumpRock.BoolValue && !g_AiTanks[tank].wasThrowing)
         {
             makeTankJumpRock(tank);
             g_AiTanks[tank].wasThrowing = true;
@@ -1842,7 +1842,7 @@ Action checkEnableThrow(int client, int& buttons, float dist)
 {
     if (!isAiTank(client)) return Plugin_Continue;
 
-    if (dist < (0.0) || dist > (800.0))
+    if (dist < (0.0) || dist > g_cvThrowMaxDist.FloatValue)
         buttons &= ~IN_ATTACK2;
 
     return Plugin_Changed;
@@ -1864,7 +1864,7 @@ public Action L4D_TankRock_OnRelease(int tank, int rock, float vecPos[3], float 
     if (!IsValidSurvivor(target)) return Plugin_Continue;
 
     int newRockTarget = -1;
-    if (true)
+    if (g_cvRockTargetAdjust.BoolValue)
     {
         static ArrayList targets;
         if (!targets) targets = new ArrayList(2);

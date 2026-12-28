@@ -131,12 +131,12 @@ def arg_text(source: str,tokens: list[Token],span: tuple[int,int]) -> str:
     return source[tokens[begin].start:tokens[end-1].end]
 
 
-def freeze_source_with_report(source: str, values: dict[str,str]) -> tuple[str,dict]:
+def freeze_source_with_report(source: str, values: dict[str,str], live: frozenset[str] = frozenset()) -> tuple[str,dict]:
     tokens=lex(source)
     for i,t in enumerate(tokens):
         if t.text=='ctrlchar' and i and tokens[i-1].text=='pragma':
             raise FreezeError('#pragma ctrlchar is unsupported: string escaping must be reviewed')
-    privates={};edits=[];report={'private_cvars':[],'replacements':[],'deleted_interfaces':[],'bounds_policy':'defaults are not clamped; explicit configuration writes honor min/max; numeric cache is float32; clamped GetString mismatches are rejected','unused_value_keys':[]}
+    privates={};edits=[];report={'private_cvars':[],'replacements':[],'deleted_interfaces':[],'bounds_policy':'defaults are not clamped; explicit configuration writes honor min/max; numeric cache is float32; clamped GetString mismatches are rejected','unused_value_keys':[],'live_cvars':[]}
     def at(t):return source.count('\n',0,t.start)+1
     def edit(begin,end,replacement,reason):
         edits.append((begin,end,replacement));report['replacements'].append({'line':source.count('\n',0,begin)+1,'reason':reason})
@@ -152,6 +152,9 @@ def freeze_source_with_report(source: str, values: dict[str,str]) -> tuple[str,d
         raw=[arg_text(source,tokens,a).strip() for a in args]
         if len(raw)<2:raise FreezeError('CreateConVar missing name/default')
         name=unquote(raw[0]) if len(tokens[args[0][0]:args[0][1]])==1 and tokens[args[0][0]].kind=='string' else None
+        # 动态难度要在运行时改写的参数保持为真实 ConVar。
+        if name is not None and name.lower() in live:
+            report['live_cvars'].append(name);continue
         if name is None and handle not in values:
             raise FreezeError(f'line {at(t)}: dynamic CVar name {raw[0]} needs values[{handle!r}]')
         default=unquote(raw[1]);value=values[name] if name in values else values.get(handle,default)

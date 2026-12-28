@@ -306,7 +306,7 @@ stock void buildDirectBhopVelocity(const float pos[3], const float targetPos[3],
         return;
     }
 
-    ScaleVector(outputVelVec, speed + (90.0));
+    ScaleVector(outputVelVec, speed + g_cvBhopImpulse.FloatValue);
 
     limitGroundBhopVel(outputVelVec);
 }
@@ -535,7 +535,7 @@ stock Action performPathGroundBhop(int client, float targetDist, const float pos
         return Plugin_Continue;
     }
 
-    ScaleVector(vFwd, speed + (90.0));
+    ScaleVector(vFwd, speed + g_cvBhopImpulse.FloatValue);
 
     // 连跳前限制速度, 使检查距离与最终实际速度一致
     limitGroundBhopVel(vFwd);
@@ -701,7 +701,7 @@ stock Action executeGroundBhop(
     * 直接连跳模式加入退出缓冲距离, 避免在 direct bhop 距离阈值附近来回切换模式
     */
     static float directBhopDist;
-    directBhopDist = (350.0);
+    directBhopDist = g_cvDirectBhopDist.FloatValue;
     if (g_AiChargers[client].m_BhopType == BhopType_Normal) {
         directBhopDist += DIRECT_BHOP_TOLERANCE_BUFFER;
     }
@@ -948,7 +948,7 @@ stock Action executeAirCorrection(
 
     static float now, smoothLerp;
     static bool correctionReady;
-    correctionReady = prepareSmoothAirCorrection(client, (0.300000012), now, smoothLerp);
+    correctionReady = prepareSmoothAirCorrection(client, g_cvAirVecModifyLerp.FloatValue, now, smoothLerp);
 
     // ============================================================
     // 1. 当前连跳模式为基于 PATH 的连跳, 进行基于 PATH 的空中速度方向修正
@@ -1076,7 +1076,7 @@ stock Action executeAirCorrection(
             (isDirectStrafing && directDesiredAngle >= AIR_CORRECTION_MIN_TARGET_DEG) ||
             (
                 inAngleRange &&
-                dist <= (350.0)
+                dist <= g_cvDirectBhopDist.FloatValue
             )
         )
     ) {
@@ -1254,7 +1254,7 @@ stock bool preserveAirChargeLine(int client, int target, bool visible, int& butt
     alignChargerFacingWithMovement(client, curVel, ang);
 
     static float now, smoothLerp;
-    if (!prepareSmoothAirCorrection(client, (0.300000012), now, smoothLerp))
+    if (!prepareSmoothAirCorrection(client, g_cvAirVecModifyLerp.FloatValue, now, smoothLerp))
         return true;
 
     /*

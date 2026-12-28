@@ -71,7 +71,7 @@ stock bool allowToBhop(int client) {
     
     // 处于 APPROACH STATE 且不允许接近状态时连跳或处于 CHARGING STATE 时不允许冲锋前连跳
     if (
-        (g_ChargerStateContext[client].currentStateId == CH_STATE_APPROACH && !true) ||
+        (g_ChargerStateContext[client].currentStateId == CH_STATE_APPROACH && !g_cvBhop.BoolValue) ||
         (g_ChargerStateContext[client].currentStateId == CH_STATE_CHARGING && !true)
     ) {
         return false;
@@ -202,6 +202,18 @@ stock bool isChargerClawInRange(int client, int target) {
     return GetVectorDistance(pos, targetPos) <= getChargerClawRange();
 }
 
+stock void syncChargeDelayFlag(int client, float timestamp, float gameTime) {
+    if (!g_AiChargers[client].m_bChargeDelayed)
+        return;
+
+    // 若 m_timestamp 高于本插件写入的人为延迟截止时间（引擎或外部插件写入了新的真实冷却），
+    // 或人为延迟已经到期，立即清掉人为延迟标记，避免掩盖自然冷却。
+    if (timestamp <= gameTime || timestamp > g_AiChargers[client].m_flChargeDelayedUntil + 0.05) {
+        g_AiChargers[client].m_bChargeDelayed = false;
+        g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
+    }
+}
+
 /**
 * 检查 Charger 冲撞能力是否就绪
 * @param client 客户端索引
@@ -216,15 +228,17 @@ stock bool isChargeAbilityReady(int client) {
     if (!IsValidEdict(ability))
         return false;
     
-    static float timestamp;
+    static float timestamp, now;
     timestamp = GetEntPropFloat(ability, Prop_Send, "m_timestamp");
+    now = GetGameTime();
+    syncChargeDelayFlag(client, timestamp, now);
     // ============================================================
-    // 1. 如果技能就绪时刻大于当前时刻, 且是人为延时, 则说明技能其实可以准备就绪, 允许冲锋
-    // 2. 如果技能就绪时刻小于当前时刻, 允许冲锋
+    // 1. 技能就绪时刻已过，允许冲锋
+    // 2. 仍在有效人为延迟窗口内，说明真实冷却已结束，允许冲锋
     // ============================================================
-    if (timestamp > GetGameTime() && g_AiChargers[client].m_bChargeDelayed)
+    if (timestamp <= now)
         return true;
-    if (timestamp <= GetGameTime())
+    if (g_AiChargers[client].m_bChargeDelayed)
         return true;
     
     return false;
@@ -240,8 +254,8 @@ stock bool isChargeAbilityReady(int client) {
 stock float getChargeHeightLimit(float threshold = -1.0) {
 	if (threshold > 0.0)
 		return threshold;
-	if (true && (80.0) > 0.0)
-		return (80.0);
+	if (g_cvLegacyChargeHeightDiff != null && g_cvLegacyChargeHeightDiff.FloatValue > 0.0)
+		return g_cvLegacyChargeHeightDiff.FloatValue;
 	return CHARGE_Z_THRESHOLD;
 }
 
@@ -276,7 +290,7 @@ stock bool isChargeTargetHeightReachable(int client, int target, float threshold
 * @return void
 **/
 stock void setChargerAbilityCooldown(int client, float duration) {
-    if (!isAiCharger(client))
+    if (!isAiCharger(client) || isChargerInNativeMotion(client))
         return;
     
     static int ability;
@@ -290,19 +304,21 @@ stock void setChargerAbilityCooldown(int client, float duration) {
         return;
     
     // =========================================================================
-    // 检查能力冷却时间, 若能力就绪时间大于当前时间, 且无论 duration > 0.0 还是小于 0.0
-    // 则说明还在冷却, 不处理, 避免能力还没就绪就直接设置为 GetGameTime() ± 0.1 导致能力立即就绪
+    // 检查能力冷却时间：只要仍在自然冷却期内（timestamp > gameTime 且非人为延迟），
+    // 无论 duration > 0 还是 <= 0 均直接返回，禁止把自然冷却最后 duration 秒误标为
+    // 人为延迟后提前重置起冲。
     // =========================================================================
     static float timestamp, gameTime;
     timestamp = GetEntPropFloat(ability, Prop_Send, "m_timestamp");
     gameTime = GetGameTime();
+    syncChargeDelayFlag(client, timestamp, gameTime);
     if (duration > 0.0) {
-        // 如果当前已经处在自然冷却时间, 且 timestamp 远大于 gametime + duration, 返回
-        if (timestamp > gameTime + duration && !g_AiChargers[client].m_bChargeDelayed)
+        if (timestamp > gameTime && !g_AiChargers[client].m_bChargeDelayed)
             return;
-        // 可以进行人为延迟, 进行标记
-        SetEntPropFloat(ability, Prop_Send, "m_timestamp", gameTime + duration);
+        float delayedUntil = gameTime + duration;
+        SetEntPropFloat(ability, Prop_Send, "m_timestamp", delayedUntil);
         g_AiChargers[client].m_bChargeDelayed = true;
+        g_AiChargers[client].m_flChargeDelayedUntil = delayedUntil;
     } else {
         // 如果是自然冷却, 不能重置
         if (timestamp > gameTime && !g_AiChargers[client].m_bChargeDelayed)
@@ -310,6 +326,7 @@ stock void setChargerAbilityCooldown(int client, float duration) {
         // 只有是人为延迟的，或者已经就绪的，才允许重置, 并重置标记
         SetEntPropFloat(ability, Prop_Send, "m_timestamp", gameTime + duration);
         g_AiChargers[client].m_bChargeDelayed = false;
+        g_AiChargers[client].m_flChargeDelayedUntil = 0.0;
     }
 }
 
@@ -391,7 +408,7 @@ stock bool isTargetVulnerable(int client, int target) {
         health = GetEntProp(client, Prop_Data, "m_iHealth");
 		meleeDamageCharger = getLegacyMeleeDamage();
         if (health > meleeDamageCharger) {
-            stockLog.debugAll("Charger (%N)'s target (%N) is holding melee weapon %s, charger health %d is greater than melee damage charger %.2f, can charge",
+            stockLog.debugAll("Charger (%N)'s target (%N) is holding melee weapon %s, charger health %d is greater than melee damage charger %d, can charge",
                 client, target, weaponName, health, meleeDamageCharger);
             return true;
         }
@@ -404,9 +421,14 @@ stock bool isTargetVulnerable(int client, int target) {
     }
 
     // 进阶检查, 检查朝着目标方向冲撞位置后若干距离是否有墙体或向下是否有足够高差或必杀
-    static float eyeAng[3];
-	GetClientEyeAngles(target, eyeAng);
-    if (isDirectionBlockedOrFall(target, eyeAng, TARGET_VULNERABLE_ADV_CHECK_DIST)) {
+    // 沿 Charger->目标 的实际冲锋方向检查目标身后，而不是目标自己的朝向（面对面时正好差 180 度）
+    static float chargerPos[3], targetOrigin[3], chargeDir[3], chargeAng[3];
+    GetClientAbsOrigin(client, chargerPos);
+    GetClientAbsOrigin(target, targetOrigin);
+    SubtractVectors(targetOrigin, chargerPos, chargeDir);
+    chargeDir[2] = 0.0;
+    GetVectorAngles(chargeDir, chargeAng);
+    if (GetVectorLength(chargeDir, true) > 1.0 && isDirectionBlockedOrFall(target, chargeAng, TARGET_VULNERABLE_ADV_CHECK_DIST)) {
         stockLog.debugAll("Ahead charger (%N)'s target (%N)'s direction %.2f distance, will hit wall or fall down, can charge",
             client, target, TARGET_VULNERABLE_ADV_CHECK_DIST);
         return true;
@@ -422,6 +444,9 @@ stock bool isTargetVulnerable(int client, int target) {
 * @param checkDist 检测距离
 * @return book, true 存在障碍, false 无障碍
 **/
+// 由 _EnumChargeHurtTrigger 写入: 下落线段是否穿过 trigger_hurt
+static bool g_bChargeHurtTriggerFound;
+
 stock bool isDirectionBlockedOrFall(int target, float ang[3], float checkDist) {
     if (!IsValidSurvivor(target) || !IsPlayerAlive(target))
         return false;
@@ -456,29 +481,40 @@ stock bool isDirectionBlockedOrFall(int target, float ang[3], float checkDist) {
         delete hTrace;
         return true;
     }
-    static int hitEnt;
     static float endPos[3];
-    hitEnt = TR_GetEntityIndex(hTrace);
     TR_GetEndPosition(endPos, hTrace);
     delete hTrace;
 
     // 检查落点高度, 若距离目标当前位置高差大于阈值, 则允许冲锋
     if (targetPos[2] - endPos[2] > DROP_DOWN_THRESHOLD)
         return true;
-    // 检查落点是否有危险
-    static char clsName[64];
-    if (IsValidEntity(hitEnt)) {
-        GetEntityClassname(hitEnt, clsName, sizeof(clsName));
-        if (strcmp(clsName, "trigger_hurt", false) == 0)
-            return true;
-    }
+    // 射线 filter 会跳过所有 trigger_*，伤害体要单独枚举下落线段
+    g_bChargeHurtTriggerFound = false;
+    TR_EnumerateEntities(dir, endPos, PARTITION_TRIGGER_EDICTS, RayType_EndPoint, _EnumChargeHurtTrigger);
+    return g_bChargeHurtTriggerFound;
+}
 
+stock bool _EnumChargeHurtTrigger(int entity, any data) {
+    if (entity <= MaxClients || !IsValidEntity(entity))
+        return true;
+    static char clsName[32];
+    GetEntityClassname(entity, clsName, sizeof(clsName));
+    if (strcmp(clsName, "trigger_hurt", false) != 0)
+        return true;
+    if (HasEntProp(entity, Prop_Data, "m_bDisabled") && GetEntProp(entity, Prop_Data, "m_bDisabled") != 0)
+        return true;
+    if (HasEntProp(entity, Prop_Data, "m_flDamage") && GetEntPropFloat(entity, Prop_Data, "m_flDamage") <= 0.0)
+        return true;
+    TR_ClipCurrentRayToEntity(MASK_ALL, entity);
+    if (!TR_DidHit())
+        return true;
+    g_bChargeHurtTriggerFound = true;
     return false;
 }
 
 stock int getLegacyMeleeDamage() {
-	if (true)
-		return (420);
+	if (g_cvLegacyMeleeDamage != null)
+		return g_cvLegacyMeleeDamage.IntValue;
 	if (cvMeleeDamageCharger != null)
 		return cvMeleeDamageCharger.IntValue;
 	return DEFAULT_MELEE_DMG_CHARGER;
@@ -721,7 +757,7 @@ stock bool clampAirTurnToBudget(int client, const float curVel[3], float outVel[
     static float takeoffDir[3], newDev, budget;
     takeoffDir = g_AiChargers[client].m_vecAirTakeoffDir;
     newDev = calcVectorAngle(takeoffDir, outVel, true);
-    budget = (30.0);
+    budget = g_cvAirTurnBudget.FloatValue;
 
     if (budget > 0.0) {
         static float allowed;
@@ -793,7 +829,7 @@ stock float getChargerHopImpulse(int client, const float hopDir[3]) {
     g_AiChargers[client].m_flLastHopTurn = turn;
     g_AiChargers[client].m_flLastHopImpulseScale = getHopTurnImpulseScale(turn);
 
-    return AIPathMovement_GetHopImpulse(client, (90.0), (0.800000012)) * g_AiChargers[client].m_flLastHopImpulseScale;
+    return AIPathMovement_GetHopImpulse(client, g_cvBhopImpulse.FloatValue, g_cvBhopFirstHopRatio.FloatValue) * g_AiChargers[client].m_flLastHopImpulseScale;
 }
 
 /**
@@ -812,7 +848,7 @@ stock bool nextTickPosCheck(int client, float vFwd[3], bool visible) {
 		getJumpAirTime(),
 		JUMP_HEIGHT,
 		visible,
-		(90.0)
+		g_cvBhopNoVisionMaxAng.FloatValue
 	);
 }
 
@@ -838,7 +874,7 @@ stock bool _TraceWallFilter(int entity, int contentsMask, any data) {
 
     // 忽略普通感染者和 witch
     static char clsName[32];
-    if (IsValidEntity(data)) {
+    if (IsValidEntity(entity)) {
         GetEntityClassname(entity, clsName, sizeof(clsName));
         if (strcmp(clsName, "infected", false) == 0 ||
             strcmp(clsName, "witch", false) == 0)
@@ -892,7 +928,7 @@ stock TargetThreatType getTargetThreatType(int client, int target) {
         return Threat_Shotgun;
 	else if (StrContains(clsName, "melee", false) >= 0 || StrContains(clsName, "chainsaw", false) >= 0)
 	{
-		if (true && !true)
+		if (g_cvLegacyMeleeAvoid != null && !g_cvLegacyMeleeAvoid.BoolValue)
 			return Threat_Normal;
 		return Threat_Melee;
 	}
@@ -1044,12 +1080,13 @@ stock int isAnySurvivorWatchingCharger(int client, int target, float fovDeg = 60
 		float meleeRange = cvMeleeRange != null ? cvMeleeRange.FloatValue : DEFAULT_MELEE_RANGE;
 		if (dist > meleeRange + (50.0))
                 continue;
+        } else {
+            // 非近战武器的情况；近战武器读不到 Range 属性，不能再落到这个分支
+            weaponRange = L4D2_GetFloatWeaponAttribute(clsName, L4D2FWA_Range);
+            rangeModifier = L4D2_GetFloatWeaponAttribute(clsName, L4D2FWA_RangeModifier);
+            if (dist > (weaponRange * rangeModifier))
+                continue;
         }
-        // 非近战武器的情况
-        weaponRange = L4D2_GetFloatWeaponAttribute(clsName, L4D2FWA_Range);
-        rangeModifier = L4D2_GetFloatWeaponAttribute(clsName, L4D2FWA_RangeModifier);
-        if (dist > (weaponRange * rangeModifier))
-            continue;
 
         if (!isTargetWatchingCharger(client, i, fovDeg))
             continue;
@@ -1062,14 +1099,11 @@ stock int isAnySurvivorWatchingCharger(int client, int target, float fovDeg = 60
 stock int getClosestSurvivorAndValid(int charger, int excludeTar = -1) {
 	if (!isAiCharger(charger))
 		return -1;
-	
-	static int target;
-	static float pos[3], targetPos[3];
-	static ArrayList targets;
-	if (!targets)
-		targets = new ArrayList(2);
 
+	static float pos[3], targetPos[3];
 	GetClientAbsOrigin(charger, pos);
+	int bestTarget = -1;
+	float bestDistSq = 1.0e18;
 	for (int i = 1; i <= MaxClients; i++) {
 		if (i == charger || i == excludeTar)
 			continue;
@@ -1077,18 +1111,13 @@ stock int getClosestSurvivorAndValid(int charger, int excludeTar = -1) {
 			continue;
 
 		GetClientAbsOrigin(i, targetPos);
-		targets.Set(targets.Push(GetVectorDistance(pos, targetPos)), i, 1);
+		float distSq = GetVectorDistance(pos, targetPos, true);
+		if (distSq < bestDistSq) {
+			bestDistSq = distSq;
+			bestTarget = i;
+		}
 	}
-
-	if (targets.Length < 1) {
-		delete targets;
-		return -1;
-	}
-
-	SortADTArray(targets, Sort_Ascending, Sort_Float);
-	target = targets.Get(0, 1);
-	delete targets;
-	return target;
+	return bestTarget;
 }
 
 stock bool vectorsEqual(const float vec1[3], const float vec2[3]) {
@@ -1325,7 +1354,7 @@ stock bool getLookAheadGoalPos(int client, const float pos[3], float maxDist, fl
 		
 		static Handle hTrace;
         static bool isHit;
-		hTrace = TR_TraceHullFilterEx(vStart, vEnd, {-16.0, -16.0, -16.0}, {16.0, 16.0, 16.0}, MASK_PLAYERSOLID, _TraceWallFilter);
+		hTrace = TR_TraceHullFilterEx(vStart, vEnd, {-16.0, -16.0, -16.0}, {16.0, 16.0, 16.0}, MASK_PLAYERSOLID, _TraceWallFilter, client);
         isHit = TR_DidHit(hTrace);
         delete hTrace;
 

@@ -4,7 +4,7 @@
 #pragma newdecls required
 
 public Plugin myinfo = {
-    name = "Anne 24-05 AI engine settings", author = "Anne", version = "1.1",
+    name = "Anne 24-05 AI engine settings", author = "Anne", version = "1.2",
     description = "Apply historical engine values after Confogl and restore on unload"
 };
 
@@ -19,6 +19,10 @@ static const char g_Settings[][][64] = {
     {"hunter_pounce_ready_range", ""},
     {"jockey_pounce_air_speed", "700"},
     {"l4d2_disable_si_friendly_staggers", "7"},
+    {"l4d2_m2_boomer_block_vomit_delay", "0"},
+    {"l4d2_si_push_enable", "1"},
+    {"l4d2_tongue_delay_survivor", "0"},
+    {"l4d2_tongue_delay_tank", "0"},
     {"smoker_tongue_delay", "0.0"},
     {"tank_attack_range", "75"},
     {"tank_swing_interval", "1.2"},
@@ -39,7 +43,7 @@ static const char g_Settings[][][64] = {
     {"z_jockey_leap_time", "0"},
     {"z_jockey_speed", "275"},
     {"z_pounce_crouch_delay", ""},
-    {"z_pounce_silence_range", ""},
+    {"z_pounce_silence_range", "999999"},
     {"z_spit_interval", "15"},
     {"z_spit_latency", "0.3"},
     {"z_spitter_max_wait_time", "0"},
@@ -52,19 +56,23 @@ static const char g_Settings[][][64] = {
 };
 ConVar g_Handles[sizeof(g_Settings)];
 char g_Previous[sizeof(g_Settings)][128];
+static const char g_VoteDefaults[][][64] = {
+    {"ai_TankConsume", "0"},
+    {"ai_TankSneakTime", "0.0"},
+    {"ai_TankThrowRange", "250,500"},
+    {"ai_Tank_Bhop", "1"}
+};
+ConVar g_VoteHandles[sizeof(g_VoteDefaults)];
+char g_VotePrevious[sizeof(g_VoteDefaults)][128];
+bool g_VoteApplied[sizeof(g_VoteDefaults)];
 bool g_bRestored = false;
 bool g_bMatchUnloading = false;
 
 public void OnPluginStart()
 {
     // This plugin loads BEFORE the AI and unloads AFTER it.
-    for (int i = 0; i < sizeof(g_Settings); i++)
-    {
-        g_Handles[i] = FindConVar(g_Settings[i][0]);
-        if (g_Handles[i] != null)
-            g_Handles[i].GetString(g_Previous[i], sizeof(g_Previous[]));
-    }
     ApplySettings();
+    RequestFrame(ApplyAfterConfigs);
 }
 
 public void OnConfigsExecuted()
@@ -85,8 +93,30 @@ void ApplySettings()
     if (g_bMatchUnloading)
         return;
     for (int i = 0; i < sizeof(g_Settings); i++)
+    {
+        if (g_Handles[i] == null)
+        {
+            g_Handles[i] = FindConVar(g_Settings[i][0]);
+            if (g_Handles[i] != null)
+                g_Handles[i].GetString(g_Previous[i], sizeof(g_Previous[]));
+        }
         if (g_Handles[i] != null && g_Settings[i][1][0] != '\0')
             g_Handles[i].SetString(g_Settings[i][1]);
+    }
+    for (int i = 0; i < sizeof(g_VoteDefaults); i++)
+    {
+        if (g_VoteApplied[i])
+            continue;
+        if (g_VoteHandles[i] == null)
+        {
+            g_VoteHandles[i] = FindConVar(g_VoteDefaults[i][0]);
+            if (g_VoteHandles[i] == null)
+                continue;
+            g_VoteHandles[i].GetString(g_VotePrevious[i], sizeof(g_VotePrevious[]));
+        }
+        g_VoteHandles[i].SetString(g_VoteDefaults[i][1]);
+        g_VoteApplied[i] = true;
+    }
 }
 
 void RestoreSettings()
@@ -97,6 +127,9 @@ void RestoreSettings()
     for (int i = 0; i < sizeof(g_Settings); i++)
         if (g_Handles[i] != null)
             g_Handles[i].SetString(g_Previous[i]);
+    for (int i = 0; i < sizeof(g_VoteDefaults); i++)
+        if (g_VoteHandles[i] != null)
+            g_VoteHandles[i].SetString(g_VotePrevious[i]);
 }
 
 public void LGO_OnMatchModeUnloaded()

@@ -33,7 +33,7 @@ public Plugin myinfo =
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
-ConVar g_hSpitRange;
+ConVar g_hAllowBhop, g_hBhopSpeed, g_hBhopFirstHopRatio, g_hBhopMaxSpeed, g_hTargetPolicy, g_hPinnedPriority, g_hKilledAfterSpit, g_hAirSpit, g_hSpitRange;
 float
 	clientDelay[MAXPLAYERS + 1][8],
 	// 空中被吃掉的那一口吐痰登记的时间, 0.0 = 没有欠着的
@@ -55,24 +55,24 @@ enum
 
 public void OnPluginStart()
 {
+	g_hAllowBhop = CreateConVar("ai_SpitterBhop", "1", "是否开启 Spitter 连跳功能", CVAR_FLAG, true, 0.0, true, 1.0);
+	g_hBhopSpeed = CreateConVar("ai_SpitterBhopSpeed", "100", "Spitter 连跳推力, 落地后紧接着再起跳时追加, 从跑动直接起跳的第一跳按 ai_SpitterBhopFirstHopRatio 折算", CVAR_FLAG, true, 0.0);
+	g_hBhopFirstHopRatio = CreateConVar("ai_SpitterBhopFirstHopRatio", "0.8", "从跑动直接起跳的第一跳可拿到的推力比例, 0.0=不加推力, 1.0=与落地跳相同 (旧行为)", CVAR_FLAG, true, 0.0, true, 1.0);
+	g_hBhopMaxSpeed = CreateConVar("ai_SpitterBhopMaxSpeed", "1000.0", "Spitter 连跳的最大水平速度, 0=不限制", CVAR_FLAG, true, 0.0);
 	
 	
 	
 	
-	
-	
-	
-	
-	
-	
-	
-	
+	g_hTargetPolicy = CreateConVar("ai_SpitterTarget", "3", "Spitter 目标选择：1=默认 2=最近 3=被控优先，否则第一个生还 4=人多处", CVAR_FLAG, true, 1.0, true, 4.0);
+	g_hPinnedPriority = CreateConVar("ai_SpitterPinnedPr", "6,3,1,5", "被控目标优先级（被控特感编号，逗号分隔）", CVAR_FLAG);
+	g_hKilledAfterSpit = CreateConVar("ai_SpiiterDieAfterSpit", "0", "是否开启 Spitter 吐完痰后处死功能", CVAR_FLAG, true, 0.0, true, 1.0);
+	g_hAirSpit = CreateConVar("ai_spitter3_air_spit", "0", "是否允许 AI Spitter 空中吐痰, 0=禁止, 1=允许", CVAR_FLAG, true, 0.0, true, 1.0);
 	// HookEvent
 	HookEvent("ability_use", abilityUseHandler);
 	HookEvent("player_spawn", playerSpawnHandler);
 	// AddChangeHook
 	g_hSpitRange = FindConVar("z_spit_range");
-	
+	g_hPinnedPriority.AddChangeHook(pinnedPriorityCvarChangedHandler);
 	// GetPriority
 	getPinnedPriority();
 	// CreateTimer
@@ -112,19 +112,42 @@ void pinnedPriorityCvarChangedHandler(ConVar convar, const char[] oldValue, cons
 
 public void abilityUseHandler(Event event, const char[] name, bool dontBroadcast)
 {
-	int client = GetClientOfUserId(event.GetInt("userid"));
+	int userId = event.GetInt("userid");
+	int client = GetClientOfUserId(userId);
 	if (!isAiSpitter(client)) { return; }
 	// 痰已经吐出去了, 欠账清掉
 	spitOweClear(client);
-	if (!false) { return; }
-	if (IsPlayerAlive(client)) { CreateTimer(SPITTER_KILL_DELAY, killSpitterHandler, client); }
+	if (!g_hKilledAfterSpit.BoolValue) { return; }
+	if (IsPlayerAlive(client)) { CreateTimer(SPITTER_KILL_DELAY, killSpitterHandler, userId, TIMER_FLAG_NO_MAPCHANGE); }
 }
 
-public Action killSpitterHandler(Handle timer, int client)
+public Action killSpitterHandler(Handle timer, int userId)
 {
+	int client = GetClientOfUserId(userId);
 	if (!isAiSpitter(client) || !IsPlayerAlive(client)) { return Plugin_Continue; }
 	ForcePlayerSuicide(client);
 	return Plugin_Continue;
+}
+
+int GetClosestSurvivorDistFast(int spitter)
+{
+	float selfPos[3], targetPos[3];
+	GetClientAbsOrigin(spitter, selfPos);
+	float minDistSq = 1.0e18;
+	bool found = false;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || GetClientTeam(i) != TEAM_SURVIVOR || !IsPlayerAlive(i))
+			continue;
+		GetClientAbsOrigin(i, targetPos);
+		float distSq = GetVectorDistance(selfPos, targetPos, true);
+		if (distSq < minDistSq)
+		{
+			minDistSq = distSq;
+			found = true;
+		}
+	}
+	return found ? RoundToNearest(SquareRoot(minDistSq)) : -1;
 }
 
 public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[3], float angles[3], int& weapon, int& subtype, int& cmdnum, int& tickcount, int& seed, int mouse[2])
@@ -134,7 +157,6 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 	static int targetDist;
 	GetEntPropVector(spitter, Prop_Data, "m_vecVelocity", velVec);
 	curSpeed = SquareRoot(Pow(velVec[0], 2.0) + Pow(velVec[1], 2.0));
-	targetDist = GetClosetSurvivorDistance(spitter);
 	if (buttons & (IN_ATTACK | IN_ATTACK2))
 		AIPathMovement_Reset(spitter);
 	bool onGround = (GetEntityFlags(spitter) & FL_ONGROUND) != 0;
@@ -151,7 +173,7 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 		AIPathMovement_Reset(spitter);
 		buttons &= ~IN_JUMP;
 		buttons &= ~IN_DUCK;
-		if (!false && !onGround && (buttons & IN_ATTACK))
+		if (!g_hAirSpit.BoolValue && !onGround && (buttons & IN_ATTACK))
 		{
 			buttons &= ~IN_ATTACK;
 			spitOweMark(spitter);
@@ -160,7 +182,7 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 	}
 	if (buttons & IN_ATTACK)
 	{
-		if (!false)
+		if (!g_hAirSpit.BoolValue)
 		{
 			if (!onGround)
 			{
@@ -202,13 +224,15 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 	AIPathMovement_Reset(spitter);
 	// 落地第一帧把空中欠下的那一口补按出去: 只有这一帧不起跳, 下一帧照常连跳。
 	// 离落地才 1 tick, 仍在 AI_PATH_MOVEMENT_LANDING_IMPULSE_WINDOW 内, 连跳链不断、推力照拿满。
-	if (!false && owedSpit && hasSight && spitReadyToFire(spitter))
+	if (!g_hAirSpit.BoolValue && owedSpit && hasSight && spitReadyToFire(spitter))
 	{
 		buttons |= IN_ATTACK;
 		buttons &= ~(IN_JUMP | IN_DUCK);
 		return Plugin_Changed;
 	}
-	if (!(targetDist < (2500.0) && curSpeed > 150.0) || !true) { return Plugin_Continue; }
+	if (curSpeed <= 150.0 || !g_hAllowBhop.BoolValue) { return Plugin_Continue; }
+	targetDist = GetClosestSurvivorDistFast(spitter);
+	if (targetDist < 0 || targetDist >= (2500.0)) { return Plugin_Continue; }
 	// 上次起跳安全检查因地形失败且仍在冷却期内时跳过尝试，避免受阻时每帧重复整套 trace
 	if (AIPathMovement_IsRouteCheckThrottled(spitter)) { return Plugin_Continue; }
 	GetClientEyeAngles(spitter, eyeAngle);
@@ -240,7 +264,7 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 	float proposedVelocity[3], pushVelocity[3];
 	GetAngleVectors(eyeAngle, pushVelocity, NULL_VECTOR, NULL_VECTOR);
 	// 从跑动直接起跳的第一跳按 first_hop_ratio 折算推力 (0 = 不加), 完整推力留到落地再起跳时追加, 否则离地瞬间凭空多出一整份速度
-	float hopImpulse = AIPathMovement_GetHopImpulse(spitter, (100.0), (0.800000012));
+	float hopImpulse = AIPathMovement_GetHopImpulse(spitter, g_hBhopSpeed.FloatValue, g_hBhopFirstHopRatio.FloatValue);
 	// 推力只保留水平分量, 防止沿视线俯仰方向向上/向下加速；
 	// 俯仰 ±90 时水平分量为零, 归一化会退化成纯垂直向量, 此时不加推力
 	if (AIPathMovement_NormalizeHorizontal(pushVelocity))
@@ -248,7 +272,7 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 	GetEntPropVector(spitter, Prop_Data, "m_vecAbsVelocity", proposedVelocity);
 	AddVectors(proposedVelocity, pushVelocity, proposedVelocity);
 	// 起跳前限速, 保证安全检查使用的速度与实际推出的速度一致
-	AIPathMovement_ClampHorizontalSpeed(proposedVelocity, (1000.0));
+	AIPathMovement_ClampHorizontalSpeed(proposedVelocity, g_hBhopMaxSpeed.FloatValue);
 	if (!AIPathMovement_IsJumpRouteSafe(
 		spitter,
 		proposedVelocity,
@@ -269,7 +293,7 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 		if (pathGuided)
 		{
 			AIPathMovement_AlignFacing(proposedVelocity, angles);
-			AIPathMovement_BeginPathHop(spitter, pathGoal, AIPathMovement_GetHorizontalSpeed(proposedVelocity), (1000.0));
+			AIPathMovement_BeginPathHop(spitter, pathGoal, AIPathMovement_GetHorizontalSpeed(proposedVelocity), g_hBhopMaxSpeed.FloatValue);
 		}
 	}
 	return Plugin_Changed;
@@ -305,7 +329,7 @@ public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
 	static int newTarget;
 	static float selfPos[3], targetPos[3];
 	GetClientAbsOrigin(specialInfected, selfPos);
-	switch ((3))
+	switch (g_hTargetPolicy.IntValue)
 	{
 		case NEAREST_TARGET:
 		{
@@ -408,7 +432,7 @@ bool delayExpired(int client, int no, float ttl)
 void getPinnedPriority()
 {
 	char priority[32] = {'\0'}, result[6][4];
-	strcopy(priority, sizeof(priority), "6,3,1,5");
+	g_hPinnedPriority.GetString(priority, sizeof(priority));
 	ExplodeString(priority, ",", result, 6, 4);
 	for (int i = 0; i < 6; i++)
 	{

@@ -99,7 +99,7 @@ stock void ConsumePosInit(int client, bool function_pos = true, bool ray_pos = t
 }
 
 // ConVars
-ConVar g_hAttackRange, g_hSiLimit, g_hVsBossFlowBuffer, g_hVomitInterval, g_hFadeTime, g_hRockInterval, g_hRockMinInterval;																								// 坦克攻击距离，特感数量
+ConVar g_hAllowBhop, g_hAllowThrowRange, g_hAllowConsume, g_hAttackRange, g_hSiLimit, g_hVsBossFlowBuffer, g_hVomitInterval, g_hFadeTime, g_hRockInterval, g_hRockMinInterval;																								// 坦克攻击距离，特感数量
 // Ints
 int throw_min_range = 0, throw_max_range = 0, sicount = 0,														// 最小与最大允许投掷距离，特感数量
 highest_health_target = -1, lowest_health_target = -1;
@@ -111,11 +111,11 @@ ArrayList ladderList = null;
 public void OnPluginStart()
 {
 	// 连跳相关
-	
+	g_hAllowBhop = CreateConVar("ai_Tank_Bhop", "1", "是否开启坦克连跳", CVAR_FLAG, true, 0.0, true, 1.0);
 	
 	
 	// 消耗相关
-	
+	g_hAllowConsume = CreateConVar("ai_TankConsume", "0", "是否开启坦克消耗", CVAR_FLAG, true, 0.0, true, 1.0);
 	
 	
 	
@@ -134,8 +134,8 @@ public void OnPluginStart()
 	
 	// 扔石头相关
 	
-	
-	
+	g_hAllowThrowRange = CreateConVar("ai_TankThrowRange", "250,500", "允许坦克丢石头的范围，中间用逗号隔开，不能有空格", CVAR_FLAG);
+	g_hAllowThrowRange.AddChangeHook(ConVarChanged_Cvars);
 	Get_ThrowRange();
 	// 坦克拳头攻击范围
 	g_hAttackRange = FindConVar("tank_attack_range");
@@ -252,7 +252,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 			// 连跳距离及防止跳过头控制，要改连跳距离改这里，默认坦克拳头长度 * 0.8 - 2500 距离允许连跳
 			if (!eTankStructure[client].bCanConsume && eTankStructure[client].fTankStopDistance <= targetdist <= 2500 && curspeed > 190.0)
 			{
-				if (true && (flags & FL_ONGROUND))
+				if (g_hAllowBhop.BoolValue && (flags & FL_ONGROUND))
 				{
 					buttons |= IN_JUMP;
 					buttons |= IN_DUCK;
@@ -337,7 +337,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 				GetAngleVectors(eyeangles, velbuffer, NULL_VECTOR, NULL_VECTOR);
 				NormalizeVector(velbuffer, velbuffer);
 				ScaleVector(velbuffer, (60.0));
-				if (true && (flags & FL_ONGROUND) && curspeed > 190.0)
+				if (g_hAllowBhop.BoolValue && (flags & FL_ONGROUND) && curspeed > 190.0)
 				{
 					buttons |= IN_JUMP;
 					buttons |= IN_DUCK;
@@ -349,7 +349,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 			}
 		}
 		// 消耗相关，判断是否允许消耗
-		if (false)
+		if (g_hAllowConsume.BoolValue)
 		{
 			if (IsValidSurvivor(nearest_target))
 			{
@@ -621,7 +621,7 @@ bool ClientPush(int client, float vec[3])
 	float curvel[3] = {0.0};
 	GetEntPropVector(client, Prop_Data, "m_vecAbsVelocity", curvel);
 	AddVectors(curvel, vec, curvel);
-	if(false){
+	if(g_hAllowConsume.BoolValue){
 		if (Dont_HitWall_Or_Fall(client, curvel))
 		{
 			TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, curvel);
@@ -823,7 +823,7 @@ int GetSiCount_ExcludeTank(bool &survivor_failed, int &vomitsurvivor)
 void Get_ThrowRange()
 {
 	char throw_range[16] = {'\0'}, temp[2][6];
-	strcopy(throw_range, sizeof(throw_range), "250,500");
+	g_hAllowThrowRange.GetString(throw_range, sizeof(throw_range));
 	ExplodeString(throw_range, ",", temp, 2, 6);
 	throw_min_range = StringToInt(temp[0]);
 	throw_max_range = StringToInt(temp[1]);

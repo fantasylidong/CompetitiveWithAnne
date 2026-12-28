@@ -200,7 +200,7 @@ stock Action StateCharging_OnUpdate(int client, int& buttons, float vel[3], floa
         buttons &= ~IN_ATTACK;
         buttons &= ~IN_ATTACK2;
         setChargerAbilityCooldown(client, 1.0);
-        return Plugin_Continue;
+        return Plugin_Changed;
     }
 
     /*
@@ -325,7 +325,7 @@ bool shouldExitChargingState(int client, int target, float dist, bool visible, T
 
     if (!finalHopPending) {
         static float minDist;
-        minDist = (100.0) + STATE_TOLERANCE_DIST;
+        minDist = g_cvBhopMinDist.FloatValue + STATE_TOLERANCE_DIST;
 
         if (!visible && GetGameTime() - g_AiChargers[client].m_flLastVisibleTime >= CHARGING_LOST_SIGHT_GRACE) {
             stateLog.debugAll("Charger (%N) lost sight of target (%N) for %.1f seconds, transition to APPROACH STATE", client, target, CHARGING_LOST_SIGHT_GRACE);
@@ -383,10 +383,10 @@ void handleAbilityNotReady(int client, int target, float dist, TargetThreatType 
             g_ChargerStateContext[client].transitionTo(CH_STATE_APPROACH);
         }
     } else {
-        if (dist <= (100.0)) {
+        if (dist <= g_cvBhopMinDist.FloatValue) {
             stateLog.debugAll("Charger (%N) ability not ready, non melee threat (%N), dist %.2f < bhopMinDist, transition to BAIT STATE", client, target, dist);
             g_ChargerStateContext[client].transitionTo(CH_STATE_BAIT);
-        } else if (dist > (100.0) + STATE_TOLERANCE_DIST) {
+        } else if (dist > g_cvBhopMinDist.FloatValue + STATE_TOLERANCE_DIST) {
             stateLog.debugAll("Charger (%N) ability not ready, non melee threat (%N), dist %.2f > bhopMinDist + tolerance, transition to APPROACH STATE", client, target, dist);
             g_ChargerStateContext[client].transitionTo(CH_STATE_APPROACH);
         }
@@ -530,7 +530,7 @@ stock bool resolveChargeCommitDist(const float pos[3], const float targetPos[3],
     * 高速侧移仍走模型距离, 避免 100 单位硬撞落空。
     */
     static float guaranteedDist, absSideSpeed;
-    guaranteedDist = (100.0);
+    guaranteedDist = g_cvBhopMinDist.FloatValue;
     if (guaranteedDist > CHARGE_GUARANTEED_MAX_DIST)
         guaranteedDist = CHARGE_GUARANTEED_MAX_DIST;
 
@@ -663,8 +663,8 @@ stock Action performFinalBhopBeforeCharge(int client, const float pos[3], const 
     */
     maxHopSpeed += getChargerHopImpulse(client, dir);
 
-    if (maxHopSpeed > (800.0))
-        maxHopSpeed = (800.0);
+    if (maxHopSpeed > g_cvBhopMaxSpeed.FloatValue)
+        maxHopSpeed = g_cvBhopMaxSpeed.FloatValue;
 
     if (requiredSpeed > maxHopSpeed)
         return Plugin_Continue;
@@ -714,8 +714,8 @@ stock Action performFinalBhopBeforeCharge(int client, const float pos[3], const 
 // ============================================================
 stock void StateCharging_OnExit(int client) {
     stateLog.debugAll("\n========== Charger (%N) State Charging On Exit ===========", client);
-    // 再次重置人为冲锋延迟标记
-    g_AiChargers[client].m_bChargeDelayed = false;
+    // 不在此处盲清 m_bChargeDelayed：若因未起冲而中止 Charging，保留延迟标记与 m_timestamp 一致；
+    // 若已真实起冲，setChargerAbilityCooldown(-1.0)、ability_use 与原生运动态会自动清零。
     g_AiChargers[client].m_bBhopBeforeCharge = false;
     g_AiChargers[client].m_flFinalBhopStartTime = 0.0;
     g_AiChargers[client].m_iBetterTarget = 0;

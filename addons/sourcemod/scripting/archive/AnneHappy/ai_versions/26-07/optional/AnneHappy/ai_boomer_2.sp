@@ -33,7 +33,20 @@ public Plugin myinfo =
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
-ConVar g_hVomitRange, g_hVomitDuration, g_hVomitInterval;
+ConVar
+	g_hAllowBhop,
+	g_hBhopSpeed,
+	g_hJumpVomit,
+	g_hUpVision,
+	g_hTurnVision,
+	g_hForceBile,
+	g_hBileFindRange,
+	g_hVomitRange,
+	g_hVomitDuration,
+	g_hVomitInterval,
+	g_hTurnInterval,
+	g_hAllowInDegreeForceBile,
+	g_hAllowAutoFrame;
 
 // Bools
 bool
@@ -54,20 +67,20 @@ ArrayList
 public void OnPluginStart()
 {
 	// CreateConVars
-	
-	
-	
-	
-	
+	g_hAllowBhop = CreateConVar("ai_BoomerBhop", "1", "是否开启 Boomer 连跳", CVAR_FLAG, true, 0.0, true, 1.0);
+	g_hBhopSpeed = CreateConVar("ai_BoomerBhopSpeed", "150.0", "Boomer 连跳速度", CVAR_FLAG, true, 0.0);
+	g_hJumpVomit = CreateConVar("ai_BoomerJumpVomit", "0", "是否允许 Boomer 已在空中时主动喷吐；不额外强制起跳，原连跳逻辑照常", CVAR_FLAG, true, 0.0, true, 1.0);
+	g_hUpVision = CreateConVar("ai_BoomerUpVision", "1", "Boomer 喷吐时是否上抬视角", CVAR_FLAG, true, 0.0, true, 1.0);
+	g_hTurnVision = CreateConVar("ai_BoomerTurnVision", "1", "Boomer 喷吐时是否旋转视角", CVAR_FLAG, true, 0.0, true, 1.0);
 
 	// 注意：保持默认 0（关闭），以符合“不要打开强制胆汁”的要求
-	
+	g_hForceBile = CreateConVar("ai_BoomerForceBile", "0", "是否开启生还者到 Boomer 喷吐范围内强制被喷", CVAR_FLAG, true, 0.0, true, 1.0);
 
-	
-	
+	g_hBileFindRange = CreateConVar("ai_BoomerBileFindRange", "300", "在这个距离内有被控或倒地的生还 Boomer 会优先攻击，0 = 禁用", CVAR_FLAG, true, 0.0);
+	g_hTurnInterval = CreateConVar("ai_BoomerTurnInterval", "15", "Boomer 喷吐旋转视角时每隔多少帧转移一个目标", CVAR_FLAG, true, 0.0);
 	// 在角度内是否允许强制喷吐
-	
-	
+	g_hAllowInDegreeForceBile = CreateConVar("ai_BoomerDegreeForceBile", "10", "是否允许目标和 Boomer 视角处在这个角度内且能看到目标头部强制喷吐，0 = 禁用", CVAR_FLAG, true, 0.0);
+	g_hAllowAutoFrame = CreateConVar("ai_BoomerAutoFrame", "1", "是否允许 Boomer 根据目标的角度自动计算视野在下一个目标的帧数", CVAR_FLAG, true, 0.0, true, 1.0);
 
 	/* 其他 Cvar */
 	g_hVomitRange = FindConVar("z_vomit_range");
@@ -174,14 +187,14 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 			ComputeAimAngles(client, target, aim_angles, AimEye);
 
 			// 使用眼睛高度差补偿胆汁抛物线，并避免瞄向目标脚下。
-			if (true)
+			if (g_hUpVision.BoolValue)
 				LiftVomitAim(aim_angles[0], targetDist, self_eye_pos[2] - target_eye_pos[2]);
 			TeleportEntity(client, NULL_VECTOR, aim_angles, NULL_VECTOR);
 
 			/* 判断第一个目标是否需要强行被喷，boomer 能力使用后过一个目标帧数延时再做一次检测 */
-			if (true && isInAimOffset(client, target, (10.0)) && !isInBileState[target] && isAbilityUsing)
+			if (g_hAllowInDegreeForceBile.BoolValue && isInAimOffset(client, target, g_hAllowInDegreeForceBile.FloatValue) && !isInBileState[target] && isAbilityUsing)
 			{
-				if (secondCheckFrame[target] < (25) && !isInBileState[target]) { secondCheckFrame[target]++; }
+				if (secondCheckFrame[target] < g_hTurnInterval.IntValue && !isInBileState[target]) { secondCheckFrame[target]++; }
 				else if (!isInBileState[target] && secondCheck(client, target))
 				{
 					#if DEBUG_ALL
@@ -196,7 +209,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	}
 
 	// === 旋转多目标（修正 B：重算距离 + 眼睛高度差 + 贴脸仰角兜底） =================
-	if (targetList[client].Length >= 1 && !in_bile_interval[client] && true)
+	if (targetList[client].Length >= 1 && !in_bile_interval[client] && g_hTurnVision.BoolValue)
 	{
 		/* 当前喷吐目标索引小于胖子目标数 */
 		if (bile_frame[client][0] < targetList[client].Length)
@@ -219,18 +232,18 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 
 			/* 视野转向 & 上抬 */
 			ComputeAimAngles(client, turnTarget, aim_angles, AimEye);
-			if (true)
+			if (g_hUpVision.BoolValue)
 				LiftVomitAim(aim_angles[0], turnDist, self_eye_pos[2] - turnTargetEye[2]);
 			TeleportEntity(client, NULL_VECTOR, aim_angles, NULL_VECTOR);
 
 			/* 强制喷吐检测，帧数确认 */
-			int targetFrame = true ? RoundToNearest(turnAngle / TURN_ANGLE_DIVIDE) : (25);
+			int targetFrame = g_hAllowAutoFrame.BoolValue ? RoundToNearest(turnAngle / TURN_ANGLE_DIVIDE) : g_hTurnInterval.IntValue;
 			#if DEBUG_ALL
 				PrintToConsoleAll("[Ai-Boomer]：下一个目标是：%N，角度：%.2f°，检测帧数：%d", turnTarget, turnAngle, targetFrame);
 			#endif
 
 			/* 当前 targetFrame = 0，代表目标就在面前，无需再次检测，直接强制被喷即可 */
-			if (true && true && targetFrame == 0)
+			if (g_hAllowInDegreeForceBile.BoolValue && g_hAllowAutoFrame.BoolValue && targetFrame == 0)
 			{
 				L4D_CTerrorPlayer_OnVomitedUpon(turnTarget, client);
 				isInBileState[turnTarget] = true;
@@ -242,7 +255,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 			if (bile_frame[client][1] < targetFrame)
 			{
 				/* 动态目标帧数，强制喷吐 */
-				if (true)
+				if (g_hAllowInDegreeForceBile.BoolValue)
 				{
 					if (secondCheckFrame[turnTarget] < targetFrame && !isInBileState[turnTarget])
 					{
@@ -292,7 +305,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	// 默认只允许落地主动喷吐；音理开关仅解除空中限制，不改变连跳决策和触发距离。
 	bool onGround = view_as<bool>(flags & FL_ONGROUND);
 	bool validVomitTarget = IsValidSurvivor(target) && has_sight;
-	bool canUseVomitHere = onGround || false;
+	bool canUseVomitHere = onGround || g_hJumpVomit.BoolValue;
 	if (validVomitTarget && canUseVomitHere && targetDist <= 0.8 * g_hVomitRange.FloatValue
 		&& !in_bile_interval[client] && can_bile[client])
 	{
@@ -327,7 +340,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	}
 
 	// === 强行被喷（保持存在，但默认 Cvar=0 不会生效；你说“不要打开”） ============
-	if (false && (buttons & IN_ATTACK) && !in_bile_interval[client] && IsValidSurvivor(target))
+	if (g_hForceBile.BoolValue && (buttons & IN_ATTACK) && !in_bile_interval[client] && IsValidSurvivor(target))
 	{
 		in_bile_interval[client] = true;
 		for (i = 1; i <= MaxClients; i++)
@@ -352,9 +365,9 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	}
 
 	// 连跳
-	if (true && has_sight && (flags & FL_ONGROUND) && ((0.5 * g_hVomitRange.FloatValue) < targetDist && targetDist < 1000.0) && cur_speed > 160.0 && IsValidSurvivor(target))
+	if (g_hAllowBhop.BoolValue && has_sight && (flags & FL_ONGROUND) && ((0.5 * g_hVomitRange.FloatValue) < targetDist && targetDist < 1000.0) && cur_speed > 160.0 && IsValidSurvivor(target))
 	{
-		vel_buffer = CalculateVel(self_pos, targetPos, (150.0));
+		vel_buffer = CalculateVel(self_pos, targetPos, g_hBhopSpeed.FloatValue);
 		buttons |= IN_JUMP;
 		buttons |= IN_DUCK;
 		if (Do_Bhop(client, buttons, vel_buffer)) { return Plugin_Changed; }
@@ -379,7 +392,7 @@ bool secondCheck(int client, int target)
 	GetClientEyePosition(client, selfPos);
 	GetClientEyePosition(target, targetPos);
 	dist = GetVectorDistance(selfPos, targetPos);
-	if (dist > g_hVomitRange.FloatValue || !isInAimOffset(client, target, (10.0)) || isInBileState[target]) { return false; }
+	if (dist > g_hVomitRange.FloatValue || !isInAimOffset(client, target, g_hAllowInDegreeForceBile.FloatValue) || isInBileState[target]) { return false; }
 	Handle trace = TR_TraceRayFilterEx(selfPos, targetPos, MASK_VISIBLE, RayType_EndPoint, TR_VomitClientFilter, client);
 	if (!TR_DidHit(trace) || TR_GetEntityIndex(trace) == target)
 	{
@@ -439,7 +452,7 @@ public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
 				GetClientEyePosition(i, targetEyePos);
 				eyePos[2] = targetEyePos[2] = 0.0;
 				dist = GetVectorDistance(eyePos, targetEyePos);
-				if ((300.0) > 0.0 && dist <= (300.0))
+				if (g_hBileFindRange.FloatValue > 0.0 && dist <= g_hBileFindRange.FloatValue)
 				{
 					Handle hTrace = TR_TraceRayFilterEx(eyePos, targetEyePos, MASK_VISIBLE, RayType_EndPoint, TR_VomitClientFilter, specialInfected);
 					if (!TR_DidHit(hTrace) || TR_GetEntityIndex(hTrace) == i)

@@ -39,7 +39,7 @@ public Plugin myinfo =
 #define DEBUG                   0
 
 // ===== 基本 cvar =====
-
+ConVar g_hFastPounceDistance, g_hPounceVerticalAngle, g_hPounceAngleMean, g_hPounceAngleStd, g_hStraightPounceDistance, g_hNoSightPounceRange, g_hBackVision, g_hMeleeFirst, g_hHighPounceHeight, g_hAnglePounceCount;
 
 // ===== 其他 cvar（只读/外部）=====
 ConVar
@@ -92,30 +92,40 @@ static void CvarRestoreSafe(ConVar c)
 public void OnPluginStart()
 {
     // ---- 定义本插件的 CVar（修正 min/max）----
-     // FIX: 去掉 hasMax 1.0
-    
-    
-    
-    
+    g_hFastPounceDistance   = CreateConVar("ai_hunter_fast_pounce_distance", "1000.0",
+        "hunter 开始进行快速突袭的距离", CVAR_FLAG, true, 0.0); // FIX: 去掉 hasMax 1.0
+    g_hPounceVerticalAngle  = CreateConVar("ai_hunter_vertical_angle", "7.0",
+        "hunter 突袭的垂直角度不会超过这个大小（度）", CVAR_FLAG, true, 0.0);
+    g_hPounceAngleMean      = CreateConVar("ai_hunter_angle_mean", "10.0",
+        "由随机数生成的基本角度", CVAR_FLAG, true, 0.0);
+    g_hPounceAngleStd       = CreateConVar("ai_hunter_angle_std", "20.0",
+        "与基本角度允许的偏差范围", CVAR_FLAG, true, 0.0);
+    g_hStraightPounceDistance = CreateConVar("ai_hunter_straight_pounce_distance", "200.0",
+        "hunter 允许直扑的范围", CVAR_FLAG, true, 0.0);
     
 
     // 正名：no_sight；同时尝试兼容旧名 no_sign
-    
+    g_hNoSightPounceRange   = CreateConVar("ai_hunter_no_sight_pounce_range", "300.0,250.0",
+        "不可见目标允许飞扑的范围（水平,垂直；0 代表该维度禁用）", CVAR_FLAG);
 
-    
+    g_hBackVision           = CreateConVar("ai_hunter_back_vision", "25",
+        "hunter 在空中背对生还者视角的概率(%)，0=禁用", CVAR_FLAG, true, 0.0, true, 100.0);
 
-    
+    g_hMeleeFirst           = CreateConVar("ai_hunter_melee_first", "300.0,1000.0",
+        "每次准备突袭时是否先按右键（最小,最大距离；0=禁用）", CVAR_FLAG);
 
-    
+    g_hHighPounceHeight     = CreateConVar("ai_hunter_high_pounce", "400",
+        "高度差超过该值时可直接高扑（单位：Hammer 坐标 Z）", CVAR_FLAG, true, 0.0);
 
     // FIX: 允许 -1 关闭，不设 min/max，避免默认被夹成 0
     
 
-    
+    g_hAnglePounceCount     = CreateConVar("ai_hunter_angle_diff", "3",
+        "随机侧飞时左右累计次数差的上限", CVAR_FLAG, true, 0.0);
 
     // ---- 监听变动 ----
-    
-    
+    g_hMeleeFirst.AddChangeHook(meleeFirstRangeChangedHandler);
+    g_hNoSightPounceRange.AddChangeHook(noSightPounceRangeChangedHandler);
 
     // ---- 读取外部 CVar ----
     g_hLungeInterval       = FindConVar("z_lunge_interval");
@@ -241,7 +251,7 @@ public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3
         if (!canBackVision[hunter][0])
         {
             float backVisionChance = GetRandomFloat(0.0, 100.0); // FIX: 函数名
-            canBackVision[hunter][1] = (backVisionChance <= (0.0));
+            canBackVision[hunter][1] = (backVisionChance <= CvarFloat(g_hBackVision, 0.0));
             canBackVision[hunter][0] = true;
         }
         if (canBackVision[hunter][1])
@@ -266,7 +276,7 @@ public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3
     {
         if (!isDucking) return Plugin_Changed;
 
-        if (true &&
+        if (g_hMeleeFirst.BoolValue &&
             ((gametime > timestamp - 0.1) && (gametime < timestamp)) &&
             ((targetDistance < meleeMaxRange) && (targetDistance > meleeMinRange)))
         {
@@ -293,7 +303,7 @@ public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3
     }
 
     // ===== 有视野：飞扑前按右键（挠） =====
-    if (isDucking && true &&
+    if (isDucking && g_hMeleeFirst.BoolValue &&
         ((gametime > timestamp - 0.1) && (gametime < timestamp)) &&
         ((targetDistance < meleeMaxRange) && (targetDistance > meleeMinRange)))
     {
@@ -301,7 +311,7 @@ public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3
     }
 
     // 距离门限内，开始“排队起扑”
-    if (!isOnGround(hunter) || targetDistance > (1000.0))
+    if (!isOnGround(hunter) || targetDistance > CvarFloat(g_hFastPounceDistance, 1000.0))
         return Plugin_Continue;
 
     buttons &= ~IN_ATTACK;
@@ -416,8 +426,8 @@ public void hunterOnPounce(int hunter)
 
     bool canSide =
         isWatchingBy(hunter, target, (360.0)) &&
-        (GetClientDistance(hunter, target) > (200) ||
-         FloatAbs(targetPos[2] - selfPos[2]) < (400.0));
+        (GetClientDistance(hunter, target) > g_hStraightPounceDistance.IntValue ||
+         FloatAbs(targetPos[2] - selfPos[2]) < CvarFloat(g_hHighPounceHeight, 400.0));
 
     if (canSide)
     {
@@ -426,13 +436,13 @@ public void hunterOnPounce(int hunter)
                 target, GetClientDistance(hunter, target), FloatAbs(targetPos[2] - selfPos[2]));
         #endif
 
-        int angle = xorShiftGetRandomInt( -(10) - (20),
-                                           (10) + (20),
-                                           (20));
+        int angle = xorShiftGetRandomInt( -CvarInt(g_hPounceAngleMean, 10) - CvarInt(g_hPounceAngleStd, 20),
+                                           CvarInt(g_hPounceAngleMean, 10) + CvarInt(g_hPounceAngleStd, 20),
+                                           CvarInt(g_hPounceAngleStd, 20));
 
         // 左右平衡限制：若差值超过阈值，翻转方向（FIX: -angle）
-        if ( (angle > 0 && (anglePounceCount[hunter][POUNCE_LEFT_IDX]  - anglePounceCount[hunter][POUNCE_RIGHT_IDX]) > (2)) ||
-             (angle < 0 && (anglePounceCount[hunter][POUNCE_RIGHT_IDX] - anglePounceCount[hunter][POUNCE_LEFT_IDX])  > (2)) )
+        if ( (angle > 0 && (anglePounceCount[hunter][POUNCE_LEFT_IDX]  - anglePounceCount[hunter][POUNCE_RIGHT_IDX]) > g_hAnglePounceCount.IntValue) ||
+             (angle < 0 && (anglePounceCount[hunter][POUNCE_RIGHT_IDX] - anglePounceCount[hunter][POUNCE_LEFT_IDX])  > g_hAnglePounceCount.IntValue) )
         {
             angle = -angle; // FIX
         }
@@ -579,7 +589,7 @@ void limitLungeVerticality(int ability)
     float v[3];
     GetEntPropVector(ability, Prop_Send, "m_queuedLunge", v);
 
-    float rad  = DegToRad((7.0));
+    float rad  = DegToRad(CvarFloat(g_hPounceVerticalAngle, 7.0));
     float cx   = Cosine(rad), sx = Sine(rad);
     float tanv = (cx != 0.0) ? (sx / cx) : 9999.0;
 
@@ -657,7 +667,7 @@ bool isOnGround(int client)
 void getHunterMeleeFirstRange()
 {
     char cvarStr[64];
-    strcopy(cvarStr, sizeof(cvarStr), "300.0,1000.0");
+    g_hMeleeFirst.GetString(cvarStr, sizeof(cvarStr));
     if (IsNullString(cvarStr))
     {
         meleeMinRange = 400.0;
@@ -676,7 +686,7 @@ void getNoSightPounceRange()
 {
     char cvarStr[64];
 
-    strcopy(cvarStr, sizeof(cvarStr), "300.0,250.0");
+    g_hNoSightPounceRange.GetString(cvarStr, sizeof(cvarStr));
 
     if (IsNullString(cvarStr))
     {
