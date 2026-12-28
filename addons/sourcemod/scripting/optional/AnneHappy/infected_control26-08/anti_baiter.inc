@@ -176,6 +176,10 @@ static bool AntiBait_GetProgressSnapshot(int &avgPct,
             continue;
         }
 
+        // 被胆汁覆盖视为可进攻破绽：不再停刷；该生还者仍可行动，继续参与队形与进度统计。
+        if (IsSurvivorBiled(i))
+            vulnerableCount++;
+
         if (n >= MAX_FORMATION_SLOTS)
             continue;
 

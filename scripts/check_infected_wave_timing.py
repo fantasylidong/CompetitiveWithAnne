@@ -20,6 +20,9 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 IC_DIR = ROOT / "addons/sourcemod/scripting/optional/AnneHappy/infected_control"
 IC_SP = ROOT / "addons/sourcemod/scripting/optional/AnneHappy/infected_control.sp"
+# 保底版本与现版共用诱敌放波契约；以下是现版独有、保底版本没有的参数与实现。
+ARCHIVE_TAG = "26-08"
+ACTIVE_ONLY_CVARS = {"inf_max_spawns_per_frame", "inf_teleport_reuse_entity", "inf_spawn_perf_stats"}
 
 
 def strip_comments_and_strings(source: str) -> str:
@@ -334,7 +337,7 @@ def sp_to_cpp(source: str) -> str:
     return "\n".join(fixed_lines)
 
 
-def run_static_checks() -> dict[str, str]:
+def run_static_checks(archived: bool = False) -> dict[str, str]:
     """Verify static contracts on config, wave_decider, wave_control, traitor_mode, report."""
     config_src = (IC_DIR / "config.inc").read_text(encoding="utf-8")
     perf_cfg_src = (IC_DIR / "spawn_perf_config.inc").read_text(encoding="utf-8")
@@ -380,6 +383,8 @@ def run_static_checks() -> dict[str, str]:
         "inf_teleport_reuse_entity": "1",
     }
     for name, expected in expected_defaults.items():
+        if archived and name in ACTIVE_ONLY_CVARS:
+            continue
         actual = cvars.get(name)
         if actual != expected:
             raise AssertionError(
@@ -437,28 +442,29 @@ def run_static_checks() -> dict[str, str]:
     assert "if (gST.totalSI >= gCV.iSiLimit)" in on_game_frame
     assert "&& gST.totalSI < gCV.iSiLimit)" in on_game_frame
     assert on_game_frame.index("if (gST.totalSI >= gCV.iSiLimit)") < on_game_frame.index(
-        "TryNormalSpawnOnce(normalDeferred);"
+        "TryNormalSpawnOnce("
     )
     assert on_game_frame.index("if (gST.totalSI >= gCV.iSiLimit)") < on_game_frame.index(
-        "TryTeleportSpawnOnce(teleportDeferred);"
+        "TryTeleportSpawnOnce("
     )
 
-    # Teleport-reuse burst must not starve normal spawning: pending searches count as
-    # deferred, the burst only uses part of the per-frame attempt budget, and it only
-    # monopolizes the frame when the relocation cap or full time budget is hit.
-    attempts_src = (IC_DIR / "spawn_attempts.inc").read_text(encoding="utf-8")
-    reuse_burst = strip_comments_and_strings(
-        extract_function(attempts_src, "SpawnAttempts_ProcessTeleportReuseBurst")
-    )
-    assert "reuseAttemptBudget" in reuse_burst
-    if "burstAttempts >= gCV.iSpawnAttemptsPerFrame" in reuse_burst:
-        raise AssertionError("Teleport reuse burst still monopolizes frame on attempt count")
-    reuse_once = extract_function(attempts_src, "TryTeleportReuseOnce")
-    pending_block = re.search(
-        r"if \(searchResult == SpawnSearch_Pending\)\s*\{(.*?)\}", reuse_once, re.S
-    )
-    if not pending_block or "deferred = true" not in pending_block.group(1):
-        raise AssertionError("Teleport reuse pending search must mark deferred = true")
+    if not archived:
+        # Teleport-reuse burst must not starve normal spawning: pending searches count as
+        # deferred, the burst only uses part of the per-frame attempt budget, and it only
+        # monopolizes the frame when the relocation cap or full time budget is hit.
+        attempts_src = (IC_DIR / "spawn_attempts.inc").read_text(encoding="utf-8")
+        reuse_burst = strip_comments_and_strings(
+            extract_function(attempts_src, "SpawnAttempts_ProcessTeleportReuseBurst")
+        )
+        assert "reuseAttemptBudget" in reuse_burst
+        if "burstAttempts >= gCV.iSpawnAttemptsPerFrame" in reuse_burst:
+            raise AssertionError("Teleport reuse burst still monopolizes frame on attempt count")
+        reuse_once = extract_function(attempts_src, "TryTeleportReuseOnce")
+        pending_block = re.search(
+            r"if \(searchResult == SpawnSearch_Pending\)\s*\{(.*?)\}", reuse_once, re.S
+        )
+        if not pending_block or "deferred = true" not in pending_block.group(1):
+            raise AssertionError("Teleport reuse pending search must mark deferred = true")
 
     # Contract (14): wave_spawn_report.inc logs timing events & durations.
     for token in (
@@ -500,16 +506,17 @@ def run_static_checks() -> dict[str, str]:
         raise AssertionError(
             "Anti-Bait lure violated: teleport_monitor.inc must exempt AntiBait_IsLureClient()"
         )
-    vis_src = (IC_DIR / "visibility.inc").read_text(encoding="utf-8")
-    if "#define MASK_SPAWN_SOLID_IC MASK_PLAYERSOLID" not in vis_src:
-        raise AssertionError(
-            "Spawn pool violated: visibility.inc must define MASK_SPAWN_SOLID_IC MASK_PLAYERSOLID"
-        )
-    stuck_filter = re.sub(r"//.*", "", extract_function(vis_src, "TraceFilter_Stuck"))
-    if "env_player_blocker" in stuck_filter:
-        raise AssertionError(
-            "Spawn pool violated: TraceFilter_Stuck must not skip env_player_blocker"
-        )
+    if not archived:
+        vis_src = (IC_DIR / "visibility.inc").read_text(encoding="utf-8")
+        if "#define MASK_SPAWN_SOLID_IC MASK_PLAYERSOLID" not in vis_src:
+            raise AssertionError(
+                "Spawn pool violated: visibility.inc must define MASK_SPAWN_SOLID_IC MASK_PLAYERSOLID"
+            )
+        stuck_filter = re.sub(r"//.*", "", extract_function(vis_src, "TraceFilter_Stuck"))
+        if "env_player_blocker" in stuck_filter:
+            raise AssertionError(
+                "Spawn pool violated: TraceFilter_Stuck must not skip env_player_blocker"
+            )
 
     return cvars
 
@@ -727,7 +734,7 @@ def hoist_enums_and_forward_decls(cpp_code: str) -> str:
     return "\n\n".join(parts)
 
 
-def build_cpp_source(cvars: dict[str, str]) -> str:
+def build_cpp_source(cvars: dict[str, str], archived: bool = False) -> str:
     utils_src = strip_include_guard((IC_DIR / "utils.inc").read_text(encoding="utf-8"))
     config_src = (IC_DIR / "config.inc").read_text(encoding="utf-8")
     diff_src = strip_include_guard((IC_DIR / "difficulty_strategy.inc").read_text(encoding="utf-8"))
@@ -767,9 +774,10 @@ def build_cpp_source(cvars: dict[str, str]) -> str:
     # Extract SIClass enum from spawn_score_types.inc.
     si_enum = extract_block(score_types_src, r"^enum SIClass\b")
     attempts_src = (IC_DIR / "spawn_attempts.inc").read_text(encoding="utf-8")
-    retry_state = extract_block(attempts_src, r"^enum struct SpawnRetryState\b")
+    # 重试队列与由高到低评分是现版独有实现，保底版本不含，对应断言由 ACTIVE_ONLY 关闭。
+    retry_state = "" if archived else extract_block(attempts_src, r"^enum struct SpawnRetryState\b")
     score_src = (IC_DIR / "spawn_score.inc").read_text(encoding="utf-8")
-    position_scoring = "\n".join([
+    position_scoring = "" if archived else "\n".join([
         re.search(r"^#define SPAWN_SCORE_LOW_HEIGHT_STEP_UNITS\s+[\d.]+", score_src, re.M).group(),
         *(extract_function(score_src, name) for name in (
             "SpawnScore_IsCloseAssaultClass", "SpawnScore_GetBehindRejectGap",
@@ -848,6 +856,7 @@ def build_cpp_source(cvars: dict[str, str]) -> str:
     )
 
     harness_head = f"""
+#define ACTIVE_ONLY {0 if archived else 1}
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -1035,7 +1044,7 @@ struct Config {{
         iTraitorMaxSlots = {int(cvars["inf_traitor_max_slots"])};
         bTraitorEnable = {"true" if int(cvars["inf_traitor_enable"]) != 0 else "false"};
         iSpawnAttemptsPerFrame = {int(cvars["inf_spawn_attempts_per_frame"])};
-        iMaxSpawnsPerFrame = {int(cvars["inf_max_spawns_per_frame"])};
+        iMaxSpawnsPerFrame = {int(cvars.get("inf_max_spawns_per_frame", "1"))};
         fSpawnFrameBudgetMs = {float(cvars["inf_spawn_frame_budget_ms"])}f;
         iSpawnNavCandidatesPerSlice = {int(cvars["inf_spawn_nav_candidates_per_slice"])};
         iSpawnNavExpensivePerSlice = {int(cvars["inf_spawn_nav_expensive_per_slice"])};
@@ -1316,6 +1325,11 @@ void Traitor_ReturnClientToSpectator(int, bool = false) {{}}
 void RecalcSiCapFromAlive(bool) {{}}
 void Traitor_ActivateWaitingClients() {{}}
 bool SpawnAttempts_IsTeleportQueueBlocked(float) {{ return false; }}
+int g_archivedDeferred = 0;
+bool TryTeleportSpawnOnce(int& deferred);
+bool TryNormalSpawnOnce(int& deferred);
+bool TryTeleportSpawnOnce() {{ return TryTeleportSpawnOnce(g_archivedDeferred); }}
+bool TryNormalSpawnOnce() {{ return TryNormalSpawnOnce(g_archivedDeferred); }}
 bool g_aiRetryDeferred = false;
 bool TryTeleportSpawnOnce(int& deferred) {{
     g_aiTeleportSpawnAttempts++;
@@ -2189,9 +2203,15 @@ int main() {
     g_aiNormalSpawnAttempts = 0;
     g_aiSpawnAttemptSucceeds = true;
     RunOnGameFrameAISpawnCapGate(g_now + 0.3f);
+#if ACTIVE_ONLY
     assert(g_aiNormalSpawnAttempts == gCV.iMaxSpawnsPerFrame && g_aiSpawnSuccesses == 1 && gST.totalSI == 1);
+#else
+    // 保底版本不限制单帧生成数，但总数仍不得越过特感上限。
+    assert(g_aiSpawnSuccesses >= 1 && gST.totalSI <= gCV.iSiLimit);
+#endif
     std::cout << "[PASS] (12) Traitor SpawnAllowed exempt from totalSI cap while AI spawn enforces cap & per-frame spawn throttle\n";
 
+#if ACTIVE_ONLY
     // A failed teleport yields even when there is only one attempt per frame.
     ResetSimulation();
     gST.siQueueCount = g_spawnQueueLen = g_teleportQueueLen = 1;
@@ -2245,6 +2265,7 @@ int main() {
     assert(SpawnScore_ApplyPositionPenalties(60.03f, false, behind, low) == 0);
     assert(SpawnScore_ApplyPositionPenalties(60.03f, true, behind, low) > 0);
     std::cout << "[PASS] (12b) Queue fairness, bounded retries and high-to-low spawn scoring\n";
+#endif
 
     // ------------------------------------------------------------------
     // (13) & (14) Clearing WD_IntensiveCheck releases immediately (no extra 16s timer),
@@ -2379,10 +2400,11 @@ int main() {
     return "\n".join([harness_head, sp_modules, ai_cap_wrapper, tests])
 
 
-def main() -> None:
-    cvars = run_static_checks()
+def run_suite(label: str, archived: bool) -> None:
+    print(f"== {label} ==")
+    cvars = run_static_checks(archived)
     print("[PASS] Static checks: ConVar defaults, no lastSpawnTime gap gate, traitor SpawnAllowed vs AI cap, report format")
-    cpp_code = build_cpp_source(cvars)
+    cpp_code = build_cpp_source(cvars, archived)
     compiler = shutil.which("c++") or shutil.which("g++")
     if not compiler:
         raise SystemExit("A C++17 compiler (c++/g++) is required")
@@ -2412,6 +2434,14 @@ def main() -> None:
             print("C++ compile failed:\n", exc.stderr)
             raise
         subprocess.run([str(binary)], check=True)
+
+
+def main() -> None:
+    global IC_DIR, IC_SP
+    run_suite("infected_control (active)", archived=False)
+    IC_SP = IC_SP.with_name(f"infected_control{ARCHIVE_TAG}.sp")
+    IC_DIR = IC_DIR.with_name(f"infected_control{ARCHIVE_TAG}")
+    run_suite(f"infected_control{ARCHIVE_TAG} (archived fallback)", archived=True)
 
 
 if __name__ == "__main__":

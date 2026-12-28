@@ -2299,3 +2299,6 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月27日 4v4 对抗配置固定生还者人数上限
 
 - `cfg/cfgogl/{zonemod,zoneretro,zonehunters,neomod,nextmod,pmelite,acemodrv,eq,apex}/confogl.cfg`：新增 `confogl_addcvar survivor_limit 4`。这些 4v4 配置原先不设置人数上限，会沿用服务器当前值；若该值大于 4，换图开局时会反复补出多余的生还者 Bot，踢掉后仍会再出现（#209）。1v1、2v2、3v3 配置原本已固定，不受影响。
+### 2026年12月27日 26-8月保底版本优化与历史版本切换重构
+
+- `infected_control26-08.smx`：卡点时不再无限停刷，改为与现版相同的诱敌放波：倒计时到点先刷出特感上限四分之一的 Hunter / Smoker，最多 8 秒后放出其余特感，交战、推进或散开时立即放行。`inf_antibait_lure_enable 0` 时不放诱饵，到点直接刷。同时把被胆汁覆盖的生还者算作破绽，并修正正在传送的特感被误算成已击杀。

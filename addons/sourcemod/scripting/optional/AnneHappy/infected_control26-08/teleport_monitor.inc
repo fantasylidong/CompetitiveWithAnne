@@ -85,6 +85,13 @@ Action Timer_TeleportTick(Handle timer)
             continue;
         }
 
+        // 诱敌窗口内的诱饵特感豁免卡位传送，避免游荡放声期间被误判卡位重传。
+        if (AntiBait_IsLureClient(c))
+        {
+            TeleportMonitor_ResetInvisibleTime(c);
+            continue;
+        }
+
         float origin[3];
         GetClientAbsOrigin(c, origin);
         bool vis = IsPosVisibleSDK(origin, true);

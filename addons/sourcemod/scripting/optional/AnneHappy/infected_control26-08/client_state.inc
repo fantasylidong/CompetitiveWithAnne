@@ -132,6 +132,13 @@ bool IsPinned(int client)
         || GetEntPropEnt(client, Prop_Send, "m_pummelAttacker") > 0;
 }
 
+// 直接读原生胆汁计时器，避免依赖事件记录造成误判。
+bool IsSurvivorBiled(int client)
+{
+    return IsValidSurvivor(client) && IsPlayerAlive(client)
+        && GetEntPropFloat(client, Prop_Send, "m_itTimer", 1) > GetGameTime();
+}
+
 bool IsEligibleSpawnTarget(int client)
 {
     return IsValidSurvivor(client)

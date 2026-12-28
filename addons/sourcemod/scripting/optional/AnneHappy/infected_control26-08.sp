@@ -52,6 +52,7 @@
 native bool L4D2HordeEqualiser_IsFiniteEventActive();
 native int L4D2HordeEqualiser_GetFiniteEventLimit();
 #undef REQUIRE_PLUGIN
+#include <anne_ai_blackboard> // 可选：向 AI 广播诱饵特感状态
 #include <anne_traitor_quota> // 可选：每日配额与 Tank 封禁持久化
 #include <si_target_limit>  // 可选
 #include <pause>            // 可选
@@ -227,7 +228,7 @@ public Plugin myinfo =
     name        = "Direct InfectedSpawn (directed-nav + maxdist-fallback)",
     author      = "东, Caibiii, 夜羽真白, Paimon-Kawaii, fdxx (inspiration)",
     description = "特感刷新控制 / 传送 / 跑男 / 有向Nav候选 + 当前帧安全精判 + 最大距离兜底",
-    version     = "2026-09-04.1",
+    version     = "2026-08.lure1",
     url         = "https://github.com/fantasylidong/CompetitiveWithAnne"
 };
 
@@ -798,6 +799,7 @@ static void StopAll()
 
     gQ.Clear();
     Queue_SyncSizes();
+    AntiBait_EndLurePhase(false);
     // 先于 gST.Reset()：让外部（SI_Target_limit）收到跑男解除通知。
     AntiBait_ClearRunner();
     SpawnTarget_ClearPendingReservations();
@@ -1048,12 +1050,17 @@ public void Event_AbilityUse(Event event, const char[] name, bool dont_broadcast
 public void Event_PressureEngaged(Event event, const char[] name, bool dont_broadcast)
 {
     Tactical_OnPressureEngaged();
+    if (gST.lureActive)
+        WaveDecider_OnLureEngaged("lure_engaged");
 }
 public void Event_PlayerHurt(Event event, const char[] name, bool dont_broadcast)
 {
     int victim   = GetClientOfUserId(GetEventInt(event, "userid"));
     int attacker = GetClientOfUserId(GetEventInt(event, "attacker"));
     int dmg      = GetEventInt(event, "dmg_health");
+
+    if (dmg > 0 && IsValidSurvivor(attacker) && IsInfectedBot(victim) && AntiBait_IsLureClient(victim))
+        WaveDecider_OnLureEngaged("lure_damaged");
 
     if (!gCV.bAddDmgSmoker) return;
 
@@ -1073,12 +1080,16 @@ public void Event_PlayerIncapacitated(Event event, const char[] name, bool dontB
 {
     int client = GetClientOfUserId(event.GetInt("userid"));
     Traitor_OnSurvivorIncapacitated(client);
+    if (gST.lureActive)
+        WaveDecider_OnLureEngaged("survivor_incap");
 }
 
 public void Event_PlayerLedgeGrab(Event event, const char[] name, bool dontBroadcast)
 {
     int client = GetClientOfUserId(event.GetInt("userid"));
     Traitor_OnSurvivorIncapacitated(client);
+    if (gST.lureActive)
+        WaveDecider_OnLureEngaged("survivor_ledge");
 }
 
 public void Event_PlayerReviveSuccess(Event event, const char[] name, bool dontBroadcast)
@@ -1117,9 +1128,15 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
         if (gST.totalSI > 0) gST.totalSI--; else gST.totalSI = 0;
         InvalidateBucketShareCache();
     }
+    bool wasLure = AntiBait_IsLureClient(client);
+    if (wasLure)
+        AntiBait_ClearLureClient(client, false);
+
     gST.teleInvisibleSeconds[client] = 0.0;
     gST.teleLastSampleTime[client] = 0.0;
     RecalcSiCapFromAlive(false);  // 保持：死亡后刷新剩余额度
+    if (wasLure && gST.lureActive)
+        WaveDecider_OnLureEngaged("lure_killed");
 }
 
 public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
@@ -1164,6 +1181,7 @@ public void OnClientDisconnect(int client)
     Traitor_UnhookClientDamage(client);
     Traitor_OnClientDisconnect(client);
     TeleportState_ClearClient(client);
+    AntiBait_ClearLureClient(client, true);
 }
 
 public void OnClientPutInServer(int client)
@@ -1221,6 +1239,8 @@ void OnCfgChanged(ConVar convar, const char[] ov, const char[] nv)
     gCV.ApplyMaxZombieBound();
     if (convar == gCV.SpawnAccelNativeSafety)
         SpawnAccel_UpdateAvailability(true);
+    if (convar == gCV.AntiBaitLureEnable && !gCV.bAntiBaitLureEnable && gST.lureActive)
+        WaveDecider_OnLureEngaged("lure_cvar_disabled");
     SyncTeleportTimer(false);
 
     if (traitorDisabled)

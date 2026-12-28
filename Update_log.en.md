@@ -1715,3 +1715,6 @@
 ### December 27, 2026 — Pin the survivor limit in 4v4 versus configs
 
 - `cfg/cfgogl/{zonemod,zoneretro,zonehunters,neomod,nextmod,pmelite,acemodrv,eq,apex}/confogl.cfg`: added `confogl_addcvar survivor_limit 4`. These 4v4 configs did not set a survivor limit and inherited the server's current value; when that value was above 4, surplus survivor bots were refilled at the start of every map and came back after being kicked (#209). The 1v1, 2v2 and 3v3 configs already pinned it and are unaffected.
+### December 27, 2026 — August 2026 fallback version tuning and version-switch rework
+
+- `infected_control26-08.smx`: camping no longer pauses spawns indefinitely. It now uses the same lure wave as the current version: when the countdown ends, Hunters / Smokers worth a quarter of the SI limit spawn first, and the rest follow within 8 seconds, or immediately on contact, progress, or spreading out. With `inf_antibait_lure_enable 0` no lures are sent and the wave spawns on time. Biled Survivors now count as an opening, and SI being teleported are no longer counted as killed.
