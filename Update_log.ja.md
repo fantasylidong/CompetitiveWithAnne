@@ -1702,6 +1702,11 @@
 - ポンプショットガン（至近距離の許容度が高く、遠距離減衰はクロームより大きい）：20 ペレットを維持し、`damage` 19 → 18、`scatterpitch` / `scatteryaw` 1.98 → 2.12、`rangemod` 0.55 → 0.56、`reloaddurationmult` 0.74 → 0.82、`tankdamagemult` 0.79 → 0.82。100u で必要なペレットは 250 HP 特殊感染者が 16 発、275 HP の Jockey が 18 発。
 - クロームショットガン（中距離が安定、装填は遅め）：20×15 を維持し、`scatterpitch` / `scatteryaw` 1.72 → 1.74、`rangemod` 0.80 → 0.785、`reloaddurationmult` 0.82 → 1.00、`tankdamagemult` 0.83 → 0.86。
 
+### 2026年12月26日 ハードコアモードに開始時 T1 主武器選択を追加
+
+- 任意プラグイン `optional/AnneHappy/l4d2_starting_weapon_select.smx`（および 5 言語翻訳 `l4d2_starting_weapon_select.phrases.txt`）を追加し、ハードコア薬役モード `cfg/cfgogl/annehappy_hardcore/` のみで有効化しました。セーフルームを出る前に `!gun` / `!guns` / `!xq` で T1 主武器 5 種（サイレンサー付き SMG、Uzi、MP5、ポンプショットガン、クロームショットガン）または「指定なし（自分で拾う）」を選択できます。
+- プレイヤーの設定を `clientprefs` で保存し、各チャプター開始時や全滅リスタート時に主武器スロットが空の生存者へ自動支給します（手動で拾った武器は上書きしません）。ハードコアのチーム上限（SMG 最大 3、ショットガン最大 3、超過時はランダム順で配分し変更を案内）を厳守し、持ち替え時は旧主武器を削除して床へのエンティティ増殖を防ぎ、セーフルームを出た後は支給をロックします（次ラウンド用の設定保存は引き続き可能です）。
+
 ### 2026年12月27日 rygive の管理者向け「自身の味方ダメージ無効」(`!noff`) 設定を永続化
 
 - `extend/rygive.smx`（および 6 言語の `rygive.phrases.txt`）：`anne_db` 共有 MySQL 接続（`databases.cfg` の `rpg` 設定、自動作成テーブル `rygive_self_noff_prefs`）とローカルキャッシュ／フォールバック用の `clientprefs` プライベート Cookie（`rygive_self_noff`）を併用し、`!noff` および `!rygive` 雑項メニューの「自身の味方ダメージ無効」設定を管理者ごとに保存するようにしました。一度設定すれば、マップ変更・再接続・再起動・サーバー移動・許可モードへの復帰時にも手動で戻すまで自動復元されます。未設定のプレイヤーには影響しません（#210）。

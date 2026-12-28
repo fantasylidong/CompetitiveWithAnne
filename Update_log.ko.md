@@ -1702,6 +1702,11 @@
 - 펌프 샷건(근접 허용 오차가 크고 원거리 감쇠는 크롬보다 큼): 20펠릿을 유지하고 `damage` 19 → 18, `scatterpitch` / `scatteryaw` 1.98 → 2.12, `rangemod` 0.55 → 0.56, `reloaddurationmult` 0.74 → 0.82, `tankdamagemult` 0.79 → 0.82. 100u에서 250 HP 특수 감염자는 16발, 275 HP Jockey는 18발의 펠릿이 필요하다.
 - 크롬 샷건(중거리에서 안정적, 재장전은 느림): 20×15를 유지하고 `scatterpitch` / `scatteryaw` 1.72 → 1.74, `rangemod` 0.80 → 0.785, `reloaddurationmult` 0.82 → 1.00, `tankdamagemult` 0.83 → 0.86.
 
+### 2026년 12월 26일 하드코어 모드에 시작 T1 주무기 선택 기능 추가
+
+- 선택 플러그인 `optional/AnneHappy/l4d2_starting_weapon_select.smx`(및 5개 언어 번역 `l4d2_starting_weapon_select.phrases.txt`)를 추가하고 하드코어 모드 `cfg/cfgogl/annehappy_hardcore/`에서만 활성화했습니다. 안전실을 나가기 전에 `!gun` / `!guns` / `!xq`로 T1 주무기 5종(소음기 SMG, Uzi, MP5, 펌프 샷건, 크롬 샷건) 또는 「선택 안 함(직접 줍기)」을 고를 수 있습니다.
+- 플레이어 선호 무기를 `clientprefs`에 저장해 매 챕터 시작 및 전멸 재시작 시 주무기 슬롯이 비어 있는 생존자에게 자동 지급합니다(직접 주운 무기는 덮어쓰지 않음). 하드코어 팀 제한(SMG 최대 3정, 샷건 최대 3정, 초과 시 무작위 순서로 배분하고 변경 안내)을 엄격히 준수하며, 교체 시 기존 주무기를 제거해 바닥 엔티티 증식을 방지하고, 안전실을 나간 뒤에는 지급을 잠급니다(다음 라운드 선호 설정 저장은 계속 가능).
+
 ### 2026년 12월 27일 rygive 관리자 「자신의 아군 피해 비활성화」(`!noff`) 설정 영구 저장
 
 - `extend/rygive.smx`(및 6개 언어 `rygive.phrases.txt`): `anne_db` 공유 MySQL 연결(`databases.cfg`의 `rpg` 설정, 자동 생성 테이블 `rygive_self_noff_prefs`)과 로컬 캐시·폴백용 `clientprefs` 비공개 쿠키(`rygive_self_noff`)를 함께 사용해 `!noff` 명령어와 `!rygive` 기타 메뉴의 자신의 아군 피해 비활성화 설정을 관리자 개인별로 저장합니다. 한 번 설정하면 맵 전환, 재접속, 재시작, 서버 이동 및 허용 모드로 복귀할 때도 직접 변경하기 전까지 자동으로 복원되며, 설정하지 않은 플레이어에게는 영향이 없습니다(#210).

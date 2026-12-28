@@ -1,0 +1,99 @@
+"Phrases"
+{
+	"SW_Choice_None"
+	{
+		"jp"		"指定なし（自分で拾う）"
+	}
+	"SW_Choice_SmgSilenced"
+	{
+		"jp"		"サイレンサー付きSMG"
+	}
+	"SW_Choice_Smg"
+	{
+		"jp"		"ウージー (Uzi)"
+	}
+	"SW_Choice_SmgMp5"
+	{
+		"jp"		"MP5"
+	}
+	"SW_Choice_PumpShotgun"
+	{
+		"jp"		"ポンプショットガン"
+	}
+	"SW_Choice_ShotgunChrome"
+	{
+		"jp"		"クロームショットガン"
+	}
+	"SW_Group_Smg"
+	{
+		"jp"		"SMG"
+	}
+	"SW_Group_Shotgun"
+	{
+		"jp"		"ショットガン"
+	}
+	"SW_MenuTitleActive"
+	{
+		"jp"		"開始時 T1 武器選択 (HardCore)\n現在の設定: {1}\nチーム枠: SMG {2}/{3} | SG {4}/{5}"
+	}
+	"SW_MenuTitlePrefOnly"
+	{
+		"jp"		"開始時 T1 武器選択 (HardCore)\n現在の設定: {1}\n(次ラウンドの設定のみ保存)"
+	}
+	"SW_Tag_Selected"
+	{
+		"jp"		"[現在]"
+	}
+	"SW_Tag_Full"
+	{
+		"jp"		"[上限]"
+	}
+	"SW_RoundHint"
+	{
+		"jp"		"{green}[HardCore]{default} セーフルームを出る前に {olive}!gun{default} で開始時の T1 武器を選択できます（未設定なら自分で拾えます）。"
+	}
+	"SW_Disabled"
+	{
+		"jp"		"{green}[HardCore]{default} 開始時の武器選択は現在無効です。"
+	}
+	"SW_AutoGiven"
+	{
+		"jp"		"{green}[HardCore]{default} 保存済みの開始武器 {olive}{1}{default} を自動支給しました（ドアを出る前に {olive}!gun{default} で変更・解除できます）。"
+	}
+	"SW_AutoGiveLimitReached"
+	{
+		"jp"		"{green}[HardCore]{default} {olive}{1}{default} を自動支給できませんでした：{olive}{2}{default} がチーム上限（{olive}{3}{default} 丁）に達しています。自分で拾うか {olive}!gun{default} で変更してください。"
+	}
+	"SW_PrefCleared"
+	{
+		"jp"		"{green}[HardCore]{default} 自動支給を解除しました。次のラウンドからは自分で武器を拾ってください。"
+	}
+	"SW_SavedNextRoundLocked"
+	{
+		"jp"		"{green}[HardCore]{default} セーフルームを出た後のため、{olive}{1}{default} を次ラウンドの開始武器として保存しました。"
+	}
+	"SW_SavedNextRoundState"
+	{
+		"jp"		"{green}[HardCore]{default} {olive}{1}{default} を開始武器として保存しました（セーフルームで生存時に自動支給されます）。"
+	}
+	"SW_AlreadyHolding"
+	{
+		"jp"		"{green}[HardCore]{default} 開始武器設定を {olive}{1}{default} に保存しました（すでに所持しています）。"
+	}
+	"SW_LimitReached"
+	{
+		"jp"		"{green}[HardCore]{default} {olive}{1}{default} はチーム上限（最大 {olive}{2}{default} 丁）に達しています。別の種類を選ぶか自分で拾ってください。"
+	}
+	"SW_Cooldown"
+	{
+		"jp"		"{green}[HardCore]{default} 武器の切り替えが早すぎます。少し待ってからもう一度試してください。"
+	}
+	"SW_GiveFailed"
+	{
+		"jp"		"{green}[HardCore]{default} 現在その武器を支給できません。少し待つか自分で拾ってください。"
+	}
+	"SW_SelectedAndGiven"
+	{
+		"jp"		"{green}[HardCore]{default} {olive}{1}{default} を支給し、今後のラウンドの開始武器として保存しました。"
+	}
+}

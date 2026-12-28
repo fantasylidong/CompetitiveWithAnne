@@ -1,0 +1,99 @@
+"Phrases"
+{
+	"SW_Choice_None"
+	{
+		"zho"		"不選（自己撿）"
+	}
+	"SW_Choice_SmgSilenced"
+	{
+		"zho"		"消音衝鋒槍 (Silenced SMG)"
+	}
+	"SW_Choice_Smg"
+	{
+		"zho"		"烏茲衝鋒槍 (Uzi)"
+	}
+	"SW_Choice_SmgMp5"
+	{
+		"zho"		"MP5 衝鋒槍"
+	}
+	"SW_Choice_PumpShotgun"
+	{
+		"zho"		"木噴 (Pump Shotgun)"
+	}
+	"SW_Choice_ShotgunChrome"
+	{
+		"zho"		"鐵噴 (Chrome Shotgun)"
+	}
+	"SW_Group_Smg"
+	{
+		"zho"		"衝鋒槍"
+	}
+	"SW_Group_Shotgun"
+	{
+		"zho"		"單噴"
+	}
+	"SW_MenuTitleActive"
+	{
+		"zho"		"硬核開局自選 T1 主武器\n目前偏好: {1}\n隊伍配額: 衝鋒槍 {2}/{3} | 單噴 {4}/{5}"
+	}
+	"SW_MenuTitlePrefOnly"
+	{
+		"zho"		"硬核開局自選 T1 主武器\n目前偏好: {1}\n(僅儲存下局偏好，本回合不發放)"
+	}
+	"SW_Tag_Selected"
+	{
+		"zho"		"[目前]"
+	}
+	"SW_Tag_Full"
+	{
+		"zho"		"[已滿]"
+	}
+	"SW_RoundHint"
+	{
+		"zho"		"{green}[硬核]{default} 出安全門前可輸入 {olive}!gun{default} 自選開局 T1 主武器（不選則照常自行拾取）。"
+	}
+	"SW_Disabled"
+	{
+		"zho"		"{green}[硬核]{default} 開局自選武器功能目前未啟用。"
+	}
+	"SW_AutoGiven"
+	{
+		"zho"		"{green}[硬核]{default} 已自動發放你預設的開局武器：{olive}{1}{default}（出門前可輸入 {olive}!gun{default} 更換或關閉）。"
+	}
+	"SW_AutoGiveLimitReached"
+	{
+		"zho"		"{green}[硬核]{default} 無法自動發放 {olive}{1}{default}：{olive}{2}{default}已達隊伍上限（{olive}{3}{default} 把），請自行拾取或輸入 {olive}!gun{default} 換選。"
+	}
+	"SW_PrefCleared"
+	{
+		"zho"		"{green}[硬核]{default} 已設為不選：之後每局不再自動發槍，請自行拾取武器。"
+	}
+	"SW_SavedNextRoundLocked"
+	{
+		"zho"		"{green}[硬核]{default} 目前已離開安全門，已將 {olive}{1}{default} 儲存為下一回合開局武器（本回合不發放）。"
+	}
+	"SW_SavedNextRoundState"
+	{
+		"zho"		"{green}[硬核]{default} 已將 {olive}{1}{default} 儲存為開局武器偏好（存活進入安全屋時自動發放）。"
+	}
+	"SW_AlreadyHolding"
+	{
+		"zho"		"{green}[硬核]{default} 已儲存開局武器偏好：{olive}{1}{default}（你目前已持有該武器）。"
+	}
+	"SW_LimitReached"
+	{
+		"zho"		"{green}[硬核]{default} {olive}{1}{default}已達隊伍上限（最多 {olive}{2}{default} 把），請改選其他類型或自行拾取。"
+	}
+	"SW_Cooldown"
+	{
+		"zho"		"{green}[硬核]{default} 切換武器過於頻繁，請稍後再試。"
+	}
+	"SW_GiveFailed"
+	{
+		"zho"		"{green}[硬核]{default} 目前無法發放該武器，請稍後重試或自行拾取。"
+	}
+	"SW_SelectedAndGiven"
+	{
+		"zho"		"{green}[硬核]{default} 已領取 {olive}{1}{default}，並記住為後續回合的開局預設武器。"
+	}
+}

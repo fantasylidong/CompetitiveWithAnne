@@ -1,0 +1,108 @@
+"Phrases"
+{
+	"SW_Choice_None"
+	{
+		"en"		"None (Pick up manually)"
+	}
+	"SW_Choice_SmgSilenced"
+	{
+		"en"		"Silenced SMG"
+	}
+	"SW_Choice_Smg"
+	{
+		"en"		"Uzi (SMG)"
+	}
+	"SW_Choice_SmgMp5"
+	{
+		"en"		"MP5"
+	}
+	"SW_Choice_PumpShotgun"
+	{
+		"en"		"Pump Shotgun"
+	}
+	"SW_Choice_ShotgunChrome"
+	{
+		"en"		"Chrome Shotgun"
+	}
+	"SW_Group_Smg"
+	{
+		"en"		"SMGs"
+	}
+	"SW_Group_Shotgun"
+	{
+		"en"		"Shotguns"
+	}
+	"SW_MenuTitleActive"
+	{
+		"#format"	"{1:s},{2:d},{3:s},{4:d},{5:s}"
+		"en"		"Starting T1 Weapon (HardCore)\nCurrent: {1}\nTeam Quota: SMG {2}/{3} | Shotgun {4}/{5}"
+	}
+	"SW_MenuTitlePrefOnly"
+	{
+		"#format"	"{1:s}"
+		"en"		"Starting T1 Weapon (HardCore)\nCurrent: {1}\n(Next round preference only)"
+	}
+	"SW_Tag_Selected"
+	{
+		"en"		"[Current]"
+	}
+	"SW_Tag_Full"
+	{
+		"en"		"[Full]"
+	}
+	"SW_RoundHint"
+	{
+		"en"		"{green}[HardCore]{default} Type {olive}!gun{default} before leaving saferoom to choose a starting T1 weapon (or leave unset to pick up manually)."
+	}
+	"SW_Disabled"
+	{
+		"en"		"{green}[HardCore]{default} Starting weapon selection is currently disabled."
+	}
+	"SW_AutoGiven"
+	{
+		"#format"	"{1:s}"
+		"en"		"{green}[HardCore]{default} Auto-equipped saved starting weapon: {olive}{1}{default} (type {olive}!gun{default} before leaving saferoom to change or disable)."
+	}
+	"SW_AutoGiveLimitReached"
+	{
+		"#format"	"{1:s},{2:s},{3:d}"
+		"en"		"{green}[HardCore]{default} Could not auto-equip {olive}{1}{default}: team limit for {olive}{2}{default} ({olive}{3}{default}) is full. Pick up manually or type {olive}!gun{default}."
+	}
+	"SW_PrefCleared"
+	{
+		"en"		"{green}[HardCore]{default} Starting weapon auto-equip cleared. You can pick up weapons manually each round."
+	}
+	"SW_SavedNextRoundLocked"
+	{
+		"#format"	"{1:s}"
+		"en"		"{green}[HardCore]{default} Already left saferoom; saved {olive}{1}{default} as your starting weapon for the next round."
+	}
+	"SW_SavedNextRoundState"
+	{
+		"#format"	"{1:s}"
+		"en"		"{green}[HardCore]{default} Saved {olive}{1}{default} as your starting weapon preference (will apply when alive in saferoom)."
+	}
+	"SW_AlreadyHolding"
+	{
+		"#format"	"{1:s}"
+		"en"		"{green}[HardCore]{default} Saved starting weapon preference: {olive}{1}{default} (already equipped)."
+	}
+	"SW_LimitReached"
+	{
+		"#format"	"{1:s},{2:d}"
+		"en"		"{green}[HardCore]{default} Team limit reached for {olive}{1}{default} (max {olive}{2}{default}). Choose another type or pick up manually."
+	}
+	"SW_Cooldown"
+	{
+		"en"		"{green}[HardCore]{default} Please wait a moment before switching weapons again."
+	}
+	"SW_GiveFailed"
+	{
+		"en"		"{green}[HardCore]{default} Unable to equip that weapon right now. Please try again or pick up manually."
+	}
+	"SW_SelectedAndGiven"
+	{
+		"#format"	"{1:s}"
+		"en"		"{green}[HardCore]{default} Equipped {olive}{1}{default} and saved as your starting weapon for future rounds."
+	}
+}

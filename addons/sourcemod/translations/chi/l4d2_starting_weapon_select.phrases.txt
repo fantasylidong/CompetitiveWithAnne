@@ -1,0 +1,99 @@
+"Phrases"
+{
+	"SW_Choice_None"
+	{
+		"chi"		"不选（自己捡）"
+	}
+	"SW_Choice_SmgSilenced"
+	{
+		"chi"		"消音冲锋枪 (Silenced SMG)"
+	}
+	"SW_Choice_Smg"
+	{
+		"chi"		"乌兹冲锋枪 (Uzi)"
+	}
+	"SW_Choice_SmgMp5"
+	{
+		"chi"		"MP5 冲锋枪"
+	}
+	"SW_Choice_PumpShotgun"
+	{
+		"chi"		"木喷 (Pump Shotgun)"
+	}
+	"SW_Choice_ShotgunChrome"
+	{
+		"chi"		"铁喷 (Chrome Shotgun)"
+	}
+	"SW_Group_Smg"
+	{
+		"chi"		"冲锋枪"
+	}
+	"SW_Group_Shotgun"
+	{
+		"chi"		"单喷"
+	}
+	"SW_MenuTitleActive"
+	{
+		"chi"		"硬核开局自选 T1 主武器\n当前偏好: {1}\n队伍配额: 冲锋枪 {2}/{3} | 单喷 {4}/{5}"
+	}
+	"SW_MenuTitlePrefOnly"
+	{
+		"chi"		"硬核开局自选 T1 主武器\n当前偏好: {1}\n(仅保存下局偏好，本回合不发放)"
+	}
+	"SW_Tag_Selected"
+	{
+		"chi"		"[当前]"
+	}
+	"SW_Tag_Full"
+	{
+		"chi"		"[已满]"
+	}
+	"SW_RoundHint"
+	{
+		"chi"		"{green}[硬核]{default} 出安全门前可输入 {olive}!gun{default} 自选开局 T1 主武器（不选则照常自行拾取）。"
+	}
+	"SW_Disabled"
+	{
+		"chi"		"{green}[硬核]{default} 开局自选武器功能当前未启用。"
+	}
+	"SW_AutoGiven"
+	{
+		"chi"		"{green}[硬核]{default} 已自动发放你预设的开局武器：{olive}{1}{default}（出门前可输入 {olive}!gun{default} 更换或关闭）。"
+	}
+	"SW_AutoGiveLimitReached"
+	{
+		"chi"		"{green}[硬核]{default} 无法自动发放 {olive}{1}{default}：{olive}{2}{default}已达队伍上限（{olive}{3}{default} 把），请自行拾取或输入 {olive}!gun{default} 换选。"
+	}
+	"SW_PrefCleared"
+	{
+		"chi"		"{green}[硬核]{default} 已设为不选：之后每局不再自动发枪，请自行拾取武器。"
+	}
+	"SW_SavedNextRoundLocked"
+	{
+		"chi"		"{green}[硬核]{default} 当前已离开安全门，已将 {olive}{1}{default} 保存为下一回合开局武器（本回合不发放）。"
+	}
+	"SW_SavedNextRoundState"
+	{
+		"chi"		"{green}[硬核]{default} 已将 {olive}{1}{default} 保存为开局武器偏好（存活进入安全屋时自动发放）。"
+	}
+	"SW_AlreadyHolding"
+	{
+		"chi"		"{green}[硬核]{default} 已保存开局武器偏好：{olive}{1}{default}（你当前已持有该武器）。"
+	}
+	"SW_LimitReached"
+	{
+		"chi"		"{green}[硬核]{default} {olive}{1}{default}已达队伍上限（最多 {olive}{2}{default} 把），请改选其他类型或自行拾取。"
+	}
+	"SW_Cooldown"
+	{
+		"chi"		"{green}[硬核]{default} 切换武器过于频繁，请稍后再试。"
+	}
+	"SW_GiveFailed"
+	{
+		"chi"		"{green}[硬核]{default} 当前无法发放该武器，请稍后重试或自行拾取。"
+	}
+	"SW_SelectedAndGiven"
+	{
+		"chi"		"{green}[硬核]{default} 已领取 {olive}{1}{default}，并记住为后续回合的开局默认武器。"
+	}
+}

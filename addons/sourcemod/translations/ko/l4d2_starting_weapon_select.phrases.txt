@@ -1,0 +1,99 @@
+"Phrases"
+{
+	"SW_Choice_None"
+	{
+		"ko"		"선택 안 함 (직접 줍기)"
+	}
+	"SW_Choice_SmgSilenced"
+	{
+		"ko"		"소음기 SMG"
+	}
+	"SW_Choice_Smg"
+	{
+		"ko"		"우지 (Uzi)"
+	}
+	"SW_Choice_SmgMp5"
+	{
+		"ko"		"MP5"
+	}
+	"SW_Choice_PumpShotgun"
+	{
+		"ko"		"펌프 샷건"
+	}
+	"SW_Choice_ShotgunChrome"
+	{
+		"ko"		"크롬 샷건"
+	}
+	"SW_Group_Smg"
+	{
+		"ko"		"SMG"
+	}
+	"SW_Group_Shotgun"
+	{
+		"ko"		"샷건"
+	}
+	"SW_MenuTitleActive"
+	{
+		"ko"		"시작 T1 주무기 선택 (HardCore)\n현재 설정: {1}\n팀 제한: SMG {2}/{3} | 샷건 {4}/{5}"
+	}
+	"SW_MenuTitlePrefOnly"
+	{
+		"ko"		"시작 T1 주무기 선택 (HardCore)\n현재 설정: {1}\n(다음 라운드 선호 무기만 저장)"
+	}
+	"SW_Tag_Selected"
+	{
+		"ko"		"[현재]"
+	}
+	"SW_Tag_Full"
+	{
+		"ko"		"[마감]"
+	}
+	"SW_RoundHint"
+	{
+		"ko"		"{green}[HardCore]{default} 안전실을 나가기 전에 {olive}!gun{default} 으로 시작 T1 주무기를 선택할 수 있습니다 (미선택 시 직접 줍기)."
+	}
+	"SW_Disabled"
+	{
+		"ko"		"{green}[HardCore]{default} 시작 무기 선택 기능이 현재 비활성화되어 있습니다."
+	}
+	"SW_AutoGiven"
+	{
+		"ko"		"{green}[HardCore]{default} 저장된 시작 무기 {olive}{1}{default} 을(를) 자동 지급했습니다 (안전실 출발 전 {olive}!gun{default} 으로 변경·해제 가능)."
+	}
+	"SW_AutoGiveLimitReached"
+	{
+		"ko"		"{green}[HardCore]{default} {olive}{1}{default} 을(를) 자동 지급할 수 없습니다: {olive}{2}{default} 팀 제한({olive}{3}{default}정)에 도달했습니다. 직접 줍거나 {olive}!gun{default} 으로 변경하세요."
+	}
+	"SW_PrefCleared"
+	{
+		"ko"		"{green}[HardCore]{default} 시작 무기 자동 지급을 해제했습니다. 다음 라운드부터 직접 무기를 주워 사용하세요."
+	}
+	"SW_SavedNextRoundLocked"
+	{
+		"ko"		"{green}[HardCore]{default} 이미 안전실을 떠난 상태입니다. {olive}{1}{default} 을(를) 다음 라운드 시작 무기로 저장했습니다."
+	}
+	"SW_SavedNextRoundState"
+	{
+		"ko"		"{green}[HardCore]{default} {olive}{1}{default} 을(를) 시작 무기 선호로 저장했습니다 (안전실 생존 시 자동 지급)."
+	}
+	"SW_AlreadyHolding"
+	{
+		"ko"		"{green}[HardCore]{default} 시작 무기 선호를 {olive}{1}{default} (으)로 저장했습니다 (이미 보유 중)."
+	}
+	"SW_LimitReached"
+	{
+		"ko"		"{green}[HardCore]{default} {olive}{1}{default} 팀 제한(최대 {olive}{2}{default}정)에 도달했습니다. 다른 종류를 선택하거나 직접 주워 사용하세요."
+	}
+	"SW_Cooldown"
+	{
+		"ko"		"{green}[HardCore]{default} 무기 변경이 너무 빠릅니다. 잠시 후 다시 시도하세요."
+	}
+	"SW_GiveFailed"
+	{
+		"ko"		"{green}[HardCore]{default} 지금은 해당 무기를 지급할 수 없습니다. 잠시 후 다시 시도하거나 직접 주워 사용하세요."
+	}
+	"SW_SelectedAndGiven"
+	{
+		"ko"		"{green}[HardCore]{default} {olive}{1}{default} 을(를) 지급하고 이후 라운드 시작 무기로 저장했습니다."
+	}
+}

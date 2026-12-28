@@ -2286,6 +2286,11 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - 木喷（贴脸容错高，远距衰减大于铁喷）：保持 20 颗弹丸，`damage` 19 → 18、`scatterpitch` / `scatteryaw` 1.98 → 2.12、`rangemod` 0.55 → 0.56、`reloaddurationmult` 0.74 → 0.82、`tankdamagemult` 0.79 → 0.82；100u 击杀 250 HP 特感需要 16 颗弹丸、275 HP Jockey 需要 18 颗。
 - 铁喷（中距离稳定，装填放慢）：保持 20×15，`scatterpitch` / `scatteryaw` 1.72 → 1.74、`rangemod` 0.80 → 0.785、`reloaddurationmult` 0.82 → 1.00、`tankdamagemult` 0.83 → 0.86。
 
+### 2026年12月26日 硬核模式新增开局自选 T1 主武器
+
+- 新增可选插件 `optional/AnneHappy/l4d2_starting_weapon_select.smx`（及五语翻译 `l4d2_starting_weapon_select.phrases.txt`），仅在硬核药役模式 `cfg/cfgogl/annehappy_hardcore/` 启用：支持玩家在离开安全门前通过 `!gun` / `!guns` / `!xq` 自选 5 把 T1 主武器（消音冲锋枪、Uzi、MP5、木喷、铁喷）或选择「不选（自己捡）」。
+- 通过 `clientprefs` 持久化玩家偏好，每关或团灭重开后自动为空手存活生还者发放上次选定的武器（不覆盖已手动拾取的武器）；发枪严格遵守硬核队伍上限（冲锋枪上限 3、单喷上限 3，超限时按随机顺序分配并提示换选），换枪前清除旧主武器防止刷实体，离开安全门后锁定发放（仍可预设下局偏好）。
+
 ### 2026年12月27日 rygive 持久化管理员「关闭自身友伤」(!noff) 设置
 
 - `extend/rygive.smx`（及六语 `rygive.phrases.txt`）：接入 `anne_db` 共享 MySQL 连接（`databases.cfg` 的 `rpg` 配置，自动建表 `rygive_self_noff_prefs`）并配合 `clientprefs` 私有 Cookie（`rygive_self_noff`）作为本地缓存与回退，按管理员个人保存 `!noff` / `!rygive` 杂项菜单中的关闭自身友伤开关；设置一次后换图、重连、重开、跨服及切回允许模式都会自动恢复，直到管理员手动改回；未设置过的玩家不受影响（#210）。

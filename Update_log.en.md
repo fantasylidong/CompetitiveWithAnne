@@ -1702,6 +1702,11 @@
 - Pump Shotgun (forgiving point-blank, steeper long-range falloff than Chrome): keeps all 20 pellets, `damage` 19 → 18, `scatterpitch` / `scatteryaw` 1.98 → 2.12, `rangemod` 0.55 → 0.56, `reloaddurationmult` 0.74 → 0.82, `tankdamagemult` 0.79 → 0.82; at 100u a 250 HP Special Infected takes 16 pellets and a 275 HP Jockey takes 18.
 - Chrome Shotgun (steady mid range, slower reload): keeps 20×15, `scatterpitch` / `scatteryaw` 1.72 → 1.74, `rangemod` 0.80 → 0.785, `reloaddurationmult` 0.82 → 1.00, `tankdamagemult` 0.83 → 0.86.
 
+### December 26, 2026 — Add starting T1 primary weapon selection to HardCore mode
+
+- Added the optional plugin `optional/AnneHappy/l4d2_starting_weapon_select.smx` (with five-language phrases `l4d2_starting_weapon_select.phrases.txt`), loaded only in `cfg/cfgogl/annehappy_hardcore/`: before leaving the saferoom, survivors can use `!gun` / `!guns` / `!xq` to select one of the five T1 primary weapons (Silenced SMG, Uzi, MP5, Pump Shotgun, Chrome Shotgun) or choose "None (Pick up manually)".
+- Persists each player's preference via `clientprefs` and automatically equips it on each map start or wipe restart when the survivor's primary slot is empty (without overwriting manually picked-up weapons). Strictly enforces HardCore team limits (max 3 SMGs, max 3 T1 shotguns, shuffles auto-equip order when oversubscribed), deletes the old primary weapon before issuing a new one to prevent ground entity spam, and locks weapon issuing once any survivor leaves the saferoom (while still allowing players to save their preference for the next round).
+
 ### December 27, 2026 — Persist admin self no-friendly-fire (`!noff`) preference in rygive
 
 - `extend/rygive.smx` (and all six `rygive.phrases.txt` translations): persists each admin's self no-friendly-fire toggle (`!noff` and the `!rygive` miscellaneous menu) in MySQL via the shared `anne_db` connection (`rpg` config, auto-created table `rygive_self_noff_prefs`) backed by a private `clientprefs` cookie (`rygive_self_noff`) for local caching and fallback. Once set, it automatically restores across map changes, reconnects, restarts, servers, and mode switches back into allowed modes until changed back; players who have never configured it are unaffected (#210).
