@@ -4,7 +4,7 @@
 #define _infected_control_difficulty_strategy_included
 
 // AI 难度插件只负责定档并发布 ah_ai_dynamic_current_level。
-// 刷特插件在这里把 1..5 档转换成“波节奏 / 刷点甜区 / 性能预算”的策略参数。
+// 刷特插件在这里把有效档位（2=普通, 3=困难, 4=专家, 6=音理；旧 1/5 归并至 2/4）转换成“波节奏 / 刷点甜区 / 性能预算”的策略参数。
 
 int DifficultyStrategy_GetLevel()
 {
@@ -19,7 +19,13 @@ int DifficultyStrategy_GetLevel()
     if (level <= 0)
         level = gCV.iAiDifficultyFallbackLevel;
 
-    return ClampInt(level, 1, AI_DIFFICULTY_LEVELS);
+    if (level <= 2)
+        return 2;
+    if (level == 3)
+        return 3;
+    if (level <= 5)
+        return 4;
+    return AI_DIFFICULTY_LEVELS;
 }
 
 float DifficultyStrategy_GetWaveCheckDelay()

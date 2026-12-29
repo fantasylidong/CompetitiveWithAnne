@@ -242,9 +242,9 @@ int main() {
         assert(!AIPathMovement_IsSlopeJumpSafe(1, {0,0,0}, {270,0,0}, 56));
     }
     reset(); floorNormal = 1;
-    int lower[] = {1,1,1,2,3,5,7};
-    float expectedYawRate[] = {900.0f, 300.0f, 400.0f, 560.0f, 840.0f, 1020.0f, 1140.0f};
-    float expectedGainScale[] = {0.92f, 0.38f, 0.54f, 0.72f, 0.88f, 1.00f, 1.00f};
+    int lower[] = {1,1,1,2,5,5,7};
+    float expectedYawRate[] = {900.0f, 380.0f, 380.0f, 620.0f, 1020.0f, 1020.0f, 1140.0f};
+    float expectedGainScale[] = {0.92f, 0.48f, 0.48f, 0.72f, 0.95f, 0.95f, 1.00f};
     for (int level = 0; level <= 6; ++level) {
         levelCvar.IntValue = level;
         assert(std::abs(AIPathMovement_GetYawRate() - expectedYawRate[level]) < 0.01f);
@@ -356,12 +356,15 @@ int main() {
 
     // Eye yaw follows the measured velocity and the live air acceleration cvar.
     reset(); actualVelocity = {220,0,0};
-    levelCvar.IntValue = 1;
+    levelCvar.IntValue = 2;
     AIPathMovement_BeginPathHop(1, nextGoal, 220, 300, 60);
     assert(hop.arcOffset > 0 && hop.arcOffset < 32 && hop.sync < 1 && hop.sideInterval > 0.15f);
+    levelCvar.IntValue = 3; reset(); actualVelocity = {220,0,0};
+    AIPathMovement_BeginPathHop(1, nextGoal, 220, 300, 60);
+    assert(hop.sync >= 0.70f && hop.sync <= 0.77f);
     levelCvar.IntValue = 4; reset(); actualVelocity = {220,0,0};
     AIPathMovement_BeginPathHop(1, nextGoal, 220, 300, 60);
-    assert(hop.sync >= 0.899f && hop.sync <= 0.921f);
+    assert(hop.sync >= 0.949f && hop.sync <= 0.961f);
     levelCvar.IntValue = 5; reset(); actualVelocity = {220,0,0};
     AIPathMovement_BeginPathHop(1, nextGoal, 220, 300, 60);
     assert(hop.sync >= 0.949f && hop.sync <= 0.961f);
@@ -401,7 +404,7 @@ int main() {
     assert(out[1] == -450.0f);
     // Large initial yaw delta (>60 deg) must turn smoothly at human yawRate without deadlocking the whole hop.
     reset(); actualVelocity = {250,0,160};
-    levelCvar.IntValue = 4; // 840 deg/s -> 8.4 deg/tick
+    levelCvar.IntValue = 4; // 1020 deg/s -> 10.2 deg/tick
     AIPathMovement_BeginPathHop(1, nextGoal, 250, 450, 80, 0);
     view = {0, 90.0f, 0};
     bool recoveredPress = false;
@@ -411,7 +414,7 @@ int main() {
         buttons = IN_FORWARD; out = {230,0,0};
         AIPathMovement_AirInput(1, buttons, out, view, actualVelocity);
         float dyaw = std::abs(AIPathMovement_NormalizeYaw(view[1] - prevYaw));
-        assert(dyaw <= 8.41f);
+        assert(dyaw <= 10.21f);
         assert(out[0] == 0.0f && (out[1] == 0.0f || std::abs(out[1]) == 450.0f));
         if (out[1] != 0.0f) { recoveredPress = true; break; }
     }
@@ -419,7 +422,7 @@ int main() {
     // Bug 3 regression: rear-hemisphere yaw (near +/-180 deg) must never press opposite-side A/D.
     for (int deg = -180; deg < 180; deg += 1) {
         reset(); actualVelocity = {250,0,160};
-        levelCvar.IntValue = 1; // 300 deg/s
+        levelCvar.IntValue = 2; // 380 deg/s
         AIPathMovement_BeginPathHop(1, nextGoal, 250, 450, 80, 0);
         view = {0, float(deg), 0}; buttons = IN_FORWARD; out = {230,0,0};
         AIPathMovement_AirInput(1, buttons, out, view, actualVelocity);

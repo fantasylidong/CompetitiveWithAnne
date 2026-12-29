@@ -220,7 +220,8 @@ int main() {
     config = (ROOT / "addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg").read_text()
     tiers = re.findall(r'"level\d"\s*\{([^{}]*)\}', config)
     assert len(tiers) == 6
-    for tier, duration in zip(tiers, [0, 0.05, 0.10, 0.15, 0.20, 0.25]):
+    parsed_tiers = []
+    for tier, duration in zip(tiers, [0.05, 0.05, 0.10, 0.15, 0.15, 0.25]):
         pairs = re.findall(r'"([^"\n]+)"\s*"([^"\n]+)"', tier)
         values = dict(pairs)
         assert len(pairs) == len(values), "duplicate tier cvar"
@@ -228,7 +229,10 @@ int main() {
         assert "sm_rock_ai_health" not in values and "sm_rock_ai_safe_distance" not in values
         assert float(values["ai_tank3_throw_min_dist"]) == 200
         assert float(values["ai_tank3_throw_max_dist"]) == 450
-    print("PASS: six difficulty tiers")
+        parsed_tiers.append(values)
+    assert parsed_tiers[0] == parsed_tiers[1], "level1 must mirror level2 (Normal)"
+    assert parsed_tiers[4] == parsed_tiers[3], "level5 must mirror level4 (Expert)"
+    print("PASS: difficulty tiers (Normal/Hard/Expert + Neri, with legacy L1/L5 mirrors)")
 
 
 if __name__ == "__main__":
