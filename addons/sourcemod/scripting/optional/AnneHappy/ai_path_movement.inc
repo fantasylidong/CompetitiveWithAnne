@@ -265,60 +265,64 @@ stock int AIPathMovement_GetDifficultyLevel()
         current = FindConVar("ah_ai_dynamic_current_level");
     if (enabled == null)
         enabled = FindConVar("ah_ai_dynamic_enable");
-    return current != null && enabled != null && enabled.BoolValue &&
-        LibraryExists("annehappy_dynamic_ai_difficulty") ? current.IntValue : 0;
+    if (current == null || enabled == null || !enabled.BoolValue ||
+        !LibraryExists("annehappy_dynamic_ai_difficulty"))
+        return 0;
+
+    int level = current.IntValue;
+    if (level <= 0)
+        return 0;
+    if (level <= 2)
+        return 2;
+    if (level == 3)
+        return 3;
+    if (level <= 5)
+        return 4;
+    return 6;
 }
 
-// 每跳只抽一次。读已经生效的难度，未定档时按简单/普通处理。
+// 每跳只抽一次。读已经生效的难度（2=普通，3=困难，4=专家，6=音理），未定档时按普通处理。
 stock int AIPathMovement_HopTurns()
 {
     int level = AIPathMovement_GetDifficultyLevel();
-    if (level == 6)
+    if (level >= 6)
         return GetRandomInt(7, 8);
-    if (level == 5)
-        return GetRandomInt(5, 6);
     if (level == 4)
-        return GetRandomInt(3, 4);
+        return GetRandomInt(5, 6);
     if (level == 3)
         return GetRandomInt(2, 3);
     return GetRandomInt(1, 2);
 }
 
-// 人类拟真视角转向速度上限（deg/s）：按 L1–L6 动态难度平滑分级，杜绝瞬转甩头。
+// 人类拟真视角转向速度上限（deg/s）：按 普通(L2)/困难(L3)/专家(L4)/音理(L6) 动态难度平滑分级，杜绝瞬转甩头。
 stock float AIPathMovement_GetYawRate()
 {
     int level = AIPathMovement_GetDifficultyLevel();
     if (level >= 6)
         return 1140.0;
-    if (level == 5)
-        return 1020.0;
     if (level == 4)
-        return 840.0;
+        return 1020.0;
     if (level == 3)
-        return 560.0;
+        return 620.0;
     if (level == 2)
-        return 400.0;
-    if (level == 1)
-        return 300.0;
+        return 380.0;
     // 未启用动态难度插件（level == 0）时使用专家+ 默认转角速度上限。
     return 900.0;
 }
 
 // 真实空中按键加速获取效率（相对黄金投影 30 - push 的鼠标领跑精准度）：
-// 全 6 档 100% 不断链、零空滑发呆，仅靠自然偏离最优投影与拟真转角速度拉出 L1–L6 平滑梯度。
+// 全档位 100% 不断链、零空滑发呆，仅靠自然偏离最优投影与拟真转角速度拉出 普通/困难/专家/音理 清晰梯度。
 stock float AIPathMovement_GetAirGainScale()
 {
     int level = AIPathMovement_GetDifficultyLevel();
-    if (level >= 5)
+    if (level >= 6)
         return 1.00;
     if (level == 4)
-        return 0.88;
+        return 0.95;
     if (level == 3)
         return 0.72;
     if (level == 2)
-        return 0.54;
-    if (level == 1)
-        return 0.38;
+        return 0.48;
     // 未启用动态难度插件（level == 0）时使用专家+ 默认效率。
     return 0.92;
 }
@@ -416,10 +420,8 @@ stock void AIPathMovement_BeginPathHop(int client, const float goal[3], float sp
     float sync;
     if (turns >= 7 || level >= 6)
         sync = 1.0;
-    else if (turns >= 5 || level == 5)
+    else if (turns >= 5 || level == 4)
         sync = turns >= 6 ? 0.96 : 0.95;
-    else if (turns >= 4 || level == 4)
-        sync = turns >= 4 ? 0.92 : 0.90;
     else
         sync = 0.60 + 0.055 * float(turns);
     g_AIPathMovementState[client].sync = sync;

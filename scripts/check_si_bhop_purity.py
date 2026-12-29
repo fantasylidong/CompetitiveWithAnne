@@ -449,35 +449,35 @@ int main() {
 
     std::vector<ClassMatrixSpec> classes = {
         {"Boomer",  175.0f, 451.3f, false, {{
-            {600.0f,  70.0f, 0.65f}, {600.0f,  95.0f, 0.75f}, {700.0f, 125.0f, 0.85f},
-            {800.0f, 150.0f, 0.95f}, {1000.0f, 250.0f, 1.00f}, {1000.0f, 250.0f, 1.00f},
+            {600.0f,  85.0f, 0.70f}, {600.0f,  85.0f, 0.70f}, {720.0f, 130.0f, 0.85f},
+            {900.0f, 185.0f, 0.98f}, {900.0f, 185.0f, 0.98f}, {1000.0f, 250.0f, 1.00f},
         }}},
         {"Smoker",  210.0f, 470.6f, false, {{
-            {700.0f,  70.0f, 1.00f}, {800.0f,  90.0f, 1.00f}, {900.0f, 105.0f, 1.00f},
-            {1000.0f, 120.0f, 1.00f}, {1100.0f, 150.0f, 1.00f}, {1100.0f, 150.0f, 1.00f},
+            {780.0f,  85.0f, 1.00f}, {780.0f,  85.0f, 1.00f}, {900.0f, 110.0f, 1.00f},
+            {1050.0f, 145.0f, 1.00f}, {1050.0f, 145.0f, 1.00f}, {1100.0f, 150.0f, 1.00f},
         }}},
         {"Spitter", 210.0f, 470.6f, false, {{
-            {600.0f,  55.0f, 0.65f}, {600.0f,  70.0f, 0.75f}, {700.0f,  90.0f, 0.85f},
-            {800.0f, 115.0f, 0.95f}, {1000.0f, 250.0f, 1.00f}, {1000.0f, 250.0f, 1.00f},
+            {600.0f,  65.0f, 0.70f}, {600.0f,  65.0f, 0.70f}, {720.0f,  95.0f, 0.85f},
+            {900.0f, 165.0f, 0.98f}, {900.0f, 165.0f, 0.98f}, {1000.0f, 250.0f, 1.00f},
         }}},
         {"Tank",    225.0f, 479.0f, true,  {{
-            {500.0f,  45.0f, 0.65f}, {600.0f,  55.0f, 0.75f}, {700.0f,  70.0f, 0.85f},
-            {800.0f,  95.0f, 0.95f}, {800.0f, 125.0f, 1.00f}, {1000.0f, 150.0f, 1.00f},
+            {600.0f,  50.0f, 0.70f}, {600.0f,  50.0f, 0.70f}, {700.0f,  75.0f, 0.85f},
+            {800.0f, 115.0f, 0.98f}, {800.0f, 115.0f, 0.98f}, {1000.0f, 150.0f, 1.00f},
         }}},
         {"Charger", 250.0f, 493.0f, false, {{
-            {370.0f,  45.0f, 0.65f}, {400.0f,  55.0f, 0.75f}, {430.0f,  70.0f, 0.85f},
-            {460.0f,  95.0f, 0.95f}, {520.0f, 125.0f, 1.00f}, {600.0f, 150.0f, 1.00f},
+            {390.0f,  50.0f, 0.70f}, {390.0f,  50.0f, 0.70f}, {440.0f,  75.0f, 0.85f},
+            {500.0f, 115.0f, 0.98f}, {500.0f, 115.0f, 0.98f}, {600.0f, 150.0f, 1.00f},
         }}},
         {"Jockey",  275.0f, 507.2f, false, {{
-            {450.0f,  50.0f, 1.00f}, {460.0f,  60.0f, 1.00f}, {470.0f,  70.0f, 1.00f},
-            {495.0f,  95.0f, 1.00f}, {550.0f, 150.0f, 1.00f}, {550.0f, 150.0f, 1.00f},
+            {460.0f,  55.0f, 1.00f}, {460.0f,  55.0f, 1.00f}, {475.0f,  75.0f, 1.00f},
+            {535.0f, 135.0f, 1.00f}, {535.0f, 135.0f, 1.00f}, {550.0f, 150.0f, 1.00f},
         }}},
     };
 
-    const float tierYawLimit[6] = {3.01f, 4.01f, 5.61f, 8.41f, 10.21f, 11.41f};
+    const float tierYawLimit[6] = {3.81f, 3.81f, 6.21f, 10.21f, 10.21f, 11.41f};
 
     std::cout << std::fixed << std::setprecision(1);
-    std::cout << "[MATRIX 6x6 100t 4.8s] Class     run  |    L1     L2     L3     L4     L5     L6  | theory | L5%    L6%   | chain\n";
+    std::cout << "[MATRIX 6x6 100t 4.8s] Class     run  |  L1=2     L2     L3     L4   L5=4     L6  | theory | L4%    L6%   | chain\n";
     std::array<float, 6> tierMaxYaw{0, 0, 0, 0, 0, 0};
     for (const auto &c : classes) {
         std::array<SimResult, 6> res;
@@ -495,7 +495,7 @@ int main() {
             assert(res[i].avgSwitchesPerHop >= 2.0f && res[i].avgSwitchesPerHop <= 12.0f);
             if (res[i].chainRatePct < minChain) minChain = res[i].chainRatePct;
         }
-        float l5Pct = 100.0f * res[4].endSpeed / c.theory100t;
+        float l4Pct = 100.0f * res[3].endSpeed / c.theory100t;
         float l6Pct = 100.0f * res[5].endSpeed / c.theory100t;
         std::cout << "[MATRIX 6x6 100t 4.8s] " << std::setw(8) << c.name
                   << " " << std::setw(5) << c.run << " | "
@@ -506,16 +506,16 @@ int main() {
                   << std::setw(5) << res[4].endSpeed << "  "
                   << std::setw(5) << res[5].endSpeed << "  | "
                   << std::setw(6) << c.theory100t << " | "
-                  << std::setw(5) << l5Pct << "% " << std::setw(5) << l6Pct << "% | "
+                  << std::setw(5) << l4Pct << "% " << std::setw(5) << l6Pct << "% | "
                   << std::setw(5) << minChain << "%\n";
 
-        // Strict monotonic progression with clear human-perceptible step separation, and L5/L6 at 98.5%-99.8% physical limit
-        assert(res[1].endSpeed - res[0].endSpeed >= 25.0f);
-        assert(res[2].endSpeed - res[1].endSpeed >= 25.0f);
-        assert(res[3].endSpeed - res[2].endSpeed >= 20.0f);
-        assert(res[4].endSpeed - res[3].endSpeed >= 14.0f);
-        assert(res[4].endSpeed <= res[5].endSpeed + 1.0f);
-        assert(res[4].endSpeed >= c.theory100t * 0.985f && res[4].endSpeed <= c.theory100t + 2.0f);
+        // L1 mirrors L2 (Normal), L5 mirrors L4 (Expert), with clear separation across L2 -> L3 -> L4 and full-speed L4/L6
+        assert(std::abs(res[1].endSpeed - res[0].endSpeed) < 0.01f);
+        assert(res[2].endSpeed - res[1].endSpeed >= 40.0f);
+        assert(res[3].endSpeed - res[2].endSpeed >= 30.0f);
+        assert(std::abs(res[4].endSpeed - res[3].endSpeed) < 0.01f);
+        assert(res[3].endSpeed <= res[5].endSpeed + 1.0f);
+        assert(res[3].endSpeed >= c.theory100t * 0.965f && res[3].endSpeed <= c.theory100t + 2.0f);
         assert(res[5].endSpeed >= c.theory100t * 0.990f && res[5].endSpeed <= c.theory100t + 2.0f);
     }
     std::cout << "[MATRIX MAX YAW/TICK]  L1=" << tierMaxYaw[0] << "  L2=" << tierMaxYaw[1]
@@ -527,7 +527,7 @@ int main() {
         auto r = simulateClass("ChargerOff", 250.0f, 1000.0f, 150.0f, 4, false, off);
         std::cout << "[SIM OFF " << off << "deg L4] end=" << r.endSpeed << " maxYawStep=" << r.maxYawStep << "deg\n";
         assert(r.endSpeed >= 435.0f);
-        assert(r.maxYawStep <= 8.41f);
+        assert(r.maxYawStep <= 10.21f);
     }
 
     // Verify soft maxSpeed cruise (exceeding cap does NOT force WalkMove clamp to 250; cruises smoothly near cap).

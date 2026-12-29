@@ -356,7 +356,7 @@ def run_static_checks(archived: bool = False) -> dict[str, str]:
         "l4d_infected_limit": "6",
         "inf_ai_difficulty_link": "1",
         "inf_ai_difficulty_fallback_level": "3",
-        "inf_ai_wave_check_time": "16.0 12.0 10.0 8.0 6.0 6.0",
+        "inf_ai_wave_check_time": "16.0 12.0 10.0 8.0 6.0 6.0" if archived else "14.0 14.0 10.0 8.0 8.0 6.0",
         "inf_ai_wave_low_si_ratio": "0.12 0.20 0.27 0.34 0.50 0.50",
         "inf_antibait_enable": "1",
         "inf_AntiBaitMode": "1",
@@ -911,6 +911,7 @@ struct ConVarRef {{
     bool operator!=(std::nullptr_t) const {{ return ptr != nullptr; }}
 }};
 
+#define ARCHIVED_BUILD {1 if archived else 0}
 ConVar g_cvSurvivorLimit{{4, 4.0f, true}};
 ConVar g_cvAiDifficultyLevel{{4, 4.0f, true}};
 
@@ -1506,8 +1507,17 @@ int main() {
     assert(DifficultyStrategy_GetLowSiThreshold() == 2); // RoundToFloor(6 * 0.34) = 2
     g_cvAiDifficultyLevel.IntValue = 0; // unset -> fallback level 3 (10.0s)
     assert(DifficultyStrategy_GetLevel() == 3 && Approx(DifficultyStrategy_GetWaveCheckDelay(), 10.0f));
-    g_cvAiDifficultyLevel.IntValue = 5; // extreme -> 6.0s
+#if ARCHIVED_BUILD
+    g_cvAiDifficultyLevel.IntValue = 5; // archived 26-08 extreme -> 6.0s
     assert(DifficultyStrategy_GetLevel() == 5 && Approx(DifficultyStrategy_GetWaveCheckDelay(), 6.0f));
+#else
+    g_cvAiDifficultyLevel.IntValue = 2; // normal -> 14.0s (legacy 1 also normalizes to 2)
+    assert(DifficultyStrategy_GetLevel() == 2 && Approx(DifficultyStrategy_GetWaveCheckDelay(), 14.0f));
+    g_cvAiDifficultyLevel.IntValue = 5; // legacy extreme -> normalized to Expert (4, 8.0s)
+    assert(DifficultyStrategy_GetLevel() == 4 && Approx(DifficultyStrategy_GetWaveCheckDelay(), 8.0f));
+    g_cvAiDifficultyLevel.IntValue = 6; // Neri -> 6.0s
+    assert(DifficultyStrategy_GetLevel() == 6 && Approx(DifficultyStrategy_GetWaveCheckDelay(), 6.0f));
+#endif
     g_cvAiDifficultyLevel.IntValue = 4; // restore Expert
     StartFreshWave(6, 0);
     assert(WaveDecider_GetState() == WD_EarlyCheck);

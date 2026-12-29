@@ -2350,3 +2350,9 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `anne_fixes`（`1.5.2`）：新增 `anne_fixes_shove_air_nolagcomp`（默认 `1`），在 `CTerrorWeapon::DoSwing()` 推击扫掠期间对空中/踩在玩家头顶的 Jockey 与飞扑态 Hunter（`m_isAttemptingToPounce != 0`）跳过滞后补偿倒回、改按服务端实时位置判定，避免 `RTT + lerp` 压缩迎面高速飞扑的扫中时间窗，同时保留地面/横向特感推击与枪械射击的滞后补偿。更换扩展后需要重启服务器。
 - `fixes/l4d_fix_shove_duration.smx`（`1.5.0`）、`cfg/cfgogl/annehappy/shared_plugins.cfg` 与 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：新增 `l4d_shove_duration_air_jockey_fix`（默认 `0` 不影响对抗/ZoneMod，Anne 模式设为 `1` 仅作用于 AI Jockey 并纳入切模式自动复位），当空中 Jockey 在 `OnLeptOnSurvivor` 接触瞬间因 `IsShoving()` 被推开且原版跳过硬直时，清除 `m_isLeaping`、补齐硬直、清空飞扑惯性并施加反向击退速度与 `Weapon.HitInfected` 命中音效，消除“推中却无声无硬直并继续砸头”的手感问题。
+
+### 2026年12月29日 动态特感难度收敛为「普通 / 困难 / 专家 + 音理」四档并拉满专家纯输入连跳
+
+- `optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx`（`2026.12.27.1`）：自动定档由五档收敛为「普通（`2`）/ 困难（`3`）/ 专家（`4`）」三档，手动固定档保留「音理（`6`）」，取消「简单（`1`）」与「极限（`5`）」。自动阈值直接读取每日分位表的 `ppm_p60`（进入困难，默认 `30.89`）与 `ppm_p90`（进入专家，默认 `63.70`）；底层编号保持不变以兼容 `l4d_stats` 历史地图记录、单人难度加成与发车预设，外部传入旧 `1` / `5` 时自动就近归并至普通（`2`）/ 专家（`4`），回合初未定档保底同步改为普通（`2`）。
+- `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg`、`ai_path_movement.inc` 与 `optional/AnneHappy/infected_control.smx`：新专家档（`level4`）保留纯正对抗机制边界（不开 `0s` 瞬拉、`3s` 断舌冷却、空喷增伤或 Hunter 变向蹲扑弹墙，超模机制仅留在音理 `level6`），同时拉高纯 PC 键鼠连跳效率与机动上限（`AirGainScale` 在普通 / 困难 / 专家 / 音理依次为 `0.48 / 0.72 / 0.95 / 1.00`，`YawRate` 为 `380 / 620 / 1020 / 1140°/s`，专家首跳比例 `0.98`、Charger 上限 `500`、全六职业 4.8s 达到纯输入理论极速的 `97.2%–98.4%`）；刷特早检时间 `inf_ai_wave_check_time` 同步对齐为普通 `14.0s` / 困难 `10.0s` / 专家 `8.0s` / 音理 `6.0s`，并重编译全部受影响特感与刷特插件。
+- `addons/sourcemod/configs/{annehappy,annehappy_hardcore,annehappy_shotgun,multiplayermode,singleplayermode,hunters}.txt` 与 `docs/plugin_commands.md`：「固定特感难度」投票菜单移除固定简单与固定极限，精简为「自动 / 固定普通 / 固定困难 / 固定专家 / 固定音理」五项。

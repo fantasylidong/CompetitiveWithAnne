@@ -404,7 +404,7 @@ enum struct Config
             CVAR_FLAG, true, 1.0, true, 6.0
         );
         this.AiWaveCheckTime = CreateConVar(
-            "inf_ai_wave_check_time", "16.0 12.0 10.0 8.0 6.0 6.0",
+            "inf_ai_wave_check_time", "14.0 14.0 10.0 8.0 8.0 6.0",
             "Per AI level absolute seconds before anti-bait/AutoSpawn starts evaluating next-wave pressure; spawn still respects versus_special_respawn_interval",
             CVAR_FLAG
         );
