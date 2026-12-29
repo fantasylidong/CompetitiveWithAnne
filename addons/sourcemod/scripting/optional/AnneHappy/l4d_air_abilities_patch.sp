@@ -5,23 +5,36 @@
 #include <sdktools>
 #include <dhooks>
 #include <left4dhooks>
+#include <anne_ai_version>
 
 #include <sourcescramble>
 
-ArrayList gNeriPatches;
+enum
+{
+	PATCH_VOMIT = 0,
+	PATCH_TONGUE_ATTACH,
+	PATCH_TONGUE_ABILITY,
+	PATCH_CHARGER,
+	PATCH_COUNT
+};
+
+MemoryPatch gPatches[PATCH_COUNT];
+bool gPatchEnabled[PATCH_COUNT];
 DynamicDetour gTongueReadyDetour;
 
 ConVar gCvarNeriPatches;
+ConVar gCvarPluginVersion;
 bool gNeriPatchesEnabled;
+bool gVersionHooked;
 int gTongueStateOffset = -1;
 int gCachedAbilityRef[MAXPLAYERS + 1] = { INVALID_ENT_REFERENCE, ... };
 bool gCachedAbilityHasTongueState[MAXPLAYERS + 1];
 
 public void OnPluginStart()
 {
-	gNeriPatches = new ArrayList();
 	gCvarNeriPatches = CreateConVar("l4d_air_abilities_patch_neri", "0", "Enable Anne-Neri smoker/boomer/charger air ability patches.", FCVAR_NONE, true, 0.0, true, 1.0);
-	gCvarNeriPatches.AddChangeHook(OnNeriPatchesChanged);
+	gCvarNeriPatches.AddChangeHook(OnAirPatchModeChanged);
+	BindVersionConVar();
 
 	gTongueStateOffset = FindSendPropInfo("CTongue", "m_tongueState");
 	ResetAllCachedAbilityState();
@@ -30,13 +43,25 @@ public void OnPluginStart()
 	HookEvent("player_death", Event_PlayerDeath);
 	
 	GameData data = new GameData("l4d2_air_data");
-	LoadNeriPatches(data);
+	LoadAirPatches(data);
 	gTongueReadyDetour = DynamicDetour.FromConf(data, "CTongue::IsAbilityReadyToFire");
 	if ( !gTongueReadyDetour || !gTongueReadyDetour.Enable(Hook_Post, DTR_TongueIsAbilityReadyToFire_Post) )
 		LogMessage("Failed to detour \"CTongue::IsAbilityReadyToFire\". Smokers can still fire from ladders.");
 	delete data;
 
-	SetNeriPatches(gCvarNeriPatches.BoolValue);
+	RefreshAirPatches();
+}
+
+public void OnAllPluginsLoaded()
+{
+	BindVersionConVar();
+	RefreshAirPatches();
+}
+
+public void OnConfigsExecuted()
+{
+	BindVersionConVar();
+	RefreshAirPatches();
 }
 
 public void OnMapEnd()
@@ -85,19 +110,48 @@ void ResetAllCachedAbilityState()
 
 public void OnPluginEnd()
 {
-	DisablePatches(gNeriPatches);
-	gNeriPatches = null;
+	if (gVersionHooked && gCvarPluginVersion != null)
+	{
+		gCvarPluginVersion.RemoveChangeHook(OnAirPatchModeChanged);
+		gVersionHooked = false;
+	}
+	DisableAllPatches();
 	gNeriPatchesEnabled = false;
 }
 
-void OnNeriPatchesChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+void BindVersionConVar()
 {
-	SetNeriPatches(convar.BoolValue);
+	if (gCvarPluginVersion == null)
+		gCvarPluginVersion = FindConVar("AnnePluginVersion");
+	if (gCvarPluginVersion != null && !gVersionHooked)
+	{
+		gCvarPluginVersion.AddChangeHook(OnAirPatchModeChanged);
+		gVersionHooked = true;
+	}
 }
 
-void LoadNeriPatches(GameData data)
+void OnAirPatchModeChanged(ConVar convar, const char[] oldValue, const char[] newValue)
 {
-	static const char names[][] =
+	RefreshAirPatches();
+}
+
+// 22-06 ~ 26-08 期间 "charger" 内存补丁全难度常驻开启，且当时尚无 ai_charger3_air_charge ConVar。
+bool UsesLegacyAlwaysAirCharger()
+{
+	int version = AnneAI_GetVersionMonth();
+	return version >= 202206 && version < 202612;
+}
+
+// 22-06 ~ 22-12 期间 "vomit" 内存补丁默认常驻开启（23-01 提交 01c74d0f7 起移除），且当时无 ai_BoomerJumpVomit。
+bool UsesLegacyAlwaysAirVomit()
+{
+	int version = AnneAI_GetVersionMonth();
+	return version >= 202206 && version <= 202212;
+}
+
+void LoadAirPatches(GameData data)
+{
+	static const char names[PATCH_COUNT][] =
 	{
 		"vomit",
 		"tongue_update_attach_state",
@@ -105,56 +159,61 @@ void LoadNeriPatches(GameData data)
 		"charger"
 	};
 
-	for (int i; i < sizeof names; i++)
+	for (int i = 0; i < PATCH_COUNT; i++)
 	{
-		CreatePatch(data, names[i], gNeriPatches, false);
+		gPatches[i] = CreateValidatedPatch(data, names[i]);
+		gPatchEnabled[i] = false;
 	}
 }
 
-void CreatePatch(GameData data, const char[] name, ArrayList patches, bool enable)
+MemoryPatch CreateValidatedPatch(GameData data, const char[] name)
 {
 	MemoryPatch patch = MemoryPatch.CreateFromConf(data, name);
-	
 	if ( !patch )
 	{
 		LogMessage("Failed to create patch for \"%s\". Skiping...", name);
-		return;
+		return null;
 	}
-	else if ( !patch.Validate() ) 
+	if ( !patch.Validate() )
 	{
 		LogMessage("Failed to verify patch for \"%s\". Skiping...", name);
-		return;
+		delete patch;
+		return null;
 	}
-	
-	if ( enable && !patch.Enable() )
-	{
-		LogMessage("Failed to enable patch for \"%s\". Skiping...", name);
-		return;
-	}
-
-	patches.Push(patch);
+	return patch;
 }
 
-void SetNeriPatches(bool enable)
+void SetPatchEnabled(int index, bool enable)
 {
-	if (enable == gNeriPatchesEnabled)
+	MemoryPatch patch = gPatches[index];
+	if (patch == null || enable == gPatchEnabled[index])
 		return;
 
-	for (int i; i < gNeriPatches.Length; i++)
+	if (enable)
 	{
-		MemoryPatch patch = view_as<MemoryPatch>(gNeriPatches.Get(i));
-		if (enable)
+		if (!patch.Enable())
 		{
-			if (!patch.Enable())
-				LogMessage("Failed to enable Anne-Neri air ability patch %d.", i);
-		}
-		else
-		{
-			patch.Disable();
+			LogMessage("Failed to enable air ability patch %d.", index);
+			return;
 		}
 	}
+	else
+	{
+		patch.Disable();
+	}
 
-	gNeriPatchesEnabled = enable;
+	gPatchEnabled[index] = enable;
+}
+
+void RefreshAirPatches()
+{
+	bool neri = gCvarNeriPatches != null && gCvarNeriPatches.BoolValue;
+	gNeriPatchesEnabled = neri;
+
+	SetPatchEnabled(PATCH_VOMIT, neri || UsesLegacyAlwaysAirVomit());
+	SetPatchEnabled(PATCH_TONGUE_ATTACH, neri);
+	SetPatchEnabled(PATCH_TONGUE_ABILITY, neri);
+	SetPatchEnabled(PATCH_CHARGER, neri || UsesLegacyAlwaysAirCharger());
 }
 
 // Air pulls are air pulls, never ladder pulls, on every tier. The Neri patches drop the FL_ONGROUND check on
@@ -175,13 +234,15 @@ MRESReturn DTR_TongueIsAbilityReadyToFire_Post(int pThis, DHookReturn hReturn)
 
 // At activation the bot may have left the ledge since RunCmd. Never cancel an
 // attack already in progress, or treat an explosion as a new vomit.
-Action CheckAirStart(int client, const char[] option)
+Action CheckAirStart(int client, const char[] option, bool legacyAlwaysAllowed = false)
 {
 	if (client < 1 || client > MaxClients || !IsClientInGame(client) || !IsFakeClient(client))
 		return Plugin_Continue;
 	if (GetEntityMoveType(client) == MOVETYPE_LADDER)
 		return Plugin_Handled;
 	if (GetEntityFlags(client) & FL_ONGROUND)
+		return Plugin_Continue;
+	if (legacyAlwaysAllowed)
 		return Plugin_Continue;
 	if (!gNeriPatchesEnabled)
 		return Plugin_Handled;
@@ -196,12 +257,12 @@ public Action L4D_ActivateAbility_Smoker(int client, int ability)
 
 public Action L4D_ActivateAbility_Boomer(int client, int ability)
 {
-	return CheckAirStart(client, "ai_BoomerJumpVomit");
+	return CheckAirStart(client, "ai_BoomerJumpVomit", UsesLegacyAlwaysAirVomit());
 }
 
 public Action L4D2_ActivateAbility_Charger(int client, int ability)
 {
-	return CheckAirStart(client, "ai_charger3_air_charge");
+	return CheckAirStart(client, "ai_charger3_air_charge", UsesLegacyAlwaysAirCharger());
 }
 
 // Solid walls, moving brushes, and unbroken windows; excludes CONTENTS_GRATE
@@ -378,17 +439,17 @@ bool IsTongueOut(int client)
 	return GetEntPropEnt(client, Prop_Send, "m_tongueVictim") > 0;
 }
 
-void DisablePatches(ArrayList patches)
+void DisableAllPatches()
 {
-	if (patches == null)
-		return;
-
-	for (int i; i < patches.Length; i++)
+	for (int i = 0; i < PATCH_COUNT; i++)
 	{
-		MemoryPatch patch = view_as<MemoryPatch>(patches.Get(i));
-		patch.Disable();
-		delete patch;
+		if (gPatches[i] != null)
+		{
+			if (gPatchEnabled[i])
+				gPatches[i].Disable();
+			delete gPatches[i];
+			gPatches[i] = null;
+		}
+		gPatchEnabled[i] = false;
 	}
-
-	delete patches;
 }
