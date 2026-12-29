@@ -1782,3 +1782,4 @@
   - `fixes/l4d2_si_sound_fixes.smx` を追加（`cfg/generalfixes.cfg` で読み込み）：特殊感染者のハードランディング時に `common/null.wav` でボイスが切断・1秒遅延する問題を修正し、Smoker/Boomer/Spitter/Charger の被弾ボイス終了後に待機ボイスを即時再開させ、エンジンの PAS 外でも `1500` ユニット以内の人間生存者へボイスを配信するよう改善。各競技対戦設定から `optional/l4d2_unsilent_jockey.smx` の読み込みを削除（Anne の過去アーカイブ版切替用にバイナリとソースは保持）。
   - `optional/l4d2_ragdoll_tweaks.smx` を追加し、`zonemod`・`zonehunters`・`zoneretro` の `optional/l4d_common_ragdolls_be_gone.smx` を置き換え（Anne およびキャンペーンモードでの一般感染者ラグドール整理と AED 用死亡モデル維持のため後者は保持）。
   - `fixes/command_buffer.smx` を `2.11.1` へ更新（同一行の複数コマンド溢れ時の重複実行修正、`511` 文字以上のコマンド無限再試行防止、コマンド単位のバッファメモリ削減、および `command_buffer.games.txt` 更新）。
+  - `(0, 0)` オフセットによる透明スピット／火炎を正確に修正する `fixes/l4d2_fix_deathspit.smx`（`2.0.1`、`cfg/generalfixes.cfg` で読み込み）を復活・刷新。`fixes/l4d2_spit_spread_patch.smx` を `1.23` へ更新（`l4d2_deathspit_max_flames` を追加し競技対戦設定では `1` に設定、`anne_fixes` M1 委譲と非公開 ConVar 方針を維持）。

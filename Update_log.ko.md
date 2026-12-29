@@ -1782,3 +1782,4 @@
   - `fixes/l4d2_si_sound_fixes.smx` 추가(`cfg/generalfixes.cfg`에서 로드): 특수 감염자 착지 충격 시 `common/null.wav`로 음성이 끊기고 1초 지연되던 문제를 수정하고, Smoker/Boomer/Spitter/Charger 피격 음성이 끝난 직후 대기 음성을 즉시 재개하며, 엔진 PAS 사각지대 밖이라도 `1500` 유닛 이내 인간 생존자에게 음성을 전달하도록 개선했습니다. 각 경쟁 대전 설정에서 `optional/l4d2_unsilent_jockey.smx` 로드를 제거했습니다(Anne 과거 아카이브 버전 전환용 바이너리와 소스는 유지).
   - `optional/l4d2_ragdoll_tweaks.smx`를 추가하고 `zonemod`, `zonehunters`, `zoneretro`에서 `optional/l4d_common_ragdolls_be_gone.smx`를 교체했습니다(Anne 및 캠페인 모드의 일반 감염자 래그돌 정리와 제세동기 사망 모델 유지를 위해 후자는 보존).
   - `fixes/command_buffer.smx`를 `2.11.1`로 업데이트했습니다(한 줄 다중 명령 버퍼 오버플로 시 후속 명령 중복 실행 수정, `511`자 이상 명령 무한 재시도 방지, 명령당 버퍼 메모리 축소 및 `command_buffer.games.txt` 갱신).
+  - `(0, 0)` 오프셋으로 인한 투명 산성액/화염 지점을 정확히 교정하는 `fixes/l4d2_fix_deathspit.smx`(`2.0.1`, `cfg/generalfixes.cfg`에서 로드)를 복원·재작성하고, `fixes/l4d2_spit_spread_patch.smx`를 `1.23`으로 업데이트했습니다(`l4d2_deathspit_max_flames` 추가 및 경쟁 대전 설정에서 `1` 적용, `anne_fixes` M1 위임 및 비공개 ConVar 정책 유지).

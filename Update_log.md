@@ -2366,3 +2366,4 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
   - 新增 `fixes/l4d2_si_sound_fixes.smx`（在 `cfg/generalfixes.cfg` 加载）：修复特感硬着陆播放 `common/null.wav` 掐断并延迟语音 1 秒的问题，使 Smoker/Boomer/Spitter/Charger 受击语音结束后立即恢复待机声，并向 `1500` 单位内的真人生还者补发突破引擎 PAS 盲区的特感语音；各竞技对抗配置同步停载 `optional/l4d2_unsilent_jockey.smx`（保留二进制与源码供 Anne 历史归档版本切换使用）。
   - 新增 `optional/l4d2_ragdoll_tweaks.smx` 并在 `zonemod`、`zonehunters`、`zoneretro` 中替换 `optional/l4d_common_ragdolls_be_gone.smx`（保留后者供 Anne 与战役模式继续清理普感布娃娃并维持电击器尸体可用）。
   - `fixes/command_buffer.smx` 升级至 `2.11.1`（修复同行多命令溢出时后续命令重复执行、超 `511` 字符命令无限重试并缩减单条缓冲内存，同步更新 `command_buffer.games.txt`）。
+  - 恢复并重写 `fixes/l4d2_fix_deathspit.smx`（`2.0.1`，在 `cfg/generalfixes.cfg` 加载）以精准修正 `(0, 0)` 偏移导致的隐形酸液/火点；`fixes/l4d2_spit_spread_patch.smx` 升级至 `1.23`（新增 `l4d2_deathspit_max_flames`，竞技对抗配置设为 `1`，保留 `anne_fixes` M1 让权与非公开 ConVar 策略）。
