@@ -2369,3 +2369,17 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
   - `fixes/command_buffer.smx` 升级至 `2.11.1`（修复同行多命令溢出时后续命令重复执行、超 `511` 字符命令无限重试并缩减单条缓冲内存，同步更新 `command_buffer.games.txt`）。
   - 恢复并重写 `fixes/l4d2_fix_deathspit.smx`（`2.0.1`，在 `cfg/generalfixes.cfg` 加载）以精准修正 `(0, 0)` 偏移导致的隐形酸液/火点；`fixes/l4d2_spit_spread_patch.smx` 升级至 `1.23`（新增 `l4d2_deathspit_max_flames`，竞技对抗配置设为 `1`，保留 `anne_fixes` M1 让权与非公开 ConVar 策略）。
   - `optional/playermanagement.smx` 升级至 `7.2`：修复真人 Boomer 断线炸喷周围生还者、改用 `left4dhooks` 接管生还者 Bot 与读取排队捶地状态、单帧重旁观与颜色标签回复，同时保留本仓库换队 `b` 权限位与 Anne 模式 Tank 交还 Bot 切旁观定制。
+
+### 2026年12月29日 修复历史版本切换的 `anne_nextbot` 26-07 回调断代、空中技能限制泄漏、MP5 即时替换与子模式切回菜单
+
+- `anne_nextbot`（`1.4.2`）与 `scripts/check_anne_ai_archive.py`：恢复 `26-07` 归档 Tank 与 Charger AI 依赖的双参数路径回调 `AnneNextBot_OnTankPathFollowerUpdate` 与 `AICharger3_OnPathFollowerUpdate`（无新版快照监听者时跳过冗余快照构建，并在 `sm_anne_nextbot_status` 合并统计监听数），修复切换到 `26-07` 时 Tank 与 Charger 路径前瞻、连跳转向及卡死路径失效回调 0 次触发的问题；归档校验脚本同步增加扩展 Forward 签名与注册连续性检查。更换扩展后需要重启服务器。
+- `optional/AnneHappy/l4d_air_abilities_patch.smx`：监听 `AnnePluginVersion` 与 `l4d_air_abilities_patch_neri` 按时代独立管理各内存补丁与空中激活门控——`22-06 ~ 26-08` 恢复全难度（含 `26-07`/`26-08` 音理档）Charger 常驻空中起冲且不再受 12 月新增的 `ai_charger3_air_charge` 拦截，`22-06 ~ 22-12` 恢复默认开启 Boomer 空中喷吐，`26-12` 现版保持仅音理档按各自开关启用。
+- `optional/AnneHappy/text.smx`：在普通药役、女巫派对和全牛切换到历史老 Anne / 旧 Anne+ 枪械时，除同步 `l4d2_addweaponrule` 与 `l4d2_spawn_variety_mp5_keep 0` 外，立即并在回合开局兜底将地图已刷出的 MP5 刷新点、散落单枪及生还者已持有的 `weapon_smg_mp5` 替换为消音冲锋枪，避免本局残留退化为官服原版白板 MP5。
+- 子模式版本菜单与早期模式参数：将共用的 `configs/multiplayermode.txt` 拆分为 `configs/witchparty.txt`（`sm_fchmatch witchparty`）与 `configs/allcharger.txt`（`sm_fchmatch allcharger`）并在 `check_infected_version_wiring.py` 增加各模式 `votecfgfile` 切回自身模式的门禁校验，修复女巫派对与全牛从历史版本投回最新版时误跳到普通药役的问题；同时为 `22-06 ~ 22-12` 补齐单人模式 `ai_Tank_Bhop 0`（含 `22-12` 单人/全牛历史 AI 参数），防止手动切入早期档位时强开单人 Tank 连跳。
+
+### 2026年12月29日 新增 26-08 专属枪械配置并开放全版本六套武器投票
+
+- 新增 `cfg/vote/weapon/AnneHappy2608.cfg`（`ZonemodWeapon 4`）与 `cfg/vote/weapon/AnneHappyPlus2608.cfg`（`ZonemodWeapon 5`），专供 `26-08` 版本默认及全版本投票选用：两套配置在 `2026-08` 对应版本基线上整体温和提升约 `3%–5%`（主要通过降低远处衰减、略收跑打扩散与缩短 MP5 换弹实现，副/特殊武器保持不变），并将 Uzi 与 MP5 对齐至同档消音冲锋枪强度——消音冲锋枪维持原伤害并收紧远处衰减与跑打（`rangemod 0.88`、`maxmovespread 1.60`、`spreadpershot 0.22`，`26-08 Anne+` `tankdamagemult 0.90`），Uzi 定位低伤跑打激光（`26-08` 为 `20` 伤 / `0.945` 衰减 / `0.85` 移散 / `0.11` 每发 / `1.85s` 换弹 / `1.10` 打克，`26-08 Anne+` 为 `21` 伤 / `0.96` 衰减 / `0.82` 移散 / `0.10` 每发 / `1.75s` 换弹 / `1.02` 打克），MP5 定位跑打弱、站蹲极准的 60 发架点枪（`26-08` 为 `26` 伤 / `0.905` 衰减 / `580u` `gainrange` / `2.45s` 换弹 / `0.40/0.10/3.60` 散布 / `0.08` 每发 / `1.02` 打克，`26-08 Anne+` 为 `28` 伤 / `0.915` 衰减 / `580u` `gainrange` / `2.40s` 换弹 / `0.93` 打克），双喷保持原弹丸与装填、仅放宽远处衰减（`26-08` 木/铁喷 `rangemod 0.80 / 0.82`，`26-08 Anne+` 木/铁喷 `0.82 / 0.83`）。
+- 更新 `include/anne_ai_version.inc`、`optional/AnneHappy/text.smx`、`extend/vote.smx`、`extend/l4d_stats.smx`、六语 `text.phrases.txt` 及 `addons/sourcemod/configs/{annehappy,witchparty,allcharger,singleplayermode,hunters}.txt`：
+  - 按版本自动匹配默认武器：`26-08` 及更早的历史版本统一默认 `AnneHappy2608`（`4`），`26-12` 及正式版默认 `AnneHappy`（`0`），历史版本仍可随时投票切回原版老枪 `AnneHappyOld`（`3`）与 `AnneHappyPlusOld`（`2`）。
+  - 所有 Anne 版本均开放投票切换全部 6 套枪械（`zonemod`、`AnneHappyOld`、`AnneHappyPlusOld`、`AnneHappy2608`、`AnneHappyPlus2608`、`AnneHappy` 正式版）；`AnneHappyPlusOld` 与 `AnneHappyPlus2608` 在非单人模式下仍须 10 特以上并保持 `sgspread_center_pellet 0` 与普通药役过关/无商店 6 折、特感击杀 8 折积分折扣；仅在选用无 MP5 数据的 7 月前老枪（`2` / `3`）时将地图 MP5 替换为消音冲锋枪，`26-08` 枪械与正式版均保留地图 MP5 正常刷新。
