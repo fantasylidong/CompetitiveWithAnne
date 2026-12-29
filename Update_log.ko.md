@@ -1739,3 +1739,7 @@
 ### 2026년 12월 29일 anne_fixes 전기톱 연료 소진 드롭 시 서버 크래시 수정
 
 - `anne_fixes` (`1.5.1`, Linux 바이너리 및 문서 갱신 포함): `CChainsaw::Drop` Detour가 원본 함수 반환 후 `UpdateOwnerAndViewmodel()`을 다시 호출해 `m_pPlayer`를 0으로 초기화하던 처리를 제거하고, `Drop` 직전에 안전한 `m_hOwner` 핸들로 `m_pPlayer` / `m_pViewModel`을 동기화하는 처리만 유지했다. 미장착 전기톱의 소유자 교체 드롭 시 발생하는 댕글링 포인터 `SIGSEGV` 방어는 유지하면서, 연료가 소진된 `CChainsaw::ItemPostFrame()`이 `DropWeapon()` 직후 `m_pPlayer`를 참조해 `GiveNamedItem("weapon_pistol")`과 `SwitchToNextBestWeapon(NULL)`을 실행할 때 크래시하던 문제를 해결했다.
+
+### 2026년 12월 29일 Jockey가 밀치기를 피한 뒤 올라타는 문제 수정
+
+- `optional/AnneHappy/ai_jockey_2.smx`(`2026.12.29`): 생존자가 밀치기를 시작하면 Jockey가 즉시 반격 도약을 하며, 밀치기가 끝날 때까지 0.2초 기다리지 않습니다. 12월 12일에 추가된 이 대기 때문에 Jockey가 밀치기를 피한 뒤 밀치기 재사용 대기 중에 올라탈 수 있었고, 밀치기가 지연되는 것처럼 느껴졌습니다. 특수 감염자를 밀친 경우에는 기존처럼 반격하지 않습니다. 속임 동작 확률, 밀린 뒤 재사용 대기시간, 밀치기 지연 허용치는 그대로입니다.

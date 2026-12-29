@@ -2323,3 +2323,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月29日 修复 anne_fixes 电锯燃料耗尽掉落导致的服务器崩溃
 
 - `anne_fixes`（`1.5.1`，含 Linux 二进制及文档更新）：移除 `CChainsaw::Drop` Detour 在原函数返回后再次调用 `UpdateOwnerAndViewmodel()` 清零 `m_pPlayer` 的逻辑，改为仅在 `Drop` 前通过安全的 `m_hOwner` 句柄同步 `m_pPlayer` / `m_pViewModel`。既继续消除未切出电锯跨持有人掉落时的悬垂指针 `SIGSEGV`，又避免 `CChainsaw::ItemPostFrame()` 在电锯耗尽燃料调用 `DropWeapon()` 后读取已被清零的 `m_pPlayer` 执行 `GiveNamedItem("weapon_pistol")` / `SwitchToNextBestWeapon(NULL)` 引发崩溃。
+
+### 2026年12月29日 修复 Jockey 躲开推击后再骑人
+
+- `optional/AnneHappy/ai_jockey_2.smx`（`2026.12.29`）：生还者出手推击时，Jockey 立即反扑，不再等 0.2 秒推击结束后才起跳。12 月 12 日加入的等待会让 Jockey 避开这次推击，再趁推击冷却骑上生还者，玩家感觉像推击有延迟。推中任何特感后仍不触发反扑，骗推概率、被推冷却和推击延迟宽容不变。

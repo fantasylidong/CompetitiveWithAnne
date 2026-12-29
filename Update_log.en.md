@@ -1739,3 +1739,7 @@
 ### December 29, 2026 — Fix server crash when a chainsaw runs out of fuel in anne_fixes
 
 - `anne_fixes` (`1.5.1`, including the Linux binary and documentation): removed the post-`CChainsaw::Drop` call to `UpdateOwnerAndViewmodel()` that zeroed `m_pPlayer`, keeping only the pre-`Drop` refresh from the safe `m_hOwner` EHANDLE. This continues to prevent dangling-pointer `SIGSEGV` crashes when an undeployed chainsaw is dropped across owners while keeping `m_pPlayer` intact for `CChainsaw::ItemPostFrame()`'s fuel-empty handoff (`GiveNamedItem("weapon_pistol")` and `SwitchToNextBestWeapon(NULL)` immediately after `DropWeapon()`).
+
+### December 29, 2026 — Fix Jockeys dodging a shove and then riding
+
+- `optional/AnneHappy/ai_jockey_2.smx` (`2026.12.29`): Jockeys now counter-leap as soon as a Survivor starts a shove, instead of waiting 0.2 seconds for the shove to finish. The wait added on December 12 let the Jockey avoid that shove and ride the Survivor during the shove cooldown, which felt like shove lag. Hitting any Special Infected still prevents the counter-leap. Bait chance, shoved cooldown and shove latency grace are unchanged.
