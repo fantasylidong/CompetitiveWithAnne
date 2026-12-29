@@ -2,10 +2,11 @@
 #pragma newdecls required
 
 #include <sourcemod>
+#include <sdktools>
 #include <dhooks>
 #include <left4dhooks>
 
-#define PLUGIN_VERSION "1.4.1"
+#define PLUGIN_VERSION "1.5.0"
 
 public Plugin myinfo =
 {
@@ -20,15 +21,22 @@ public Plugin myinfo =
 #define KEY_FUNCTION "CTerrorPlayer::OnShovedByLunge"
 #define BOT_GRACE_MAX_PING 0.15
 #define BOT_GRACE_MAX_LERP 0.10
+#define ZC_JOCKEY 5
+#define AIR_JOCKEY_SHOVE_SPEED 260.0
+#define AIR_JOCKEY_SHOVE_UP_SPEED 150.0
 
 ConVar z_gun_swing_duration;
 ConVar g_hCvarBotBaseGrace;
 ConVar g_hCvarBotMaxGrace;
+ConVar g_hCvarAirJockeyFix;
 
 float g_fBotBaseGrace;
 float g_fBotMaxGrace;
+int g_iAirJockeyFix;
 float g_fLungeOffset[MAXPLAYERS + 1];
 float g_fJockeyOffset[MAXPLAYERS + 1];
+int g_iRideContactVictim[MAXPLAYERS + 1];
+bool g_bRideContactAirborne[MAXPLAYERS + 1];
 
 public void OnPluginStart()
 {
@@ -62,14 +70,31 @@ public void OnPluginStart()
         true, 0.0,
         true, 0.30
     );
+    g_hCvarAirJockeyFix = CreateConVar(
+        "l4d_shove_duration_air_jockey_fix",
+        "0.0",
+        "Apply stagger, knockback velocity, and shove hit sound when an airborne Jockey is shoved on contact inside OnLeptOnSurvivor (0=disabled, 1=AI Jockeys only, 2=all Jockeys).",
+        FCVAR_NONE,
+        true, 0.0,
+        true, 2.0
+    );
     g_hCvarBotBaseGrace.SetBounds(ConVarBound_Lower, true, 0.0);
     g_hCvarBotBaseGrace.SetBounds(ConVarBound_Upper, true, 0.30);
     g_hCvarBotMaxGrace.SetBounds(ConVarBound_Lower, true, 0.0);
     g_hCvarBotMaxGrace.SetBounds(ConVarBound_Upper, true, 0.30);
+    g_hCvarAirJockeyFix.SetBounds(ConVarBound_Lower, true, 0.0);
+    g_hCvarAirJockeyFix.SetBounds(ConVarBound_Upper, true, 2.0);
     g_fBotBaseGrace = g_hCvarBotBaseGrace.FloatValue;
     g_fBotMaxGrace = g_hCvarBotMaxGrace.FloatValue;
+    g_iAirJockeyFix = g_hCvarAirJockeyFix.IntValue;
     g_hCvarBotBaseGrace.AddChangeHook(OnBotGraceChanged);
     g_hCvarBotMaxGrace.AddChangeHook(OnBotGraceChanged);
+    g_hCvarAirJockeyFix.AddChangeHook(OnBotGraceChanged);
+}
+
+public void OnMapStart()
+{
+    PrecacheScriptSound("Weapon.HitInfected");
 }
 
 public void OnMapEnd()
@@ -78,6 +103,8 @@ public void OnMapEnd()
     {
         g_fLungeOffset[i] = 0.0;
         g_fJockeyOffset[i] = 0.0;
+        g_iRideContactVictim[i] = 0;
+        g_bRideContactAirborne[i] = false;
     }
 }
 
@@ -87,6 +114,16 @@ public void OnClientDisconnect(int client)
     {
         g_fLungeOffset[client] = 0.0;
         g_fJockeyOffset[client] = 0.0;
+        g_iRideContactVictim[client] = 0;
+        g_bRideContactAirborne[client] = false;
+        for (int i = 1; i <= MaxClients; i++)
+        {
+            if (g_iRideContactVictim[i] == client)
+            {
+                g_iRideContactVictim[i] = 0;
+                g_bRideContactAirborne[i] = false;
+            }
+        }
     }
 }
 
@@ -94,6 +131,7 @@ void OnBotGraceChanged(ConVar convar, const char[] oldValue, const char[] newVal
 {
     g_fBotBaseGrace = g_hCvarBotBaseGrace.FloatValue;
     g_fBotMaxGrace = g_hCvarBotMaxGrace.FloatValue;
+    g_iAirJockeyFix = g_hCvarAirJockeyFix.IntValue;
 }
 
 /*
@@ -147,8 +185,23 @@ MRESReturn DTR_OnShovedByLunge_Post(DHookReturn hReturn, DHookParam hParams)
 
 public Action L4D2_OnJockeyRide(int victim, int attacker)
 {
+    if (attacker > 0 && attacker <= MaxClients)
+    {
+        g_iRideContactVictim[attacker] = 0;
+        g_bRideContactAirborne[attacker] = false;
+    }
+
     if (victim <= 0 || victim > MaxClients || !IsClientInGame(victim))
         return Plugin_Continue;
+
+    if (g_iAirJockeyFix > 0 && attacker > 0 && attacker <= MaxClients
+        && IsClientInGame(attacker) && GetClientTeam(attacker) == 3 && IsPlayerAlive(attacker)
+        && GetEntProp(attacker, Prop_Send, "m_zombieClass") == ZC_JOCKEY
+        && GetClientTeam(victim) == 2)
+    {
+        g_iRideContactVictim[attacker] = victim;
+        g_bRideContactAirborne[attacker] = (GetEntPropEnt(attacker, Prop_Send, "m_hGroundEntity") == -1);
+    }
 
     g_fJockeyOffset[victim] = 0.0;
 
@@ -165,12 +218,92 @@ public Action L4D2_OnJockeyRide(int victim, int attacker)
 
 public void L4D2_OnJockeyRide_Post(int victim, int attacker)
 {
+    ClearRideContactState(attacker);
     RestoreJockeyShoveTimer(victim);
 }
 
 public void L4D2_OnJockeyRide_PostHandled(int victim, int attacker)
 {
+    ClearRideContactState(attacker);
     RestoreJockeyShoveTimer(victim);
+}
+
+void ClearRideContactState(int attacker)
+{
+    if (attacker > 0 && attacker <= MaxClients)
+    {
+        g_iRideContactVictim[attacker] = 0;
+        g_bRideContactAirborne[attacker] = false;
+    }
+}
+
+public void L4D_OnShovedBySurvivor_Post(int client, int victim, const float vecDir[3])
+{
+    if (g_iAirJockeyFix <= 0 || client <= 0 || client > MaxClients || victim <= 0 || victim > MaxClients)
+        return;
+
+    if (g_iRideContactVictim[victim] != client)
+        return;
+
+    bool wasAirborne = g_bRideContactAirborne[victim];
+    g_iRideContactVictim[victim] = 0;
+    g_bRideContactAirborne[victim] = false;
+
+    if (!IsClientInGame(client) || GetClientTeam(client) != 2)
+        return;
+    if (!IsClientInGame(victim) || GetClientTeam(victim) != 3 || !IsPlayerAlive(victim))
+        return;
+    if (GetEntProp(victim, Prop_Send, "m_zombieClass") != ZC_JOCKEY)
+        return;
+    if (g_iAirJockeyFix == 1 && !IsFakeClient(victim))
+        return;
+
+    // Grounded contact shoves already entered OnStunned + m_staggerTimer inside OnShovedBySurvivor.
+    // Airborne contact shoves skip OnStunned/stagger and only pass a unit-length shove vector,
+    // leaving the Jockey carrying its full 700 u/s leap momentum onto the survivor's head.
+    if (L4D_IsPlayerStaggering(victim))
+        return;
+    if (!wasAirborne && GetEntPropEnt(victim, Prop_Send, "m_hGroundEntity") != -1)
+        return;
+
+    int ability = GetEntPropEnt(victim, Prop_Send, "m_customAbility");
+    if (ability > MaxClients && IsValidEntity(ability) && HasEntProp(ability, Prop_Send, "m_isLeaping"))
+    {
+        if (GetEntProp(ability, Prop_Send, "m_isLeaping", 1) != 0)
+            SetEntProp(ability, Prop_Send, "m_isLeaping", 0, 1);
+    }
+
+    float jockeyPos[3], eyeAng[3], pushDir[3];
+    GetClientAbsOrigin(victim, jockeyPos);
+    GetClientEyeAngles(client, eyeAng);
+    eyeAng[0] = 0.0;
+    eyeAng[2] = 0.0;
+    GetAngleVectors(eyeAng, pushDir, NULL_VECTOR, NULL_VECTOR);
+    pushDir[2] = 0.0;
+    if (NormalizeVector(pushDir, pushDir) <= 0.0)
+    {
+        float survPos[3];
+        GetClientAbsOrigin(client, survPos);
+        pushDir[0] = jockeyPos[0] - survPos[0];
+        pushDir[1] = jockeyPos[1] - survPos[1];
+        pushDir[2] = 0.0;
+        if (NormalizeVector(pushDir, pushDir) <= 0.0)
+            pushDir[0] = 1.0;
+    }
+
+    float staggerSource[3];
+    staggerSource[0] = jockeyPos[0] - pushDir[0] * 64.0;
+    staggerSource[1] = jockeyPos[1] - pushDir[1] * 64.0;
+    staggerSource[2] = jockeyPos[2];
+    L4D_StaggerPlayer(victim, client, staggerSource);
+
+    float knockVel[3];
+    knockVel[0] = pushDir[0] * AIR_JOCKEY_SHOVE_SPEED;
+    knockVel[1] = pushDir[1] * AIR_JOCKEY_SHOVE_SPEED;
+    knockVel[2] = AIR_JOCKEY_SHOVE_UP_SPEED;
+    TeleportEntity(victim, NULL_VECTOR, NULL_VECTOR, knockVel);
+
+    EmitGameSoundToAll("Weapon.HitInfected", client);
 }
 
 void RestoreJockeyShoveTimer(int victim)

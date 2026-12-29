@@ -51,6 +51,7 @@ constexpr int kTeamSurvivor = 2;
 constexpr int kTeamInfected = 3;
 
 constexpr int kZombieSmoker = 1;
+constexpr int kZombieHunter = 3;
 constexpr int kZombieSpitter = 4;
 constexpr int kZombieJockey = 5;
 constexpr int kZombieTank = 8;
@@ -212,6 +213,7 @@ struct AnneFixesStats
     std::uint64_t jockeyRescueOnHit = 0;
     std::uint64_t jockeyRescueSwingFallback = 0;
     std::uint64_t shoveLagCompExtended = 0;
+    std::uint64_t shoveLagCompSkippedAir = 0;
 
     std::uint64_t errors = 0;
 };
@@ -310,6 +312,8 @@ int g_IncapOffset = -1;
 int g_IncapSize = 1;
 int g_HangingOffset = -1;
 int g_HangingSize = 1;
+int g_AttemptingToPounceOffset = -1;
+int g_AttemptingToPounceSize = 1;
 int g_ActiveWeaponOffset = -1;
 int g_JockeyAttackerOffset = -1;
 int g_PounceAttackerOffset = -1;
@@ -339,6 +343,7 @@ bool g_ChainsawDropGuardCvar = true;
 bool g_TraceListGuardCvar = true;
 bool g_JockeyShoveRescueCvar = true;
 bool g_ShoveLagCompCvar = true;
+bool g_ShoveAirNoLagCompCvar = true;
 
 // Plugin ownership tracking (auto-cleared on unload/pause)
 std::array<IPlugin *, kPassRuleCount> g_PassRulePlugins{};
@@ -1941,12 +1946,42 @@ DETOUR_DECL_MEMBER1(Anne_TestSwingCollision, bool, const Vector *, vecDir)
     return hit;
 }
 
+// Skip lag compensation during CTerrorWeapon::DoSwing() for airborne/player-standing Jockeys
+// and lunging Hunters. Their contact/ride check (CLeap::OnTouch / CLunge::OnTouch) evaluates
+// real-time server positions, so rewinding an incoming 700+ u/s leaper by RTT + lerp shrinks
+// the effective sweep window to max(0, ~84ms - (RTT + lerp)) while grounded/strafing targets
+// still benefit from shove lag compensation.
+bool ShouldSkipShoveLagComp(const CBaseEntity *target)
+{
+    if (!target)
+        return false;
+
+    int idx = EntityToIndex(const_cast<CBaseEntity *>(target));
+    if (!IsClientInGameFast(idx) || ReadPlayerTeam(target) != kTeamInfected || !IsEntityAlive(target))
+        return false;
+
+    const int zc = ReadZombieClass(target);
+    if (zc == kZombieJockey)
+    {
+        int groundIdx = -1;
+        CBaseEntity *ground = GetEntityFromHandleField(target, g_GroundEntityOffset, &groundIdx);
+        return !ground || (gpGlobals && groundIdx >= 1 && groundIdx <= gpGlobals->maxClients);
+    }
+
+    if (zc == kZombieHunter)
+        return ReadPropBool(target, g_AttemptingToPounceOffset, g_AttemptingToPounceSize);
+
+    return false;
+}
+
 // Solution 2: Track the active survivor executing CTerrorWeapon::DoSwing() so
 // CTerrorPlayer::WantsLagCompensationOnEntity does not drop lag compensation after 5 ticks
-// (50ms on 100-tick servers) when M2 is tapped rather than held throughout the 0.2s shove sweep.
+// (50ms on 100-tick servers) when M2 is tapped rather than held throughout the 0.2s shove sweep,
+// while skipping rewind for airborne Jockeys / lunging Hunters so real-time OnTouch does not
+// outrace a rewound shove sweep.
 DETOUR_DECL_MEMBER0(Anne_Weapon_DoSwing, void)
 {
-    if (!g_ShoveLagCompCvar)
+    if (!g_ShoveLagCompCvar && !g_ShoveAirNoLagCompCvar)
     {
         DETOUR_MEMBER_CALL(Anne_Weapon_DoSwing)();
         return;
@@ -1975,7 +2010,16 @@ DETOUR_DECL_MEMBER3(
     pEntityTransmitBits)
 {
     // 1-pointer fast path for all gunshots, melee primaries, and non-shove lagcomp calls
-    if (!g_ShoveLagCompCvar || reinterpret_cast<const CBaseEntity *>(this) != g_DoSwingPlayer || !pCmd)
+    if (reinterpret_cast<const CBaseEntity *>(this) != g_DoSwingPlayer || !pCmd)
+        return DETOUR_MEMBER_CALL(Anne_WantsLagCompensationOnEntity)(pEntity, pCmd, pEntityTransmitBits);
+
+    if (g_ShoveAirNoLagCompCvar && ShouldSkipShoveLagComp(pEntity))
+    {
+        ++g_Stats.shoveLagCompSkippedAir;
+        return false;
+    }
+
+    if (!g_ShoveLagCompCvar)
         return DETOUR_MEMBER_CALL(Anne_WantsLagCompensationOnEntity)(pEntity, pCmd, pEntityTransmitBits);
 
     const std::uint32_t buttons = ReadField<std::uint32_t>(pCmd, static_cast<int>(kUserCmdButtonsOffset));
@@ -2416,6 +2460,14 @@ void OnShoveLagCompCvarChanged(IConVar *var, const char *, float)
     g_ShoveLagCompCvar = ref.GetInt() != 0;
 }
 
+void OnShoveAirNoLagCompCvarChanged(IConVar *var, const char *, float)
+{
+    if (g_Unloading)
+        return;
+    ConVarRef ref(var);
+    g_ShoveAirNoLagCompCvar = ref.GetInt() != 0;
+}
+
 ConVar g_CvPassFilter(
     "anne_fixes_passfilter", "1", FCVAR_NONE,
     "Enable native M1 PassServerEntityFilter aggregation (0 = fallback to SP CH_PassFilter).",
@@ -2481,6 +2533,11 @@ ConVar g_CvShoveLagComp(
     "Keep lag compensation active throughout CTerrorWeapon::DoSwing() on 100-tick servers when M2 is tapped rather than held.",
     true, 0.0f, true, 1.0f, OnShoveLagCompCvarChanged);
 
+ConVar g_CvShoveAirNoLagComp(
+    "anne_fixes_shove_air_nolagcomp", "1", FCVAR_NONE,
+    "Skip lag compensation rewind during CTerrorWeapon::DoSwing() for airborne/player-standing Jockeys and lunging Hunters so real-time OnTouch does not outrace shove sweeps.",
+    true, 0.0f, true, 1.0f, OnShoveAirNoLagCompCvarChanged);
+
 ConVar *const g_AllConVars[] = {
     &g_CvPassFilter,
     &g_CvRocketJump,
@@ -2495,6 +2552,7 @@ ConVar *const g_AllConVars[] = {
     &g_CvTraceListGuard,
     &g_CvJockeyShoveRescue,
     &g_CvShoveLagComp,
+    &g_CvShoveAirNoLagComp,
 };
 
 int CountTaggedEntities(std::uint16_t mask)
@@ -2630,7 +2688,7 @@ void Command_FixesStatus(const CCommand &)
         static_cast<unsigned long long>(g_Stats.unblockPusherGuarded));
 
     g_SMAPI->ConPrintf(
-        "[Anne Fixes] Shove jockey_rescue(cvar=%d detours=%d/%d hitOffs=%d onHit=%llu fallback=%llu) lagcomp(cvar=%d detours=%d/%d extended=%llu)\n",
+        "[Anne Fixes] Shove jockey_rescue(cvar=%d detours=%d/%d hitOffs=%d onHit=%llu fallback=%llu) lagcomp(cvar=%d airSkip=%d detours=%d/%d extended=%llu skippedAir=%llu)\n",
         g_JockeyShoveRescueCvar ? 1 : 0,
         g_WeaponOnHitDetour ? 1 : 0,
         g_TestSwingCollisionDetour ? 1 : 0,
@@ -2638,9 +2696,11 @@ void Command_FixesStatus(const CCommand &)
         static_cast<unsigned long long>(g_Stats.jockeyRescueOnHit),
         static_cast<unsigned long long>(g_Stats.jockeyRescueSwingFallback),
         g_ShoveLagCompCvar ? 1 : 0,
+        g_ShoveAirNoLagCompCvar ? 1 : 0,
         g_WeaponDoSwingDetour ? 1 : 0,
         g_WantsLagCompDetour ? 1 : 0,
-        static_cast<unsigned long long>(g_Stats.shoveLagCompExtended));
+        static_cast<unsigned long long>(g_Stats.shoveLagCompExtended),
+        static_cast<unsigned long long>(g_Stats.shoveLagCompSkippedAir));
 }
 
 ConCommand g_FixesStatusCommand(
@@ -3256,6 +3316,12 @@ bool ResolveSendProps(char *error, size_t maxlength)
     g_HangingOffset = static_cast<int>(info.actual_offset);
     g_HangingSize = PropByteSize(info.prop);
 
+    if (gamehelpers->FindSendPropInfo("CTerrorPlayer", "m_isAttemptingToPounce", &info))
+    {
+        g_AttemptingToPounceOffset = static_cast<int>(info.actual_offset);
+        g_AttemptingToPounceSize = PropByteSize(info.prop);
+    }
+
     if (!gamehelpers->FindSendPropInfo("CTerrorPlayer", "m_hActiveWeapon", &info))
     {
         std::snprintf(error, maxlength, "Missing SendProp CTerrorPlayer::m_hActiveWeapon");
@@ -3744,6 +3810,7 @@ bool AnneFixesExtension::SDK_OnLoad(char *error, size_t maxlength, bool late)
     g_TraceListGuardCvar = g_CvTraceListGuard.GetInt() != 0;
     g_JockeyShoveRescueCvar = g_CvJockeyShoveRescue.GetInt() != 0;
     g_ShoveLagCompCvar = g_CvShoveLagComp.GetInt() != 0;
+    g_ShoveAirNoLagCompCvar = g_CvShoveAirNoLagComp.GetInt() != 0;
     SetComParseLinePatched(g_CfgUtf8FixCvar);
 
     if (!g_SMAPI->RegisterConCommandBase(g_PLAPI, &g_FixesStatusCommand))

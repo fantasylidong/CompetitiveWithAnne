@@ -1,6 +1,6 @@
 # `anne_fixes` 原生扩展说明：修复清单与可替代范围
 
-`anne_fixes`（当前版本 `1.5.1`，源码位于 [`extensions/anne_fixes/`](../extensions/anne_fixes/)）是专为 Left 4 Dead 2 编写的 SourceMod 原生 C++ 扩展，通过 `addons/sourcemod/extensions/anne_fixes.autoload` 在服务端启动最早期自动加载，不随 `sm plugins unload_all` 或模式切换卸载。
+`anne_fixes`（当前版本 `1.5.2`，源码位于 [`extensions/anne_fixes/`](../extensions/anne_fixes/)）是专为 Left 4 Dead 2 编写的 SourceMod 原生 C++ 扩展，通过 `addons/sourcemod/extensions/anne_fixes.autoload` 在服务端启动最早期自动加载，不随 `sm plugins unload_all` 或模式切换卸载。
 
 它的职责分成**两大类**：
 
@@ -25,6 +25,7 @@
 | **移动碰撞缓存跨阶段悬垂指针防护** | `anne_fixes_tracelist_guard` | `server_srv.so` Detour：`CGameMovement::ProcessMovement` + `CTerrorGameMovement::UnblockPusher` | 原版 `CGameMovement::SetupMovementBounds()` 将移动玩家周边的实体裸指针 `IHandleEntity*` 缓存在全局单例 `m_pTraceListData`（`+0x7cc`），但 `ProcessMovement()` 退出时未调用 `Reset()`；若后续 `Physics_RunThinkFunctions` 中该包围盒内的实体被销毁释放，旋转门/移动实体执行 `PerformRotatePush -> CTerrorGameMovement::UnblockPusher -> GameMovementTraceHull` 时会因命中残留包围盒而直接遍历含已释放裸指针的旧列表引发 `SIGSEGV / SEGV_ACCERR`。扩展在 `ProcessMovement` 退出时立即 `Reset()` 清空缓存列表，并在 `UnblockPusher` 期间临时屏蔽 `m_pTraceListData` 强制走实时射线追踪（同时保持嵌套 Bot 推门的外层缓存完整）。 | Linux |
 | **推击队友转发解救 Jockey** | `anne_fixes_jockey_shove_rescue` | `CTerrorWeapon::OnHit` + `CTerrorWeapon::TestSwingCollision` Detour | 原版 `CTerrorWeapon::OnHit` 在检查 `z_gun_survivor_friend_push` 前仅转发了 `m_tongueOwner`/`m_pounceAttacker`/`m_pummelAttacker`，遗漏 `m_jockeyAttacker`（被放在 `z_gun_survivor_friend_push 0` 提前返回之后，且只调 `OnShovedBySurvivor` 而跳过 `OnStunned -> OnRideEnded`）；同时 `TestSwingCollision` 在队友腾空（`GetGroundEntity() == NULL`）或偏离准星超 `18.2°`（`dot < 0.95`）时跳过 `OnHit`，而 `CBaseBeltItem::OnHit`（药丸/肾上腺素）遇队友直接返回 `false`。扩展在 `OnHit` 与 `TestSwingCollision` 双层补齐 `m_jockeyAttacker` 转发，并通过虚表调用 `weapon->OnHit(tr, vecDir, true)` 完整触发 `OnStunned -> OnRideEnded`、`OnShovedBySurvivor` 与所有插件转发，且不改变原 `z_gun_survivor_friend_push 0` 规则或推击扫掠中止返回值。 | Linux / Windows |
 | **100-tick 点按右键推击滞后补偿延续** | `anne_fixes_shove_lagcomp` | `CTerrorWeapon::DoSwing` + `CTerrorPlayer::WantsLagCompensationOnEntity` Detour | 原版 `WantsLagCompensationOnEntity` 在玩家松开攻击/右键后仅凭硬编码的 `5 ticks` 窗口放行滞后补偿；在 100-tick 服务器上 `5 ticks` 仅 `50ms`，短于 `0.2s` 推击扫掠到达准星中心的时间（`100ms`），导致点按 M2 推击中后段（50ms–200ms）完全失去滞后补偿。扩展追踪正在执行 `CTerrorWeapon::DoSwing()` 的存活生还者，在其 `DoSwing()` 调用栈内对已松开按键的只读 `CUserCmd` 副本补上 `IN_ATTACK2`，既延续整个推击窗口的滞后补偿，又完整保留原版对 `m_jockeyVictim != NULL`（骑乘态父子实体）的拒判保护，且非 `DoSwing()` 路径仅 1 次指针比较开销。 | Linux / Windows |
+| **飞扑特感推击跳过滞后补偿倒回** | `anne_fixes_shove_air_nolagcomp` | `CTerrorWeapon::DoSwing` + `CTerrorPlayer::WantsLagCompensationOnEntity` Detour | 迎面飞扑的空中/踩人头顶 Jockey 与飞扑态 Hunter（`m_isAttemptingToPounce != 0`）触发骑乘/扑倒的 `OnTouch` 按服务端实时位置判定；若 `DoSwing()` 推击对它们回溯 `RTT + lerp`，会把迎面 700+ u/s 的有效扫中时间窗从约 `84ms` 压缩为 `max(0, 84ms - (RTT + lerp))`（高延迟下直接归零）。扩展在 `DoSwing()` 调用栈内对上述飞扑特感返回 `false` 按实时位置扫掠，同时保留对地面/横向走位特感及开枪空爆（非 `DoSwing` 路径）的滞后补偿。 | Linux / Windows |
 
 ### 2. M1：碰撞过滤聚合（`anne_fixes_passfilter`，默认 `1`）
 
@@ -127,6 +128,7 @@
 | `anne_fixes_tracelist_guard` | `1` | 在 `CGameMovement::ProcessMovement` 退出时 `Reset()` `m_pTraceListData`，并在 `CTerrorGameMovement::UnblockPusher` 期间屏蔽残留缓存列表，消除门推人复用已销毁实体裸指针崩溃。 |
 | `anne_fixes_jockey_shove_rescue` | `1` | 推击命中被骑队友时将推击转发给骑乘中的 Jockey（覆盖 `z_gun_survivor_friend_push 0`、队友腾空、偏角超 `18.2°` 及药丸/肾上腺素推击路径）。 |
 | `anne_fixes_shove_lagcomp` | `1` | 100-tick 服务器点按 M2 期间在 `CTerrorWeapon::DoSwing()` 全程保持滞后补偿有效，同时保留骑乘态 `m_jockeyVictim != NULL` 的原版排除保护。 |
+| `anne_fixes_shove_air_nolagcomp` | `1` | 在 `CTerrorWeapon::DoSwing()` 中对空中/踩玩家头顶的 Jockey 与飞扑态 Hunter（`m_isAttemptingToPounce != 0`）跳过滞后补偿倒回，按实时位置判定扫中，同时保留地面特感推击与枪械射击的滞后补偿。 |
 | `sm_anne_fixes_status` | 控制台命令 | 输出版本、错误计数、实体标签统计、各模块 `cvar`/`plugin`/`detour` 状态及命中计数；验收引擎独立修复时关注 `Engine cfg_utf8_fix(...) picker_null_guard(...) serverinfo_split(...) chainsaw_drop_guard(cvar=1 ready=1 detour=1 calls=... resynced=...) tracelist_guard(cvar=1 detours=1/1 resets=... pusherGuarded=...)` 与 `Shove jockey_rescue(...) lagcomp(...)`。 |
 
 ---

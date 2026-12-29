@@ -1761,3 +1761,8 @@
 - 特殊感染者の更新頻度：25-11 と 26-07 は当時の種類別の頻度に戻した。それ以前のバージョンは種類別の頻度を無効にし、すべて 0.024 にする。
 - モード別設定：23-01 から 25-11 で、単独、1vHunter、全 Charger、Witch Party の当時の Charger、Jockey、Hunter の値を復元。単独モードの Tank は連続ジャンプをしない。
 - 旧武器設定には MP5 のデータがないため、通常の薬役、Witch Party、全 Charger で旧 Anne または旧 Anne+ の武器を使う場合、マップ上の MP5 を再び消音 SMG に置き換える。
+
+### 2026年12月29日 飛びかかり中の特殊感染者への押しラグ補償による判定縮小と空中接触押し硬直欠落を修正
+
+- `anne_fixes`（`1.5.2`）：`anne_fixes_shove_air_nolagcomp`（既定 `1`）を追加し、`CTerrorWeapon::DoSwing()` の押し判定中は空中またはプレイヤー頭上の Jockey と飛びかかり状態の Hunter（`m_isAttemptingToPounce != 0`）に対するラグ補償の巻き戻しをスキップしてリアルタイム位置で判定するようにした。これにより `RTT + lerp` で正面飛びかかりへの押し判定時間が削られる問題を防ぎつつ、地上の特殊感染者への押しや射撃のラグ補償は維持する。拡張の差し替え後はサーバーの再起動が必要。
+- `fixes/l4d_fix_shove_duration.smx`（`1.5.0`）、`cfg/cfgogl/annehappy/shared_plugins.cfg`、`addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：`l4d_shove_duration_air_jockey_fix`（既定 `0` で対戦／ZoneMod に影響なし、Anne モードでは AI Jockey 向けに `1` を設定しモード切替時の自動リセット対象へ登録）を追加。空中の Jockey が `OnLeptOnSurvivor` の接触時に `IsShoving()` で押し返されてもエンジン側で硬直が入らない場合、`m_isLeaping` を解除して硬直と押し返し速度を与え `Weapon.HitInfected` 音を再生し、「押したのに無音・無硬直のまま頭上へ落ちる」違和感を解消した。

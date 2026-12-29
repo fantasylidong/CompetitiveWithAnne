@@ -1761,3 +1761,8 @@
 - 특수 감염자 갱신 빈도: 25-11과 26-07은 당시의 종류별 빈도로 되돌렸습니다. 그 이전 버전은 종류별 빈도를 끄고 모두 0.024를 사용합니다.
 - 모드별 설정: 23-01부터 25-11까지 솔로, 1vHunter, 올 Charger, Witch Party 모드에서 당시의 Charger, Jockey, Hunter 값을 복원했습니다. 솔로 모드의 Tank는 연속 점프를 하지 않습니다.
 - 이전 무기 설정에는 MP5 데이터가 없습니다. 일반 알약 모드, Witch Party, 올 Charger에서 이전 Anne 또는 이전 Anne+ 무기를 쓰면 맵의 MP5가 다시 소음 SMG로 바뀝니다.
+
+### 2026년 12월 29일 도약 중 특수 감염자 밀치기 랙 보상 창 축소 및 공중 접촉 밀치기 경직 누락 수정
+
+- `anne_fixes`(`1.5.2`): `anne_fixes_shove_air_nolagcomp`(기본값 `1`)을 추가해 `CTerrorWeapon::DoSwing()` 밀치기 판정 중 공중이거나 플레이어 위에 있는 Jockey 및 도약 상태 Hunter(`m_isAttemptingToPounce != 0`)에 대해서는 랙 보상 되감기를 건너뛰고 서버 실시간 위치로 판정하도록 수정했습니다. 이로써 `RTT + lerp`가 정면 도약 밀치기 판정 창을 줄이는 문제를 방지하면서도 지상 특수 감염자 밀치기와 사격 랙 보상은 그대로 유지합니다. 확장을 교체한 뒤 서버를 재시작해야 합니다.
+- `fixes/l4d_fix_shove_duration.smx`(`1.5.0`), `cfg/cfgogl/annehappy/shared_plugins.cfg`, `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`: `l4d_shove_duration_air_jockey_fix`(기본값 `0`으로 대전/ZoneMod 무영향, Anne 모드에서는 AI Jockey 대상으로 `1` 설정 및 모드 전환 자동 초기화 목록에 등록)를 추가했습니다. 공중 Jockey가 `OnLeptOnSurvivor` 접촉 순간 `IsShoving()`으로 밀려났지만 엔진 경직이 생략된 경우 `m_isLeaping`을 해제하고 경직·밀쳐내기 속도와 `Weapon.HitInfected` 효과음을 보완해 “밀쳤는데 소리나 경직 없이 머리 위로 떨어지는” 이질감을 해소했습니다.

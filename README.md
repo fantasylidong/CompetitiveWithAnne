@@ -160,7 +160,7 @@
 
 | 扩展名称 | 当前版本 | 核心职责概览 | 专文文档 |
 | --- | --- | --- | --- |
-| **`anne_fixes`** | `1.5.1` | Linux `COM_ParseLine` UTF-8 中文注释防截断、`FindPicker*` 空指针防崩、`SendServerInfo` 字符串表基线分批防溢出、电锯掉落与移动碰撞缓存悬垂指针防护、推击解救 Jockey、100-tick 点按推击滞后补偿延续，以及 11 个高频碰撞/移动/射击/呕吐 Hitbox 修复插件的热路径原生聚合与可靠单播音效通道 | [`docs/anne_fixes.md`](docs/anne_fixes.md) |
+| **`anne_fixes`** | `1.5.2` | Linux `COM_ParseLine` UTF-8 中文注释防截断、`FindPicker*` 空指针防崩、`SendServerInfo` 字符串表基线分批防溢出、电锯掉落与移动碰撞缓存悬垂指针防护、推击解救 Jockey、100-tick 点按推击滞后补偿延续及飞扑特感跳过回溯，以及 11 个高频碰撞/移动/射击/呕吐 Hitbox 修复插件的热路径原生聚合与可靠单播音效通道 | [`docs/anne_fixes.md`](docs/anne_fixes.md) |
 | **`anne_nextbot`** | `1.4.1` | `SurvivorBot::IsReachable` 空指针防崩、Steam 服务器详情节流、跳过 Bot 冗余 `PostClientActive` 扫描、NextBot 分兵种刷新调度、`PathFollower::Update` 唯一 Detour 与有界快照分发、C++ 路径前瞻与跳跃安全射线 | [`docs/anne_nextbot.md`](docs/anne_nextbot.md) |
 | **`anne_spawn_accel`** | `1.7.3` | 后台双线程有向 Nav 路网图构建与缓存、多策略刷点候选快照、单次 `DropToGround` 落点安全与 O(1) 可见性快筛、0.2s 双缓冲每生还者反向路网距离场、零射线伏击选点与动态战术代价 A* | [`docs/anne_spawn_accel.md`](docs/anne_spawn_accel.md) |
 | **`actions`（定制版）** | `3.7.6-anne.2` | 开启 `INCLUDE_ACTIONS_CONSTRUCTOR`，修复上游 `3.7.6` 中 `ClearUserData` 残留、重复释放与嵌套回调重入导致的链表迭代器失效崩溃，支撑 7 大特感 AI 插件运行 | [`extensions/actions/README.md`](extensions/actions/README.md) |
