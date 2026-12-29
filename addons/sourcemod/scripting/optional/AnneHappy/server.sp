@@ -22,6 +22,7 @@
 #define IsValidAliveClient(%1)         (IsValidClient(%1) && IsPlayerAlive(%1))
 #define AUTO_GIVE_ENTITY_RESERVE       64
 #define L4D_SLOT_PILLS                 4
+#define SURVIVOR_CHAR_COUNT            8
 
 enum ZombieClass
 {
@@ -53,12 +54,32 @@ static const char sFinalMapName[14][] =
     "c14m2_lighthouse"
 };
 
+static const char g_sStandardSurvivorModels[SURVIVOR_CHAR_COUNT][] =
+{
+    "models/survivors/survivor_gambler.mdl",
+    "models/survivors/survivor_producer.mdl",
+    "models/survivors/survivor_coach.mdl",
+    "models/survivors/survivor_mechanic.mdl",
+    "models/survivors/survivor_namvet.mdl",
+    "models/survivors/survivor_teenangst.mdl",
+    "models/survivors/survivor_biker.mdl",
+    "models/survivors/survivor_manager.mdl"
+};
+
+static const char g_sLightL4D1SurvivorModels[4][] =
+{
+    "models/survivors/survivor_namvet_light.mdl",
+    "models/survivors/survivor_teenangst_light.mdl",
+    "models/survivors/survivor_biker_light.mdl",
+    "models/survivors/survivor_manager_light.mdl"
+};
+
 public Plugin myinfo =
 {
     name        = "AnneServer Server Function",
     author      = "def075, Caibiii, 东, simplified by ChatGPT",
     description = "AnneServer helpers (survivor management, transition heal, BW notify, sound filter)",
-    version     = "2026.10.04",
+    version     = "2026.12.29",
     url         = "https://github.com/Caibiii/AnneServer"
 };
 
@@ -79,6 +100,8 @@ ConVar g_cvSurvivorLimit = null;
 bool  g_bSavedSurvivorLimitUpper = false;
 bool  g_bOrigSurvivorLimitHasUpper = false;
 float g_fOrigSurvivorLimitUpper = 4.0;
+Handle g_hSDK_GetMissionInfo = null;
+Handle g_hSDK_KeyValues_GetInt = null;
 
 // ---- 黑白提醒 ----
 ConVar g_cvBWEnable, g_cvBWTeam, g_cvBWSound;
@@ -162,6 +185,8 @@ public void OnPluginStart()
     hCvarAutoKickTank.AddChangeHook(ConVarChanged_Cvars);
 
     AutoExecConfig(true, "anne_server_helper"); // 统一写入 cfg/sourcemod/anne_server_helper.cfg
+
+    InitMissionSurvivorSetCalls();
 
     ConVarChanged_Cvars(null, "", ""); // 初始化读取
 }
@@ -395,11 +420,149 @@ public Action ZiSha(int client, int args)
 }
 
 // ====== 生还工具 ======
+void InitMissionSurvivorSetCalls()
+{
+    char gdPath[PLATFORM_MAX_PATH];
+    BuildPath(Path_SM, gdPath, sizeof(gdPath), "gamedata/l4d2_survivor_set_manager.txt");
+    if (!FileExists(gdPath))
+        return;
+
+    GameData gd = new GameData("l4d2_survivor_set_manager");
+    if (gd == null)
+        return;
+
+    StartPrepSDKCall(SDKCall_Static);
+    if (PrepSDKCall_SetFromConf(gd, SDKConf_Signature, "CTerrorGameRules::GetMissionInfo"))
+    {
+        PrepSDKCall_SetReturnInfo(SDKType_PlainOldData, SDKPass_Plain);
+        g_hSDK_GetMissionInfo = EndPrepSDKCall();
+    }
+
+    StartPrepSDKCall(SDKCall_Raw);
+    if (PrepSDKCall_SetFromConf(gd, SDKConf_Signature, "KeyValues::GetInt"))
+    {
+        PrepSDKCall_AddParameter(SDKType_String, SDKPass_Pointer);
+        PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
+        PrepSDKCall_SetReturnInfo(SDKType_PlainOldData, SDKPass_Plain);
+        g_hSDK_KeyValues_GetInt = EndPrepSDKCall();
+    }
+
+    delete gd;
+}
+
+int GetMapNativeSurvivorSet()
+{
+    if (g_hSDK_GetMissionInfo != null && g_hSDK_KeyValues_GetInt != null)
+    {
+        Address pMission = SDKCall(g_hSDK_GetMissionInfo);
+        if (pMission == Address_Null)
+            return 2;
+
+        int set = SDKCall(g_hSDK_KeyValues_GetInt, pMission, "survivor_set", 2);
+        return (set == 1) ? 1 : 2;
+    }
+
+    if (GetFeatureStatus(FeatureType_Native, "L4D2_GetSurvivorSetMod") == FeatureStatus_Available
+        && L4D_HasMapStarted())
+    {
+        return (L4D2_GetSurvivorSetMod() == 1) ? 1 : 2;
+    }
+
+    return 2;
+}
+
+int GetPreferredSurvivorGeneration()
+{
+    int mapSet = GetMapNativeSurvivorSet();
+    if (mapSet == 1)
+    {
+        ConVar cvPool = FindConVar("Identity_of_l4d2_in_l4d1_map");
+        ConVar cvHome = FindConVar("l4d2_survivor_identity_manager_setleast_l4d1_home");
+        if (cvPool != null && cvPool.BoolValue && cvHome != null && !cvHome.BoolValue)
+            return 2;
+        return 1;
+    }
+    return 2;
+}
+
+int GetSurvivorCharacterIndex(int client)
+{
+    char model[PLATFORM_MAX_PATH];
+    GetClientModel(client, model, sizeof(model));
+
+    for (int i = 0; i < SURVIVOR_CHAR_COUNT; i++)
+    {
+        if (StrEqual(model, g_sStandardSurvivorModels[i], false))
+            return i;
+    }
+
+    for (int i = 0; i < sizeof(g_sLightL4D1SurvivorModels); i++)
+    {
+        if (StrEqual(model, g_sLightL4D1SurvivorModels[i], false))
+            return i + 4;
+    }
+
+    if (!HasEntProp(client, Prop_Send, "m_survivorCharacter"))
+        return -1;
+
+    int rawChar = GetEntProp(client, Prop_Send, "m_survivorCharacter");
+    int modSet = (GetFeatureStatus(FeatureType_Native, "L4D2_GetSurvivorSetMod") == FeatureStatus_Available
+        && L4D_HasMapStarted())
+        ? L4D2_GetSurvivorSetMod()
+        : 2;
+    if (modSet == 1)
+    {
+        switch (rawChar)
+        {
+            case 0: return 4; // Bill
+            case 1: return 5; // Zoey
+            case 2: return 7; // Louis
+            case 3: return 6; // Francis
+        }
+    }
+
+    return (0 <= rawChar && rawChar < SURVIVOR_CHAR_COUNT) ? rawChar : -1;
+}
+
+int GetCharacterKickOrderBias(int charIdx, int preferredGen)
+{
+    if (preferredGen == 1)
+    {
+        // L4D1 主角优先顺位：4(Bill), 5(Zoey), 6(Francis), 7(Louis), 0(Nick), 1(Rochelle), 2(Coach), 3(Ellis)
+        return (charIdx >= 4) ? (charIdx - 4) : (charIdx + 4);
+    }
+
+    // L4D2 主角优先顺位：0(Nick) .. 7(Louis)
+    return charIdx;
+}
+
+bool HasIdleHumanPlayer(int bot)
+{
+    if (!HasEntProp(bot, Prop_Send, "m_humanSpectatorUserID"))
+        return false;
+
+    int userid = GetEntProp(bot, Prop_Send, "m_humanSpectatorUserID");
+    if (userid <= 0)
+        return false;
+
+    int owner = GetClientOfUserId(userid);
+    return (IsValidClient(owner) && !IsFakeClient(owner) && !IsClientInKickQueue(owner));
+}
+
+bool IsUntakenSurvivorBot(int client)
+{
+    return (IsValidClient(client)
+        && !IsClientInKickQueue(client)
+        && GetClientTeam(client) == 2
+        && IsFakeClient(client)
+        && !HasIdleHumanPlayer(client));
+}
+
 int GetSurvivorCount()
 {
     int count = 0;
     for (int i = 1; i <= MaxClients; i++)
-        if (IsSurvivor(i))
+        if (IsSurvivor(i) && !IsClientInKickQueue(i))
             count++;
     return count;
 }
@@ -407,22 +570,73 @@ int GetSurvivorCount()
 bool IsAnySurvivorBotExists()
 {
     for (int i = 1; i <= MaxClients; i++)
-        if (IsValidClient(i) && GetClientTeam(i) == 2 && IsFakeClient(i))
+        if (IsUntakenSurvivorBot(i))
             return true;
     return false;
 }
 
-bool KickAnySurvivorBot()
+int SelectSurplusSurvivorBotToKick()
 {
+    int charCounts[SURVIVOR_CHAR_COUNT];
     for (int i = 1; i <= MaxClients; i++)
     {
-        if (IsValidClient(i) && GetClientTeam(i) == 2 && IsFakeClient(i))
+        if (!IsSurvivor(i) || IsClientInKickQueue(i))
+            continue;
+
+        int idx = GetSurvivorCharacterIndex(i);
+        if (0 <= idx && idx < SURVIVOR_CHAR_COUNT)
+            charCounts[idx]++;
+    }
+
+    int preferredGen = GetPreferredSurvivorGeneration();
+    int bestBot = 0;
+    int bestScore = -1;
+
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (!IsUntakenSurvivorBot(i))
+            continue;
+
+        int idx = GetSurvivorCharacterIndex(i);
+        int score = 0;
+        if (idx < 0 || idx >= SURVIVOR_CHAR_COUNT)
         {
-            KickClient(i, "AnneServer: remove surplus survivor bot.");
-            return true;
+            score += 1000;
+        }
+        else
+        {
+            if (charCounts[idx] > 1)
+                score += (charCounts[idx] - 1) * 100;
+
+            bool isL4D1Char = (idx >= 4);
+            bool isCrossGen = (preferredGen == 1) ? !isL4D1Char : isL4D1Char;
+            if (isCrossGen)
+                score += 40;
+
+            score += GetCharacterKickOrderBias(idx, preferredGen);
+        }
+
+        if (!IsPlayerAlive(i))
+            score += 10;
+
+        if (score > bestScore)
+        {
+            bestScore = score;
+            bestBot = i;
         }
     }
-    return false;
+
+    return bestBot;
+}
+
+bool KickAnySurvivorBot()
+{
+    int bot = SelectSurplusSurvivorBotToKick();
+    if (bot <= 0)
+        return false;
+
+    KickClient(bot, "AnneServer: remove surplus survivor bot.");
+    return true;
 }
 
 bool SpawnFakeClientNearRandomSurvivor()
@@ -447,7 +661,7 @@ int PickRandomSurvivor(bool aliveOnly)
     int n = 0;
     for (int i = 1; i <= MaxClients; i++)
     {
-        if (!IsValidClient(i) || GetClientTeam(i) != 2)
+        if (!IsValidClient(i) || IsClientInKickQueue(i) || GetClientTeam(i) != 2)
             continue;
         if (aliveOnly && !IsPlayerAlive(i))
             continue;

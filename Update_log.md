@@ -2324,6 +2324,10 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `anne_fixes`（`1.5.1`，含 Linux 二进制及文档更新）：移除 `CChainsaw::Drop` Detour 在原函数返回后再次调用 `UpdateOwnerAndViewmodel()` 清零 `m_pPlayer` 的逻辑，改为仅在 `Drop` 前通过安全的 `m_hOwner` 句柄同步 `m_pPlayer` / `m_pViewModel`。既继续消除未切出电锯跨持有人掉落时的悬垂指针 `SIGSEGV`，又避免 `CChainsaw::ItemPostFrame()` 在电锯耗尽燃料调用 `DropWeapon()` 后读取已被清零的 `m_pPlayer` 执行 `GiveNamedItem("weapon_pistol")` / `SwitchToNextBestWeapon(NULL)` 引发崩溃。
 
+### 2026年12月29日 优化多人生还者多余 Bot 清理与角色优先级
+
+- `optional/AnneHappy/server.smx`（`2026.12.29`）：修复 `KickAnySurvivorBot` 与 `GetSurvivorCount` 未过滤 `IsClientInKickQueue`（一次清理多个多余 Bot 时重复踢同一目标导致踢不干净）及未排除真人闲置关联替身 Bot（`m_humanSpectatorUserID`）的问题；踢除多余空闲 Bot 时改为按“未知/异常角色 → 场上重复角色 → 跨世代角色 → 已死亡状态 → 补位顺位逆序”挑选目标，在不覆盖真人已选角色、不重刷全队武器的前提下优先保留本图原世代不重复角色。
+
 ### 2026年12月29日 修复 Jockey 躲开推击后再骑人
 
 - `optional/AnneHappy/ai_jockey_2.smx`（`2026.12.29`）：生还者出手推击时，Jockey 立即反扑，不再等 0.2 秒推击结束后才起跳。12 月 12 日加入的等待会让 Jockey 避开这次推击，再趁推击冷却骑上生还者，玩家感觉像推击有延迟。推中任何特感后仍不触发反扑，骗推概率、被推冷却和推击延迟宽容不变。

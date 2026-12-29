@@ -1740,6 +1740,10 @@
 
 - `anne_fixes`（`1.5.1`、Linux バイナリおよびドキュメントを更新）：`CChainsaw::Drop` Detour の元関数実行後に `UpdateOwnerAndViewmodel()` を再度呼んで `m_pPlayer` をゼロクリアする処理を削除し、`Drop` 実行前に安全な `m_hOwner` ハンドルから `m_pPlayer` / `m_pViewModel` を同期する処理のみを残しました。未装備チェーンソーの所持者切替ドロップによるダングリングポインタ `SIGSEGV` 防護を維持しつつ、燃料切れ時の `CChainsaw::ItemPostFrame()` が `DropWeapon()` 直後に `m_pPlayer` を参照して `GiveNamedItem("weapon_pistol")` と `SwitchToNextBestWeapon(NULL)` を行う際にクラッシュする不具合を解消しています。
 
+### 2026年12月29日 多人数生存者の余剰 Bot 削除対象判定とキャラクター優先度を改善
+
+- `optional/AnneHappy/server.smx`（`2026.12.29`）：`KickAnySurvivorBot` と `GetSurvivorCount` が `IsClientInKickQueue`（複数 Bot 削減時に同一 Bot を繰り返し指定して削除しきれなくなる問題）および離席中プレイヤーに紐付いた代替 Bot（`m_humanSpectatorUserID`）を除外していなかった問題を修正しました。未操作の余剰 Bot を削除する際は「不明/異常モデル → 重複キャラクター → 世代外キャラクター → 死亡状態 → 補充順の逆順」の優先度で対象を選定し、人間プレイヤーの選択キャラクターや全員の武器装備をリセットすることなくマップ本来の世代かつ重複のない編成を優先維持します。
+
 ### 2026年12月29日 Jockey が押しを避けてから騎乗する問題を修正
 
 - `optional/AnneHappy/ai_jockey_2.smx`（`2026.12.29`）：生存者が押し始めた時点で Jockey がすぐ反撃の飛びかかりを行うようにし、押しが終わるまで 0.2 秒待つ動作を廃止。12月12日に追加したこの待機により、Jockey が押しを避けた後、押しのクールダウン中に騎乗でき、押しが遅延しているように感じられていた。特殊感染者に押しが当たった場合は従来どおり反撃しない。フェイント確率、押された後のクールダウン、押しの遅延猶予は変更なし。
