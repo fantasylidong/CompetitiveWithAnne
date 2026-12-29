@@ -2361,3 +2361,4 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - 合入 `upstream/master` 自 `85139a242` 之后的 10 个提交（至 `187b0e5f2`）：
   - Stripper 地图修复：同步 `l4d2_ff04_plant` 事件按钮 3 秒后删门防卡死至 `zonemod` 与 `zonemod_anne`；同步 `l4d_dbd2dc_anna_is_gone` 直升机及相邻树篱阻挡至 `zonemod`，并将仅阻挡生还者（`BlockType = 1`）的 `env_physics_blocker` 同步至 `zonemod_anne`（无配套 Anne Nav 的 `script_nav_blocker` 不复制）。
+  - 清理竞技对抗模式配置中已废弃的 `confogl_boss_unprohibit`、`confogl_ghost_warp`、`confogl_ghost_warp_reload` 与 `hc_bridge_car_damage`。

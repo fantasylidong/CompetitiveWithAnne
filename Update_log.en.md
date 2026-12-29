@@ -1777,3 +1777,4 @@
 
 - Merged 10 commits from `upstream/master` since `85139a242` (through `187b0e5f2`):
   - Stripper map fixes: mirrored the `l4d2_ff04_plant` 3-second post-button event door removal to both `zonemod` and `zonemod_anne`; synced the `l4d_dbd2dc_anna_is_gone` crashed helicopter and hedge changes to `zonemod` and mirrored only the survivor-only (`BlockType = 1`) `env_physics_blocker` additions to `zonemod_anne` (omitting `script_nav_blocker` without matching Anne Nav updates).
+  - Removed obsolete `confogl_boss_unprohibit`, `confogl_ghost_warp`, `confogl_ghost_warp_reload`, and `hc_bridge_car_damage` entries from competitive matchmode configs.
