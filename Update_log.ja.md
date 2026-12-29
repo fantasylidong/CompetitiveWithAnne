@@ -1778,3 +1778,4 @@
 - `upstream/master` の `85139a242` 以降の 10 コミット（`187b0e5f2` まで）を統合：
   - Stripper マップ修正：`l4d2_ff04_plant` のイベントボタン押下3秒後のドア削除修正を `zonemod` と `zonemod_anne` に同期。`l4d_dbd2dc_anna_is_gone` の墜落ヘリおよび隣接生垣のブロックを `zonemod` に同期し、`zonemod_anne` には生存者のみを遮断する（`BlockType = 1`）`env_physics_blocker` のみを反映（対応する Anne Nav がない `script_nav_blocker` は除外）。
   - 競技対戦モード設定から廃止済みの `confogl_boss_unprohibit`・`confogl_ghost_warp`・`confogl_ghost_warp_reload`・`hc_bridge_car_damage` を削除。
+  - `fixes/l4d2_takeover_state_fix.smx` を追加（`cfg/generalfixes.cfg` で読み込み、待機フレームの負荷をゼロにするアクティブ数ガードとマップ終了時クリーンアップを追加）：プレイヤーと生存者 Bot の交代時に無敵フレーム・硬直・起き上がりアニメーション・押し疲労を引き継いで観戦切替によるリセットを防止し、人間 Charger が突進中に離脱・チーム変更した際も代替 Bot が即死せず直進突進を完走（再度感染者チームに戻った場合は再引き継ぎ）するよう修正。置き換えられた `optional/blockheatseekingchargers.smx` を廃止・アーカイブ化。

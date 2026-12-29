@@ -1778,3 +1778,4 @@
 - `upstream/master`의 `85139a242` 이후 10개 커밋(`187b0e5f2`까지)을 병합했습니다:
   - Stripper 맵 수정: `l4d2_ff04_plant` 이벤트 버튼 입력 3초 후 문 제거 수정을 `zonemod`와 `zonemod_anne`에 동기화하고, `l4d_dbd2dc_anna_is_gone` 추락 헬기 및 인접 산울타리 차단을 `zonemod`에 반영했으며 `zonemod_anne`에는 생존자 전용(`BlockType = 1`) `env_physics_blocker`만 미러링했습니다(대응 Anne Nav가 없는 `script_nav_blocker`는 제외).
   - 경쟁 대전 모드 설정에서 폐기된 `confogl_boss_unprohibit`, `confogl_ghost_warp`, `confogl_ghost_warp_reload`, `hc_bridge_car_damage` 항목을 제거했습니다.
+  - `fixes/l4d2_takeover_state_fix.smx` 추가(`cfg/generalfixes.cfg`에서 로드, 유휴 프레임 비용을 없애는 활성 카운트 가드 및 맵 종료 정리 포함): 플레이어와 생존자 봇 간 인계 시 무적 프레임·경직·기상 애니메이션·밀치기 피로를 그대로 유지해 관전 전환을 통한 상태 초기화를 막고, 인간 Charger가 돌진 중 이탈하거나 팀을 바꿀 때 대체 봇이 즉사하지 않고 직선 돌진을 마친 뒤(다시 감염자 팀으로 돌아오면 재인계) 처리되도록 수정했습니다. 대체된 `optional/blockheatseekingchargers.smx`는 폐기 및 아카이브로 이동했습니다.
