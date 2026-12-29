@@ -36,7 +36,8 @@ inline bool AnneNavTopologyHasFatalIssue(std::uint32_t issues)
 }
 
 // CNavArea::Attributes bits that disqualify an area as a Special Infected spawn
-// point while keeping it traversable as a directed path transit node:
+// point while keeping it traversable as a directed path transit node (candidate
+// snapshots can opt out with filterSpawnAttributes = false for archived versions):
 // NAV_MESH_CROUCH (0x1), NAV_MESH_JUMP (0x2),
 // NAV_TANK_ONLY (0x10000), NAV_MOB_ONLY (0x20000).
 constexpr std::uint32_t kNavAttrNoSpecialSpawnMask =
@@ -206,7 +207,8 @@ bool AnneBuildRankedNavCandidateSnapshot(
     std::vector<float> &candidatePathDistances,
     std::vector<float> &candidateRankDistances,
     std::vector<float> &pathDistances,
-    std::vector<std::uint8_t> &usesSpecialEdge);
+    std::vector<std::uint8_t> &usesSpecialEdge,
+    bool filterSpawnAttributes = true);
 
 // Team snapshot: one reverse multi-source field. Distance is the minimum
 // directed path to any target; owner is the client realizing it.
@@ -232,7 +234,8 @@ bool AnneBuildTeamNavCandidateSnapshot(
     std::vector<std::uint8_t> &usesSpecialEdge,
     std::vector<float> *perTargetDistances = nullptr,
     std::vector<std::vector<float>> *targetDistanceLayers = nullptr,
-    std::vector<std::vector<std::uint8_t>> *targetSpecialLayers = nullptr);
+    std::vector<std::vector<std::uint8_t>> *targetSpecialLayers = nullptr,
+    bool filterSpawnAttributes = true);
 
 // Resolves the effective distance/owner of one snapshot row when only the
 // targets flagged in activeTargets participate. Returns false when no active

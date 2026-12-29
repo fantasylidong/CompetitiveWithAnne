@@ -11,7 +11,9 @@
 #include <datamap.h>
 #include <engine/IStaticPropMgr.h>
 #include <game/server/iplayerinfo.h>
+#include <icvar.h>
 #include <iserverunknown.h>
+#include <tier1/convar.h>
 
 class AnneSpawnAccelExtension final : public SDKExtension
 {

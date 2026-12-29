@@ -1753,3 +1753,11 @@
 ### December 29, 2026 — Fix Jockeys dodging a shove and then riding
 
 - `optional/AnneHappy/ai_jockey_2.smx` (`2026.12.29`): Jockeys now counter-leap as soon as a Survivor starts a shove, instead of waiting 0.2 seconds for the shove to finish. The wait added on December 12 let the Jockey avoid that shove and ride the Survivor during the shove cooldown, which felt like shove lag. Hitting any Special Infected still prevents the counter-leap. Bait chance, shoved cooldown and shove latency grace are unchanged.
+
+### December 29, 2026 — Version switching restores spawn extension behavior, targeting, update rates and per-mode values
+
+- 26-08 spawning: the native landing check added in December is off, and the original candidate area is back. `anne_spawn_accel` is now `1.7.3` and adds `anne_spawn_accel_nav_attr_filter` (default `1`, `0` for 26-08), which controls whether crouch, jump, Tank-only and mob-only areas are excluded from spawn candidates. Restart the server after replacing the extension.
+- Targeting: archived versions use their original rules from `data/l4d_target_override_<version>.cfg`, and Nav-distance targeting is off. `l4d_target_override.smx` (`3.4`) adds `l4d_target_override_config`. Tanks in archived versions follow the targeting rules again.
+- Special Infected update rates: 25-11 and 26-07 restore their original per-class rates. Earlier versions turn per-class rates off and use 0.024 for all classes.
+- Per-mode values: versions 23-01 through 25-11 restore the Charger, Jockey and Hunter values that Alone, 1vHunters, All Charger and Witch Party had at the time. Tanks in Alone no longer bunny hop.
+- The old weapon sets have no MP5 data: with old Anne or old Anne+ weapons in AnneHappy, Witch Party and All Charger, map MP5s become silenced SMGs again.

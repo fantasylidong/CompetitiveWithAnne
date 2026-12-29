@@ -80,6 +80,10 @@ jobs:
           python3 scripts/check_infected_wave_timing.py
           python3 scripts/check_anne_ai_archive.py
           python3 scripts/build_anne_ai_archive.py --check
+      - name: Run anne_spawn_accel unit tests
+        run: |
+          g++ -std=c++17 -O1 extensions/anne_spawn_accel/tests/nav_graph_test.cpp extensions/anne_spawn_accel/nav_graph.cpp -o /tmp/nav_graph_test
+          /tmp/nav_graph_test
       - name: Run plugin regression checks and unit tests
         run: |
           set -euo pipefail

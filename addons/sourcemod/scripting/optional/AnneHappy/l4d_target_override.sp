@@ -40,6 +40,10 @@
 	- 可见范围内没有合适人选时，改为在全队里按规则和上限挑人，不再直接交给游戏原生逻辑；
 	  Anne 的特感大多刷在视线外，原来这时上限、被控、安全屋规则都不生效。
 	- 所有合适的人都已锁满时，分给超出上限最少（同数取最近）的人，而不是交给游戏原生逻辑叠在同一个人身上。
+
+	3.4 (2026-12-29)
+	- 新增 l4d_target_override_config：归档旧版切换时换用该版本当时的规则文件。
+	- 规则文件 tank 段可写 "override" "1"，让 Tank 也按规则选人；旧版 Tank AI 自己不选靶，要靠这条。
 ======================================================================================*/
 
 #pragma semicolon 1
@@ -52,7 +56,7 @@
 #include <l4d_target_override>
 #include <anne_spawn_accel>
 
-#define PLUGIN_VERSION		"3.3"
+#define PLUGIN_VERSION		"3.4"
 #define GAMEDATA			"l4d_target_override"
 #define CONFIG_DATA			"data/l4d_target_override.cfg"
 
@@ -87,6 +91,7 @@ enum struct ClassRule
 }
 
 ClassRule g_Rule[CLASS_COUNT];
+bool g_bTankRules;		// 规则文件 tank 段 "override" 1：Tank 也按规则选人（归档旧版的 Tank AI 自己不选靶）
 
 // 账本：特感 -> 当前登记的目标（同步维护 O(1) 受害者分职业计数）
 int g_iVictim[MAXPLAYERS + 1];
@@ -119,6 +124,7 @@ bool g_bPatched;
 
 // anne_spawn_accel O(1) 路网距离场选敌
 ConVar g_hNavField;
+ConVar g_hConfig;
 bool g_bNavFieldEnabled = true;
 bool g_bNavFieldAvailable;
 int g_iNavFieldHits;
@@ -205,6 +211,9 @@ public void OnPluginStart()
 	g_hNavField.AddChangeHook(OnNavFieldConVarChanged);
 	g_bNavFieldEnabled = g_hNavField.BoolValue;
 
+	g_hConfig = CreateConVar("l4d_target_override_config", CONFIG_DATA, "Targeting rules file, relative to addons/sourcemod. Archived Anne versions point it at their own rules.", FCVAR_NONE);
+	g_hConfig.AddChangeHook(OnConfigConVarChanged);
+
 	HookEvent("round_start",	Event_RoundStart, EventHookMode_PostNoCopy);
 	HookEvent("player_spawn",	Event_PlayerReset);
 	HookEvent("player_death",	Event_PlayerReset);
@@ -242,6 +251,13 @@ public void OnLibraryRemoved(const char[] name)
 void OnNavFieldConVarChanged(ConVar convar, const char[] oldValue, const char[] newValue)
 {
 	g_bNavFieldEnabled = convar.BoolValue;
+}
+
+// 切换 Anne 版本时换用该版本的规则文件
+void OnConfigConVarChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	LoadConfig();
+	ResetAllLedger();
 }
 
 void RefreshNavFieldAvailability()
@@ -295,22 +311,35 @@ Action CmdReload(int client, int args)
 
 void LoadConfig()
 {
-	char sPath[PLATFORM_MAX_PATH];
-	BuildPath(Path_SM, sPath, sizeof(sPath), CONFIG_DATA);
+	char sConfig[PLATFORM_MAX_PATH], sPath[PLATFORM_MAX_PATH];
+	g_hConfig.GetString(sConfig, sizeof(sConfig));
+	BuildPath(Path_SM, sPath, sizeof(sPath), "%s", sConfig);
 
 	KeyValues kv = new KeyValues("target_patch");
-	if( !kv.ImportFromFile(sPath) )
+	bool loaded = kv.ImportFromFile(sPath);
+	if( !loaded && !StrEqual(sConfig, CONFIG_DATA) )
+	{
+		LogError("Error loading file: \"%s\", using \"%s\".", sPath, CONFIG_DATA);
+		strcopy(sConfig, sizeof(sConfig), CONFIG_DATA);
+		BuildPath(Path_SM, sPath, sizeof(sPath), CONFIG_DATA);
+		loaded = kv.ImportFromFile(sPath);
+	}
+	if( !loaded )
 	{
 		delete kv;
 		SetFailState("Error loading file: \"%s\".", sPath);
 	}
 
 	static const char sKeys[CLASS_COUNT][] = { "tank", "smoker", "boomer", "hunter", "spitter", "jockey", "charger" };
+	g_bTankRules = false;
 	for( int i = 0; i < CLASS_COUNT; i++ )
 	{
 		ClassRule rule;
 		if( kv.JumpToKey(sKeys[i]) )
 		{
+			if( i == 0 )
+				g_bTankRules = kv.GetNum("override") != 0;
+
 			char buffer[ORDER_BUFFER];
 			char parts[MAX_ORDERS][4];
 			kv.GetString("order", buffer, sizeof(buffer));
@@ -321,7 +350,7 @@ void LoadConfig()
 				if( IsSupportedOrder(order) )
 					rule.order[rule.orderCount++] = order;
 				else if( order != 0 )
-					LogError("Unsupported order %d for \"%s\" in %s, ignored.", order, sKeys[i], CONFIG_DATA);
+					LogError("Unsupported order %d for \"%s\" in %s, ignored.", order, sKeys[i], sConfig);
 			}
 
 			rule.pinned		= kv.GetNum("pinned");
@@ -509,7 +538,8 @@ MRESReturn ChooseVictim_Pre(int attacker, DHookReturn hReturn)
 
 	// Tank 的最终选靶由 ai_tank3 在 L4D2_OnChooseVictim 按寻路距离与爬梯冻结结算，
 	// Pre 阶段直接放行，消除无用的 PVS 与直线距离遍历；Post 阶段统一回填账本供 spechud 读取。
-	if( cls == 0 )
+	// 归档旧版的 Tank AI 不自己选靶，由规则文件的 "override" 让 Tank 也走下面的规则。
+	if( cls == 0 && !g_bTankRules )
 		return MRES_Ignored;
 
 	float now = GetGameTime();

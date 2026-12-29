@@ -10,6 +10,7 @@ public Plugin myinfo = {
 
 static const char g_Settings[][][64] = {
     {"ah_ai_dynamic_config", "configs/AnneHappy/dynamic_ai_difficulty_26-08.cfg"},
+    {"anne_spawn_accel_nav_attr_filter", "0"},
     {"boomer_exposed_time_tolerance", "0.0"},
     {"boomer_vomit_delay", "0.0"},
     {"hunter_committed_attack_range", ""},
@@ -21,9 +22,12 @@ static const char g_Settings[][][64] = {
     {"inf_ai_difficulty_link", "1"},
     {"inf_ai_wave_check_time", "16.0 12.0 10.0 8.0 7.0 6.0"},
     {"inf_ai_wave_low_si_ratio", "0.12 0.20 0.27 0.34 0.42 0.50"},
+    {"inf_spawn_accel_native_safety", "0"},
     {"l4d2_disable_si_friendly_staggers", "7"},
     {"l4d2_m2_boomer_block_vomit_delay", "0"},
     {"l4d2_si_push_enable", "1"},
+    {"l4d_target_override_config", "data/l4d_target_override_23-01.cfg"},
+    {"l4d_target_override_nav_field", "0"},
     {"tank_attack_range", "75"},
     {"tank_swing_interval", "1.2"},
     {"tank_swing_miss_interval", "0.0"},

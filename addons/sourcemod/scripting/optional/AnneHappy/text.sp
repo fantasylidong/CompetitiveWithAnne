@@ -64,6 +64,7 @@ public void OnPluginStart()
 	HookEvent("player_incapacitated_start", Incap_Event, EventHookMode_Post);
 	HookEvent("player_incapacitated", Incap_Event, EventHookMode_Post);
 	HookEvent("round_start", event_RoundStart);
+	RegServerCmd("anne_sync_mp5_rule", Cmd_SyncMp5Rule, "按当前 Anne 版本与枪械同步地图 MP5 的替换规则");
 	RegAdminCmd("sm_killall", killall, ADMFLAG_BAN, "处死所有玩家");
 }
 
@@ -206,6 +207,41 @@ void Frame_SyncShotgunSpreadAfterConfogl()
 		centerPellet.IntValue = (Weapon == 2) ? 0 : 1;
 }
 
+// 老 Anne / 旧 Anne+ 枪械没有 MP5 数据，当时地图上的 MP5 会换成消音冲锋枪，随机刷新点也只出 Uzi 和消音。
+// annehappy / witchparty / allcharger 的 shared_settings.cfg 每张图重置武器规则后调用本命令，
+// 赶在 l4d2_weaponrules 扫描地图武器之前补上；alone 与 hunters 的模式配置本来就有这条规则。
+Action Cmd_SyncMp5Rule(int args)
+{
+	SyncLegacyMp5Rule();
+	return Plugin_Handled;
+}
+
+void SyncLegacyMp5Rule()
+{
+	static bool replaced;
+	char mode[64];
+	if (GetFeatureStatus(FeatureType_Native, "LGO_GetConfigName") == FeatureStatus_Available)
+		LGO_GetConfigName(mode, sizeof(mode));
+	if (!StrEqual(mode, "annehappy", false) && !StrEqual(mode, "witchparty", false) && !StrEqual(mode, "allcharger", false))
+		return;
+
+	bool replace = AnneAI_UsesLegacyWeaponRules() && (Weapon == 2 || Weapon == 3);
+	if (replace)
+		InsertServerCommand("l4d2_addweaponrule smg_mp5 smg_silenced");
+	else if (replaced)
+		InsertServerCommand("l4d2_addweaponrule smg_mp5 smg_mp5");
+
+	ConVar keep = FindConVar("l4d2_spawn_variety_mp5_keep");
+	if (keep != null)
+	{
+		if (replace)
+			keep.FloatValue = 0.0;
+		else if (replaced)
+			keep.RestoreDefault();
+	}
+	replaced = replace;
+}
+
 bool EnforceAnneWeapon()
 {
 	if (Weapon == 0 || Weapon == 1 || AnneAI_UsesLegacyWeaponRules())
@@ -223,6 +259,7 @@ public void CvarWeapon(ConVar convar, const char[] oldValue, const char[] newVal
 	Weapon = GetConVarInt(g_hCvarWeapon);
 	if (EnforceAnneWeapon())
 		return;
+	SyncLegacyMp5Rule();
 	char tags[64];
 	tags[0] = '\0';
 	ConVar readyCfgName = FindConVar("l4d_ready_cfg_name");

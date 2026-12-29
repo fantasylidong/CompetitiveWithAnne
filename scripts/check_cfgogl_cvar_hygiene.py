@@ -15,6 +15,7 @@ CFGOGL_ROOT = CFG_ROOT / "cfgogl"
 MATCHMODES_PATH = REPO_ROOT / "addons" / "sourcemod" / "configs" / "matchmodes.txt"
 UNTRACKED_RESET_PATH = REPO_ROOT / "addons" / "sourcemod" / "configs" / "confogl_untracked_cvar_resets.txt"
 AI_PROFILES_PATH = REPO_ROOT / "scripts" / "anne_ai_profiles.json"
+ANNE_VERSION_MODES = ("annehappy", "annehappy_hardcore", "annehappy_shotgun", "alone", "hunters", "witchparty", "allcharger")
 SCRIPTING_ROOT = REPO_ROOT / "addons" / "sourcemod" / "scripting"
 PLUGIN_MANAGER_SP = SCRIPTING_ROOT / "plugin_manager.sp"
 
@@ -205,16 +206,25 @@ def check_plugin_manager_baseline(violations: list[str]) -> None:
         covered = resets | snap_only
 
         spec = json.loads(AI_PROFILES_PATH.read_text(encoding="utf-8"))
-        tracked = {
-            m.lower()
-            for cfg in (REPO_ROOT / "cfg" / "cfgogl" / "annehappy").glob("*.cfg")
-            for m in re.findall(r"^\s*confogl_addcvar\s+(\S+)", cfg.read_text(encoding="utf-8", errors="replace"), re.M)
-        }
+        shared_cvars = REPO_ROOT / "cfg" / "cfgogl" / "annehappy" / "shared_cvars.cfg"
+        # 所有能切换版本的 Anne 模式都跟踪的参数才算已跟踪。
+        tracked = set.intersection(*(
+            {
+                m.lower()
+                for cfg in {*(REPO_ROOT / "cfg" / "cfgogl" / mode).glob("*.cfg"), shared_cvars}
+                for m in re.findall(r"^\s*confogl_addcvar\s+(\S+)", cfg.read_text(encoding="utf-8", errors="replace"), re.M)
+            }
+            for mode in ANNE_VERSION_MODES
+        ))
         required = set(spec.get("restore_engine_parameters", []))
         for prof in spec.get("profiles", {}).values():
             required.update(prof.get("engine_parameters", {}).keys())
             # 模式配置没有用 confogl_addcvar 跟踪的切版参数也必须登记，否则退出模式后会残留。
             required.update(n for n in prof.get("environment", {}) if n.lower() not in tracked)
+            for values in prof.get("mode_parameters", {}).values():
+                required.update(n for n in values if n.lower() not in tracked)
+            if prof.get("target_rules"):
+                required.add("l4d_target_override_config")
             if prof.get("difficulty_config"):
                 required.add("ah_ai_dynamic_config")
         required.update(("tongue_miss_delay", "sgspread_ring1_bullets", "sgspread_ring1_factor", "sgspread_center_pellet"))

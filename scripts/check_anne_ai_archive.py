@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Check Anne archive wiring and the compiled private-ConVar boundary."""
+import hashlib
 import json
+import re
 import struct
+import subprocess
 import zlib
 from pathlib import Path
 
-from build_anne_ai_archive import difficulty_levels
+from build_anne_ai_archive import difficulty_levels, function_span
 from freeze_anne_ai import lex, _selftest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,6 +33,124 @@ def smx_image(path):
     natives = {string(sections['.names'][0] + struct.unpack_from('<I', image, start + i)[0])
                for i in range(0, length, 4)}
     return image, natives
+
+
+def show(commit, path):
+    result = subprocess.run(['git', 'show', f'{commit}:{path}'], cwd=ROOT, capture_output=True)
+    return result.stdout.decode('utf-8', 'replace') if result.returncode == 0 else ''
+
+
+def native_signatures(text):
+    text = re.sub(r'//[^\n]*', '', re.sub(r'/\*.*?\*/', '', text, flags=re.S))
+    return {m[2]: ' '.join(f'{m[1]} ({m[3]})'.split())
+            for m in re.finditer(r'\bnative\s+([\w:\[\]]+)\s+(\w+)\s*\(([^;]*?)\)\s*;', text, re.S)}
+
+
+EXTENSIONS = {'AnneSpawn_': 'anne_spawn_accel', 'AnneNextBot_': 'anne_nextbot'}
+
+
+def check_extensions(manifest, spec):
+    """归档版本共用最新拓展：接口不能变，刷点规则的改动必须能按版本关掉。"""
+    for profile, data in manifest['profiles'].items():
+        smxs = [p['smx'] for p in data['plugins']] + [e['spawn'] for e in spec['profiles'][profile]['switch'].values()]
+        for smx in smxs:
+            _, natives = smx_image(ROOT / 'addons/sourcemod/plugins' / smx)
+            for prefix, extension in EXTENSIONS.items():
+                used = {n for n in natives if n.startswith(prefix)}
+                if not used:
+                    continue
+                include = f'addons/sourcemod/scripting/include/{extension}.inc'
+                then = native_signatures(show(data['commit'], include))
+                now = native_signatures((ROOT / include).read_text(encoding='utf-8'))
+                source = (ROOT / 'extensions' / extension / 'extension.cpp').read_text(encoding='utf-8')
+                for native in sorted(used):
+                    assert now.get(native) == then[native], f'{smx}: {native} signature changed since {data["commit"][:9]}'
+                    assert f'{{"{native}",' in source, f'{smx}: {native} is no longer registered by {extension}'
+        assert data['settings']['parameters']['l4d_target_override_nav_field'] == '0', profile
+    settings = manifest['profiles']['26-08']['settings']['parameters']
+    assert settings['inf_spawn_accel_native_safety'] == '0' and settings['anne_spawn_accel_nav_attr_filter'] == '0'
+    source = (ROOT / 'extensions/anne_spawn_accel/extension.cpp').read_text(encoding='utf-8')
+    assert re.search(r'"anne_spawn_accel_nav_attr_filter",\s*"1"', source), 'nav attribute filter switch is missing'
+    graph = (ROOT / 'extensions/anne_spawn_accel/nav_graph.cpp').read_text(encoding='utf-8')
+    fingerprint = candidate_fingerprint(graph)
+    assert fingerprint == spec['spawn_candidate_fingerprint'], (
+        '刷点候选规则有改动：新规则要带 ConVar 开关，并在 26-08 的 environment 里关掉；'
+        f'确认后把 anne_ai_profiles.json 的 spawn_candidate_fingerprint 改为 {fingerprint}')
+
+
+def candidate_fingerprint(graph):
+    body = ''
+    for name in ('AnneBuildRankedNavCandidateSnapshot', 'AnneBuildTeamNavCandidateSnapshot'):
+        a, b = function_span(graph, name)
+        body += ' '.join(token.text for token in lex(graph[a:b]))
+    return hashlib.sha256(body.encode()).hexdigest()[:16]
+
+
+def mode_state(commit, mode):
+    """按 Confogl 规则取该模式当时生效的参数和加载的插件：confogl_addcvar 首次登记优先，且晚于 sm_cvar。"""
+    tracked, written, plugins, seen = {}, {}, set(), set()
+
+    def walk(path):
+        if path in seen:
+            return
+        seen.add(path)
+        for line in show(commit, path).splitlines():
+            line = line.split('//')[0].strip()
+            if m := re.match(r'exec\s+"?(\S+?)"?$', line):
+                walk('cfg/' + m[1].removesuffix('.cfg') + '.cfg')
+            elif m := re.match(r'sm plugins load\s+(\S+)', line):
+                plugins.add(Path(m[1]).stem.lower())
+            elif m := re.match(r'(confogl_addcvar|sm_cvar)\s+(\S+)\s+("[^"]*"|\S+)', line):
+                name, value = m[2].lower(), m[3].strip('"')
+                if m[1] == 'sm_cvar':
+                    written[name] = value
+                else:
+                    tracked.setdefault(name, value)
+
+    walk(f'cfg/cfgogl/{mode}/confogl_plugins.cfg')
+    walk(f'cfg/cfgogl/{mode}/confogl.cfg')
+    return {**written, **tracked}, plugins
+
+
+def same_value(a, b):
+    try:
+        return [float(x) for x in re.split(r'[ ,]+', a.strip())] == [float(x) for x in re.split(r'[ ,]+', b.strip())]
+    except ValueError:
+        return a == b
+
+
+def check_mode_parameters(manifest):
+    """菜单能切到的每个模式，AI 参数都要等于该模式当时生效的值。"""
+    menus = {}
+    for path in (ROOT / 'cfg/cfgogl').glob('*/shared_settings.cfg'):
+        text = path.read_text(encoding='utf-8', errors='replace')
+        if m := re.search(r'^confogl_addcvar votecfgfile "([^"]+)"', text, re.M):
+            menu = ROOT / 'addons/sourcemod' / m[1]
+            menus[path.parent.name] = menu.read_text(encoding='utf-8', errors='replace') if menu.is_file() else ''
+    checked = 0
+    for profile, data in manifest['profiles'].items():
+        if not data['commit'] or data.get('difficulty_config'):
+            continue  # 有动态难度的版本由档位表和模式 cfg 决定，参数都是真实 ConVar。
+        votes = {n.lower(): v for n, v in data.get('vote_parameters', {}).items()}
+        applied = {n.lower(): v for n, v in data['settings']['parameters'].items()}
+        for mode, menu in menus.items():
+            if not any(f'vote/Anne/{cfg}"' in menu for cfg in data['versions']):
+                continue
+            then, plugins = mode_state(data['commit'], mode)
+            if not plugins:
+                continue  # 当时没有这个模式。
+            override = {n.lower(): v for n, v in data.get('mode_parameters', {}).get(mode, {}).items()}
+            for plugin in data['plugins']:
+                if Path(plugin['original']).stem.lower() not in plugins:
+                    continue
+                values = {c['name'].lower(): c['value'] for c in plugin['private_cvars'] if c['name']}
+                for name in (n.lower() for n in plugin['live_cvars']):
+                    values[name] = override.get(name, votes.get(name, applied.get(name)))
+                for name, value in values.items():
+                    if name in then:
+                        assert same_value(then[name], value), f'{profile} {mode}: {name} was {then[name]}, archive uses {value}'
+                        checked += 1
+    return checked
 
 
 def check():
@@ -108,11 +229,16 @@ def check():
         settings_img, _ = smx_image(ROOT / 'addons/sourcemod/plugins' / data['settings']['smx'])
         assert b'l4d2_disable_si_friendly_staggers' in settings_img, profile
         assert b'LGO_OnMatchModeUnloaded' in settings_img, profile
+        rules = ROOT / 'addons/sourcemod' / data['settings']['parameters']['l4d_target_override_config']
+        text = rules.read_text(encoding='utf-8')
+        assert text.startswith('// 由 scripts/build_anne_ai_archive.py') and re.search(r'"tank"\s*\{\s*"override"\s+"1"', text), rules
+    check_extensions(manifest, spec)
+    mode_checked = check_mode_parameters(manifest)
     compat_settings_src = (ROOT / manifest['profiles']['compat']['settings']['source']).read_text()
     assert 'z_max_player_zombies' in compat_settings_src and 'GetBounds(ConVarBound_Upper' in compat_settings_src
     compat_settings_img, compat_settings_natives = smx_image(ROOT / 'addons/sourcemod/plugins' / manifest['profiles']['compat']['settings']['smx'])
     assert b'z_max_player_zombies' in compat_settings_img and 'SetConVarBounds' in compat_settings_natives
-    print(f'PASS: {count} SMXs, {len(parameters)} frozen parameters, 16 version entries, engine restore order and compatibility paths')
+    print(f'PASS: {count} SMXs, {len(parameters)} frozen parameters, 16 version entries, engine restore order, extension interfaces, {mode_checked} per-mode values and compatibility paths')
 
 
 if __name__ == '__main__':

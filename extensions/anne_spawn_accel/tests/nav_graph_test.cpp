@@ -596,6 +596,18 @@ void TestIneligibleAttributesTransitButDoNotSpawn()
     assert(specialLayers.size() == 1 && specialLayers[0].size() == 5);
     assert(std::fabs(distLayers[0][2] - 600.0f) <= 0.01f);
     assert(specialLayers[0][2] == 0);
+
+    // Archived versions opt out of the attribute filter and get the full pool back.
+    std::vector<float> rankDists;
+    assert(AnneBuildRankedNavCandidateSnapshot(
+        *graph, 0, 3000.0f, blocked, survivorEyes, 250.0f, 0.0f, 0.0f, 1.0f,
+        candidates, candDists, rankDists, allDists, special, false));
+    assert((candidates == std::vector<std::uint32_t>{1, 2, 3, 4}));
+    assert(AnneBuildTeamNavCandidateSnapshot(
+        *graph, targets, 3000.0f, blocked, survivorEyes, 250.0f,
+        candidates, candDists, owners, allDists, special,
+        &perTarget, &distLayers, &specialLayers, false));
+    assert((candidates == std::vector<std::uint32_t>{1, 2, 3, 4}));
 }
 
 bool VectorVisibilityCallback(std::uint32_t areaIndex, void *userData)

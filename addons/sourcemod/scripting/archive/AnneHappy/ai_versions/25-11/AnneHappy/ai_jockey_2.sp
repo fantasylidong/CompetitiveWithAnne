@@ -39,7 +39,7 @@ public Plugin myinfo =
 }
 
 // ConVars
-ConVar g_hJockeyLeapTime;
+ConVar g_hJockeyLeapTime, g_hActionChance, g_hBackVision;
 // Ints
 int g_iState[MAXPLAYERS + 1][8], g_iActionArray[ACTION_COUNT];
 // Float
@@ -60,16 +60,16 @@ public void OnPluginStart()
 	// 骗推设置
 	
 	
+	g_hActionChance = CreateConVar("ai_jockeyNoActionChance", "20,20,60", "Jockey 执行以下行为的概率（冻结行动 [时间 0 - FREEZE_MAX_TIME 秒随机]，向后跳，高跳）逗号分割", CVAR_FLAG, true, 0.0, true, 100.0);
 	
-	
-	
+	g_hBackVision = CreateConVar("ai_JockeyBackVision", "50", "Jockey 在空中时将会以这个概率向当前视角反方向看", CVAR_FLAG, true, 0.0, true, 100.0);
 	g_hJockeyLeapTime =	FindConVar("z_jockey_leap_time");
 	// HookEvent
 	HookEvent("player_spawn", evt_PlayerSpawn, EventHookMode_Pre);
 	HookEvent("player_shoved", evt_PlayerShoved);
 	HookEvent("jockey_ride", evt_JockeyRide);
 	// AddChangeHook
-	
+	g_hActionChance.AddChangeHook(GetActionPercent_Cvars);
 	
 	// GetActionPercent
 	getActionPercent();
@@ -246,7 +246,7 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 	{
 		buttons &= ~IN_JUMP;
 		buttons &= ~IN_ATTACK;
-		if (GetState(jockey, 0) & IN_ATTACK && (50) > 0 && getRandomIntInRange(0, 100) <= (50))
+		if (GetState(jockey, 0) & IN_ATTACK && g_hBackVision.IntValue > 0 && getRandomIntInRange(0, 100) <= g_hBackVision.IntValue)
 		{
 			#if DEBUG_ALL
 				PrintToConsoleAll("[Ai-Jockey]：获取到的概率在 g_hBackVision 之内，jockey 在空中允许向后看");
@@ -484,7 +484,7 @@ void getActionPercent()
 {
 	int total = 0;
 	char cvarString[64] = {'\0'}, actionArray[ACTION_COUNT][4];
-	strcopy(cvarString, sizeof(cvarString), "25,15,60");
+	g_hActionChance.GetString(cvarString, sizeof(cvarString));
 	ExplodeString(cvarString, ",", actionArray, 4, 4);
 	for (int i = 0; i < ACTION_COUNT; i++)
 	{

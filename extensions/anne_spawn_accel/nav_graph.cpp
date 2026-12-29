@@ -678,7 +678,8 @@ bool AnneBuildRankedNavCandidateSnapshot(
     std::vector<float> &candidatePathDistances,
     std::vector<float> &candidateRankDistances,
     std::vector<float> &pathDistances,
-    std::vector<std::uint8_t> &usesSpecialEdge)
+    std::vector<std::uint8_t> &usesSpecialEdge,
+    bool filterSpawnAttributes)
 {
     std::size_t survivorCount = survivorEyes.size() / 3;
     if (survivorEyes.size() % 3 != 0 || survivorCount == 0 ||
@@ -710,7 +711,7 @@ bool AnneBuildRankedNavCandidateSnapshot(
     {
         if (!std::isfinite(pathDistances[index]))
             continue;
-        if (index < graph.areaAttributes.size() &&
+        if (filterSpawnAttributes && index < graph.areaAttributes.size() &&
             (graph.areaAttributes[index] & kNavAttrNoSpecialSpawnMask) != 0)
             continue;
 
@@ -768,7 +769,8 @@ bool AnneBuildTeamNavCandidateSnapshot(
     std::vector<std::uint8_t> &usesSpecialEdge,
     std::vector<float> *perTargetDistances,
     std::vector<std::vector<float>> *targetDistanceLayers,
-    std::vector<std::vector<std::uint8_t>> *targetSpecialLayers)
+    std::vector<std::vector<std::uint8_t>> *targetSpecialLayers,
+    bool filterSpawnAttributes)
 {
     std::size_t survivorCount = survivorEyes.size() / 3;
     if (survivorEyes.size() % 3 != 0 || survivorCount == 0 || targets.empty() ||
@@ -825,7 +827,7 @@ bool AnneBuildTeamNavCandidateSnapshot(
     {
         if (!std::isfinite(pathDistances[index]))
             continue;
-        if (index < graph.areaAttributes.size() &&
+        if (filterSpawnAttributes && index < graph.areaAttributes.size() &&
             (graph.areaAttributes[index] & kNavAttrNoSpecialSpawnMask) != 0)
             continue;
 

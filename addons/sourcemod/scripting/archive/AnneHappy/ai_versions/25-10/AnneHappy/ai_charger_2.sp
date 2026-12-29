@@ -22,7 +22,7 @@ public Plugin myinfo =
 }
 
 // ConVars
-ConVar g_hChargeInterval;
+ConVar g_hChargeDist, g_hExtraTargetDist, g_hAimOffset, g_hAllowMeleeAvoid, g_hChargerMeleeDamage, g_hChargeInterval;
 // Float
 float
 	charge_interval[MAXPLAYERS + 1] = {0.0},
@@ -38,14 +38,14 @@ public void OnPluginStart()
 	// CreateConVars
 	
 	
-	
-	
-	
-	
-	
+	g_hChargeDist = CreateConVar("ai_ChargerChargeDistance", "250.0", "Charger 只能在与目标小于这一距离时冲锋", CVAR_FLAG, true, 0.0);
+	g_hExtraTargetDist = CreateConVar("ai_ChargerExtraTargetDistance", "0,350", "Charger 会在这一范围内寻找其他有效的目标（中间用逗号隔开，不要有空格）", CVAR_FLAG);
+	g_hAimOffset = CreateConVar("ai_ChargerAimOffset", "30.0", "目标的瞄准水平与 Charger 处在这一范围内，Charger 不会冲锋", CVAR_FLAG, true, 0.0);
+	g_hAllowMeleeAvoid = CreateConVar("ai_ChargerMeleeAvoid", "1", "是否开启 Charger 近战回避", CVAR_FLAG, true, 0.0, true, 1.0);
+	g_hChargerMeleeDamage = CreateConVar("ai_ChargerMeleeDamage", "350", "Charger 血量小于这个值，将不会直接冲锋拿着近战的生还者", CVAR_FLAG, true, 0.0);
 	
 	g_hChargeInterval = FindConVar("z_charge_interval");
-	
+	g_hExtraTargetDist.AddChangeHook(extraTargetDistChangeHandler);
 	// HookEvents
 	HookEvent("player_spawn", evt_PlayerSpawn);
 	// GetOtherTarget
@@ -100,19 +100,19 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 			vel[0] = vel[1] = vel[2] = 0.0;
 		}
 		// 建立在距离小于冲锋限制距离，有视野且生还者有效的情况下
-		if (closet_survivor_distance < (250))
+		if (closet_survivor_distance < g_hChargeDist.IntValue)
 		{
 			if (has_sight && IsValidSurvivor(target) && !IsClientIncapped(target) && !IsClientPinned(target) && !IsInChargeDuration(client))
 			{
 				// 目标没有正在看着自身（被控不算看着自身），自身可以冲锋且血量大于限制血量，阻止冲锋，对目标挥拳
-				if (GetClientHealth(client) >= (250) && !Is_Target_Watching_Attacker(client, target, (40)))
+				if (GetClientHealth(client) >= g_hChargerMeleeDamage.IntValue && !Is_Target_Watching_Attacker(client, target, g_hAimOffset.IntValue))
 				{
 					buttons &= ~IN_ATTACK;
 					BlockCharge(client);
 					// 查找冲锋范围内是否有其他正在看着自身的玩家
 					for (int i = 0; i < ranged_index[client]; i++)
 					{
-						if (ranged_client[client][i] != target && !IsClientPinned(ranged_client[client][i]) && Is_Target_Watching_Attacker(client, ranged_client[client][i], (40)) && !Is_InGetUp_Or_Incapped(ranged_client[client][i]) && GetEntProp(ability, Prop_Send, "m_isCharging") != 1 && IsGrounded(client))
+						if (ranged_client[client][i] != target && !IsClientPinned(ranged_client[client][i]) && Is_Target_Watching_Attacker(client, ranged_client[client][i], g_hAimOffset.IntValue) && !Is_InGetUp_Or_Incapped(ranged_client[client][i]) && GetEntProp(ability, Prop_Send, "m_isCharging") != 1 && IsGrounded(client))
 						{
 							SetCharge(client);
 							float new_target_pos[3] = {0.0};
@@ -127,7 +127,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 					}
 				}
 				// 目标正在看着自身，自身可以冲锋，目标没有拿着近战，且不在倒地或起身状态时则直接冲锋，目标拿着近战，则转到 OnChooseVictim 处理，转移新目标或继续挥拳
-				else if (Is_Target_Watching_Attacker(client, target, (40)) && !Client_MeleeCheck(target) && !Is_InGetUp_Or_Incapped(target) && GetEntProp(ability, Prop_Send, "m_isCharging") != 1 && IsGrounded(client))
+				else if (Is_Target_Watching_Attacker(client, target, g_hAimOffset.IntValue) && !Client_MeleeCheck(target) && !Is_InGetUp_Or_Incapped(target) && GetEntProp(ability, Prop_Send, "m_isCharging") != 1 && IsGrounded(client))
 				{
 					SetCharge(client);
 					buttons |= IN_ATTACK2;
@@ -144,14 +144,14 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 			// 自身血量大于冲锋限制血量，且目标是被控的人时，检测冲锋范围内是否有其他人（可能拿着近战），有则对其冲锋，自身血量小于冲锋限制血量，对着被控的人冲锋
 			else if (has_sight && IsValidSurvivor(target) && IsClientPinned(target) && !IsInChargeDuration(client))
 			{
-				if (GetClientHealth(client) > (250))
+				if (GetClientHealth(client) > g_hChargerMeleeDamage.IntValue)
 				{
 					buttons &= ~IN_ATTACK;
 					BlockCharge(client);
 					for (int i = 0; i < ranged_index[client]; i++)
 					{
 						// 循环时，由于 ranged_index 增加时，数组中一定为有效生还者，故无需判断是否是有效生还者
-						if (!IsClientPinned(ranged_client[client][i]) && Is_Target_Watching_Attacker(client, ranged_client[client][i], (40)) && !Is_InGetUp_Or_Incapped(ranged_client[client][i]) && GetEntProp(ability, Prop_Send, "m_isCharging") != 1 && IsGrounded(client))
+						if (!IsClientPinned(ranged_client[client][i]) && Is_Target_Watching_Attacker(client, ranged_client[client][i], g_hAimOffset.IntValue) && !Is_InGetUp_Or_Incapped(ranged_client[client][i]) && GetEntProp(ability, Prop_Send, "m_isCharging") != 1 && IsGrounded(client))
 						{
 							SetCharge(client);
 							float new_target_pos[3] = {0.0};
@@ -181,7 +181,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 			buttons |= IN_ATTACK2;
 		}
 		// 连跳，并阻止冲锋，可以攻击被控的人的时，将最小距离置 0，连跳追上被控的人
-		int bhopMinDist = can_attack_pinned[client] ? 60 : (250);
+		int bhopMinDist = can_attack_pinned[client] ? 60 : g_hChargeDist.IntValue;
 		if (has_sight && true && bhopMinDist < closet_survivor_distance < 10000 && cur_speed > 175.0 && IsValidSurvivor(target))
 		{
 			if (IsGrounded(client))
@@ -222,7 +222,7 @@ public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
 			for (int i = 0; i < ranged_index[specialInfected]; i++)
 			{
 				// 1. 范围内有人被控且自身血量大于限制血量，则先去对被控的人挥拳
-				if (GetClientHealth(specialInfected) > (250) && !IsInChargeDuration(specialInfected) && (GetEntPropEnt(ranged_client[specialInfected][i], Prop_Send, "m_pounceAttacker") > 0 || GetEntPropEnt(ranged_client[specialInfected][i], Prop_Send, "m_tongueOwner") > 0 || GetEntPropEnt(ranged_client[specialInfected][i], Prop_Send, "m_jockeyAttacker") > 0))
+				if (GetClientHealth(specialInfected) > g_hChargerMeleeDamage.IntValue && !IsInChargeDuration(specialInfected) && (GetEntPropEnt(ranged_client[specialInfected][i], Prop_Send, "m_pounceAttacker") > 0 || GetEntPropEnt(ranged_client[specialInfected][i], Prop_Send, "m_tongueOwner") > 0 || GetEntPropEnt(ranged_client[specialInfected][i], Prop_Send, "m_jockeyAttacker") > 0))
 				{
 					can_attack_pinned[specialInfected] = true;
 					curTarget = ranged_client[specialInfected][i];
@@ -234,7 +234,7 @@ public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
 			if (!IsClientIncapped(curTarget) && !IsClientPinned(curTarget))
 			{
 				// 允许近战回避且目标正拿着近战武器且血量高于冲锋限制血量，随机获取一个没有拿着近战武器且可视的目标，转移目标
-				if (true && Client_MeleeCheck(curTarget) && GetVectorDistance(self_pos, target_pos) >= (250.0) && GetClientHealth(specialInfected) >= (250))
+				if (g_hAllowMeleeAvoid.BoolValue && Client_MeleeCheck(curTarget) && GetVectorDistance(self_pos, target_pos) >= g_hChargeDist.FloatValue && GetClientHealth(specialInfected) >= g_hChargerMeleeDamage.IntValue)
 				{
 					int melee_num = 0;
 					Get_MeleeNum(melee_num, new_target);
@@ -245,10 +245,10 @@ public Action L4D2_OnChooseVictim(int specialInfected, int &curTarget)
 					}
 				}
 				// 不满足近战回避距离限制或血量要求的牛，阻止其冲锋，令其对手持近战的目标挥拳
-				else if (true && Client_MeleeCheck(curTarget) 
+				else if (g_hAllowMeleeAvoid.BoolValue && Client_MeleeCheck(curTarget) 
 					&& !IsInChargeDuration(specialInfected)
-					&& (GetVectorDistance(self_pos, target_pos) < (250.0) 
-						|| GetClientHealth(specialInfected) <= (250)))
+					&& (GetVectorDistance(self_pos, target_pos) < g_hChargeDist.FloatValue 
+						|| GetClientHealth(specialInfected) <= g_hChargerMeleeDamage.IntValue))
 				{
 					BlockCharge(specialInfected);
 				}
@@ -612,7 +612,7 @@ void getOtherRangedTarget()
 {
 	// 获取在冲锋范围内的目标，从 Cvar 中获取最下与最大范围
 	static char cvar_dist[16], result_dist[2][16];
-	strcopy(cvar_dist, sizeof(cvar_dist), "250,400");
+	g_hExtraTargetDist.GetString(cvar_dist, sizeof(cvar_dist));
 	if (!IsNullString(cvar_dist))
 	{
 		ExplodeString(cvar_dist, ",", result_dist, 2, sizeof(result_dist[]));

@@ -80,7 +80,8 @@
 除当前活跃迭代的最新特感 AI 与刷特架构外，本仓库在 `addons/sourcemod/plugins/optional/AnneHappy/ai_versions/` 与 [`scripts/anne_ai_profiles.json`](scripts/anne_ai_profiles.json) 中完整冻结归档了多个历史里程碑版本（从早期兼容层 `compat`、`22-06` 到近期月度归档快照）：
 - **一键游戏内切换**：玩家可通过 `!vote` 菜单随时回退体验历史时期的特感 AI 行为、刷特节奏与时代专属参数；切换或卸载时会自动还原引擎 ConVar 上下界，互不污染。
 - **二次开发边界**：日常 Bug 修复或 ConVar 调优直接修改当前活跃源码，**请勿擅自滚动月度版本号或改动 `scripting/archive/AnneHappy/` 下的冻结快照**；归档完整性由 `scripts/check_anne_ai_archive.py`、`scripts/build_anne_ai_archive.py --check` 与 `scripts/check_infected_version_wiring.py` 自动保护。
-- **切换配置生成**：`cfg/vote/Anne/*.cfg`、`unloadall.cfg` 与归档源码均由 `scripts/build_anne_ai_archive.py` 按 `scripts/anne_ai_profiles.json` 生成，不要手改；归档版本的 Bug 修复写成 `scripts/anne_ai_patches/<版本>.patch`。
+- **切换配置生成**：`cfg/vote/Anne/*.cfg`、`unloadall.cfg` 与归档源码均由 `scripts/build_anne_ai_archive.py` 按 `scripts/anne_ai_profiles.json` 生成，不要手改；归档版本的 Bug 修复写成 `scripts/anne_ai_patches/<版本>.patch`。各模式当时的专属参数写在 `mode_parameters`，选靶规则由 `target_rules` 导出。
+- **原生扩展**：所有版本共用最新扩展，旧版不需要的新行为用 ConVar 关闭（写在该版本的 `environment`）。扩展改动刷点规则时必须带开关，`check_anne_ai_archive.py` 会校验接口和候选规则。
 
 ---
 
@@ -161,7 +162,7 @@
 | --- | --- | --- | --- |
 | **`anne_fixes`** | `1.5.1` | Linux `COM_ParseLine` UTF-8 中文注释防截断、`FindPicker*` 空指针防崩、`SendServerInfo` 字符串表基线分批防溢出、电锯掉落与移动碰撞缓存悬垂指针防护、推击解救 Jockey、100-tick 点按推击滞后补偿延续，以及 11 个高频碰撞/移动/射击/呕吐 Hitbox 修复插件的热路径原生聚合与可靠单播音效通道 | [`docs/anne_fixes.md`](docs/anne_fixes.md) |
 | **`anne_nextbot`** | `1.4.1` | `SurvivorBot::IsReachable` 空指针防崩、Steam 服务器详情节流、跳过 Bot 冗余 `PostClientActive` 扫描、NextBot 分兵种刷新调度、`PathFollower::Update` 唯一 Detour 与有界快照分发、C++ 路径前瞻与跳跃安全射线 | [`docs/anne_nextbot.md`](docs/anne_nextbot.md) |
-| **`anne_spawn_accel`** | `1.7.2` | 后台双线程有向 Nav 路网图构建与缓存、多策略刷点候选快照、单次 `DropToGround` 落点安全与 O(1) 可见性快筛、0.2s 双缓冲每生还者反向路网距离场、零射线伏击选点与动态战术代价 A* | [`docs/anne_spawn_accel.md`](docs/anne_spawn_accel.md) |
+| **`anne_spawn_accel`** | `1.7.3` | 后台双线程有向 Nav 路网图构建与缓存、多策略刷点候选快照、单次 `DropToGround` 落点安全与 O(1) 可见性快筛、0.2s 双缓冲每生还者反向路网距离场、零射线伏击选点与动态战术代价 A* | [`docs/anne_spawn_accel.md`](docs/anne_spawn_accel.md) |
 | **`actions`（定制版）** | `3.7.6-anne.2` | 开启 `INCLUDE_ACTIONS_CONSTRUCTOR`，修复上游 `3.7.6` 中 `ClearUserData` 残留、重复释放与嵌套回调重入导致的链表迭代器失效崩溃，支撑 7 大特感 AI 插件运行 | [`extensions/actions/README.md`](extensions/actions/README.md) |
 
 ---

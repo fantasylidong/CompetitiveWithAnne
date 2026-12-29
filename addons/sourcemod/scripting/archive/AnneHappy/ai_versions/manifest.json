@@ -22,7 +22,9 @@
         "optional/AnneHappy/l4d2_tank_throw.smx"
       ],
       "adaptations": [
-        "早期 21-7-7 ~ 22-2 刷特二进制不维护 z_max_player_zombies 及其上界；由 compat/settings.smx 跟随 l4d_infected_limit 同步并在卸载时恢复原值与原上界。"
+        "早期 21-7-7 ~ 22-2 刷特二进制不维护 z_max_player_zombies 及其上界；由 compat/settings.smx 跟随 l4d_infected_limit 同步并在卸载时恢复原值与原上界。",
+        "选靶规则与特感刷新频率没有当时的记录，沿用最早可追溯的 22-06 快照值。",
+        "特感统一刷新频率用 0.024 而不是当时 server.cfg 的 0.014：03616948d 记录 0.014 会造成服务器卡顿。"
       ],
       "environment": {
         "z_pounce_silence_range": "999999",
@@ -31,11 +33,15 @@
         "l4d2_tongue_delay_survivor": "0",
         "l4d2_tongue_delay_tank": "0",
         "tongue_tip_through_teammate": "0",
-        "tongue_fly_through_teammate": "0"
+        "tongue_fly_through_teammate": "0",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_onoff": "0",
+        "nb_update_frequency": "0.024"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
       ],
+      "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg",
       "plugins": [],
       "settings": {
         "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/compat/settings.sp",
@@ -48,7 +54,11 @@
           "l4d2_tongue_delay_survivor": "0",
           "l4d2_tongue_delay_tank": "0",
           "tongue_tip_through_teammate": "0",
-          "tongue_fly_through_teammate": "0"
+          "tongue_fly_through_teammate": "0",
+          "l4d_target_override_nav_field": "0",
+          "nb_uf_onoff": "0",
+          "nb_update_frequency": "0.024",
+          "l4d_target_override_config": "data/l4d_target_override_22-06.cfg"
         }
       }
     },
@@ -72,7 +82,8 @@
       ],
       "adaptations": [
         "Charger/Tank UpdatePosition 声明数组返回类型；Charger 冷却计时显式转 float。",
-        "Tank 未提供的调试绘图 include 在 DEBUG_DOWNLINE/DEBUG_EYELINE 均为 0 时移除；聊天沿用 ai_tank_new.phrases 翻译。"
+        "Tank 未提供的调试绘图 include 在 DEBUG_DOWNLINE/DEBUG_EYELINE 均为 0 时移除；聊天沿用 ai_tank_new.phrases 翻译。",
+        "特感统一刷新频率用 0.024 而不是当时 server.cfg 的 0.014：03616948d 记录 0.014 会造成服务器卡顿。"
       ],
       "environment": {
         "z_pounce_silence_range": "999999",
@@ -81,7 +92,10 @@
         "l4d2_tongue_delay_survivor": "0",
         "l4d2_tongue_delay_tank": "0",
         "tongue_tip_through_teammate": "0",
-        "tongue_fly_through_teammate": "0"
+        "tongue_fly_through_teammate": "0",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_onoff": "0",
+        "nb_update_frequency": "0.024"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
@@ -89,6 +103,7 @@
       "vote_parameters": {
         "ai_Tank_Bhop": "1"
       },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg",
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-06/AnneHappy/ai_smoker_new.sp",
@@ -789,7 +804,11 @@
           "l4d2_tongue_delay_survivor": "0",
           "l4d2_tongue_delay_tank": "0",
           "tongue_tip_through_teammate": "0",
-          "tongue_fly_through_teammate": "0"
+          "tongue_fly_through_teammate": "0",
+          "l4d_target_override_nav_field": "0",
+          "nb_uf_onoff": "0",
+          "nb_update_frequency": "0.024",
+          "l4d_target_override_config": "data/l4d_target_override_22-06.cfg"
         }
       }
     },
@@ -815,7 +834,9 @@
         "optional/AnneHappy/AI_HardSI_2_old.smx",
         "optional/AnneHappy/ai_versions/22-07/ai_tank_2.smx"
       ],
-      "adaptations": [],
+      "adaptations": [
+        "特感统一刷新频率用 0.024 而不是当时 server.cfg 的 0.014：03616948d 记录 0.014 会造成服务器卡顿。"
+      ],
       "environment": {
         "z_pounce_silence_range": "999999",
         "l4d2_m2_boomer_block_vomit_delay": "0",
@@ -823,7 +844,10 @@
         "l4d2_tongue_delay_survivor": "0",
         "l4d2_tongue_delay_tank": "0",
         "tongue_tip_through_teammate": "0",
-        "tongue_fly_through_teammate": "0"
+        "tongue_fly_through_teammate": "0",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_onoff": "0",
+        "nb_update_frequency": "0.024"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
@@ -833,6 +857,7 @@
         "ai_TankConsume": "0",
         "ai_TankThrowRange": "250,500"
       },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg",
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-07/AnneHappy/ai_smoker_new.sp",
@@ -1436,7 +1461,11 @@
           "l4d2_tongue_delay_survivor": "0",
           "l4d2_tongue_delay_tank": "0",
           "tongue_tip_through_teammate": "0",
-          "tongue_fly_through_teammate": "0"
+          "tongue_fly_through_teammate": "0",
+          "l4d_target_override_nav_field": "0",
+          "nb_uf_onoff": "0",
+          "nb_update_frequency": "0.024",
+          "l4d_target_override_config": "data/l4d_target_override_22-06.cfg"
         }
       }
     },
@@ -1461,7 +1490,9 @@
         "optional/AnneHappy/ai_versions/22-11/ai_tank_2.smx",
         "optional/AnneHappy/AI_HardSI_2_old.smx"
       ],
-      "adaptations": [],
+      "adaptations": [
+        "特感统一刷新频率用 0.024 而不是当时 server.cfg 的 0.014：03616948d 记录 0.014 会造成服务器卡顿。"
+      ],
       "environment": {
         "z_pounce_silence_range": "999999",
         "l4d2_m2_boomer_block_vomit_delay": "0",
@@ -1469,7 +1500,10 @@
         "l4d2_tongue_delay_survivor": "0",
         "l4d2_tongue_delay_tank": "0",
         "tongue_tip_through_teammate": "0",
-        "tongue_fly_through_teammate": "0"
+        "tongue_fly_through_teammate": "0",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_onoff": "0",
+        "nb_update_frequency": "0.024"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
@@ -1479,6 +1513,7 @@
         "ai_TankConsume": "0",
         "ai_TankThrowRange": "250,500"
       },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg",
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-11/AnneHappy/ai_smoker_new.sp",
@@ -2204,7 +2239,11 @@
           "l4d2_tongue_delay_survivor": "0",
           "l4d2_tongue_delay_tank": "0",
           "tongue_tip_through_teammate": "0",
-          "tongue_fly_through_teammate": "0"
+          "tongue_fly_through_teammate": "0",
+          "l4d_target_override_nav_field": "0",
+          "nb_uf_onoff": "0",
+          "nb_update_frequency": "0.024",
+          "l4d_target_override_config": "data/l4d_target_override_22-06.cfg"
         }
       }
     },
@@ -2227,7 +2266,9 @@
         "optional/AnneHappy/ai_versions/22-12/ai_tank_2.smx",
         "optional/AnneHappy/ai_versions/22-12/AI_HardSI_2.smx"
       ],
-      "adaptations": [],
+      "adaptations": [
+        "特感统一刷新频率用 0.024 而不是当时 server.cfg 的 0.014：03616948d 记录 0.014 会造成服务器卡顿。"
+      ],
       "environment": {
         "z_pounce_silence_range": "999999",
         "l4d2_m2_boomer_block_vomit_delay": "0",
@@ -2235,7 +2276,10 @@
         "l4d2_tongue_delay_survivor": "0",
         "l4d2_tongue_delay_tank": "0",
         "tongue_tip_through_teammate": "0",
-        "tongue_fly_through_teammate": "0"
+        "tongue_fly_through_teammate": "0",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_onoff": "0",
+        "nb_update_frequency": "0.024"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
@@ -2246,6 +2290,7 @@
         "ai_TankThrowRange": "250,500",
         "ai_TankSneakTime": "0.0"
       },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_22-12.cfg",
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-12/AnneHappy/ai_smoker_new.sp",
@@ -2994,7 +3039,11 @@
           "l4d2_tongue_delay_survivor": "0",
           "l4d2_tongue_delay_tank": "0",
           "tongue_tip_through_teammate": "0",
-          "tongue_fly_through_teammate": "0"
+          "tongue_fly_through_teammate": "0",
+          "l4d_target_override_nav_field": "0",
+          "nb_uf_onoff": "0",
+          "nb_update_frequency": "0.024",
+          "l4d_target_override_config": "data/l4d_target_override_22-12.cfg"
         }
       }
     },
@@ -3025,7 +3074,10 @@
         "l4d2_m2_boomer_block_vomit_delay": "0",
         "l4d2_si_push_enable": "1",
         "l4d2_tongue_delay_survivor": "0",
-        "l4d2_tongue_delay_tank": "0"
+        "l4d2_tongue_delay_tank": "0",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_onoff": "0",
+        "nb_update_frequency": "0.024"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
@@ -3036,6 +3088,30 @@
         "ai_TankThrowRange": "250,500",
         "ai_TankSneakTime": "0.0"
       },
+      "mode_parameters": {
+        "alone": {
+          "ai_hunter_back_vision": "0",
+          "ai_jockeyNoActionChance": "40,0,60",
+          "ai_JockeyBackVision": "0",
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "600",
+          "ai_Tank_Bhop": "0"
+        },
+        "hunters": {
+          "ai_hunter_back_vision": "0"
+        },
+        "allcharger": {
+          "ai_ChargerChargeDistance": "4000.0",
+          "ai_ChargerExtraTargetDistance": "250,700",
+          "ai_ChargerAimOffset": "50.0",
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "600"
+        },
+        "witchparty": {
+          "ai_hunter_back_vision": "40"
+        }
+      },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_23-01.cfg",
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/23-01/AnneHappy/ai_smoker_new.sp",
@@ -3178,15 +3254,6 @@
               "line": 78
             },
             {
-              "handle": "g_hBackVision",
-              "name": "ai_hunter_back_vision",
-              "value": "25",
-              "default": "25",
-              "numeric": 25.0,
-              "numeric_clamped": false,
-              "line": 79
-            },
-            {
               "handle": "g_hMeleeFirst",
               "name": "ai_hunter_melee_first",
               "value": "300.0,1000.0",
@@ -3223,7 +3290,9 @@
               "line": 83
             }
           ],
-          "live_cvars": []
+          "live_cvars": [
+            "ai_hunter_back_vision"
+          ]
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/23-01/AnneHappy/ai_jockey_2.sp",
@@ -3281,15 +3350,6 @@
               "line": 64
             },
             {
-              "handle": "g_hActionChance",
-              "name": "ai_jockeyNoActionChance",
-              "value": "25,15,60",
-              "default": "20,20,60",
-              "numeric": 25.0,
-              "numeric_clamped": false,
-              "line": 65
-            },
-            {
               "handle": "g_hAllowInterControl",
               "name": "ai_JockeyAllowInterControl",
               "value": "0",
@@ -3297,18 +3357,12 @@
               "numeric": 0.0,
               "numeric_clamped": false,
               "line": 66
-            },
-            {
-              "handle": "g_hBackVision",
-              "name": "ai_JockeyBackVision",
-              "value": "50",
-              "default": "50",
-              "numeric": 50.0,
-              "numeric_clamped": false,
-              "line": 67
             }
           ],
-          "live_cvars": []
+          "live_cvars": [
+            "ai_jockeyNoActionChance",
+            "ai_JockeyBackVision"
+          ]
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/23-01/AnneHappy/ai_spitter_2.sp",
@@ -3397,51 +3451,6 @@
               "line": 41
             },
             {
-              "handle": "g_hChargeDist",
-              "name": "ai_ChargerChargeDistance",
-              "value": "250.0",
-              "default": "250.0",
-              "numeric": 250.0,
-              "numeric_clamped": false,
-              "line": 42
-            },
-            {
-              "handle": "g_hExtraTargetDist",
-              "name": "ai_ChargerExtraTargetDistance",
-              "value": "250,400",
-              "default": "0,350",
-              "numeric": 250.0,
-              "numeric_clamped": false,
-              "line": 43
-            },
-            {
-              "handle": "g_hAimOffset",
-              "name": "ai_ChargerAimOffset",
-              "value": "60.0",
-              "default": "30.0",
-              "numeric": 60.0,
-              "numeric_clamped": false,
-              "line": 44
-            },
-            {
-              "handle": "g_hAllowMeleeAvoid",
-              "name": "ai_ChargerMeleeAvoid",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 45
-            },
-            {
-              "handle": "g_hChargerMeleeDamage",
-              "name": "ai_ChargerMeleeDamage",
-              "value": "350",
-              "default": "350",
-              "numeric": 350.0,
-              "numeric_clamped": false,
-              "line": 46
-            },
-            {
               "handle": "g_hChargerTarget",
               "name": "ai_ChargerTarget",
               "value": "1",
@@ -3451,7 +3460,13 @@
               "line": 47
             }
           ],
-          "live_cvars": []
+          "live_cvars": [
+            "ai_ChargerChargeDistance",
+            "ai_ChargerExtraTargetDistance",
+            "ai_ChargerAimOffset",
+            "ai_ChargerMeleeAvoid",
+            "ai_ChargerMeleeDamage"
+          ]
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/23-01/AnneHappy/ai_boomer_2.sp",
@@ -3840,7 +3855,19 @@
           "l4d2_m2_boomer_block_vomit_delay": "0",
           "l4d2_si_push_enable": "1",
           "l4d2_tongue_delay_survivor": "0",
-          "l4d2_tongue_delay_tank": "0"
+          "l4d2_tongue_delay_tank": "0",
+          "l4d_target_override_nav_field": "0",
+          "nb_uf_onoff": "0",
+          "nb_update_frequency": "0.024",
+          "l4d_target_override_config": "data/l4d_target_override_23-01.cfg",
+          "ai_hunter_back_vision": "25",
+          "ai_jockeyNoActionChance": "25,15,60",
+          "ai_JockeyBackVision": "50",
+          "ai_ChargerMeleeAvoid": "1",
+          "ai_ChargerMeleeDamage": "350",
+          "ai_ChargerChargeDistance": "250.0",
+          "ai_ChargerExtraTargetDistance": "250,400",
+          "ai_ChargerAimOffset": "60.0"
         }
       }
     },
@@ -3869,7 +3896,10 @@
         "l4d2_m2_boomer_block_vomit_delay": "0",
         "l4d2_si_push_enable": "1",
         "l4d2_tongue_delay_survivor": "0",
-        "l4d2_tongue_delay_tank": "0"
+        "l4d2_tongue_delay_tank": "0",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_onoff": "0",
+        "nb_update_frequency": "0.024"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
@@ -3880,6 +3910,30 @@
         "ai_TankThrowRange": "250,500",
         "ai_TankSneakTime": "0.0"
       },
+      "mode_parameters": {
+        "alone": {
+          "ai_hunter_back_vision": "0",
+          "ai_jockeyNoActionChance": "40,0,60",
+          "ai_JockeyBackVision": "0",
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "600",
+          "ai_Tank_Bhop": "0"
+        },
+        "hunters": {
+          "ai_hunter_back_vision": "0"
+        },
+        "allcharger": {
+          "ai_ChargerChargeDistance": "4000.0",
+          "ai_ChargerExtraTargetDistance": "250,700",
+          "ai_ChargerAimOffset": "50.0",
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "600"
+        },
+        "witchparty": {
+          "ai_hunter_back_vision": "40"
+        }
+      },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_23-01.cfg",
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/24-05/AnneHappy/ai_smoker_new.sp",
@@ -4022,15 +4076,6 @@
               "line": 78
             },
             {
-              "handle": "g_hBackVision",
-              "name": "ai_hunter_back_vision",
-              "value": "25",
-              "default": "25",
-              "numeric": 25.0,
-              "numeric_clamped": false,
-              "line": 79
-            },
-            {
               "handle": "g_hMeleeFirst",
               "name": "ai_hunter_melee_first",
               "value": "300.0,1000.0",
@@ -4067,7 +4112,9 @@
               "line": 83
             }
           ],
-          "live_cvars": []
+          "live_cvars": [
+            "ai_hunter_back_vision"
+          ]
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/24-05/AnneHappy/ai_jockey_2.sp",
@@ -4125,15 +4172,6 @@
               "line": 64
             },
             {
-              "handle": "g_hActionChance",
-              "name": "ai_jockeyNoActionChance",
-              "value": "25,15,60",
-              "default": "20,20,60",
-              "numeric": 25.0,
-              "numeric_clamped": false,
-              "line": 65
-            },
-            {
               "handle": "g_hAllowInterControl",
               "name": "ai_JockeyAllowInterControl",
               "value": "0",
@@ -4141,18 +4179,12 @@
               "numeric": 0.0,
               "numeric_clamped": false,
               "line": 66
-            },
-            {
-              "handle": "g_hBackVision",
-              "name": "ai_JockeyBackVision",
-              "value": "50",
-              "default": "50",
-              "numeric": 50.0,
-              "numeric_clamped": false,
-              "line": 67
             }
           ],
-          "live_cvars": []
+          "live_cvars": [
+            "ai_jockeyNoActionChance",
+            "ai_JockeyBackVision"
+          ]
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/24-05/AnneHappy/ai_spitter_2.sp",
@@ -4241,51 +4273,6 @@
               "line": 41
             },
             {
-              "handle": "g_hChargeDist",
-              "name": "ai_ChargerChargeDistance",
-              "value": "250.0",
-              "default": "250.0",
-              "numeric": 250.0,
-              "numeric_clamped": false,
-              "line": 42
-            },
-            {
-              "handle": "g_hExtraTargetDist",
-              "name": "ai_ChargerExtraTargetDistance",
-              "value": "250,400",
-              "default": "0,350",
-              "numeric": 250.0,
-              "numeric_clamped": false,
-              "line": 43
-            },
-            {
-              "handle": "g_hAimOffset",
-              "name": "ai_ChargerAimOffset",
-              "value": "60.0",
-              "default": "30.0",
-              "numeric": 60.0,
-              "numeric_clamped": false,
-              "line": 44
-            },
-            {
-              "handle": "g_hAllowMeleeAvoid",
-              "name": "ai_ChargerMeleeAvoid",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 45
-            },
-            {
-              "handle": "g_hChargerMeleeDamage",
-              "name": "ai_ChargerMeleeDamage",
-              "value": "350",
-              "default": "350",
-              "numeric": 350.0,
-              "numeric_clamped": false,
-              "line": 46
-            },
-            {
               "handle": "g_hChargerTarget",
               "name": "ai_ChargerTarget",
               "value": "1",
@@ -4295,7 +4282,13 @@
               "line": 47
             }
           ],
-          "live_cvars": []
+          "live_cvars": [
+            "ai_ChargerChargeDistance",
+            "ai_ChargerExtraTargetDistance",
+            "ai_ChargerAimOffset",
+            "ai_ChargerMeleeAvoid",
+            "ai_ChargerMeleeDamage"
+          ]
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/24-05/AnneHappy/ai_boomer_2.sp",
@@ -4684,7 +4677,19 @@
           "l4d2_m2_boomer_block_vomit_delay": "0",
           "l4d2_si_push_enable": "1",
           "l4d2_tongue_delay_survivor": "0",
-          "l4d2_tongue_delay_tank": "0"
+          "l4d2_tongue_delay_tank": "0",
+          "l4d_target_override_nav_field": "0",
+          "nb_uf_onoff": "0",
+          "nb_update_frequency": "0.024",
+          "l4d_target_override_config": "data/l4d_target_override_23-01.cfg",
+          "ai_hunter_back_vision": "25",
+          "ai_jockeyNoActionChance": "25,15,60",
+          "ai_JockeyBackVision": "50",
+          "ai_ChargerMeleeAvoid": "1",
+          "ai_ChargerMeleeDamage": "350",
+          "ai_ChargerChargeDistance": "250.0",
+          "ai_ChargerExtraTargetDistance": "250,400",
+          "ai_ChargerAimOffset": "60.0"
         }
       }
     },
@@ -4719,7 +4724,10 @@
         "inf_score_w_dist": "1.35 1.10 1.20 1.05 1.20 1.25",
         "inf_score_w_hght": "2.20 1.10 1.60 1.40 0.60 0.60",
         "inf_score_w_flow": "1.40 1.00 1.20 1.35 1.10 1.20",
-        "inf_score_w_disp": "1.25 1.05 1.15 1.30 0.90 0.80"
+        "inf_score_w_disp": "1.25 1.05 1.15 1.30 0.90 0.80",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_onoff": "0",
+        "nb_update_frequency": "0.024"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
@@ -4727,6 +4735,24 @@
       "vote_parameters": {
         "ai_Tank_Bhop": "1"
       },
+      "mode_parameters": {
+        "alone": {
+          "ai_jockeyNoActionChance": "40,0,60",
+          "ai_JockeyBackVision": "0",
+          "ai_ChargerAimOffset": "60.0",
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "600",
+          "ai_Tank_Bhop": "0"
+        },
+        "allcharger": {
+          "ai_ChargerChargeDistance": "4000.0",
+          "ai_ChargerExtraTargetDistance": "250,4000",
+          "ai_ChargerAimOffset": "150.0",
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "1"
+        }
+      },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_23-01.cfg",
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-10/AnneHappy/ai_smoker3.sp",
@@ -5102,15 +5128,6 @@
               "line": 64
             },
             {
-              "handle": "g_hActionChance",
-              "name": "ai_jockeyNoActionChance",
-              "value": "25,15,60",
-              "default": "20,20,60",
-              "numeric": 25.0,
-              "numeric_clamped": false,
-              "line": 65
-            },
-            {
               "handle": "g_hAllowInterControl",
               "name": "ai_JockeyAllowInterControl",
               "value": "0",
@@ -5118,18 +5135,12 @@
               "numeric": 0.0,
               "numeric_clamped": false,
               "line": 66
-            },
-            {
-              "handle": "g_hBackVision",
-              "name": "ai_JockeyBackVision",
-              "value": "50",
-              "default": "50",
-              "numeric": 50.0,
-              "numeric_clamped": false,
-              "line": 67
             }
           ],
-          "live_cvars": []
+          "live_cvars": [
+            "ai_jockeyNoActionChance",
+            "ai_JockeyBackVision"
+          ]
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-10/AnneHappy/ai_spitter_2.sp",
@@ -5218,51 +5229,6 @@
               "line": 41
             },
             {
-              "handle": "g_hChargeDist",
-              "name": "ai_ChargerChargeDistance",
-              "value": "250.0",
-              "default": "250.0",
-              "numeric": 250.0,
-              "numeric_clamped": false,
-              "line": 42
-            },
-            {
-              "handle": "g_hExtraTargetDist",
-              "name": "ai_ChargerExtraTargetDistance",
-              "value": "250,400",
-              "default": "0,350",
-              "numeric": 250.0,
-              "numeric_clamped": false,
-              "line": 43
-            },
-            {
-              "handle": "g_hAimOffset",
-              "name": "ai_ChargerAimOffset",
-              "value": "40.0",
-              "default": "30.0",
-              "numeric": 40.0,
-              "numeric_clamped": false,
-              "line": 44
-            },
-            {
-              "handle": "g_hAllowMeleeAvoid",
-              "name": "ai_ChargerMeleeAvoid",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 45
-            },
-            {
-              "handle": "g_hChargerMeleeDamage",
-              "name": "ai_ChargerMeleeDamage",
-              "value": "250",
-              "default": "350",
-              "numeric": 250.0,
-              "numeric_clamped": false,
-              "line": 46
-            },
-            {
               "handle": "g_hChargerTarget",
               "name": "ai_ChargerTarget",
               "value": "1",
@@ -5272,7 +5238,13 @@
               "line": 47
             }
           ],
-          "live_cvars": []
+          "live_cvars": [
+            "ai_ChargerChargeDistance",
+            "ai_ChargerExtraTargetDistance",
+            "ai_ChargerAimOffset",
+            "ai_ChargerMeleeAvoid",
+            "ai_ChargerMeleeDamage"
+          ]
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-10/AnneHappy/ai_boomer_2.sp",
@@ -5699,7 +5671,18 @@
           "inf_score_w_dist": "1.35 1.10 1.20 1.05 1.20 1.25",
           "inf_score_w_hght": "2.20 1.10 1.60 1.40 0.60 0.60",
           "inf_score_w_flow": "1.40 1.00 1.20 1.35 1.10 1.20",
-          "inf_score_w_disp": "1.25 1.05 1.15 1.30 0.90 0.80"
+          "inf_score_w_disp": "1.25 1.05 1.15 1.30 0.90 0.80",
+          "l4d_target_override_nav_field": "0",
+          "nb_uf_onoff": "0",
+          "nb_update_frequency": "0.024",
+          "l4d_target_override_config": "data/l4d_target_override_23-01.cfg",
+          "ai_jockeyNoActionChance": "25,15,60",
+          "ai_JockeyBackVision": "50",
+          "ai_ChargerAimOffset": "40.0",
+          "ai_ChargerMeleeAvoid": "1",
+          "ai_ChargerMeleeDamage": "250",
+          "ai_ChargerChargeDistance": "250.0",
+          "ai_ChargerExtraTargetDistance": "250,400"
         }
       }
     },
@@ -5736,7 +5719,16 @@
         "inf_score_w_flow": "1.40 1.00 1.20 1.35 1.10 1.20",
         "inf_score_w_disp": "1.25 1.05 1.15 1.30 0.90 0.80",
         "inf_spawn_score_floor": "50.0",
-        "inf_spawn_bucket_ratio": "1.0"
+        "inf_spawn_bucket_ratio": "1.0",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_Smoker": "0.02",
+        "nb_uf_Boomer": "0.03",
+        "nb_uf_Hunter": "0.03",
+        "nb_uf_Spitter": "0.1",
+        "nb_uf_Jockey": "0.1",
+        "nb_uf_Charger": "0.03",
+        "nb_uf_Witch": "0.01",
+        "nb_uf_Tank": "0.03"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
@@ -5744,6 +5736,25 @@
       "vote_parameters": {
         "ai_Tank_Bhop": "1"
       },
+      "mode_parameters": {
+        "alone": {
+          "ai_jockeyNoActionChance": "40,0,60",
+          "ai_JockeyBackVision": "0",
+          "ai_ChargerChargeDistance": "250.0",
+          "ai_ChargerExtraTargetDistance": "250,400",
+          "ai_ChargerAimOffset": "40.0",
+          "ai_ChargerMeleeDamage": "450",
+          "ai_Tank_Bhop": "0"
+        },
+        "allcharger": {
+          "ai_ChagrerBhopSpeed": "150.0",
+          "ai_ChargerChargeDistance": "800.0",
+          "ai_ChargerExtraTargetDistance": "200,1200",
+          "ai_ChargerAimOffset": "40.0",
+          "ai_ChargerMeleeDamage": "1000"
+        }
+      },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_23-01.cfg",
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-11/AnneHappy/ai_smoker3.sp",
@@ -6119,15 +6130,6 @@
               "line": 64
             },
             {
-              "handle": "g_hActionChance",
-              "name": "ai_jockeyNoActionChance",
-              "value": "25,15,60",
-              "default": "20,20,60",
-              "numeric": 25.0,
-              "numeric_clamped": false,
-              "line": 65
-            },
-            {
               "handle": "g_hAllowInterControl",
               "name": "ai_JockeyAllowInterControl",
               "value": "0",
@@ -6135,18 +6137,12 @@
               "numeric": 0.0,
               "numeric_clamped": false,
               "line": 66
-            },
-            {
-              "handle": "g_hBackVision",
-              "name": "ai_JockeyBackVision",
-              "value": "50",
-              "default": "50",
-              "numeric": 50.0,
-              "numeric_clamped": false,
-              "line": 67
             }
           ],
-          "live_cvars": []
+          "live_cvars": [
+            "ai_jockeyNoActionChance",
+            "ai_JockeyBackVision"
+          ]
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-11/AnneHappy/ai_spitter_2.sp",
@@ -6226,42 +6222,6 @@
               "line": 40
             },
             {
-              "handle": "g_hBhopSpeed",
-              "name": "ai_ChagrerBhopSpeed",
-              "value": "90",
-              "default": "90.0",
-              "numeric": 90.0,
-              "numeric_clamped": false,
-              "line": 41
-            },
-            {
-              "handle": "g_hChargeDist",
-              "name": "ai_ChargerChargeDistance",
-              "value": "350.0",
-              "default": "250.0",
-              "numeric": 350.0,
-              "numeric_clamped": false,
-              "line": 42
-            },
-            {
-              "handle": "g_hExtraTargetDist",
-              "name": "ai_ChargerExtraTargetDistance",
-              "value": "100,600",
-              "default": "0,350",
-              "numeric": 100.0,
-              "numeric_clamped": false,
-              "line": 43
-            },
-            {
-              "handle": "g_hAimOffset",
-              "name": "ai_ChargerAimOffset",
-              "value": "30.0",
-              "default": "30.0",
-              "numeric": 30.0,
-              "numeric_clamped": false,
-              "line": 44
-            },
-            {
               "handle": "g_hAllowMeleeAvoid",
               "name": "ai_ChargerMeleeAvoid",
               "value": "1",
@@ -6269,15 +6229,6 @@
               "numeric": 1.0,
               "numeric_clamped": false,
               "line": 45
-            },
-            {
-              "handle": "g_hChargerMeleeDamage",
-              "name": "ai_ChargerMeleeDamage",
-              "value": "420",
-              "default": "350",
-              "numeric": 420.0,
-              "numeric_clamped": false,
-              "line": 46
             },
             {
               "handle": "g_hChargerTarget",
@@ -6298,7 +6249,13 @@
               "line": 48
             }
           ],
-          "live_cvars": []
+          "live_cvars": [
+            "ai_ChagrerBhopSpeed",
+            "ai_ChargerChargeDistance",
+            "ai_ChargerExtraTargetDistance",
+            "ai_ChargerAimOffset",
+            "ai_ChargerMeleeDamage"
+          ]
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/25-11/AnneHappy/ai_boomer_2.sp",
@@ -6826,7 +6783,24 @@
           "inf_score_w_flow": "1.40 1.00 1.20 1.35 1.10 1.20",
           "inf_score_w_disp": "1.25 1.05 1.15 1.30 0.90 0.80",
           "inf_spawn_score_floor": "50.0",
-          "inf_spawn_bucket_ratio": "1.0"
+          "inf_spawn_bucket_ratio": "1.0",
+          "l4d_target_override_nav_field": "0",
+          "nb_uf_Smoker": "0.02",
+          "nb_uf_Boomer": "0.03",
+          "nb_uf_Hunter": "0.03",
+          "nb_uf_Spitter": "0.1",
+          "nb_uf_Jockey": "0.1",
+          "nb_uf_Charger": "0.03",
+          "nb_uf_Witch": "0.01",
+          "nb_uf_Tank": "0.03",
+          "l4d_target_override_config": "data/l4d_target_override_23-01.cfg",
+          "ai_jockeyNoActionChance": "25,15,60",
+          "ai_JockeyBackVision": "50",
+          "ai_ChargerChargeDistance": "350.0",
+          "ai_ChargerExtraTargetDistance": "100,600",
+          "ai_ChargerAimOffset": "30.0",
+          "ai_ChargerMeleeDamage": "420",
+          "ai_ChagrerBhopSpeed": "90"
         }
       }
     },
@@ -6860,11 +6834,16 @@
         "inf_score_w_disp": "2.20 1.90 1.35 1.60 1.15 1.00",
         "inf_spawn_score_floor": "50.0",
         "inf_spawn_bucket_ratio": "0.50",
-        "inf_antibait_progress_pct": "2"
+        "inf_antibait_progress_pct": "2",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_Smoker": "0.1",
+        "nb_uf_Hunter": "0.05",
+        "nb_uf_Spitter": "0.1"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
       ],
+      "target_rules": "addons/sourcemod/data/l4d_target_override_23-01.cfg",
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/26-07/optional/AnneHappy/ai_smoker3.sp",
@@ -7673,6 +7652,11 @@
           "inf_spawn_score_floor": "50.0",
           "inf_spawn_bucket_ratio": "0.50",
           "inf_antibait_progress_pct": "2",
+          "l4d_target_override_nav_field": "0",
+          "nb_uf_Smoker": "0.1",
+          "nb_uf_Hunter": "0.05",
+          "nb_uf_Spitter": "0.1",
+          "l4d_target_override_config": "data/l4d_target_override_23-01.cfg",
           "ah_ai_dynamic_config": "configs/AnneHappy/dynamic_ai_difficulty_26-07.cfg"
         }
       }
@@ -7707,8 +7691,12 @@
         "l4d2_m2_boomer_block_vomit_delay": "0",
         "l4d2_si_push_enable": "1",
         "inf_ai_wave_check_time": "16.0 12.0 10.0 8.0 7.0 6.0",
-        "inf_ai_wave_low_si_ratio": "0.12 0.20 0.27 0.34 0.42 0.50"
+        "inf_ai_wave_low_si_ratio": "0.12 0.20 0.27 0.34 0.42 0.50",
+        "l4d_target_override_nav_field": "0",
+        "inf_spawn_accel_native_safety": "0",
+        "anne_spawn_accel_nav_attr_filter": "0"
       },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_23-01.cfg",
       "plugins": [
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/26-08/optional/AnneHappy/ai_smoker3.sp",
@@ -8669,6 +8657,10 @@
           "l4d2_si_push_enable": "1",
           "inf_ai_wave_check_time": "16.0 12.0 10.0 8.0 7.0 6.0",
           "inf_ai_wave_low_si_ratio": "0.12 0.20 0.27 0.34 0.42 0.50",
+          "l4d_target_override_nav_field": "0",
+          "inf_spawn_accel_native_safety": "0",
+          "anne_spawn_accel_nav_attr_filter": "0",
+          "l4d_target_override_config": "data/l4d_target_override_23-01.cfg",
           "ah_ai_dynamic_config": "configs/AnneHappy/dynamic_ai_difficulty_26-08.cfg"
         }
       }

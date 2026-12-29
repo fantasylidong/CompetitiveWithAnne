@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "spawn_candidate_fingerprint": "621dbb4a6f155d70",
   "restore_engine_parameters": [
     "z_tank_throw_force",
     "z_tank_throw_interval",
@@ -75,7 +76,9 @@
       ],
       "sync_max_player_zombies": true,
       "adaptations": [
-        "早期 21-7-7 ~ 22-2 刷特二进制不维护 z_max_player_zombies 及其上界；由 compat/settings.smx 跟随 l4d_infected_limit 同步并在卸载时恢复原值与原上界。"
+        "早期 21-7-7 ~ 22-2 刷特二进制不维护 z_max_player_zombies 及其上界；由 compat/settings.smx 跟随 l4d_infected_limit 同步并在卸载时恢复原值与原上界。",
+        "选靶规则与特感刷新频率没有当时的记录，沿用最早可追溯的 22-06 快照值。",
+        "特感统一刷新频率用 0.024 而不是当时 server.cfg 的 0.014：03616948d 记录 0.014 会造成服务器卡顿。"
       ],
       "switch": {
         "Anne7-7.cfg": {
@@ -102,12 +105,16 @@
         "l4d2_tongue_delay_survivor": "0",
         "l4d2_tongue_delay_tank": "0",
         "tongue_tip_through_teammate": "0",
-        "tongue_fly_through_teammate": "0"
+        "tongue_fly_through_teammate": "0",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_onoff": "0",
+        "nb_update_frequency": "0.024"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
       ],
-      "vote_parameters": {}
+      "vote_parameters": {},
+      "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg"
     },
     "22-06": {
       "commit": "dd6b12c6d5567dfbb1a6b236adbc26e326281c86",
@@ -936,7 +943,8 @@
       ],
       "adaptations": [
         "Charger/Tank UpdatePosition 声明数组返回类型；Charger 冷却计时显式转 float。",
-        "Tank 未提供的调试绘图 include 在 DEBUG_DOWNLINE/DEBUG_EYELINE 均为 0 时移除；聊天沿用 ai_tank_new.phrases 翻译。"
+        "Tank 未提供的调试绘图 include 在 DEBUG_DOWNLINE/DEBUG_EYELINE 均为 0 时移除；聊天沿用 ai_tank_new.phrases 翻译。",
+        "特感统一刷新频率用 0.024 而不是当时 server.cfg 的 0.014：03616948d 记录 0.014 会造成服务器卡顿。"
       ],
       "switch": {
         "Anne22-6.cfg": {
@@ -951,14 +959,18 @@
         "l4d2_tongue_delay_survivor": "0",
         "l4d2_tongue_delay_tank": "0",
         "tongue_tip_through_teammate": "0",
-        "tongue_fly_through_teammate": "0"
+        "tongue_fly_through_teammate": "0",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_onoff": "0",
+        "nb_update_frequency": "0.024"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
       ],
       "vote_parameters": {
         "ai_Tank_Bhop": "1"
-      }
+      },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg"
     },
     "22-07": {
       "commit": "dd6b12c6d5567dfbb1a6b236adbc26e326281c86",
@@ -1896,7 +1908,9 @@
         "optional/AnneHappy/AI_HardSI_2_old.smx",
         "optional/AnneHappy/ai_versions/22-07/ai_tank_2.smx"
       ],
-      "adaptations": [],
+      "adaptations": [
+        "特感统一刷新频率用 0.024 而不是当时 server.cfg 的 0.014：03616948d 记录 0.014 会造成服务器卡顿。"
+      ],
       "switch": {
         "Anne22-7.cfg": {
           "spawn": "optional/AnneHappy/infected_control22-7.smx",
@@ -1918,7 +1932,10 @@
         "l4d2_tongue_delay_survivor": "0",
         "l4d2_tongue_delay_tank": "0",
         "tongue_tip_through_teammate": "0",
-        "tongue_fly_through_teammate": "0"
+        "tongue_fly_through_teammate": "0",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_onoff": "0",
+        "nb_update_frequency": "0.024"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
@@ -1927,7 +1944,8 @@
         "ai_Tank_Bhop": "1",
         "ai_TankConsume": "0",
         "ai_TankThrowRange": "250,500"
-      }
+      },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg"
     },
     "22-11": {
       "commit": "f155da70f53e549fe56d7fd200476f5a2e650bf2",
@@ -2797,7 +2815,9 @@
         "optional/AnneHappy/ai_versions/22-11/ai_tank_2.smx",
         "optional/AnneHappy/AI_HardSI_2_old.smx"
       ],
-      "adaptations": [],
+      "adaptations": [
+        "特感统一刷新频率用 0.024 而不是当时 server.cfg 的 0.014：03616948d 记录 0.014 会造成服务器卡顿。"
+      ],
       "switch": {
         "Anne22-11.cfg": {
           "spawn": "optional/AnneHappy/infected_control22-11.smx",
@@ -2811,7 +2831,10 @@
         "l4d2_tongue_delay_survivor": "0",
         "l4d2_tongue_delay_tank": "0",
         "tongue_tip_through_teammate": "0",
-        "tongue_fly_through_teammate": "0"
+        "tongue_fly_through_teammate": "0",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_onoff": "0",
+        "nb_update_frequency": "0.024"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
@@ -2820,7 +2843,8 @@
         "ai_Tank_Bhop": "1",
         "ai_TankConsume": "0",
         "ai_TankThrowRange": "250,500"
-      }
+      },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg"
     },
     "22-12": {
       "commit": "7792ac49ef57012e1f6e039bfbf337c914050ce7",
@@ -3709,7 +3733,9 @@
         "optional/AnneHappy/ai_versions/22-12/ai_tank_2.smx",
         "optional/AnneHappy/ai_versions/22-12/AI_HardSI_2.smx"
       ],
-      "adaptations": [],
+      "adaptations": [
+        "特感统一刷新频率用 0.024 而不是当时 server.cfg 的 0.014：03616948d 记录 0.014 会造成服务器卡顿。"
+      ],
       "switch": {
         "Anne22-12.cfg": {
           "spawn": "optional/AnneHappy/infected_control22-12.smx",
@@ -3723,7 +3749,10 @@
         "l4d2_tongue_delay_survivor": "0",
         "l4d2_tongue_delay_tank": "0",
         "tongue_tip_through_teammate": "0",
-        "tongue_fly_through_teammate": "0"
+        "tongue_fly_through_teammate": "0",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_onoff": "0",
+        "nb_update_frequency": "0.024"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
@@ -3733,7 +3762,8 @@
         "ai_TankConsume": "0",
         "ai_TankThrowRange": "250,500",
         "ai_TankSneakTime": "0.0"
-      }
+      },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_22-12.cfg"
     },
     "23-01": {
       "commit": "5f7646a8fdefa3f76b99605d13d467ffe169ada5",
@@ -4626,7 +4656,10 @@
         "l4d2_m2_boomer_block_vomit_delay": "0",
         "l4d2_si_push_enable": "1",
         "l4d2_tongue_delay_survivor": "0",
-        "l4d2_tongue_delay_tank": "0"
+        "l4d2_tongue_delay_tank": "0",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_onoff": "0",
+        "nb_update_frequency": "0.024"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
@@ -4636,6 +4669,30 @@
         "ai_TankConsume": "0",
         "ai_TankThrowRange": "250,500",
         "ai_TankSneakTime": "0.0"
+      },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_23-01.cfg",
+      "mode_parameters": {
+        "alone": {
+          "ai_hunter_back_vision": "0",
+          "ai_jockeyNoActionChance": "40,0,60",
+          "ai_JockeyBackVision": "0",
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "600",
+          "ai_Tank_Bhop": "0"
+        },
+        "hunters": {
+          "ai_hunter_back_vision": "0"
+        },
+        "allcharger": {
+          "ai_ChargerChargeDistance": "4000.0",
+          "ai_ChargerExtraTargetDistance": "250,700",
+          "ai_ChargerAimOffset": "50.0",
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "600"
+        },
+        "witchparty": {
+          "ai_hunter_back_vision": "40"
+        }
       }
     },
     "24-05": {
@@ -5527,7 +5584,10 @@
         "l4d2_m2_boomer_block_vomit_delay": "0",
         "l4d2_si_push_enable": "1",
         "l4d2_tongue_delay_survivor": "0",
-        "l4d2_tongue_delay_tank": "0"
+        "l4d2_tongue_delay_tank": "0",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_onoff": "0",
+        "nb_update_frequency": "0.024"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
@@ -5537,6 +5597,30 @@
         "ai_TankConsume": "0",
         "ai_TankThrowRange": "250,500",
         "ai_TankSneakTime": "0.0"
+      },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_23-01.cfg",
+      "mode_parameters": {
+        "alone": {
+          "ai_hunter_back_vision": "0",
+          "ai_jockeyNoActionChance": "40,0,60",
+          "ai_JockeyBackVision": "0",
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "600",
+          "ai_Tank_Bhop": "0"
+        },
+        "hunters": {
+          "ai_hunter_back_vision": "0"
+        },
+        "allcharger": {
+          "ai_ChargerChargeDistance": "4000.0",
+          "ai_ChargerExtraTargetDistance": "250,700",
+          "ai_ChargerAimOffset": "50.0",
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "600"
+        },
+        "witchparty": {
+          "ai_hunter_back_vision": "40"
+        }
       }
     },
     "25-10": {
@@ -6296,13 +6380,34 @@
         "inf_score_w_dist": "1.35 1.10 1.20 1.05 1.20 1.25",
         "inf_score_w_hght": "2.20 1.10 1.60 1.40 0.60 0.60",
         "inf_score_w_flow": "1.40 1.00 1.20 1.35 1.10 1.20",
-        "inf_score_w_disp": "1.25 1.05 1.15 1.30 0.90 0.80"
+        "inf_score_w_disp": "1.25 1.05 1.15 1.30 0.90 0.80",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_onoff": "0",
+        "nb_update_frequency": "0.024"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
       ],
       "vote_parameters": {
         "ai_Tank_Bhop": "1"
+      },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_23-01.cfg",
+      "mode_parameters": {
+        "alone": {
+          "ai_jockeyNoActionChance": "40,0,60",
+          "ai_JockeyBackVision": "0",
+          "ai_ChargerAimOffset": "60.0",
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "600",
+          "ai_Tank_Bhop": "0"
+        },
+        "allcharger": {
+          "ai_ChargerChargeDistance": "4000.0",
+          "ai_ChargerExtraTargetDistance": "250,4000",
+          "ai_ChargerAimOffset": "150.0",
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "1"
+        }
       }
     },
     "25-11": {
@@ -7064,13 +7169,41 @@
         "inf_score_w_flow": "1.40 1.00 1.20 1.35 1.10 1.20",
         "inf_score_w_disp": "1.25 1.05 1.15 1.30 0.90 0.80",
         "inf_spawn_score_floor": "50.0",
-        "inf_spawn_bucket_ratio": "1.0"
+        "inf_spawn_bucket_ratio": "1.0",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_Smoker": "0.02",
+        "nb_uf_Boomer": "0.03",
+        "nb_uf_Hunter": "0.03",
+        "nb_uf_Spitter": "0.1",
+        "nb_uf_Jockey": "0.1",
+        "nb_uf_Charger": "0.03",
+        "nb_uf_Witch": "0.01",
+        "nb_uf_Tank": "0.03"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
       ],
       "vote_parameters": {
         "ai_Tank_Bhop": "1"
+      },
+      "target_rules": "addons/sourcemod/data/l4d_target_override_23-01.cfg",
+      "mode_parameters": {
+        "alone": {
+          "ai_jockeyNoActionChance": "40,0,60",
+          "ai_JockeyBackVision": "0",
+          "ai_ChargerChargeDistance": "250.0",
+          "ai_ChargerExtraTargetDistance": "250,400",
+          "ai_ChargerAimOffset": "40.0",
+          "ai_ChargerMeleeDamage": "450",
+          "ai_Tank_Bhop": "0"
+        },
+        "allcharger": {
+          "ai_ChagrerBhopSpeed": "150.0",
+          "ai_ChargerChargeDistance": "800.0",
+          "ai_ChargerExtraTargetDistance": "200,1200",
+          "ai_ChargerAimOffset": "40.0",
+          "ai_ChargerMeleeDamage": "1000"
+        }
       }
     },
     "26-07": {
@@ -7901,13 +8034,18 @@
         "inf_score_w_disp": "2.20 1.90 1.35 1.60 1.15 1.00",
         "inf_spawn_score_floor": "50.0",
         "inf_spawn_bucket_ratio": "0.50",
-        "inf_antibait_progress_pct": "2"
+        "inf_antibait_progress_pct": "2",
+        "l4d_target_override_nav_field": "0",
+        "nb_uf_Smoker": "0.1",
+        "nb_uf_Hunter": "0.05",
+        "nb_uf_Spitter": "0.1"
       },
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
       ],
       "vote_parameters": {},
-      "difficulty_config": "addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty_26-07.cfg"
+      "difficulty_config": "addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty_26-07.cfg",
+      "target_rules": "addons/sourcemod/data/l4d_target_override_23-01.cfg"
     },
     "26-08": {
       "commit": "acd50462523420749ec48e5ae92ac63b08b226ce",
@@ -8863,12 +9001,16 @@
         "l4d2_m2_boomer_block_vomit_delay": "0",
         "l4d2_si_push_enable": "1",
         "inf_ai_wave_check_time": "16.0 12.0 10.0 8.0 7.0 6.0",
-        "inf_ai_wave_low_si_ratio": "0.12 0.20 0.27 0.34 0.42 0.50"
+        "inf_ai_wave_low_si_ratio": "0.12 0.20 0.27 0.34 0.42 0.50",
+        "l4d_target_override_nav_field": "0",
+        "inf_spawn_accel_native_safety": "0",
+        "anne_spawn_accel_nav_attr_filter": "0"
       },
       "environment_plugins": [],
       "vote_parameters": {},
       "difficulty_config": "addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty_26-08.cfg",
-      "patch": "scripts/anne_ai_patches/26-08.patch"
+      "patch": "scripts/anne_ai_patches/26-08.patch",
+      "target_rules": "addons/sourcemod/data/l4d_target_override_23-01.cfg"
     }
   }
 }

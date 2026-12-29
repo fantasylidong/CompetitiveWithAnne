@@ -29,7 +29,7 @@ public Plugin myinfo =
 #define DEBUG 0
 
 // 基本 cvar
-
+ConVar g_hBackVision;
 // 其他 cvar
 ConVar
 	g_hLungeInterval,
@@ -63,7 +63,7 @@ public void OnPluginStart()
 	
 	
 	
-	
+	g_hBackVision = CreateConVar("ai_hunter_back_vision", "25", "hunter 处在空中时视角背对生还者的概率，0=禁用", CVAR_FLAG, true, 0.0, true, 100.0);
 	
 	
 	
@@ -179,7 +179,7 @@ public Action OnPlayerRunCmd(int hunter, int& buttons, int& impulse, float vel[3
 		if (!canBackVision[hunter][0])
 		{
 			backVisionChance = GetRandomFloatInRange(0.0, 100.0);
-			backVisionChance <= (25.0) ? (canBackVision[hunter][1] = true) : (canBackVision[hunter][1] = false);
+			backVisionChance <= g_hBackVision.FloatValue ? (canBackVision[hunter][1] = true) : (canBackVision[hunter][1] = false);
 			canBackVision[hunter][0] = true;
 		}
 		if (canBackVision[hunter][1])

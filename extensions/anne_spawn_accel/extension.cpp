@@ -28,6 +28,19 @@ SH_DECL_HOOK6(IServerGameDLL, LevelInit, SH_NOATTRIB, 0, bool,
 
 namespace
 {
+// 1.6.0 started dropping crouch/jump/Tank-only/mob-only areas from the spawn
+// candidates. Archived Anne versions that predate it (26-08) turn this off.
+ConVar g_CvarNavAttrFilter(
+    "anne_spawn_accel_nav_attr_filter",
+    "1",
+    FCVAR_NONE,
+    "Exclude crouch, jump, Tank-only and mob-only Nav areas from spawn candidates (0 = pre-1.6.0 candidate pool).",
+    true,
+    0.0f,
+    true,
+    1.0f);
+bool g_NavAttrFilterCvarRegistered = false;
+
 constexpr int kMaxSnapshotClients = 64;
 constexpr int kMaxGeometryBatch = 128;
 constexpr int kMaxTopKCandidates = 4096;
@@ -212,6 +225,7 @@ struct NavCandidateResult
     float highGroundMinHeight = 0.0f;
     float highGroundDistanceScale = 1.0f;
     bool teamSnapshot = false;
+    bool navAttrFilter = true;
     int blockedEpoch = -1;
     double completedAt = 0.0;
     float buildMs = 0.0f;
@@ -243,6 +257,7 @@ struct NavCandidateRequest
     float highGroundMinHeight = 0.0f;
     float highGroundDistanceScale = 1.0f;
     bool teamSnapshot = false;
+    bool navAttrFilter = true;
     int blockedEpoch = -1;
 };
 
@@ -560,6 +575,12 @@ bool TeamTargetsEqual(const std::vector<int> &leftClients,
     return leftClients == rightClients && leftNavIds == rightNavIds;
 }
 
+// Main thread only: workers receive the value through NavCandidateRequest.
+bool NavAttrFilterEnabled()
+{
+    return g_CvarNavAttrFilter.GetBool();
+}
+
 bool NavCandidateMatches(const NavCandidateResult &result,
                          const std::vector<int> &targetClients,
                          const std::vector<std::uint32_t> &targetNavIds,
@@ -570,6 +591,7 @@ bool NavCandidateMatches(const NavCandidateResult &result,
 {
     return result.generation == g_NavGraphGeneration.load() &&
            result.teamSnapshot == teamSnapshot &&
+           result.navAttrFilter == NavAttrFilterEnabled() &&
            TeamTargetsEqual(result.targetClients, result.targetNavIds,
                             targetClients, targetNavIds) &&
            result.maxPathDistance + 0.01f >= maxPathDistance &&
@@ -604,6 +626,7 @@ bool NavCandidateRequestMatches(const NavCandidateRequest &request,
 {
     return request.generation == g_NavGraphGeneration.load() &&
            request.teamSnapshot == teamSnapshot &&
+           request.navAttrFilter == NavAttrFilterEnabled() &&
            TeamTargetsEqual(request.targetClients, request.targetNavIds,
                             targetClients, targetNavIds) &&
            request.maxPathDistance + 0.01f >= maxPathDistance &&
@@ -1608,6 +1631,7 @@ void PublishPendingResults()
 
         bool stale = result->generation != g_NavGraphGeneration.load() ||
                      result->survivorSpatialKey != g_SurvivorSpatialKey ||
+                     result->navAttrFilter != NavAttrFilterEnabled() ||
                      result->blockedEpoch != g_BlockedStateVersion;
         if (stale)
         {
@@ -2176,6 +2200,7 @@ int PrepareNavCandidates(int targetClient, std::uint32_t targetId,
     request.highGroundMinHeight = highGroundMinHeight;
     request.highGroundDistanceScale = highGroundDistanceScale;
     request.teamSnapshot = false;
+    request.navAttrFilter = NavAttrFilterEnabled();
     request.blockedEpoch = blockedEpoch;
     {
         std::lock_guard<std::mutex> lock(g_GraphMutex);
@@ -2200,6 +2225,7 @@ int PrepareNavCandidates(int targetClient, std::uint32_t targetId,
             result->highGroundMinHeight = request.highGroundMinHeight;
             result->highGroundDistanceScale = request.highGroundDistanceScale;
             result->teamSnapshot = request.teamSnapshot;
+            result->navAttrFilter = request.navAttrFilter;
             result->blockedEpoch = request.blockedEpoch;
 
             std::vector<float> allPathDistances;
@@ -2211,7 +2237,7 @@ int PrepareNavCandidates(int targetClient, std::uint32_t targetId,
                 request.highGroundDistanceScale,
                 result->areaIndices,
                 result->pathDistances, result->rankDistances,
-                allPathDistances, specialEdges);
+                allPathDistances, specialEdges, request.navAttrFilter);
             if (!built)
             {
                 result->areaIndices.clear();
@@ -2351,6 +2377,7 @@ int PrepareTeamNavCandidates(std::vector<int> targetClients,
     request.highGroundMinHeight = 0.0f;
     request.highGroundDistanceScale = 1.0f;
     request.teamSnapshot = true;
+    request.navAttrFilter = NavAttrFilterEnabled();
     request.blockedEpoch = blockedEpoch;
     {
         std::lock_guard<std::mutex> lock(g_GraphMutex);
@@ -2376,6 +2403,7 @@ int PrepareTeamNavCandidates(std::vector<int> targetClients,
             result->highGroundMinHeight = request.highGroundMinHeight;
             result->highGroundDistanceScale = request.highGroundDistanceScale;
             result->teamSnapshot = true;
+            result->navAttrFilter = request.navAttrFilter;
             result->blockedEpoch = request.blockedEpoch;
 
             std::vector<float> allPathDistances;
@@ -2387,7 +2415,8 @@ int PrepareTeamNavCandidates(std::vector<int> targetClients,
                 request.minSurvivorDistance, result->areaIndices,
                 result->pathDistances, result->ownerClients, allPathDistances,
                 specialEdges, &result->perTargetDistances,
-                &targetDistanceLayers, &targetSpecialLayers);
+                &targetDistanceLayers, &targetSpecialLayers,
+                request.navAttrFilter);
             if (!built)
             {
                 result->areaIndices.clear();
@@ -5037,14 +5066,15 @@ SMEXT_LINK(&g_AnneSpawnAccel);
 
 bool AnneSpawnAccelExtension::SDK_OnMetamodLoad(ISmmAPI *ismm, char *error, size_t maxlen, bool)
 {
+    GET_V_IFACE_CURRENT(GetEngineFactory, g_pCVar, ICvar, CVAR_INTERFACE_VERSION);
     GET_V_IFACE_ANY(GetEngineFactory, g_EngineTrace, IEngineTrace, INTERFACEVERSION_ENGINETRACE_SERVER);
     GET_V_IFACE_ANY(GetEngineFactory, g_StaticPropMgr, IStaticPropMgrServer,
                     INTERFACEVERSION_STATICPROPMGR_SERVER);
     gpGlobals = ismm->GetCGlobals();
-    if (!g_EngineTrace || !g_StaticPropMgr || !gpGlobals)
+    if (!g_pCVar || !g_EngineTrace || !g_StaticPropMgr || !gpGlobals)
     {
         std::snprintf(error, maxlen,
-                      "Could not resolve engine trace, static prop manager, or CGlobalVars");
+                      "Could not resolve ICvar, engine trace, static prop manager, or CGlobalVars");
         return false;
     }
     return true;
@@ -5152,6 +5182,14 @@ bool AnneSpawnAccelExtension::SDK_OnLoad(char *error, size_t maxlength, bool)
     g_TheNavAreas = navAreasAddress;
     g_PathCache.reserve(4096);
 
+    if (!g_SMAPI->RegisterConCommandBase(g_PLAPI, &g_CvarNavAttrFilter))
+    {
+        std::snprintf(error, maxlength, "Could not register anne_spawn_accel_nav_attr_filter");
+        SDK_OnUnload();
+        return false;
+    }
+    g_NavAttrFilterCvarRegistered = true;
+
     if (smutils && !g_GameFrameHookAdded)
     {
         smutils->AddGameFrameHook(OnGameFrame);
@@ -5195,6 +5233,11 @@ void AnneSpawnAccelExtension::SDK_OnUnload()
         g_GameFrameHookAdded = false;
     }
     ResetPerMapNavState(true);
+    if (g_NavAttrFilterCvarRegistered)
+    {
+        g_SMAPI->UnregisterConCommandBase(g_PLAPI, &g_CvarNavAttrFilter);
+        g_NavAttrFilterCvarRegistered = false;
+    }
     g_SurvivorFieldRebuilds.store(0, std::memory_order_relaxed);
     g_SurvivorFieldLastBuildMs.store(0.0f, std::memory_order_relaxed);
     g_SurvivorFieldHits = 0;
