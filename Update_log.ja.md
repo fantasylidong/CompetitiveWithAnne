@@ -1721,3 +1721,13 @@
 - `infected_control26-08.smx`：陣取り時に湧きを無期限で止めるのをやめ、現行版と同じ誘い出しに変更。カウントダウン終了時に特殊感染者上限の 4 分の 1 の Hunter / Smoker を先に出し、残りは最長 8 秒後、交戦・前進・散開した場合は即座に出す。`inf_antibait_lure_enable 0` では誘い出しを行わず時間どおりに湧く。胆汁を浴びた生存者を隙として扱い、テレポート中の特殊感染者を撃破済みと誤って数える問題も修正。
 - 2026年8月版の特殊感染者の修正：Jockey が誘いの硬直後に跳べなくなる問題と周囲の生存者がよろける方向、Charger の自然クールダウンの早期解除と標的の背後の壁・ダメージ領域の判定方向、Smoker の横跳び加速方向と舌切断後の棒立ち、Boomer の連続噴射キューの残留、Hunter が標的を向かずに飛びかかる問題と視線角度の判定の逆転。
 - 過去バージョンの切り替え：`cfg/vote/Anne/*.cfg` と `unloadall.cfg` を `scripts/anne_ai_profiles.json` から `scripts/build_anne_ai_archive.py` で生成する方式に変更。しゃがみ Hunter の無音、高所湧きの押し出し、舌切断のクールダウン、舌の味方貫通、Boomer 突き飛ばし後の嘔吐封じ、Jockey の定期発声、湧き評価をバージョンごとに復元し、離れるときに元へ戻す。2022年7月〜2024年5月版で消耗 Tank、2022年12月〜2024年5月版で狡猾 Tank に再び投票できる。
+
+### 2026年12月28日 マルチ生存者キャラクター管理・カメラ共有・Witch 追跡プラグインの上流同期
+
+- `duoren/l4d2_witch_pursuit_manager.smx` を `1.1.1` に更新：`ReplaceWithBot`/`TakeOverBot`/`ChangeTeam` の戻り値検証、エンティティハンドルのシリアル番号検証、クライアント単位のスナップショット分離、`OnMapStart`/`OnPluginEnd` の状態リセットを導入。セーフゾーン追跡の制御を `L4D_OnGetScriptValueInt`/`L4D2_OnGetScriptValueInt` へ移行して不要な `CDirector::AllowWitchesInCheckpoints` 署名を削除し、引き継ぎ後の `m_clientLookatTarget` 頭部視線同期を追加（本リポジトリの `actions.ext` 3 引数コールバック互換を維持）。
+- `duoren/l4d2_survivor_identity_manager.smx` を `1.1.1` に更新：全滅リスタート時の `round_start_pre_entity` 初期化、Windows 環境での除細動器・レスキュークローゼット `DHookAddParam` クラッシュ修正、`HandleCommand_JoinTeam` での早期キャラクター注入、Bot 名同期の統合、8 キャラ分のカスタムモデル ConVar を取り込みつつ、本リポジトリ独自の `L4D2_IdentityManager_ReleaseNewChar` native、Hunter 残存モデル修復、Linux `g_bDirectJoinPending` 次フレーム解放を維持。
+- `cfg/sourcemod/pve_character_select.cfg`：旧 `duoren/l4d2_cameo_isolation.smx` と `duoren/l4d2_survivor_slot_mirror.smx` を廃止・削除し、世代混在検索修正と複数生存者の開幕/`!role` カメラ共有を統合した `duoren/l4d2_fix_character_mixed.smx`（`1.7.1` 共作版、標準 `GameData`/`DynamicDetour` で追加 include 不要）へ置き換え。
+
+### 2026年12月28日 一人称足表示プラグインの当たり判定によるサーバー側レイトレースクラッシュを修正
+
+- `extend/Survivor_Legs.smx`（`1.5.3`）：足モデルおよび LMC オーバーレイエンティティに対する誤った `m_nSolidType = 6`（`SOLID_VPHYSICS`）設定を削除し、生成時およびモデル変更時にエンジンの `DisableCollision` 入力を呼び出して `SOLID_NONE` + `FSOLID_NOT_SOLID` を適用・`EFL_USE_PARTITION_WHEN_NOT_SOLID` を解除するよう修正しました。視覚専用の足エンティティをサーバー側の空間分割リストから完全に除外することで、銃弾やプラグインの `TraceRay` が足に命中した際に `CBaseAnimating::TestHitboxes` / `SlerpBones` で発生していた `SIGSEGV` クラッシュを解消し、あわせて `m_ModelName` の文字列長チェックを追加しました。

@@ -2305,3 +2305,13 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `infected_control26-08.smx`：卡点时不再无限停刷，改为与现版相同的诱敌放波：倒计时到点先刷出特感上限四分之一的 Hunter / Smoker，最多 8 秒后放出其余特感，交战、推进或散开时立即放行。`inf_antibait_lure_enable 0` 时不放诱饵，到点直接刷。同时把被胆汁覆盖的生还者算作破绽，并修正正在传送的特感被误算成已击杀。
 - 26-8月版本特感修复：Jockey 骗推冻结后不能再跳、旁人被推向错误方向；Charger 自然冷却被提前清零、身后墙体与伤害区判断方向错误；Smoker 侧跳加速方向错误、断舌后原地罚站；Boomer 扫喷队列残留；Hunter 起扑时未朝向目标，以及视线夹角算反。
 - 历史版本切换：`cfg/vote/Anne/*.cfg` 与 `unloadall.cfg` 改由 `scripts/build_anne_ai_archive.py` 从 `scripts/anne_ai_profiles.json` 生成。切换时按版本还原蹲伏 Hunter 静默、高台出生推力、断舌冷却、舌头穿队友、推 Boomer 封吐、Jockey 定时发声和刷特评分，切走时恢复。22-7 至 24-5月版本可再次投票消耗克，22-12 至 24-5月版本可再次投票狡猾克。
+
+### 2026年12月28日 多人角色与女巫追击上游插件同步
+
+- `duoren/l4d2_witch_pursuit_manager.smx` 升级至 `1.1.1`：规范化 `ReplaceWithBot`/`TakeOverBot`/`ChangeTeam` 交接返回值校验、实体句柄序列号校验、按客户端隔离快照及 `OnMapStart`/`OnPluginEnd` 状态清理；安全区追击改由 `L4D_OnGetScriptValueInt`/`L4D2_OnGetScriptValueInt` 覆写并清理多余的 `CDirector::AllowWitchesInCheckpoints` 签名；新增 `m_clientLookatTarget` 头部朝向同步（修复女巫倒地展示阶段仍盯着旧目标的问题），同时兼容本仓库 `actions.ext` 3 参数回调签名。
+- `duoren/l4d2_survivor_identity_manager.smx` 升级至 `1.1.1`：同步上游团灭重启 `round_start_pre_entity` 清理、Windows 电击器/救援柜 `DHookAddParam` 崩溃修复、`HandleCommand_JoinTeam` 早期角色注入、Bot 改名合并与 8 角色自定义模型 ConVar，并保留本仓库的 `L4D2_IdentityManager_ReleaseNewChar` 接口、Hunter 残模修复与 Linux `g_bDirectJoinPending` 下一帧清理。
+- `cfg/sourcemod/pve_character_select.cfg`：以 `duoren/l4d2_fix_character_mixed.smx`（`1.7.1` 共创版，含跨世代角色查询修正与多生还者共用开场/`!role` 相机支持，内置 `GameData`/`DynamicDetour` 零额外 include 依赖）替换并移除旧版 `duoren/l4d2_cameo_isolation.smx` 与 `duoren/l4d2_survivor_slot_mirror.smx`。
+
+### 2026年12月28日 修复第一人称看腿插件假腿碰撞导致的服务端射线崩溃
+
+- `extend/Survivor_Legs.smx`（`1.5.3`）：移除假腿与 LMC 覆盖实体上错误的 `m_nSolidType = 6`（`SOLID_VPHYSICS`）设置，统一在创建与切换模型后执行引擎 `DisableCollision` 输入、置为 `SOLID_NONE` + `FSOLID_NOT_SOLID` 并清除 `EFL_USE_PARTITION_WHEN_NOT_SOLID`，将纯客户端视觉假腿彻底移出服务端碰撞空间分区，根治子弹与插件 `TraceRay` 扫中假腿进入 `CBaseAnimating::TestHitboxes` / `SlerpBones` 触发的空矩阵 `SIGSEGV` 崩溃；同时加固 `m_ModelName` 长度边界检查。

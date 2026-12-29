@@ -11,9 +11,14 @@
 #define LEGS_TELEPORTDIST 0.0, 0.0, -3000.0
 #define LEGS_VIEWOFFSET 0.0, 0.0, -20.0
 
-#define EFL_DONTBLOCKLOS				(1<<25)
+#define EFL_USE_PARTITION_WHEN_NOT_SOLID	(1<<17)
+#define EFL_DONTBLOCKLOS					(1<<25)
 
-#define PLUGIN_VERSION "1.5.2"
+#define SOLID_NONE							0
+#define FSOLID_NOT_SOLID					0x0004
+#define FSOLID_TRIGGER						0x0008
+
+#define PLUGIN_VERSION "1.5.3"
 
 enum
 {
@@ -109,6 +114,7 @@ void AttachLegs(int iClient)
 		iEntity = EntRefToEntIndex(iEntRef[iClient]);
 		GetEntPropString(iClient, Prop_Data, "m_ModelName", sModel, sizeof(sModel));
 		SetEntityModel(iEntity, sModel);
+		DisableLegsCollision(iEntity);
 		
 		if(bLMC_Available)
 			AttachOverlayLegs(iClient, true);
@@ -134,12 +140,7 @@ void AttachLegs(int iClient)
 	AcceptEntityInput(iEntity, "SetParent", iClient);
 	
 	SetEntityMoveType(iEntity, MOVETYPE_NONE);
-	
-	int iFlags = GetEntProp(iEntity, Prop_Data, "m_iEFlags");
-	iFlags = iFlags |= EFL_DONTBLOCKLOS; //you never know with this game.
-	SetEntProp(iEntity, Prop_Data, "m_iEFlags", iFlags);
-	
-	SetEntProp(iEntity, Prop_Send, "m_nSolidType", 6, 1);
+	DisableLegsCollision(iEntity);
 	
 	SetEntProp(iEntity, Prop_Send, "m_bClientSideAnimation", 1, 1);
 	AcceptEntityInput(iEntity, "DisableShadow");
@@ -188,6 +189,7 @@ void AttachOverlayLegs(int iClient, bool bBaseReattach)
 		if(!bBaseReattach)
 		{
 			SetEntityModel(iEnt, sModel);
+			DisableLegsCollision(iEnt);
 			return;
 		}
 		else
@@ -208,12 +210,7 @@ void AttachOverlayLegs(int iClient, bool bBaseReattach)
 	AcceptEntityInput(iEnt, "DisableShadow");
 	 
 	SetAttach(iEnt, iSurvivorLegs);
-	
-	int iFlags = GetEntProp(iEnt, Prop_Data, "m_iEFlags");
-	iFlags = iFlags |= EFL_DONTBLOCKLOS; //you never know with this game.
-	SetEntProp(iEnt, Prop_Data, "m_iEFlags", iFlags);
-	
-	SetEntProp(iEnt, Prop_Send, "m_nSolidType", 6, 1);
+	DisableLegsCollision(iEnt);
 	
 	ToggleLegsRender(iSurvivorLegs, false);
 	
@@ -483,8 +480,11 @@ static bool ShouldHideLegs(int iClient)
 			return true;
 	}
 	
-	static char sModel[31];
+	char sModel[PLATFORM_MAX_PATH];
+	sModel[0] = '\0';
 	GetEntPropString(iClient, Prop_Data, "m_ModelName", sModel, sizeof(sModel));
+	if(strlen(sModel) <= 29)
+		return false;
 	
 	switch(sModel[29])
 	{
@@ -559,8 +559,11 @@ static bool ShouldHideLegs(int iClient)
 
 static int CheckAnimation(int iClient, int iSequence)
 {
-	static char sModel[31];
+	char sModel[PLATFORM_MAX_PATH];
+	sModel[0] = '\0';
 	GetEntPropString(iClient, Prop_Data, "m_ModelName", sModel, sizeof(sModel));
+	if(strlen(sModel) <= 29)
+		return iSequence;
 	
 	switch(sModel[29])
 	{
@@ -793,6 +796,19 @@ static int CheckAnimation(int iClient, int iSequence)
 	return iSequence;
 }
 
+static void DisableLegsCollision(int iEntity)
+{
+	int iEFlags = GetEntProp(iEntity, Prop_Data, "m_iEFlags");
+	iEFlags = (iEFlags | EFL_DONTBLOCKLOS) & ~EFL_USE_PARTITION_WHEN_NOT_SOLID;
+	SetEntProp(iEntity, Prop_Data, "m_iEFlags", iEFlags);
+
+	AcceptEntityInput(iEntity, "DisableCollision");
+
+	SetEntProp(iEntity, Prop_Send, "m_nSolidType", SOLID_NONE, 1);
+	int iSolidFlags = GetEntProp(iEntity, Prop_Send, "m_usSolidFlags", 2);
+	SetEntProp(iEntity, Prop_Send, "m_usSolidFlags", (iSolidFlags | FSOLID_NOT_SOLID) & ~FSOLID_TRIGGER, 2);
+}
+
 void SetAttach(int iEntToAttach, int iEntToAttachTo)
 {
 	SetVariantString("!activator");
@@ -801,11 +817,6 @@ void SetAttach(int iEntToAttach, int iEntToAttachTo)
 	SetEntityMoveType(iEntToAttach, MOVETYPE_NONE);
 	
 	SetEntProp(iEntToAttach, Prop_Send, "m_fEffects", EF_BONEMERGE|EF_BONEMERGE_FASTCULL|EF_PARENT_ANIMATES);
-	
-	//thanks smlib for flag understanding
-	int iFlags = GetEntProp(iEntToAttach, Prop_Data, "m_usSolidFlags", 2);
-	iFlags = iFlags |= 0x0004;
-	SetEntProp(iEntToAttach, Prop_Data, "m_usSolidFlags", iFlags, 2);
 	
 	TeleportEntity(iEntToAttach, view_as<float>({0.0, 0.0, 0.0}), view_as<float>({0.0, 0.0, 0.0}), NULL_VECTOR);
 }

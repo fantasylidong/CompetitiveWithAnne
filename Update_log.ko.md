@@ -1721,3 +1721,13 @@
 - `infected_control26-08.smx`: 버티기 시 스폰을 무기한 멈추지 않고 현재 버전과 같은 유인 방식을 쓴다. 카운트다운이 끝나면 특수 감염자 상한의 4분의 1만큼 Hunter / Smoker가 먼저 나오고, 나머지는 최대 8초 뒤에, 교전·전진·산개 시에는 즉시 나온다. `inf_antibait_lure_enable 0`이면 유인 없이 제시간에 스폰된다. 담즙을 맞은 생존자를 빈틈으로 계산하고, 순간이동 중인 특수 감염자를 처치된 것으로 잘못 세던 문제도 수정했다.
 - 2026년 8월 버전 특수 감염자 수정: Jockey가 유인 정지 후 점프하지 못하던 문제와 주변 생존자가 비틀거리는 방향, Charger의 자연 재사용 대기시간 조기 초기화와 대상 뒤쪽 벽·피해 구역 판정 방향, Smoker의 옆 점프 가속 방향과 혀 절단 후 제자리 정지, Boomer 연속 분사 대기열 잔류, Hunter가 대상을 향하지 않고 덮치던 문제와 시야각 판정 반전.
 - 과거 버전 전환: `cfg/vote/Anne/*.cfg`와 `unloadall.cfg`를 `scripts/anne_ai_profiles.json`에서 `scripts/build_anne_ai_archive.py`로 생성한다. 앉은 Hunter 무음, 높은 곳 스폰 밀기, 혀 절단 대기시간, 혀의 아군 통과, Boomer 밀치기 후 구토 차단, Jockey 주기적 소리, 스폰 평가를 버전별로 복원하고 다른 버전으로 바꾸면 되돌린다. 2022년 7월~2024년 5월 버전에서 소모 Tank, 2022년 12월~2024년 5월 버전에서 교활한 Tank를 다시 투표할 수 있다.
+
+### 2026년 12월 28일 다인 생존자 캐릭터 관리·카메라 공유·Witch 추적 플러그인 업스트림 동기화
+
+- `duoren/l4d2_witch_pursuit_manager.smx`를 `1.1.1`로 업데이트: `ReplaceWithBot`/`TakeOverBot`/`ChangeTeam` 반환값 검증, 엔티티 핸들 시리얼 번호 검증, 클라이언트별 스냅샷 격리 및 `OnMapStart`/`OnPluginEnd` 상태 정리를 적용했다. 안전 구역 추적 제어는 `L4D_OnGetScriptValueInt`/`L4D2_OnGetScriptValueInt`로 전환해 불필요한 `CDirector::AllowWitchesInCheckpoints` 시그니처를 제거했고, 인계 후 `m_clientLookatTarget` 머리 시선 동기화를 추가했다(본 저장소 `actions.ext` 3인자 콜백 호환 유지).
+- `duoren/l4d2_survivor_identity_manager.smx`를 `1.1.1`로 업데이트: 전멸 재시작 시 `round_start_pre_entity` 정리, Windows 제세동기·구출 방 `DHookAddParam` 크래시 수정, `HandleCommand_JoinTeam` 조기 캐릭터 주입, 봇 이름 동기화 통합 및 8개 캐릭터 커스텀 모델 ConVar를 반영하면서 본 저장소의 `L4D2_IdentityManager_ReleaseNewChar` native, Hunter 잔여 모델 복구, Linux `g_bDirectJoinPending` 다음 프레임 정리를 유지했다.
+- `cfg/sourcemod/pve_character_select.cfg`: 기존 `duoren/l4d2_cameo_isolation.smx`와 `duoren/l4d2_survivor_slot_mirror.smx`를 제거하고, 세대 혼성 검색 수정과 다중 생존자 오프닝/`!role` 카메라 공유를 통합한 `duoren/l4d2_fix_character_mixed.smx`(`1.7.1` 공동 제작판, 기본 `GameData`/`DynamicDetour` 사용으로 추가 include 불필요)로 교체했다.
+
+### 2026년 12월 28일 1인칭 다리 표시 플러그인 충돌 판정으로 인한 서버 레이트레이스 크래시 수정
+
+- `extend/Survivor_Legs.smx` (`1.5.3`): 다리 모델 및 LMC 오버레이 엔티티에 잘못 설정되어 있던 `m_nSolidType = 6`(`SOLID_VPHYSICS`)을 제거하고, 생성 및 모델 변경 시 엔진 `DisableCollision` 입력을 호출해 `SOLID_NONE` + `FSOLID_NOT_SOLID`를 적용하고 `EFL_USE_PARTITION_WHEN_NOT_SOLID`를 해제하도록 수정했다. 클라이언트 시각 전용 다리 엔티티를 서버 충돌 공간 분할 목록에서 완전히 제외하여 탄환 및 플러그인 `TraceRay` 적중 시 `CBaseAnimating::TestHitboxes` / `SlerpBones`에서 발생하던 `SIGSEGV` 크래시를 해결하고 `m_ModelName` 길이 경계 검사를 보강했다.
