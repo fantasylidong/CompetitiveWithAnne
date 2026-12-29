@@ -3,6 +3,7 @@
 
 #include <sourcemod>
 #include <anne_db>
+#include <anne_ai_version>
 #include <colors>
 #undef REQUIRE_PLUGIN
 #include <confogl>
@@ -11,7 +12,7 @@
 
 native bool PM_IsStagedExecPending();
 
-#define PLUGIN_VERSION "2026.12.27.1"
+#define PLUGIN_VERSION "2026.12.29.1"
 #define TEAM_SURVIVOR 2
 #define AI_DIFFICULTY_LIBRARY "annehappy_dynamic_ai_difficulty"
 #define DEFAULT_CONFIG_PATH "configs/AnneHappy/dynamic_ai_difficulty.cfg"
@@ -19,14 +20,20 @@ native bool PM_IsStagedExecPending();
 #define DEFAULT_THRESHOLD_TABLE "ai_dynamic_ppm_thresholds"
 #define MIN_AUTO_DIFFICULTY_LEVEL 2
 #define MAX_AUTO_DIFFICULTY_LEVEL 4
+#define LEGACY_MIN_AUTO_DIFFICULTY_LEVEL 1
+#define LEGACY_MAX_AUTO_DIFFICULTY_LEVEL 5
+#define LEGACY_DEFAULT_HARD_PPM 43.23
 #define MAX_DIFFICULTY_LEVEL 6
 
 ConVar g_cvEnable;
 ConVar g_cvCheckInterval;
+ConVar g_cvLevel2PPM;
 ConVar g_cvLevel3PPM;
 ConVar g_cvLevel4PPM;
+ConVar g_cvLevel5PPM;
 ConVar g_cvFixedLevel;
 ConVar g_cvConfigPath;
+ConVar g_cvAnneVersion;
 ConVar g_cvUseQuarterStats;
 ConVar g_cvQuarterMinMinutes;
 ConVar g_cvThresholdMode;
@@ -59,8 +66,10 @@ bool g_bProfilesLoaded = false;
 char g_sLoadedConfigPath[PLATFORM_MAX_PATH];
 float g_fNextCheckAt = 0.0;
 float g_fNextEnforceAt = 0.0;
+float g_fDbLevel2PPM = 0.0;
 float g_fDbLevel3PPM = 0.0;
 float g_fDbLevel4PPM = 0.0;
+float g_fDbLevel5PPM = 0.0;
 float g_fCurrentPPM = 0.0;
 int g_iCurrentLevel = 0;
 int g_iCurrentMode = 0;
@@ -78,6 +87,7 @@ bool g_bDbThresholdReady = false;
 bool g_bConfigsExecuted = false;
 bool g_bDeferredConfigApply = false;
 bool g_bMatchUnloading = false;
+bool g_bAnneVersionHooked = false;
 char g_sDbThresholdSource[32];
 
 #define THRESHOLD_DB_RECONNECT_DELAY 10.0
@@ -104,12 +114,14 @@ public void OnPluginStart()
 	LoadTranslations("annehappy_dynamic_ai_difficulty.phrases");
     g_cvEnable = CreateConVar("ah_ai_dynamic_enable", "1", "是否启用 AnneHappy 动态难度", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvCheckInterval = CreateConVar("ah_ai_dynamic_check_interval", "5.0", "回合定档前，每隔多少秒从 l4d_stats 重试检查一次平均 PPM", FCVAR_NONE, true, 1.0, true, 60.0);
-    CreateConVar("ah_ai_dynamic_ppm_normal", "30.89", "兼容保留（已弃用）：自动最低档已收敛为普通(2)", FCVAR_NONE, true, 0.0);
+    g_cvLevel2PPM = CreateConVar("ah_ai_dynamic_ppm_normal", "30.89", "26-07/26-08 归档六档模式进入普通难度(2)的 PPM 阈值（现版四档自动最低档已收敛为普通 2）", FCVAR_NONE, true, 0.0);
     g_cvLevel3PPM = CreateConVar("ah_ai_dynamic_ppm_hard", "30.89", "进入困难难度(3)的 l4d_stats 平均 PPM 阈值（对应每日 p60）", FCVAR_NONE, true, 0.0);
     g_cvLevel4PPM = CreateConVar("ah_ai_dynamic_ppm_expert", "63.70", "进入专家难度(4)的 l4d_stats 平均 PPM 阈值（对应每日 p90）", FCVAR_NONE, true, 0.0);
-    CreateConVar("ah_ai_dynamic_ppm_extreme", "77.57", "兼容保留（已弃用）：极限档已取消并归并至专家(4)", FCVAR_NONE, true, 0.0);
-    g_cvFixedLevel = CreateConVar("ah_ai_dynamic_fixed_level", "0", "固定动态难度：0=自动，2=普通，3=困难，4=专家，6=音理（旧 1/5 自动归并至 2/4）", FCVAR_NONE, true, 0.0, true, 6.0);
+    g_cvLevel5PPM = CreateConVar("ah_ai_dynamic_ppm_extreme", "77.57", "26-07/26-08 归档六档模式进入极限难度(5)的 PPM 阈值（现版四档极限档已归并至专家 4）", FCVAR_NONE, true, 0.0);
+    g_cvFixedLevel = CreateConVar("ah_ai_dynamic_fixed_level", "0", "固定动态难度：0=自动，2=普通，3=困难，4=专家，6=音理（归档 26-07/26-08 支持 1=简单/5=极限，现版自动归并至 2/4）", FCVAR_NONE, true, 0.0, true, 6.0);
     g_cvConfigPath = CreateConVar("ah_ai_dynamic_config", DEFAULT_CONFIG_PATH, "难度配置文件路径，相对 addons/sourcemod", FCVAR_NONE);
+    g_cvConfigPath.AddChangeHook(OnDynamicProfileSourceChanged);
+    BindAnneVersionCvar();
     g_cvUseQuarterStats = CreateConVar("ah_ai_dynamic_use_quarter_stats", "0", "是否优先使用季度积分/季度时间计算玩家 PPM；当前季度数据失真时应关闭", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvQuarterMinMinutes = CreateConVar("ah_ai_dynamic_quarter_min_minutes", "300", "玩家本季度样本低于该分钟数时回退使用总积分 PPM", FCVAR_NONE, true, 0.0);
     g_cvThresholdMode = CreateConVar("ah_ai_dynamic_threshold_mode", "1", "PPM 阈值来源：0=使用本 cfg 固定阈值，1=从数据库读取每日分位阈值", FCVAR_NONE, true, 0.0, true, 1.0);
@@ -156,8 +168,63 @@ bool IsConfoglMatchLoadPending()
     return false;
 }
 
+public void OnAllPluginsLoaded()
+{
+    BindAnneVersionCvar();
+}
+
+void BindAnneVersionCvar()
+{
+    if (g_cvAnneVersion == null)
+        g_cvAnneVersion = FindConVar("AnnePluginVersion");
+    if (g_cvAnneVersion != null && !g_bAnneVersionHooked)
+    {
+        g_cvAnneVersion.AddChangeHook(OnDynamicProfileSourceChanged);
+        g_bAnneVersionHooked = true;
+    }
+}
+
+void OnDynamicProfileSourceChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+    if (StrEqual(oldValue, newValue))
+        return;
+
+    ClearProfileCache();
+    if (g_bMatchUnloading || !g_bConfigsExecuted || !g_cvEnable.BoolValue || g_bDeferredConfigApply || IsConfoglMatchLoadPending())
+        return;
+
+    if (g_iCurrentMode == 1 && g_cvFixedLevel.IntValue > 0)
+    {
+        int fixedLevel = ClampLevel(g_cvFixedLevel.IntValue);
+        if (ApplyDifficulty(fixedLevel, true))
+            PublishCurrentDifficulty();
+        return;
+    }
+
+    if (!TryApplyAutoDifficulty(true, ShouldLockAutoDifficulty()))
+    {
+        if (ApplyDifficulty(GetMinAutoDifficultyLevel(), true))
+        {
+            g_iCurrentMode = 0;
+            g_fCurrentPPM = 0.0;
+            PublishCurrentDifficulty();
+        }
+    }
+}
+
+bool UsesLegacySixTierDifficulty()
+{
+    return AnneAI_IsArchivedVersion();
+}
+
+int GetMinAutoDifficultyLevel()
+{
+    return UsesLegacySixTierDifficulty() ? LEGACY_MIN_AUTO_DIFFICULTY_LEVEL : MIN_AUTO_DIFFICULTY_LEVEL;
+}
+
 public void OnConfigsExecuted()
 {
+    BindAnneVersionCvar();
     g_bConfigsExecuted = true;
     StartDifficultyTimer();
     RequestThresholdRefresh(true);
@@ -220,6 +287,11 @@ public void LGO_OnMatchModeUnloaded()
 
 public void OnPluginEnd()
 {
+    if (g_bAnneVersionHooked && g_cvAnneVersion != null)
+    {
+        g_cvAnneVersion.RemoveChangeHook(OnDynamicProfileSourceChanged);
+        g_bAnneVersionHooked = false;
+    }
     StopDifficultyTimer();
     RestoreControlledCvars(true);
     StopThresholdDbReconnect();
@@ -292,7 +364,7 @@ public void Event_PlayerLeftStartArea(Event event, const char[] name, bool dontB
     // round_start. Recalculate from the exact survivor roster before locking.
     if (!TryApplyAutoDifficulty(true, true))
     {
-        if (!ApplyDifficulty(MIN_AUTO_DIFFICULTY_LEVEL, true))
+        if (!ApplyDifficulty(GetMinAutoDifficultyLevel(), true))
         {
             g_bPendingAutoApply = true;
             return;
@@ -390,7 +462,7 @@ void PrepareRoundDifficulty(bool silent)
 
     if (g_iCurrentLevel <= 0)
     {
-        if (!ApplyDifficulty(MIN_AUTO_DIFFICULTY_LEVEL, true))
+        if (!ApplyDifficulty(GetMinAutoDifficultyLevel(), true))
         {
             g_bPendingAutoApply = true;
             return;
@@ -503,17 +575,31 @@ public Action Cmd_ShowPPM(int client, int args)
         return Plugin_Handled;
     }
 
+    int transTarget = client > 0 ? client : LANG_SERVER;
     char levelName[16];
     char thresholdSource[48];
-    float ppmHard;
-    float ppmExpert;
+    char thresholdValues[64];
+    char lockedLabel[16];
     GetLevelName(g_iCurrentLevel, levelName, sizeof(levelName), client);
     GetThresholdSourceName(thresholdSource, sizeof(thresholdSource));
-    GetActiveThresholds(ppmHard, ppmExpert);
-    ReplyToCommand(client, "[AnneHappyAI] 难度=%d(%s) 平均PPM=%.2f 积分=%d 时间=%d分钟 人数=%d 季度样本=%d 总榜回退=%d 阈值=%s %.2f/%.2f 锁定=%s 固定=%d",
+    Format(lockedLabel, sizeof(lockedLabel), "%T", g_bDifficultyLocked ? "DynamicAIDifficulty_LockedYes" : "DynamicAIDifficulty_LockedNo", transTarget);
+    if (UsesLegacySixTierDifficulty())
+    {
+        float ppmNormal, ppmHard, ppmExpert, ppmExtreme;
+        GetLegacyActiveThresholds(ppmNormal, ppmHard, ppmExpert, ppmExtreme);
+        FormatEx(thresholdValues, sizeof(thresholdValues), "%.2f/%.2f/%.2f/%.2f", ppmNormal, ppmHard, ppmExpert, ppmExtreme);
+    }
+    else
+    {
+        float ppmHard;
+        float ppmExpert;
+        GetActiveThresholds(ppmHard, ppmExpert);
+        FormatEx(thresholdValues, sizeof(thresholdValues), "%.2f/%.2f", ppmHard, ppmExpert);
+    }
+
+    ReplyToCommand(client, "%T", "DynamicAIDifficulty_ShowPPMStatus", transTarget,
         g_iCurrentLevel, levelName, ppm, totalScore, totalMinutes, players, quarterPlayers, fallbackPlayers,
-        thresholdSource, ppmHard, ppmExpert,
-        g_bDifficultyLocked ? "是" : "否", g_cvFixedLevel.IntValue);
+        thresholdSource, thresholdValues, lockedLabel, g_cvFixedLevel.IntValue);
     return Plugin_Handled;
 }
 
@@ -521,7 +607,10 @@ public Action Cmd_SetDifficulty(int client, int args)
 {
     if (args < 1)
     {
-        ReplyToCommand(client, "用法: sm_aidiff <0|2|3|4|6>，0=自动，2=普通，3=困难，4=专家，6=音理");
+        int transTarget = client > 0 ? client : LANG_SERVER;
+        ReplyToCommand(client, "%T",
+            UsesLegacySixTierDifficulty() ? "DynamicAIDifficulty_UsageSixTier" : "DynamicAIDifficulty_UsageFourTier",
+            transTarget);
         return Plugin_Handled;
     }
 
@@ -548,7 +637,7 @@ public Action Cmd_SetDifficulty(int client, int args)
         if (!TryApplyAutoDifficulty(false, ShouldLockAutoDifficulty()))
         {
             // Do not retain a fixed high-tier profile while automatic PPM data is unavailable.
-            ApplyDifficulty(MIN_AUTO_DIFFICULTY_LEVEL, true);
+            ApplyDifficulty(GetMinAutoDifficultyLevel(), true);
             PublishCurrentDifficulty();
         }
 
@@ -711,6 +800,24 @@ bool GetSurvivorStatsPPM(float &ppm, int &players, int &totalScore, int &totalMi
 
 int GetLevelForPPM(float ppm)
 {
+    if (UsesLegacySixTierDifficulty())
+    {
+        int legacyLevel = LEGACY_MIN_AUTO_DIFFICULTY_LEVEL;
+        float ppmNormal, ppmHardLegacy, ppmExpertLegacy, ppmExtreme;
+        GetLegacyActiveThresholds(ppmNormal, ppmHardLegacy, ppmExpertLegacy, ppmExtreme);
+
+        if (ppm >= ppmExtreme)
+            legacyLevel = LEGACY_MAX_AUTO_DIFFICULTY_LEVEL;
+        else if (ppm >= ppmExpertLegacy)
+            legacyLevel = 4;
+        else if (ppm >= ppmHardLegacy)
+            legacyLevel = 3;
+        else if (ppm >= ppmNormal)
+            legacyLevel = 2;
+
+        return ClampLevel(legacyLevel, LEGACY_MAX_AUTO_DIFFICULTY_LEVEL);
+    }
+
     int level = MIN_AUTO_DIFFICULTY_LEVEL;
     float ppmHard;
     float ppmExpert;
@@ -724,11 +831,30 @@ int GetLevelForPPM(float ppm)
     return ClampLevel(level, MAX_AUTO_DIFFICULTY_LEVEL);
 }
 
+void GetLegacyActiveThresholds(float &ppmNormal, float &ppmHard, float &ppmExpert, float &ppmExtreme)
+{
+    if (UseDbThresholds())
+    {
+        ppmNormal = g_fDbLevel2PPM;
+        ppmHard = g_fDbLevel3PPM;
+        ppmExpert = g_fDbLevel4PPM;
+        ppmExtreme = g_fDbLevel5PPM;
+        return;
+    }
+
+    ppmNormal = g_cvLevel2PPM.FloatValue;
+    ppmHard = g_cvLevel3PPM.FloatValue;
+    if (ppmHard <= ppmNormal)
+        ppmHard = LEGACY_DEFAULT_HARD_PPM;
+    ppmExpert = g_cvLevel4PPM.FloatValue;
+    ppmExtreme = g_cvLevel5PPM.FloatValue;
+}
+
 void GetActiveThresholds(float &ppmHard, float &ppmExpert)
 {
     if (UseDbThresholds())
     {
-        ppmHard = g_fDbLevel3PPM;
+        ppmHard = g_fDbLevel2PPM;
         ppmExpert = g_fDbLevel4PPM;
         return;
     }
@@ -1008,6 +1134,77 @@ public void SQL_OnThresholdTableCreated(Database db, DBResultSet results, const 
     }
 
     g_bThresholdSchemaReady = true;
+    CheckThresholdP95Column();
+}
+
+void CheckThresholdP95Column()
+{
+    if (g_hThresholdDb == null || g_bThresholdQueryInFlight)
+        return;
+
+    char table[64];
+    if (!GetThresholdTableName(table, sizeof(table)))
+        return;
+
+    char query[512];
+    FormatEx(query, sizeof(query),
+        "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '%s' AND COLUMN_NAME = 'ppm_p95'",
+        table);
+
+    g_bThresholdQueryInFlight = true;
+    g_hThresholdDb.Query(SQL_OnThresholdP95ColumnChecked, query);
+}
+
+public void SQL_OnThresholdP95ColumnChecked(Database db, DBResultSet results, const char[] error, any data)
+{
+    g_bThresholdQueryInFlight = false;
+
+    if (error[0] != '\0')
+    {
+        LogError("[AnneHappyAI] failed to check threshold ppm_p95 column: %s", error);
+        ScheduleThresholdDbReconnect(error);
+        if (IsThresholdDbConnectionLostError(error))
+            return;
+        QueryThresholdRow();
+        return;
+    }
+
+    if (results != null && SQL_FetchRow(results) && SQL_FetchInt(results, 0) > 0)
+    {
+        QueryThresholdRow();
+        return;
+    }
+
+    AddThresholdP95Column();
+}
+
+void AddThresholdP95Column()
+{
+    if (g_hThresholdDb == null || g_bThresholdQueryInFlight)
+        return;
+
+    char table[64];
+    if (!GetThresholdTableName(table, sizeof(table)))
+        return;
+
+    char query[256];
+    FormatEx(query, sizeof(query), "ALTER TABLE `%s` ADD COLUMN `ppm_p95` float NOT NULL DEFAULT 77.57 AFTER `ppm_p90`", table);
+
+    g_bThresholdQueryInFlight = true;
+    g_hThresholdDb.Query(SQL_OnThresholdP95ColumnAdded, query);
+}
+
+public void SQL_OnThresholdP95ColumnAdded(Database db, DBResultSet results, const char[] error, any data)
+{
+    g_bThresholdQueryInFlight = false;
+
+    if (error[0] != '\0')
+    {
+        LogError("[AnneHappyAI] failed to add threshold ppm_p95 column: %s", error);
+        ScheduleThresholdDbReconnect(error);
+        return;
+    }
+
     QueryThresholdRow();
 }
 
@@ -1021,7 +1218,7 @@ void QueryThresholdRow()
         return;
 
     char query[512];
-    FormatEx(query, sizeof(query), "SELECT ppm_p60, ppm_p90, sample_count, updated_at, source FROM `%s` WHERE id = 1 LIMIT 1", table);
+    FormatEx(query, sizeof(query), "SELECT ppm_p60, ppm_p75, ppm_p90, ppm_p95, sample_count, updated_at, source FROM `%s` WHERE id = 1 LIMIT 1", table);
 
     g_bThresholdQueryInFlight = true;
     g_hThresholdDb.Query(SQL_OnThresholdRowLoaded, query);
@@ -1045,24 +1242,28 @@ public void SQL_OnThresholdRowLoaded(Database db, DBResultSet results, const cha
         return;
     }
 
-    float ppmHard = SQL_FetchFloat(results, 0);
-    float ppmExpert = SQL_FetchFloat(results, 1);
-    int sampleCount = SQL_FetchInt(results, 2);
-    int updatedAt = SQL_FetchInt(results, 3);
+    float ppmNormal = SQL_FetchFloat(results, 0);
+    float ppmHard = SQL_FetchFloat(results, 1);
+    float ppmExpert = SQL_FetchFloat(results, 2);
+    float ppmExtreme = SQL_FetchFloat(results, 3);
+    int sampleCount = SQL_FetchInt(results, 4);
+    int updatedAt = SQL_FetchInt(results, 5);
     char source[32];
-    SQL_FetchString(results, 4, source, sizeof(source));
+    SQL_FetchString(results, 6, source, sizeof(source));
     if (source[0] == '\0')
         strcopy(source, sizeof(source), "daily");
 
-    if (sampleCount <= 0 || updatedAt <= 0 || ppmHard <= 0.0 || ppmExpert < ppmHard)
+    if (sampleCount <= 0 || updatedAt <= 0 || ppmNormal <= 0.0 || ppmHard < ppmNormal || ppmExpert < ppmHard || ppmExtreme < ppmExpert)
     {
-        LogError("[AnneHappyAI] invalid threshold row: sample=%d updated=%d p60=%.2f p90=%.2f",
-            sampleCount, updatedAt, ppmHard, ppmExpert);
+        LogError("[AnneHappyAI] invalid threshold row: sample=%d updated=%d p60=%.2f p75=%.2f p90=%.2f p95=%.2f",
+            sampleCount, updatedAt, ppmNormal, ppmHard, ppmExpert, ppmExtreme);
         return;
     }
 
+    g_fDbLevel2PPM = ppmNormal;
     g_fDbLevel3PPM = ppmHard;
     g_fDbLevel4PPM = ppmExpert;
+    g_fDbLevel5PPM = ppmExtreme;
     g_iDbThresholdSampleCount = sampleCount;
     g_iDbThresholdUpdatedAt = updatedAt;
     strcopy(g_sDbThresholdSource, sizeof(g_sDbThresholdSource), source);
@@ -1070,9 +1271,9 @@ public void SQL_OnThresholdRowLoaded(Database db, DBResultSet results, const cha
 
     if (g_cvDebug.BoolValue)
     {
-        LogMessage("[AnneHappyAI] loaded db thresholds source=%s sample=%d updated=%d p60=%.2f p90=%.2f",
+        LogMessage("[AnneHappyAI] loaded db thresholds source=%s sample=%d updated=%d p60=%.2f p75=%.2f p90=%.2f p95=%.2f",
             g_sDbThresholdSource, g_iDbThresholdSampleCount, g_iDbThresholdUpdatedAt,
-            g_fDbLevel3PPM, g_fDbLevel4PPM);
+            g_fDbLevel2PPM, g_fDbLevel3PPM, g_fDbLevel4PPM, g_fDbLevel5PPM);
     }
 }
 
@@ -1168,6 +1369,15 @@ bool ApplyDifficulty(int level, bool force, float ppm = 0.0, int score = 0, int 
 
 int ClampLevel(int level, int maxLevel = MAX_DIFFICULTY_LEVEL)
 {
+    if (UsesLegacySixTierDifficulty())
+    {
+        if (level < LEGACY_MIN_AUTO_DIFFICULTY_LEVEL)
+            return LEGACY_MIN_AUTO_DIFFICULTY_LEVEL;
+        if (level > maxLevel)
+            return maxLevel;
+        return level;
+    }
+
     if (level <= MIN_AUTO_DIFFICULTY_LEVEL)
         return MIN_AUTO_DIFFICULTY_LEVEL;
     if (level == 3)
@@ -1428,6 +1638,7 @@ int RestoreControlledCvars(bool clearStores = false)
         delete g_mControlledCvarWrites;
         g_aControlledCvars = null;
         g_mControlledCvarBaselines = null;
+        g_mControlledCvarWrites = null;
     }
 
     return restored;

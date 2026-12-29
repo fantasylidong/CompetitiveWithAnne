@@ -432,8 +432,6 @@ LEGACY_CHAT_ALLOWLIST: dict[tuple[str, str, tuple[str, ...]], int] = {
     ('optional/AnneHappy/annehappy_dynamic_ai_difficulty.sp', 'ReplyToCommand', ('[AnneHappyAI] 当前没有可用的真人生还者 l4d_stats 数据。',)): 1,
     ('optional/AnneHappy/annehappy_dynamic_ai_difficulty.sp', 'ReplyToCommand', ('[AnneHappyAI] 当前还没有定档，无法重载应用。',)): 1,
     ('optional/AnneHappy/annehappy_dynamic_ai_difficulty.sp', 'ReplyToCommand', ('[AnneHappyAI] 重载当前难度 %d 失败，未确认新的 cvar 状态；请检查日志。',)): 1,
-    ('optional/AnneHappy/annehappy_dynamic_ai_difficulty.sp', 'ReplyToCommand', ('[AnneHappyAI] 难度=%d(%s) 平均PPM=%.2f 积分=%d 时间=%d分钟 人数=%d 季度样本=%d 总榜回退=%d 阈值=%s %.2f/%.2f 锁定=%s 固定=%d', '是', '否')): 1,
-    ('optional/AnneHappy/annehappy_dynamic_ai_difficulty.sp', 'ReplyToCommand', ('用法: sm_aidiff <0|2|3|4|6>，0=自动，2=普通，3=困难，4=专家，6=音理',)): 1,
     ('optional/AnneHappy/infected_control.sp', 'PrintToConsoleAll', ('[IC] %s',)): 1,
     ('optional/AnneHappy/infected_control/nav_debug.inc', 'PrintToConsole', ('  (weights: dist=%.2f, hght=%.2f, flow=%.2f, disp=%.2f)',)): 1,
     ('optional/AnneHappy/infected_control/nav_debug.inc', 'PrintToConsole', ('  Dispersion Score: %.1f (penK: %.2f, kernelSum: %.2f)',)): 1,

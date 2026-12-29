@@ -111,6 +111,10 @@
 		{
 			"message" "自动"
 		}
+		"sm_aidiff 1"
+		{
+			"message" "固定简单"
+		}
 		"sm_aidiff 2"
 		{
 			"message" "固定普通"
@@ -122,6 +126,10 @@
 		"sm_aidiff 4"
 		{
 			"message" "固定专家"
+		}
+		"sm_aidiff 5"
+		{
+			"message" "固定极限"
 		}
 		"sm_aidiff 6"
 		{

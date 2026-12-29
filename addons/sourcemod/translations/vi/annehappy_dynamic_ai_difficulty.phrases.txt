@@ -56,4 +56,24 @@
 	{
 		"vi"		"Neri"
 	}
+	"DynamicAIDifficulty_LockedYes"
+	{
+		"vi"		"có"
+	}
+	"DynamicAIDifficulty_LockedNo"
+	{
+		"vi"		"không"
+	}
+	"DynamicAIDifficulty_ShowPPMStatus"
+	{
+		"vi"		"[AnneHappyAI] Độ khó={1}({2}) PPM TB={3} Điểm={4} Thời gian={5}ph Người={6} Quý={7} Tổng={8} Ngưỡng={9} {10} Khóa={11} Cố định={12}"
+	}
+	"DynamicAIDifficulty_UsageFourTier"
+	{
+		"vi"		"Cách dùng: sm_aidiff <0|2|3|4|6>, 0=Tự động, 2=Thường, 3=Khó, 4=Chuyên gia, 6=Neri"
+	}
+	"DynamicAIDifficulty_UsageSixTier"
+	{
+		"vi"		"Cách dùng: sm_aidiff <0-6>, 0=Tự động, 1=Dễ, 2=Thường, 3=Khó, 4=Chuyên gia, 5=Cực hạn, 6=Neri"
+	}
 }

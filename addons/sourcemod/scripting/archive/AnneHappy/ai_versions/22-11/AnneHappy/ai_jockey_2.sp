@@ -40,7 +40,7 @@ public Plugin myinfo =
 }
 
 // ConVars
-ConVar g_hJockeyLeapTime, g_hJockeySpeed;
+ConVar g_hJockeyLeapTime, g_hBackVision, g_hJockeySpeed;
 // Ints
 int g_iState[MAXPLAYERS + 1][8], g_iActionArray[ACTION_COUNT];
 // Float
@@ -60,7 +60,7 @@ public void OnPluginStart()
 	
 	
 	
-	
+	g_hBackVision = CreateConVar("ai_JockeyBackVision", "50", "Jockey 在空中时将会以这个概率向当前视角反方向看", CVAR_FLAG, true, 0.0, true, 100.0);
 	g_hJockeyLeapTime =	FindConVar("z_jockey_leap_time");
 	// 其他
 	g_hJockeySpeed = FindConVar("z_jockey_speed");
@@ -253,7 +253,7 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 		buttons &= ~IN_JUMP;
 		buttons &= ~IN_ATTACK;
 		// 距离 <= 2 * SPECIAL_JUMP_DIST 时，概率跳的时候向后看
-		if (fDistance <= SPECIAL_JUMP_DIST * 2.0 && ((50) > 0 && getRandomIntInRange(0, 100) <= (50)))
+		if (fDistance <= SPECIAL_JUMP_DIST * 2.0 && (g_hBackVision.IntValue > 0 && getRandomIntInRange(0, 100) <= g_hBackVision.IntValue))
 		{
 			float subtractVec[3] = {0.0}, eyeAngleVec[3] = {0.0};
 			SubtractVectors(fTargetPos, fJockeyPos, subtractVec);

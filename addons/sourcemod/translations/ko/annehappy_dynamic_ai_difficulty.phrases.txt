@@ -56,4 +56,24 @@
 	{
 		"ko"		"Neri"
 	}
+	"DynamicAIDifficulty_LockedYes"
+	{
+		"ko"		"예"
+	}
+	"DynamicAIDifficulty_LockedNo"
+	{
+		"ko"		"아니오"
+	}
+	"DynamicAIDifficulty_ShowPPMStatus"
+	{
+		"ko"		"[AnneHappyAI] 난이도={1}({2}) 평균PPM={3} 점수={4} 시간={5}분 인원={6} 분기={7} 전체={8} 임계값={9} {10} 잠금={11} 고정={12}"
+	}
+	"DynamicAIDifficulty_UsageFourTier"
+	{
+		"ko"		"사용법: sm_aidiff <0|2|3|4|6>, 0=자동, 2=보통, 3=어려움, 4=전문가, 6=Neri"
+	}
+	"DynamicAIDifficulty_UsageSixTier"
+	{
+		"ko"		"사용법: sm_aidiff <0-6>, 0=자동, 1=쉬움, 2=보통, 3=어려움, 4=전문가, 5=극한, 6=Neri"
+	}
 }

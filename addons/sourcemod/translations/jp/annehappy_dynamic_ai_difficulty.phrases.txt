@@ -56,4 +56,24 @@
 	{
 		"jp"		"音理"
 	}
+	"DynamicAIDifficulty_LockedYes"
+	{
+		"jp"		"はい"
+	}
+	"DynamicAIDifficulty_LockedNo"
+	{
+		"jp"		"いいえ"
+	}
+	"DynamicAIDifficulty_ShowPPMStatus"
+	{
+		"jp"		"[AnneHappyAI] 難易度={1}({2}) 平均PPM={3} スコア={4} 時間={5}分 人数={6} 四半期={7} 通算={8} しきい値={9} {10} ロック={11} 固定={12}"
+	}
+	"DynamicAIDifficulty_UsageFourTier"
+	{
+		"jp"		"使い方: sm_aidiff <0|2|3|4|6>、0=自動、2=普通、3=ハード、4=エキスパート、6=音理"
+	}
+	"DynamicAIDifficulty_UsageSixTier"
+	{
+		"jp"		"使い方: sm_aidiff <0-6>、0=自動、1=簡単、2=普通、3=ハード、4=エキスパート、5=極限、6=音理"
+	}
 }

@@ -2383,3 +2383,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - 更新 `include/anne_ai_version.inc`、`optional/AnneHappy/text.smx`、`extend/vote.smx`、`extend/l4d_stats.smx`、六语 `text.phrases.txt` 及 `addons/sourcemod/configs/{annehappy,witchparty,allcharger,singleplayermode,hunters}.txt`：
   - 按版本自动匹配默认武器：`26-08` 及更早的历史版本统一默认 `AnneHappy2608`（`4`），`26-12` 及正式版默认 `AnneHappy`（`0`），历史版本仍可随时投票切回原版老枪 `AnneHappyOld`（`3`）与 `AnneHappyPlusOld`（`2`）。
   - 所有 Anne 版本均开放投票切换全部 6 套枪械（`zonemod`、`AnneHappyOld`、`AnneHappyPlusOld`、`AnneHappy2608`、`AnneHappyPlus2608`、`AnneHappy` 正式版）；`AnneHappyPlusOld` 与 `AnneHappyPlus2608` 在非单人模式下仍须 10 特以上并保持 `sgspread_center_pellet 0` 与普通药役过关/无商店 6 折、特感击杀 8 折积分折扣；仅在选用无 MP5 数据的 7 月前老枪（`2` / `3`）时将地图 MP5 替换为消音冲锋枪，`26-08` 枪械与正式版均保留地图 MP5 正常刷新。
+
+### 2026年12月29日 恢复 26-07 / 26-08 归档版本六档动态难度并补齐跨版本投票复位
+
+- `optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx`（`2026.12.29.1`）、`extend/vote.smx` 与 `addons/sourcemod/configs/{annehappy,witchparty,allcharger,singleplayermode,hunters,annehappy_hardcore,annehappy_shotgun}.txt`：在 `26-12` 现版保持四档动态难度（普通 `2` / 困难 `3` / 专家 `4` + 音理 `6`，隐藏 `sm_aidiff 1` 与 `sm_aidiff 5` 投票）的同时，按 `AnnePluginVersion` 为 `26-07` 与 `26-08` 归档版本恢复当时的完整六档动态难度（自动档 `1..5` + 音理 `6`、数据库四分位阈值 `p60/p75/p90/p95` 与简单/极限固定档投票），消除切到 `26-07` / `26-08` 后 `level1` 与 `level5` 无法触发及自动定档错位上移一档的问题。
+- `scripts/anne_ai_profiles.json` 与 `ai_versions/{22-07,22-11,26-07,26-08}`：为 `26-07` 与 `26-08` 补齐切入时一次性复位 `ah_ai_dynamic_fixed_level 0` 与 `ah_ai_dynamic_tank_bhop_override`（普通模式 `-1`，`alone` 单人模式 `0`），防止跨版本切换时残留上一版本的固定难度或 Tank 连跳投票覆盖；同时为 `22-07` 与 `22-11` 补齐 `alone` 与 `allcharger` 子模式当时的 Charger / Jockey 参数。

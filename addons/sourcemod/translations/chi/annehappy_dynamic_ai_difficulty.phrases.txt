@@ -56,4 +56,24 @@
 	{
 		"chi"		"音理"
 	}
+	"DynamicAIDifficulty_LockedYes"
+	{
+		"chi"		"是"
+	}
+	"DynamicAIDifficulty_LockedNo"
+	{
+		"chi"		"否"
+	}
+	"DynamicAIDifficulty_ShowPPMStatus"
+	{
+		"chi"		"[AnneHappyAI] 难度={1}({2}) 平均PPM={3} 积分={4} 时间={5}分钟 人数={6} 季度样本={7} 总榜回退={8} 阈值={9} {10} 锁定={11} 固定={12}"
+	}
+	"DynamicAIDifficulty_UsageFourTier"
+	{
+		"chi"		"用法: sm_aidiff <0|2|3|4|6>，0=自动，2=普通，3=困难，4=专家，6=音理"
+	}
+	"DynamicAIDifficulty_UsageSixTier"
+	{
+		"chi"		"用法: sm_aidiff <0-6>，0=自动，1=简单，2=普通，3=困难，4=专家，5=极限，6=音理"
+	}
 }

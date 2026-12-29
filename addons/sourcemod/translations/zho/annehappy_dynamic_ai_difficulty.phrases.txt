@@ -56,4 +56,24 @@
 	{
 		"zho"		"音理"
 	}
+	"DynamicAIDifficulty_LockedYes"
+	{
+		"zho"		"是"
+	}
+	"DynamicAIDifficulty_LockedNo"
+	{
+		"zho"		"否"
+	}
+	"DynamicAIDifficulty_ShowPPMStatus"
+	{
+		"zho"		"[AnneHappyAI] 難度={1}({2}) 平均PPM={3} 積分={4} 時間={5}分鐘 人數={6} 季度樣本={7} 總榜回退={8} 閾值={9} {10} 鎖定={11} 固定={12}"
+	}
+	"DynamicAIDifficulty_UsageFourTier"
+	{
+		"zho"		"用法: sm_aidiff <0|2|3|4|6>，0=自動，2=普通，3=困難，4=專家，6=音理"
+	}
+	"DynamicAIDifficulty_UsageSixTier"
+	{
+		"zho"		"用法: sm_aidiff <0-6>，0=自動，1=簡單，2=普通，3=困難，4=專家，5=極限，6=音理"
+	}
 }

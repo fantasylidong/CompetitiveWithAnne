@@ -245,6 +245,8 @@ bool DisplayBuiltinVoteCommandMenu(int client, const char[] category)
 			KvGetString(g_hCfgsKV, "message", sBuffer, sizeof(sBuffer), "");
 			if (IsHiddenAnneWeaponVoteCommand(sInfo))
 				continue;
+			if (IsHiddenDynamicAiTierVoteCommand(sInfo))
+				continue;
 			if (IsDynamicAiVoteCommand(sInfo) && !AnneAI_IsDynamicDifficultyAvailable())
 				continue;
 			int itemStyle = ITEMDRAW_DEFAULT;
@@ -492,6 +494,27 @@ bool IsDynamicAiVoteCommand(const char[] command)
 	return StrEqual(name, "sm_aidiff", false) || StrEqual(name, "sm_aidiff_reload", false);
 }
 
+bool IsHiddenDynamicAiTierVoteCommand(const char[] command)
+{
+	char name[64];
+	int next = BreakString(command, name, sizeof(name));
+	if (!StrEqual(name, "sm_aidiff", false) || next == -1)
+		return false;
+
+	// 26-12 起动态难度收敛为普通(2)/困难(3)/专家(4)+音理(6)四档；26-07 与 26-08 归档版本保留当时的简单(1)/极限(5)六档投票。
+	if (AnneAI_IsArchivedVersion())
+		return false;
+
+	char arg[16];
+	BreakString(command[next], arg, sizeof(arg));
+	TrimString(arg);
+	if (arg[0] < '0' || arg[0] > '9')
+		return false;
+
+	int level = StringToInt(arg);
+	return level == 1 || level == 5;
+}
+
 bool IsAiVoteCommand(const char[] command)
 {
 	if (IsDynamicAiVoteCommand(command))
@@ -547,6 +570,12 @@ bool IsDynamicAiVoteCategory()
 
 bool IsAiVoteAllowed(const char[] command, int client = 0)
 {
+	if (IsHiddenDynamicAiTierVoteCommand(command))
+	{
+		if (client > 0)
+			CPrintToChat(client, "%t", "Vote_AiSettingsChanged");
+		return false;
+	}
 	if (IsArchivedAiVoteBlocked(command))
 	{
 		if (client > 0)

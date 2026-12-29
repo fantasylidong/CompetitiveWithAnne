@@ -1953,7 +1953,14 @@
       "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg",
       "mode_parameters": {
         "alone": {
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "600",
           "ai_Tank_Bhop": "0"
+        },
+        "allcharger": {
+          "ai_ChargerChargeDistance": "4000.0",
+          "ai_ChargerExtraTargetDistance": "250,700",
+          "ai_ChargerMeleeDamage": "600"
         }
       }
     },
@@ -2857,7 +2864,15 @@
       "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg",
       "mode_parameters": {
         "alone": {
+          "ai_JockeyBackVision": "0",
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "600",
           "ai_Tank_Bhop": "0"
+        },
+        "allcharger": {
+          "ai_ChargerChargeDistance": "4000.0",
+          "ai_ChargerExtraTargetDistance": "250,700",
+          "ai_ChargerMeleeDamage": "600"
         }
       }
     },
@@ -8072,7 +8087,15 @@
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
       ],
-      "vote_parameters": {},
+      "vote_parameters": {
+        "ah_ai_dynamic_fixed_level": "0",
+        "ah_ai_dynamic_tank_bhop_override": "-1"
+      },
+      "mode_parameters": {
+        "alone": {
+          "ah_ai_dynamic_tank_bhop_override": "0"
+        }
+      },
       "difficulty_config": "addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty_26-07.cfg",
       "target_rules": "addons/sourcemod/data/l4d_target_override_23-01.cfg"
     },
@@ -9036,7 +9059,15 @@
         "anne_spawn_accel_nav_attr_filter": "0"
       },
       "environment_plugins": [],
-      "vote_parameters": {},
+      "vote_parameters": {
+        "ah_ai_dynamic_fixed_level": "0",
+        "ah_ai_dynamic_tank_bhop_override": "-1"
+      },
+      "mode_parameters": {
+        "alone": {
+          "ah_ai_dynamic_tank_bhop_override": "0"
+        }
+      },
       "difficulty_config": "addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty_26-08.cfg",
       "patch": "scripts/anne_ai_patches/26-08.patch",
       "target_rules": "addons/sourcemod/data/l4d_target_override_23-01.cfg"

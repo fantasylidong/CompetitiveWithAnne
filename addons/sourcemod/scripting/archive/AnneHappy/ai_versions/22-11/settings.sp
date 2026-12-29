@@ -11,6 +11,11 @@ public Plugin myinfo = {
 };
 
 static const char g_Settings[][][64] = {
+    {"ai_ChargerChargeDistance", "250.0"},
+    {"ai_ChargerExtraTargetDistance", "250,400"},
+    {"ai_ChargerMeleeAvoid", "1"},
+    {"ai_ChargerMeleeDamage", "350"},
+    {"ai_JockeyBackVision", "50"},
     {"boomer_exposed_time_tolerance", "0.0"},
     {"boomer_vomit_delay", "0.0"},
     {"hunter_committed_attack_range", ""},
@@ -72,6 +77,12 @@ ConVar g_VoteHandles[sizeof(g_VoteDefaults)];
 char g_VotePrevious[sizeof(g_VoteDefaults)][128];
 bool g_VoteApplied[sizeof(g_VoteDefaults)];
 static const char g_ModeValues[][][64] = {
+    {"allcharger", "ai_ChargerChargeDistance", "4000.0"},
+    {"allcharger", "ai_ChargerExtraTargetDistance", "250,700"},
+    {"allcharger", "ai_ChargerMeleeDamage", "600"},
+    {"alone", "ai_ChargerMeleeAvoid", "0"},
+    {"alone", "ai_ChargerMeleeDamage", "600"},
+    {"alone", "ai_JockeyBackVision", "0"},
     {"alone", "ai_Tank_Bhop", "0"}
 };
 bool g_bRestored = false;

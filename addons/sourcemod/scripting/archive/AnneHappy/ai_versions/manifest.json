@@ -864,7 +864,14 @@
       },
       "mode_parameters": {
         "alone": {
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "600",
           "ai_Tank_Bhop": "0"
+        },
+        "allcharger": {
+          "ai_ChargerChargeDistance": "4000.0",
+          "ai_ChargerExtraTargetDistance": "250,700",
+          "ai_ChargerMeleeDamage": "600"
         }
       },
       "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg",
@@ -1153,24 +1160,6 @@
               "line": 38
             },
             {
-              "handle": "g_hChargeDist",
-              "name": "ai_ChargerChargeDistance",
-              "value": "250.0",
-              "default": "250.0",
-              "numeric": 250.0,
-              "numeric_clamped": false,
-              "line": 39
-            },
-            {
-              "handle": "g_hExtraTargetDist",
-              "name": "ai_ChargerExtraTargetDistance",
-              "value": "250,400",
-              "default": "0,350",
-              "numeric": 250.0,
-              "numeric_clamped": false,
-              "line": 40
-            },
-            {
               "handle": "g_hAimOffset",
               "name": "ai_ChargerAimOffset",
               "value": "60.0",
@@ -1178,24 +1167,6 @@
               "numeric": 60.0,
               "numeric_clamped": false,
               "line": 41
-            },
-            {
-              "handle": "g_hAllowMeleeAvoid",
-              "name": "ai_ChargerMeleeAvoid",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 42
-            },
-            {
-              "handle": "g_hChargerMeleeDamage",
-              "name": "ai_ChargerMeleeDamage",
-              "value": "350",
-              "default": "350",
-              "numeric": 350.0,
-              "numeric_clamped": false,
-              "line": 43
             },
             {
               "handle": "g_hChargerTarget",
@@ -1207,7 +1178,12 @@
               "line": 44
             }
           ],
-          "live_cvars": []
+          "live_cvars": [
+            "ai_ChargerChargeDistance",
+            "ai_ChargerExtraTargetDistance",
+            "ai_ChargerMeleeAvoid",
+            "ai_ChargerMeleeDamage"
+          ]
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-07/AnneHappy/ai_boomer_new.sp",
@@ -1475,7 +1451,11 @@
           "l4d_target_override_nav_field": "0",
           "nb_uf_onoff": "0",
           "nb_update_frequency": "0.024",
-          "l4d_target_override_config": "data/l4d_target_override_22-06.cfg"
+          "l4d_target_override_config": "data/l4d_target_override_22-06.cfg",
+          "ai_ChargerMeleeAvoid": "1",
+          "ai_ChargerMeleeDamage": "350",
+          "ai_ChargerChargeDistance": "250.0",
+          "ai_ChargerExtraTargetDistance": "250,400"
         }
       }
     },
@@ -1525,7 +1505,15 @@
       },
       "mode_parameters": {
         "alone": {
+          "ai_JockeyBackVision": "0",
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "600",
           "ai_Tank_Bhop": "0"
+        },
+        "allcharger": {
+          "ai_ChargerChargeDistance": "4000.0",
+          "ai_ChargerExtraTargetDistance": "250,700",
+          "ai_ChargerMeleeDamage": "600"
         }
       },
       "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg",
@@ -1743,18 +1731,11 @@
               "numeric": 0.0,
               "numeric_clamped": false,
               "line": 64
-            },
-            {
-              "handle": "g_hBackVision",
-              "name": "ai_JockeyBackVision",
-              "value": "50",
-              "default": "50",
-              "numeric": 50.0,
-              "numeric_clamped": false,
-              "line": 65
             }
           ],
-          "live_cvars": []
+          "live_cvars": [
+            "ai_JockeyBackVision"
+          ]
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-11/AnneHappy/ai_spitter_new.sp",
@@ -1851,24 +1832,6 @@
               "line": 38
             },
             {
-              "handle": "g_hChargeDist",
-              "name": "ai_ChargerChargeDistance",
-              "value": "250.0",
-              "default": "250.0",
-              "numeric": 250.0,
-              "numeric_clamped": false,
-              "line": 39
-            },
-            {
-              "handle": "g_hExtraTargetDist",
-              "name": "ai_ChargerExtraTargetDistance",
-              "value": "250,400",
-              "default": "0,350",
-              "numeric": 250.0,
-              "numeric_clamped": false,
-              "line": 40
-            },
-            {
               "handle": "g_hAimOffset",
               "name": "ai_ChargerAimOffset",
               "value": "60.0",
@@ -1876,24 +1839,6 @@
               "numeric": 60.0,
               "numeric_clamped": false,
               "line": 41
-            },
-            {
-              "handle": "g_hAllowMeleeAvoid",
-              "name": "ai_ChargerMeleeAvoid",
-              "value": "1",
-              "default": "1",
-              "numeric": 1.0,
-              "numeric_clamped": false,
-              "line": 42
-            },
-            {
-              "handle": "g_hChargerMeleeDamage",
-              "name": "ai_ChargerMeleeDamage",
-              "value": "350",
-              "default": "350",
-              "numeric": 350.0,
-              "numeric_clamped": false,
-              "line": 43
             },
             {
               "handle": "g_hChargerTarget",
@@ -1905,7 +1850,12 @@
               "line": 44
             }
           ],
-          "live_cvars": []
+          "live_cvars": [
+            "ai_ChargerChargeDistance",
+            "ai_ChargerExtraTargetDistance",
+            "ai_ChargerMeleeAvoid",
+            "ai_ChargerMeleeDamage"
+          ]
         },
         {
           "source": "addons/sourcemod/scripting/archive/AnneHappy/ai_versions/22-11/AnneHappy/ai_boomer_2.sp",
@@ -2258,7 +2208,12 @@
           "l4d_target_override_nav_field": "0",
           "nb_uf_onoff": "0",
           "nb_update_frequency": "0.024",
-          "l4d_target_override_config": "data/l4d_target_override_22-06.cfg"
+          "l4d_target_override_config": "data/l4d_target_override_22-06.cfg",
+          "ai_JockeyBackVision": "50",
+          "ai_ChargerMeleeAvoid": "1",
+          "ai_ChargerMeleeDamage": "350",
+          "ai_ChargerChargeDistance": "250.0",
+          "ai_ChargerExtraTargetDistance": "250,400"
         }
       }
     },
@@ -6832,6 +6787,15 @@
       "environment_plugins": [
         "optional/l4d2_unsilent_jockey.smx"
       ],
+      "vote_parameters": {
+        "ah_ai_dynamic_fixed_level": "0",
+        "ah_ai_dynamic_tank_bhop_override": "-1"
+      },
+      "mode_parameters": {
+        "alone": {
+          "ah_ai_dynamic_tank_bhop_override": "0"
+        }
+      },
       "target_rules": "addons/sourcemod/data/l4d_target_override_23-01.cfg",
       "plugins": [
         {
@@ -7684,6 +7648,15 @@
         "l4d_target_override_nav_field": "0",
         "inf_spawn_accel_native_safety": "0",
         "anne_spawn_accel_nav_attr_filter": "0"
+      },
+      "vote_parameters": {
+        "ah_ai_dynamic_fixed_level": "0",
+        "ah_ai_dynamic_tank_bhop_override": "-1"
+      },
+      "mode_parameters": {
+        "alone": {
+          "ah_ai_dynamic_tank_bhop_override": "0"
+        }
       },
       "target_rules": "addons/sourcemod/data/l4d_target_override_23-01.cfg",
       "plugins": [

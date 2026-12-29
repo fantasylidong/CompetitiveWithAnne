@@ -1799,3 +1799,8 @@
 - `include/anne_ai_version.inc`、`optional/AnneHappy/text.smx`、`extend/vote.smx`、`extend/l4d_stats.smx`、6 言語の `text.phrases.txt`、`addons/sourcemod/configs/{annehappy,witchparty,allcharger,singleplayermode,hunters}.txt` を更新：
   - バージョン別デフォルト武器：`26-08` 以前の過去バージョンは一律 `AnneHappy2608`（`4`）、`26-12` 以降の正式版は `AnneHappy`（`0`）を自動適用し、いつでも投票で元の旧武器 `AnneHappyOld`（`3`）や `AnneHappyPlusOld`（`2`）へ戻せます。
   - すべての Anne バージョンで全 6 種の武器プリセット（`zonemod`、`AnneHappyOld`、`AnneHappyPlusOld`、`AnneHappy2608`、`AnneHappyPlus2608`、正式版 `AnneHappy`）への投票切替を解放。`AnneHappyPlusOld` と `AnneHappyPlus2608` はソロ以外の 10 特以上条件、`sgspread_center_pellet 0`、通常 Anne でのクリア 6 割・特感撃破 8 割スコア割引を共通適用。マップ上 MP5 のサイレンサー SMG 置換は MP5 データを持たない 7 月以前の旧武器（`2` / `3`）のみ適用し、`26-08` 武器と正式版はマップ MP5 出現を維持します。
+
+### 2026年12月29日 26-07 / 26-08 アーカイブ版の 6 段階動的難易度復元とバージョン切替時の投票リセット補完
+
+- `optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx`（`2026.12.29.1`）、`extend/vote.smx`、`addons/sourcemod/configs/{annehappy,witchparty,allcharger,singleplayermode,hunters,annehappy_hardcore,annehappy_shotgun}.txt`：`26-12` 現行版では 4 段階動的難易度（普通 `2` / 困難 `3` / エキスパート `4` + 音理 `6`、`sm_aidiff 1`・`sm_aidiff 5` 投票非表示）を維持しつつ、`AnnePluginVersion` に応じて `26-07`・`26-08` アーカイブ版では当時の 6 段階動的難易度（自動 `1..5` + 音理 `6`、DB 4 分位しきい値 `p60/p75/p90/p95`、簡単/極限の固定難易度投票）を復元し、`26-07` / `26-08` 切替時に `level1` と `level5` が無効化され自動判定が 1 段階上振れしていた問題を修正しました。
+- `scripts/anne_ai_profiles.json` および `ai_versions/{22-07,22-11,26-07,26-08}`：`26-07` と `26-08` への切替時に `ah_ai_dynamic_fixed_level 0` と `ah_ai_dynamic_tank_bhop_override`（通常 `-1`、`alone` ソロモード `0`）を初回のみリセットするよう補完し、前バージョンの固定難易度・Tank 連跳投票の上書きが残留しないようにしました。あわせて `22-07` と `22-11` に `alone` / `allcharger` サブモード当時の Charger / Jockey パラメータを追加しました。
