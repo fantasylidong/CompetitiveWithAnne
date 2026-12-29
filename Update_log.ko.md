@@ -1744,6 +1744,12 @@
 
 - `optional/AnneHappy/server.smx` (`2026.12.29`): `KickAnySurvivorBot` 및 `GetSurvivorCount`가 `IsClientInKickQueue`(여러 잉여 봇을 한 번에 줄일 때 같은 대상을 반복 지목해 정리되지 않던 문제)와 자리 비움 플레이어에 연결된 대리 봇(`m_humanSpectatorUserID`)을 제외하지 않던 문제를 수정했다. 미접수 잉여 봇을 제거할 때 "알 수 없는/비정상 모델 → 중복 캐릭터 → 타 세대 캐릭터 → 사망 상태 → 충원 역순" 우선순위로 대상을 선정하여, 실제 플레이어가 선택한 캐릭터나 팀 전체 무기를 초기화하지 않고 현재 맵의 기본 세대 및 비중복 구성을 우선 유지한다.
 
+### 2026년 12월 29일 맵 전환 대기 봇 소유권 충돌 수정 및 중복 전환 정리 플러그인 비활성화
+
+- `cfg/generalfixes.cfg`(`cfg/cfgogl/annehappy/shared_plugins.cfg`의 불필요한 unload 포함): 이미 활성화된 `fixes/l4d2_fix_changelevel.smx`와 기능이 중복되고 `InfoChangelevel::ChangeLevelNow`·`info_gamemode` 판정만으로 전환 중 `CDirector::OnServerShutdown`을 잘못 호출해 전환 플레이어 정보를 지우고 대기 봇 생성을 막을 위험이 있는 `fixes/l4d2_transition_info_fix.smx`를 비활성화했다.
+- `extend/join.smx`(`join_character_select.inc` 포함): `duoren/l4d2_survivor_identity_manager.smx`가 실행 중일 때 `RestoreSurvivorSwapIdentity`가 `TakeOverBot`/`GoAwayFromKeyboard` 스폰 이후 `SetEntityModel`을 덮어쓰지 않도록 양보하고, `MoveClientToSpectator`는 실제로 생존자 팀을 떠날 때만 `m_humanSpectatorUserID`를 해제(`Timer_ReleaseSurvivorBotOwnership`에서도 관전 상태 확인)하며, `!join` 시 지정된 관전 대상이 없으면 플레이어 본인의 유휴·전환 대기 봇을 우선 인계하도록 수정했다.
+- `duoren/l4d2_survivor_identity_manager.smx` 및 `duoren/l4d2_restart_equipment_manager.smx`: 비정상 `models/infected/` 또는 빈 모델의 무음 덮어쓰기 우회를 제거하고, 외부 플러그인의 모델 오염 원인을 가리지 않고 바로 추적할 수 있도록 `LogError` 진단 로그로 전환했다.
+
 ### 2026년 12월 29일 Jockey가 밀치기를 피한 뒤 올라타는 문제 수정
 
 - `optional/AnneHappy/ai_jockey_2.smx`(`2026.12.29`): 생존자가 밀치기를 시작하면 Jockey가 즉시 반격 도약을 하며, 밀치기가 끝날 때까지 0.2초 기다리지 않습니다. 12월 12일에 추가된 이 대기 때문에 Jockey가 밀치기를 피한 뒤 밀치기 재사용 대기 중에 올라탈 수 있었고, 밀치기가 지연되는 것처럼 느껴졌습니다. 특수 감염자를 밀친 경우에는 기존처럼 반격하지 않습니다. 속임 동작 확률, 밀린 뒤 재사용 대기시간, 밀치기 지연 허용치는 그대로입니다.

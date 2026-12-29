@@ -89,6 +89,12 @@ bool IsExternalSurvivorIdentitySelectActive()
 		|| IsCharacterPluginRunning("duoren/All_round_survivor_identity_select.smx");
 }
 
+bool IsExternalSurvivorIdentityManagerActive()
+{
+	return LibraryExists("l4d2_survivor_identity_manager")
+		|| IsCharacterPluginRunning("duoren/l4d2_survivor_identity_manager.smx");
+}
+
 bool IsJoinSurvivorPrefEnabled()
 {
 	return g_JoinPrefEnable != null && g_JoinPrefEnable.BoolValue && !IsExternalSurvivorIdentitySelectActive();
@@ -154,6 +160,11 @@ bool IsValidJoinSurvivorModelPath(const char[] model)
 
 void RestoreSurvivorSwapIdentity(int client, int character, const char[] model)
 {
+	// Yield post-spawn model rewrites to l4d2_survivor_identity_manager when active;
+	// calling SetEntityModel after TakeOverBot/GoAwayFromKeyboard decouples anim state.
+	if(IsExternalSurvivorIdentityManagerActive())
+		return;
+
 	if(client < 1 || client > MaxClients || !IsClientInGame(client) || GetClientTeam(client) != TEAM_SURVIVOR_ID)
 		return;
 

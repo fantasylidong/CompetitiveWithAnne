@@ -1744,6 +1744,12 @@
 
 - `optional/AnneHappy/server.smx`（`2026.12.29`）：`KickAnySurvivorBot` と `GetSurvivorCount` が `IsClientInKickQueue`（複数 Bot 削減時に同一 Bot を繰り返し指定して削除しきれなくなる問題）および離席中プレイヤーに紐付いた代替 Bot（`m_humanSpectatorUserID`）を除外していなかった問題を修正しました。未操作の余剰 Bot を削除する際は「不明/異常モデル → 重複キャラクター → 世代外キャラクター → 死亡状態 → 補充順の逆順」の優先度で対象を選定し、人間プレイヤーの選択キャラクターや全員の武器装備をリセットすることなくマップ本来の世代かつ重複のない編成を優先維持します。
 
+### 2026年12月29日 遷移用プレースホルダー Bot の所有権競合を修正し重複遷移クリーンアッププラグインを無効化
+
+- `cfg/generalfixes.cfg`（および `cfg/cfgogl/annehappy/shared_plugins.cfg` の不要な unload 削除）：`fixes/l4d2_fix_changelevel.smx` と機能が重複し、`InfoChangelevel::ChangeLevelNow` / `info_gamemode` 判定のみで誤って `CDirector::OnServerShutdown` を呼んで遷移プレイヤー情報を消去・プレースホルダー Bot を詰まらせる恐れがある `fixes/l4d2_transition_info_fix.smx` を無効化した。
+- `extend/join.smx`（`join_character_select.inc` を含む）：`duoren/l4d2_survivor_identity_manager.smx` 稼働中は `RestoreSurvivorSwapIdentity` が `TakeOverBot`/`GoAwayFromKeyboard` 後に `SetEntityModel` を強制適用しないよう譲歩し、`MoveClientToSpectator` は実際に生存者陣営から離脱した場合のみ `m_humanSpectatorUserID` を解除（`Timer_ReleaseSurvivorBotOwnership` でも観戦中を確認）。また `!join` で観戦対象未指定時は自身の待機・遷移用プレースホルダー Bot を優先して引き継ぐようにした。
+- `duoren/l4d2_survivor_identity_manager.smx` および `duoren/l4d2_restart_equipment_manager.smx`：異常な `models/infected/` や空モデルの無言上書き修復を廃止し、外部プラグインのモデル汚染を隠蔽せず特定できるよう `LogError` 診断ログ出力へ変更した。
+
 ### 2026年12月29日 Jockey が押しを避けてから騎乗する問題を修正
 
 - `optional/AnneHappy/ai_jockey_2.smx`（`2026.12.29`）：生存者が押し始めた時点で Jockey がすぐ反撃の飛びかかりを行うようにし、押しが終わるまで 0.2 秒待つ動作を廃止。12月12日に追加したこの待機により、Jockey が押しを避けた後、押しのクールダウン中に騎乗でき、押しが遅延しているように感じられていた。特殊感染者に押しが当たった場合は従来どおり反撃しない。フェイント確率、押された後のクールダウン、押しの遅延猶予は変更なし。

@@ -2393,11 +2393,11 @@ public MRESReturn Hook_TakeOverBot_Post(int pThis, DHookReturn hReturn, DHookPar
         return MRES_Ignored;
 
     PopCtx();
-    RepairInfectedModelOnSurvivor(pThis, "TakeOverBot_Post");
+    LogUnexpectedSurvivorModel(pThis, "TakeOverBot_Post");
     return MRES_Ignored;
 }
 
-void RepairInfectedModelOnSurvivor(int client, const char[] reason)
+void LogUnexpectedSurvivorModel(int client, const char[] reason)
 {
     if (!Enabled() || g_bInModelSet || client < 1 || client > MaxClients || !IsClientInGame(client))
         return;
@@ -2410,41 +2410,8 @@ void RepairInfectedModelOnSurvivor(int client, const char[] reason)
         return;
 
     int character = GetEntProp(client, Prop_Send, "m_survivorCharacter");
-    if (character < 0 || character >= CHAR_COUNT)
-        character = 0;
-
-    int displayChar = ToDisplayChar(character);
-    if (displayChar < 0 || displayChar >= CHAR_COUNT)
-        displayChar = character;
-
-    char wantModel[128];
-    ResolveModelForIndex(displayChar, wantModel, sizeof(wantModel));
-    if (!EnsureModelPrecached(wantModel))
-    {
-        DefaultModelForIndex(displayChar, wantModel, sizeof(wantModel));
-        if (!EnsureModelPrecached(wantModel))
-            return;
-    }
-
-    g_bInModelSet = true;
-    SetEntityModel(client, wantModel);
-    g_bInModelSet = false;
-    ResetRepairedModelActivity(client);
-
-    if (DebugOn())
-        DebugPrint("[IdentityFix] Repaired infected/empty model (%s): ent=%d char=%d %s -> %s",
-                      reason, client, character, current, wantModel);
-}
-
-void ResetRepairedModelActivity(int client)
-{
-    if (GetFeatureStatus(FeatureType_Native, "PlayerAnimState.FromPlayer") == FeatureStatus_Available
-        && GetFeatureStatus(FeatureType_Native, "PlayerAnimState.ResetMainActivity") == FeatureStatus_Available)
-    {
-        PlayerAnimState anim = PlayerAnimState.FromPlayer(client);
-        if (anim != view_as<PlayerAnimState>(Address_Null))
-            anim.ResetMainActivity();
-    }
+    LogError("[IdentityManager] Unexpected survivor model (%s): ent=%d fake=%d char=%d model=\"%s\" (not overwritten)",
+             reason, client, IsFakeClient(client) ? 1 : 0, character, current);
 }
 
 // ============================================================================
@@ -3286,8 +3253,6 @@ public MRESReturn Hook_SetCharacter_Post(int pThis, DHookParam hParams)
     if (displayChar < 0 || displayChar >= CHAR_COUNT)
         displayChar = character;
 
-    bool hasInvalidModel = false;
-
     if (g_sConfiguredModels[displayChar][0] != '\0')
     {
         // Explicit configuration has the highest priority: the player explicitly specified this character's model
@@ -3303,7 +3268,6 @@ public MRESReturn Hook_SetCharacter_Post(int pThis, DHookParam hParams)
     {
         char currentNow[128];
         GetClientModel(pThis, currentNow, sizeof(currentNow));
-        hasInvalidModel = (currentNow[0] == '\0' || StrContains(currentNow, "models/infected/", false) != -1);
 
         int currentDisplay = CharacterForModel(currentNow);
         bool currentIsTarget = (currentDisplay == displayChar)
@@ -3320,14 +3284,17 @@ public MRESReturn Hook_SetCharacter_Post(int pThis, DHookParam hParams)
                     (currentDisplay == displayChar) ? "model already belongs to target character" : "keeping custom model");
         }
         // Case 2: a custom model was learned for this character, and this is an injected spawn (or the current model is already the target default) -> apply it.
-        else if (g_sKnownModels[displayChar][0] != '\0' && (injected || currentIsTarget || hasInvalidModel))
+        else if (g_sKnownModels[displayChar][0] != '\0' && (injected || currentIsTarget))
         {
             strcopy(wantModel, sizeof(wantModel), g_sKnownModels[displayChar]);
             strcopy(modelSource, sizeof(modelSource), "from learned custom model");
         }
         // Case 3: not injected and the current model has nothing worth keeping -> leave it as-is, only sync the name.
-        else if (!injected && !hasInvalidModel)
+        else if (!injected)
         {
+            if (IsPlayerAlive(pThis) && (currentNow[0] == '\0' || StrContains(currentNow, "models/infected/", false) != -1))
+                LogError("[IdentityManager] Unexpected survivor model (SetCharacter_Post): ent=%d fake=%d char=%d model=\"%s\" (not overwritten)",
+                         pThis, IsFakeClient(pThis) ? 1 : 0, character, currentNow);
             SyncBotNameToCharacter(pThis, character);
             return MRES_Ignored;
         }
@@ -3335,15 +3302,13 @@ public MRESReturn Hook_SetCharacter_Post(int pThis, DHookParam hParams)
         else
         {
             ResolveModelForIndex(displayChar, wantModel, sizeof(wantModel));
-            strcopy(modelSource, sizeof(modelSource), hasInvalidModel ? "repairing infected/empty model" : "default model");
+            strcopy(modelSource, sizeof(modelSource), "default model");
         }
     }
 
     // When the model already is the target model, write nothing (but still log, to help diagnose)
     char current[128];
     GetClientModel(pThis, current, sizeof(current));
-    if (!hasInvalidModel)
-        hasInvalidModel = (current[0] == '\0' || StrContains(current, "models/infected/", false) != -1);
     if (strcmp(current, wantModel, false) == 0)
     {
         if (DebugOn() && g_iLoggedNoChange[pThis] != 100 + displayChar)
@@ -3382,8 +3347,6 @@ public MRESReturn Hook_SetCharacter_Post(int pThis, DHookParam hParams)
     g_bInModelSet = true;
     SetEntityModel(pThis, wantModel);
     g_bInModelSet = false;
-    if (hasInvalidModel && IsPlayerAlive(pThis))
-        ResetRepairedModelActivity(pThis);
 
     if (DebugOn())
     {

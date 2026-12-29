@@ -2328,6 +2328,12 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - `optional/AnneHappy/server.smx`（`2026.12.29`）：修复 `KickAnySurvivorBot` 与 `GetSurvivorCount` 未过滤 `IsClientInKickQueue`（一次清理多个多余 Bot 时重复踢同一目标导致踢不干净）及未排除真人闲置关联替身 Bot（`m_humanSpectatorUserID`）的问题；踢除多余空闲 Bot 时改为按“未知/异常角色 → 场上重复角色 → 跨世代角色 → 已死亡状态 → 补位顺位逆序”挑选目标，在不覆盖真人已选角色、不重刷全队武器的前提下优先保留本图原世代不重复角色。
 
+### 2026年12月29日 修复过渡占位 Bot 归属冲突并停用冗余过渡清理插件
+
+- `cfg/generalfixes.cfg`（并清理 `cfg/cfgogl/annehappy/shared_plugins.cfg` 对应卸载项）：停用 `fixes/l4d2_transition_info_fix.smx`——该插件与已启用的 `fixes/l4d2_fix_changelevel.smx` 功能重叠，且仅靠 `InfoChangelevel::ChangeLevelNow` 与 `info_gamemode` 判定，易在换图/过渡阶段误调 `CDirector::OnServerShutdown` 清空过渡玩家信息并卡住占位 Bot。
+- `extend/join.smx`（含 `join_character_select.inc`）：当 `duoren/l4d2_survivor_identity_manager.smx` 运行时，`RestoreSurvivorSwapIdentity` 自动让权不再在 `TakeOverBot`/`GoAwayFromKeyboard` 出生之后强写 `SetEntityModel`（防止破坏动画状态）；`MoveClientToSpectator` 仅在实际离开生还者阵营时清理替身 Bot 的 `m_humanSpectatorUserID`，`Timer_ReleaseSurvivorBotOwnership` 补齐仍在旁观的校验，避免误清过渡占位 Bot 归属；`!join` 无指定观战目标时优先接管玩家自身已绑定的闲置/过渡占位 Bot。
+- `duoren/l4d2_survivor_identity_manager.smx` 与 `duoren/l4d2_restart_equipment_manager.smx`：移除对生还者异常 `models/infected/` 或空模型的静默改模掩盖，改为输出 `LogError` 诊断日志，便于直接暴露外部插件造成的模型污染问题。
+
 ### 2026年12月29日 修复 Jockey 躲开推击后再骑人
 
 - `optional/AnneHappy/ai_jockey_2.smx`（`2026.12.29`）：生还者出手推击时，Jockey 立即反扑，不再等 0.2 秒推击结束后才起跳。12 月 12 日加入的等待会让 Jockey 避开这次推击，再趁推击冷却骑上生还者，玩家感觉像推击有延迟。推中任何特感后仍不触发反扑，骗推概率、被推冷却和推击延迟宽容不变。

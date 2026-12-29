@@ -1744,6 +1744,12 @@
 
 - `optional/AnneHappy/server.smx` (`2026.12.29`): fixed `KickAnySurvivorBot` and `GetSurvivorCount` not filtering `IsClientInKickQueue` (which caused multi-bot reductions to repeatedly target the same queued bot) and not excluding bots bound to idle human players (`m_humanSpectatorUserID`); surplus untaken bot removal now prioritizes unknown/invalid models, duplicate characters on the field, cross-generation characters, dead bots, and reverse fill order so native non-duplicate characters are preserved without overriding human character selections or re-equipping weapons.
 
+### December 29, 2026 — Fix transition placeholder bot ownership conflicts and disable redundant transition cleanup plugin
+
+- `cfg/generalfixes.cfg` (and removed redundant unload from `cfg/cfgogl/annehappy/shared_plugins.cfg`): disabled `fixes/l4d2_transition_info_fix.smx`, which overlapped with `fixes/l4d2_fix_changelevel.smx` and relied solely on `InfoChangelevel::ChangeLevelNow` / `info_gamemode`, risking accidental `CDirector::OnServerShutdown` calls that wiped transitioning player info and wedged placeholder bots.
+- `extend/join.smx` (including `join_character_select.inc`): `RestoreSurvivorSwapIdentity` now yields when `duoren/l4d2_survivor_identity_manager.smx` is running instead of calling `SetEntityModel` after `TakeOverBot`/`GoAwayFromKeyboard` spawn; `MoveClientToSpectator` only clears `m_humanSpectatorUserID` when the player actually left the survivor team and `Timer_ReleaseSurvivorBotOwnership` verifies the client is still spectating; `!join` now prefers the player's own idle/transition placeholder bot when no specific watched bot is targeted.
+- `duoren/l4d2_survivor_identity_manager.smx` & `duoren/l4d2_restart_equipment_manager.smx`: replaced silent `models/infected/` / empty-model overwrites with diagnostic `LogError` reporting so external model-pollution bugs are exposed rather than masked.
+
 ### December 29, 2026 — Fix Jockeys dodging a shove and then riding
 
 - `optional/AnneHappy/ai_jockey_2.smx` (`2026.12.29`): Jockeys now counter-leap as soon as a Survivor starts a shove, instead of waiting 0.2 seconds for the shove to finish. The wait added on December 12 let the Jockey avoid that shove and ride the Survivor during the shove cooldown, which felt like shove lag. Hitting any Special Infected still prevents the counter-leap. Bait chance, shoved cooldown and shove latency grace are unchanged.

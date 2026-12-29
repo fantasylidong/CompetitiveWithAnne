@@ -1404,6 +1404,10 @@ int FindSurvivorJoinBot(int client)
 		return 0;
 	if(CanAssignSurvivorBot(client, watched))
 		return watched;
+	// Prefer the player's own idle/transition placeholder bot over taking an unrelated bot.
+	int ownBot = L4D_GetBotOfIdlePlayer(client);
+	if(CanAssignSurvivorBot(client, ownBot))
+		return ownBot;
 	return count > 0 ? bots[GetRandomInt(0, count - 1)] : 0;
 }
 
@@ -1723,8 +1727,10 @@ bool AssignSurvivorBot(int client, int botId, int other = 0)
 	if(L4D_GetIdlePlayerOfBot(bot) != client)
 	{
 		// TakeOverBot should see only the intended bot assigned to this player.
-		ReleaseSurvivorBotOwnership(client);
-		SetEntProp(bot, Prop_Send, "m_humanSpectatorUserID", 0);
+		if(L4D_GetBotOfIdlePlayer(client) > 0)
+			ReleaseSurvivorBotOwnership(client);
+		if(L4D_GetIdlePlayerOfBot(bot) > 0)
+			SetEntProp(bot, Prop_Send, "m_humanSpectatorUserID", 0);
 		L4D_SetHumanSpec(bot, client);
 		if(L4D_GetIdlePlayerOfBot(bot) != client)
 			return false;
@@ -1760,10 +1766,10 @@ void MoveClientToSpectator(int client, bool forcedTeamCleanup = false, bool pres
 	if(!IsValidClient(client))
 		return;
 
+	int oldTeam = GetClientTeam(client);
 	int userid = GetClientUserId(client);
-	ReleaseSurvivorBotOwnership(client);
 
-	if(GetClientTeam(client) == TEAM_INFECTED && IsPlayerAlive(client))
+	if(oldTeam == TEAM_INFECTED && IsPlayerAlive(client))
 	{
 		int zombieClass = GetEntProp(client, Prop_Send, "m_zombieClass");
 		bool isTank = zombieClass == ZC_TANK;
@@ -1778,9 +1784,17 @@ void MoveClientToSpectator(int client, bool forcedTeamCleanup = false, bool pres
 			L4D_ReplaceWithBot(client);
 	}
 
-	ChangeClientTeam(client, TEAM_SPECTATOR);
-	ReleaseSurvivorBotOwnership(client);
-	CreateTimer(0.1, Timer_ReleaseSurvivorBotOwnership, userid, TIMER_FLAG_NO_MAPCHANGE);
+	if(oldTeam != TEAM_SPECTATOR)
+		ChangeClientTeam(client, TEAM_SPECTATOR);
+
+	// Only detach survivor bot ownership when the player actually left the survivor team;
+	// clearing m_humanSpectatorUserID for infected/unassigned/spectator players can break
+	// engine transition placeholder bot ownership.
+	if(oldTeam == TEAM_SURVIVOR_ID)
+	{
+		ReleaseSurvivorBotOwnership(client);
+		CreateTimer(0.1, Timer_ReleaseSurvivorBotOwnership, userid, TIMER_FLAG_NO_MAPCHANGE);
+	}
 }
 
 void ReturnControlledInfectedToBot(int client)
@@ -1800,7 +1814,7 @@ void ReturnControlledInfectedToBot(int client)
 public Action Timer_ReleaseSurvivorBotOwnership(Handle timer, int userid)
 {
 	int client = GetClientOfUserId(userid);
-	if(IsValidClient(client))
+	if(IsValidClient(client) && GetClientTeam(client) == TEAM_SPECTATOR)
 		ReleaseSurvivorBotOwnership(client);
 	return Plugin_Stop;
 }

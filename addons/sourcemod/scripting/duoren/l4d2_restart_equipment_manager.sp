@@ -190,7 +190,13 @@ bool TRF_GetSurvivorModel(int client, int character, char[] model, int size)
         return false;
 
     GetClientModel(client, model, size);
-    return model[0] != '\0' && StrContains(model, "models/infected/", false) == -1;
+    if (model[0] == '\0' || StrContains(model, "models/infected/", false) != -1)
+    {
+        LogError("[TRF] Unexpected survivor model during restart save rewrite: ent=%d fake=%d char=%d model=\"%s\"",
+                 client, IsFakeClient(client) ? 1 : 0, character, model);
+        return false;
+    }
+    return true;
 }
 
 // ====================================================================================================
