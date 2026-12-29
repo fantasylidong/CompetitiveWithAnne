@@ -970,7 +970,12 @@
       "vote_parameters": {
         "ai_Tank_Bhop": "1"
       },
-      "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg"
+      "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg",
+      "mode_parameters": {
+        "alone": {
+          "ai_Tank_Bhop": "0"
+        }
+      }
     },
     "22-07": {
       "commit": "dd6b12c6d5567dfbb1a6b236adbc26e326281c86",
@@ -1945,7 +1950,12 @@
         "ai_TankConsume": "0",
         "ai_TankThrowRange": "250,500"
       },
-      "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg"
+      "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg",
+      "mode_parameters": {
+        "alone": {
+          "ai_Tank_Bhop": "0"
+        }
+      }
     },
     "22-11": {
       "commit": "f155da70f53e549fe56d7fd200476f5a2e650bf2",
@@ -2844,7 +2854,12 @@
         "ai_TankConsume": "0",
         "ai_TankThrowRange": "250,500"
       },
-      "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg"
+      "target_rules": "addons/sourcemod/data/l4d_target_override_22-06.cfg",
+      "mode_parameters": {
+        "alone": {
+          "ai_Tank_Bhop": "0"
+        }
+      }
     },
     "22-12": {
       "commit": "7792ac49ef57012e1f6e039bfbf337c914050ce7",
@@ -3763,7 +3778,21 @@
         "ai_TankThrowRange": "250,500",
         "ai_TankSneakTime": "0.0"
       },
-      "target_rules": "addons/sourcemod/data/l4d_target_override_22-12.cfg"
+      "target_rules": "addons/sourcemod/data/l4d_target_override_22-12.cfg",
+      "mode_parameters": {
+        "alone": {
+          "ai_jockeyNoActionChance": "40,0,60",
+          "ai_JockeyBackVision": "0",
+          "ai_ChargerMeleeAvoid": "0",
+          "ai_ChargerMeleeDamage": "600",
+          "ai_Tank_Bhop": "0"
+        },
+        "allcharger": {
+          "ai_ChargerChargeDistance": "4000.0",
+          "ai_ChargerExtraTargetDistance": "250,700",
+          "ai_ChargerMeleeDamage": "600"
+        }
+      }
     },
     "23-01": {
       "commit": "5f7646a8fdefa3f76b99605d13d467ffe169ada5",
