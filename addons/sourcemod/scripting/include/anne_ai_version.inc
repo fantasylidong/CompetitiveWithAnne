@@ -98,7 +98,17 @@ stock bool AnneAI_IsArchivedVersion()
 	return version >= 202206 && version < 202612;
 }
 
-// 2026-12 起仅提供新 Anne 与 zonemod 枪械；更早的历史版本默认老 Anne 枪械并开放旧 Anne+ / zonemod / 新 Anne 投票。
+// 2026-08 及更早的历史版本统一默认 26-08 完善枪械（4），2026-12 起默认正式 Anne 枪械（0）。
+// 所有版本均开放全部 6 套武器投票（可随时切回原版老 Anne/Anne+；Plus 武器在非单人模式下仍需 10 特以上）。
+stock int AnneAI_GetDefaultWeaponMode()
+{
+	int version = AnneAI_GetVersionMonth();
+	if (version > 0 && version < 202612)
+		return 4;
+	return 0;
+}
+
+// 兼容历史调用：2026-12 之前的归档版本。
 stock bool AnneAI_UsesLegacyWeaponRules()
 {
 	int version = AnneAI_GetVersionMonth();

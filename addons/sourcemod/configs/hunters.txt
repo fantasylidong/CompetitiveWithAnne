@@ -130,21 +130,29 @@
 	}
 	"武器配置"
 	{
-		"sm_cvar ZonemodWeapon 3"
-		{
-			"message" "老AnneHappy枪械"
-		}
-		"sm_cvar ZonemodWeapon 0"
-		{
-			"message" "新AnneHappy枪械"
-		}
 		"sm_cvar ZonemodWeapon 1"
 		{
 			"message" "zonemod2.9.2b枪械"
 		}
+		"sm_cvar ZonemodWeapon 3"
+		{
+			"message" "老AnneHappy枪械(7月前)"
+		}
 		"sm_cvar ZonemodWeapon 2"
 		{
-			"message" "旧AnneHappyPlus枪械"
+			"message" "旧AnneHappyPlus枪械(7月前)"
+		}
+		"sm_cvar ZonemodWeapon 4"
+		{
+			"message" "AnneHappy 26-08枪械"
+		}
+		"sm_cvar ZonemodWeapon 5"
+		{
+			"message" "AnneHappyPlus 26-08枪械"
+		}
+		"sm_cvar ZonemodWeapon 0"
+		{
+			"message" "正式AnneHappy枪械"
 		}
 	}
 	"推数模式"

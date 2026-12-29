@@ -437,7 +437,7 @@ bool ParseAnneWeaponVoteMode(const char[] command, int &weaponMode)
 		return false;
 
 	weaponMode = StringToInt(value);
-	return weaponMode >= 0 && weaponMode <= 3;
+	return weaponMode >= 0 && weaponMode <= 5;
 }
 
 bool IsHiddenAnneWeaponVoteCommand(const char[] command)
@@ -446,7 +446,7 @@ bool IsHiddenAnneWeaponVoteCommand(const char[] command)
 	if (!ParseAnneWeaponVoteMode(command, weaponMode))
 		return false;
 
-	return !AnneAI_UsesLegacyWeaponRules() && weaponMode != 0 && weaponMode != 1;
+	return false;
 }
 
 bool IsSinglePlayerAnneVoteMode()
@@ -476,10 +476,7 @@ bool IsWeaponVoteAllowed(const char[] command)
 	if (!ParseAnneWeaponVoteMode(command, weaponMode))
 		return false;
 
-	if (!AnneAI_UsesLegacyWeaponRules())
-		return weaponMode == 0 || weaponMode == 1;
-
-	if (weaponMode != 2)
+	if (weaponMode != 2 && weaponMode != 5)
 		return true;
 	if (IsSinglePlayerAnneVoteMode())
 		return true;

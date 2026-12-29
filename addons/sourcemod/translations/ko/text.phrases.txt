@@ -112,4 +112,12 @@
 	{
 		"ko"		"구Anne+"
 	}
+	"Text_WeaponAnne2608"
+	{
+		"ko"		"26-08 Anne"
+	}
+	"Text_WeaponAnnePlus2608"
+	{
+		"ko"		"26-08 Anne+"
+	}
 }

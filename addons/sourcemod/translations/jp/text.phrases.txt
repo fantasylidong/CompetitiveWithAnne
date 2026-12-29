@@ -112,4 +112,12 @@
 	{
 		"jp"		"旧Anne+"
 	}
+	"Text_WeaponAnne2608"
+	{
+		"jp"		"26-08 Anne"
+	}
+	"Text_WeaponAnnePlus2608"
+	{
+		"jp"		"26-08 Anne+"
+	}
 }

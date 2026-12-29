@@ -108,4 +108,12 @@
 	{
 		"vi"		"OldAnne+"
 	}
+	"Text_WeaponAnne2608"
+	{
+		"vi"		"Anne 26-08"
+	}
+	"Text_WeaponAnnePlus2608"
+	{
+		"vi"		"Anne+ 26-08"
+	}
 }

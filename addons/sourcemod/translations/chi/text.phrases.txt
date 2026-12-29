@@ -36,6 +36,14 @@
 	{
 		"chi"		"旧Anne+"
 	}
+	"Text_WeaponAnne2608"
+	{
+		"chi"		"26-08 Anne"
+	}
+	"Text_WeaponAnnePlus2608"
+	{
+		"chi"		"26-08 Anne+"
+	}
 	"Text_AiDifficulty"
 	{
 		"chi"		"{lightgreen}动态难度{olive}[{green}%s-%s{olive}]"

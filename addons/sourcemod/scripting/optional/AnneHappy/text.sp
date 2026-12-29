@@ -11,6 +11,9 @@
 #undef REQUIRE_PLUGIN
 #include <confogl>
 #define IsValidClient(%1)		(1 <= %1 <= MaxClients && IsClientInGame(%1))
+#define LEGACY_WEPID_SMG_SILENCED	7
+#define LEGACY_WEPID_SMG_MP5		33
+#define LEGACY_MODEL_SMG_SILENCED	"models/w_models/weapons/w_smg_a.mdl"
 
 //#include <smlib>
 //#define PLUGIN_VERSION	"2022-08"
@@ -119,7 +122,7 @@ public void Cvar_InfectedLimit(ConVar convar, const char[] oldValue, const char[
 	ConVar readyCfgName = FindConVar("l4d_ready_cfg_name");
 	if(readyCfgName != null)
 		GetConVarString(readyCfgName, tags, sizeof(tags));
-	if (Weapon == 2 && CommonLimit < 10
+	if (IsAnnePlusWeaponMode(Weapon) && CommonLimit < 10
 		&& StrContains(tags, "HardCore", false) == -1
 		&& StrContains(tags, "Shotgun", false) == -1
 		&& (StrContains(tags, "WitchParty", false) != -1 || StrContains(tags, "AllCharger", false) != -1 || StrContains(tags, "AnneHappy", false) != -1))
@@ -134,9 +137,33 @@ public void CvarTankBhop(ConVar convar, const char[] oldValue, const char[] newV
 		TankBhop = GetConVarInt(g_hCvarTankBhop);
 }
 
+bool IsAnnePlusWeaponMode(int weaponMode)
+{
+	return weaponMode == 2 || weaponMode == 5;
+}
+
 int GetDefaultAnneWeaponForCurrentVersion()
 {
-	return AnneAI_UsesLegacyWeaponRules() ? 3 : 0;
+	return AnneAI_GetDefaultWeaponMode();
+}
+
+void ExecAnneWeaponConfig(int weaponMode)
+{
+	switch (weaponMode)
+	{
+		case 1:
+			ServerCommand("exec vote/weapon/zonemod.cfg");
+		case 2:
+			ServerCommand("exec vote/weapon/AnneHappyPlusOld.cfg");
+		case 3:
+			ServerCommand("exec vote/weapon/AnneHappyOld.cfg");
+		case 4:
+			ServerCommand("exec vote/weapon/AnneHappy2608.cfg");
+		case 5:
+			ServerCommand("exec vote/weapon/AnneHappyPlus2608.cfg");
+		default:
+			ServerCommand("exec vote/weapon/AnneHappy.cfg");
+	}
 }
 
 bool IsManagedAnneWeaponMode()
@@ -176,14 +203,15 @@ public void CvarPluginVersion(ConVar convar, const char[] oldValue, const char[]
 	if (!IsManagedAnneWeaponMode())
 		return;
 
-	if (AnneAI_UsesLegacyWeaponRules())
+	if (versionChanged)
 	{
-		if (versionChanged)
+		int defaultWeapon = GetDefaultAnneWeaponForCurrentVersion();
+		if (g_hCvarWeapon.IntValue != defaultWeapon)
+			g_hCvarWeapon.IntValue = defaultWeapon;
+		else
 		{
-			if (g_hCvarWeapon.IntValue != 3)
-				g_hCvarWeapon.IntValue = 3;
-			else
-				ServerCommand("exec vote/weapon/AnneHappyOld.cfg");
+			SyncLegacyMp5Rule(true);
+			ExecAnneWeaponConfig(defaultWeapon);
 		}
 		return;
 	}
@@ -204,7 +232,7 @@ void Frame_SyncShotgunSpreadAfterConfogl()
 
 	ConVar centerPellet = FindConVar("sgspread_center_pellet");
 	if (centerPellet != null)
-		centerPellet.IntValue = (Weapon == 2) ? 0 : 1;
+		centerPellet.IntValue = IsAnnePlusWeaponMode(Weapon) ? 0 : 1;
 }
 
 // 老 Anne / 旧 Anne+ 枪械没有 MP5 数据，当时地图上的 MP5 会换成消音冲锋枪，随机刷新点也只出 Uzi 和消音。
@@ -212,20 +240,35 @@ void Frame_SyncShotgunSpreadAfterConfogl()
 // 赶在 l4d2_weaponrules 扫描地图武器之前补上；alone 与 hunters 的模式配置本来就有这条规则。
 Action Cmd_SyncMp5Rule(int args)
 {
-	SyncLegacyMp5Rule();
+	SyncLegacyMp5Rule(false);
 	return Plugin_Handled;
 }
 
-void SyncLegacyMp5Rule()
+bool IsLegacyMp5RuleMode()
 {
-	static bool replaced;
 	char mode[64];
 	if (GetFeatureStatus(FeatureType_Native, "LGO_GetConfigName") == FeatureStatus_Available)
 		LGO_GetConfigName(mode, sizeof(mode));
-	if (!StrEqual(mode, "annehappy", false) && !StrEqual(mode, "witchparty", false) && !StrEqual(mode, "allcharger", false))
+	return StrEqual(mode, "annehappy", false)
+		|| StrEqual(mode, "witchparty", false)
+		|| StrEqual(mode, "allcharger", false);
+}
+
+bool ShouldReplaceLegacyMp5()
+{
+	if (!IsLegacyMp5RuleMode())
+		return false;
+	int weapon = g_hCvarWeapon != null ? g_hCvarWeapon.IntValue : Weapon;
+	return weapon == 2 || weapon == 3;
+}
+
+void SyncLegacyMp5Rule(bool replaceExisting)
+{
+	static bool replaced;
+	if (!IsLegacyMp5RuleMode())
 		return;
 
-	bool replace = AnneAI_UsesLegacyWeaponRules() && (Weapon == 2 || Weapon == 3);
+	bool replace = ShouldReplaceLegacyMp5();
 	if (replace)
 		InsertServerCommand("l4d2_addweaponrule smg_mp5 smg_silenced");
 	else if (replaced)
@@ -240,17 +283,121 @@ void SyncLegacyMp5Rule()
 			keep.RestoreDefault();
 	}
 	replaced = replace;
+
+	if (replace && replaceExisting && IsServerProcessing())
+		ReplaceExistingMp5Entities();
+}
+
+void ReplaceExistingMp5Entities()
+{
+	if (!IsModelPrecached(LEGACY_MODEL_SMG_SILENCED))
+		PrecacheModel(LEGACY_MODEL_SMG_SILENCED, true);
+
+	char classname[64];
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (!Survivor(client) || !IsPlayerAlive(client))
+			continue;
+		int primary = GetPlayerWeaponSlot(client, 0);
+		if (primary <= MaxClients || !IsValidEntity(primary))
+			continue;
+		if (!GetEdictClassname(primary, classname, sizeof(classname)) || !StrEqual(classname, "weapon_smg_mp5"))
+			continue;
+		RemovePlayerItem(client, primary);
+		AcceptEntityInput(primary, "Kill");
+		GivePlayerItem(client, "weapon_smg_silenced");
+	}
+
+	static int spawners[2049];
+	static int looseWeapons[2049];
+	int spawnerCount = 0;
+	int looseCount = 0;
+	int maxEnts = GetMaxEntities();
+	for (int ent = MaxClients + 1; ent < maxEnts; ent++)
+	{
+		if (!IsValidEntity(ent) || !IsValidEdict(ent))
+			continue;
+		if (!GetEdictClassname(ent, classname, sizeof(classname)))
+			continue;
+
+		if (StrEqual(classname, "weapon_smg_mp5_spawn")
+			|| (StrEqual(classname, "weapon_spawn") && GetEntProp(ent, Prop_Send, "m_weaponID") == LEGACY_WEPID_SMG_MP5))
+		{
+			if (spawnerCount < sizeof(spawners))
+				spawners[spawnerCount++] = ent;
+		}
+		else if (StrEqual(classname, "weapon_smg_mp5") && GetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity") == -1)
+		{
+			if (looseCount < sizeof(looseWeapons))
+				looseWeapons[looseCount++] = ent;
+		}
+	}
+
+	float origin[3], angles[3];
+	char countBuf[16];
+	for (int i = 0; i < spawnerCount; i++)
+	{
+		int ent = spawners[i];
+		if (!IsValidEntity(ent))
+			continue;
+
+		int itemCount = 5;
+		if (HasEntProp(ent, Prop_Data, "m_itemCount"))
+		{
+			int rawCount = GetEntProp(ent, Prop_Data, "m_itemCount");
+			if (rawCount > 0)
+				itemCount = rawCount;
+		}
+		GetEntPropVector(ent, Prop_Send, "m_vecOrigin", origin);
+		GetEntPropVector(ent, Prop_Send, "m_angRotation", angles);
+		AcceptEntityInput(ent, "Kill");
+
+		int replacement = CreateEntityByName("weapon_spawn");
+		if (replacement == -1 || !IsValidEntity(replacement))
+			continue;
+		SetEntProp(replacement, Prop_Send, "m_weaponID", LEGACY_WEPID_SMG_SILENCED);
+		SetEntityModel(replacement, LEGACY_MODEL_SMG_SILENCED);
+		IntToString(itemCount, countBuf, sizeof(countBuf));
+		DispatchKeyValue(replacement, "count", countBuf);
+		TeleportEntity(replacement, origin, angles, NULL_VECTOR);
+		DispatchSpawn(replacement);
+		SetEntityMoveType(replacement, MOVETYPE_NONE);
+	}
+
+	for (int i = 0; i < looseCount; i++)
+	{
+		int ent = looseWeapons[i];
+		if (!IsValidEntity(ent))
+			continue;
+
+		GetEntPropVector(ent, Prop_Send, "m_vecOrigin", origin);
+		GetEntPropVector(ent, Prop_Send, "m_angRotation", angles);
+		AcceptEntityInput(ent, "Kill");
+
+		int replacement = CreateEntityByName("weapon_smg_silenced");
+		if (replacement == -1 || !IsValidEntity(replacement))
+			continue;
+		TeleportEntity(replacement, origin, angles, NULL_VECTOR);
+		DispatchSpawn(replacement);
+	}
+}
+
+Action Timer_ReplaceLegacyMp5(Handle timer)
+{
+	if (ShouldReplaceLegacyMp5())
+		ReplaceExistingMp5Entities();
+	return Plugin_Stop;
 }
 
 bool EnforceAnneWeapon()
 {
-	if (Weapon == 0 || Weapon == 1 || AnneAI_UsesLegacyWeaponRules())
+	if (Weapon >= 0 && Weapon <= 5)
 		return false;
 
 	if (!IsManagedAnneWeaponMode())
 		return false;
 
-	g_hCvarWeapon.IntValue = 0;
+	g_hCvarWeapon.IntValue = GetDefaultAnneWeaponForCurrentVersion();
 	return true;
 }
 
@@ -259,34 +406,25 @@ public void CvarWeapon(ConVar convar, const char[] oldValue, const char[] newVal
 	Weapon = GetConVarInt(g_hCvarWeapon);
 	if (EnforceAnneWeapon())
 		return;
-	SyncLegacyMp5Rule();
+
 	char tags[64];
 	tags[0] = '\0';
 	ConVar readyCfgName = FindConVar("l4d_ready_cfg_name");
 	if(readyCfgName != null)
 		GetConVarString(readyCfgName, tags, sizeof(tags));
-	if (Weapon == 1)
+
+	if (IsAnnePlusWeaponMode(Weapon))
 	{
-		ServerCommand("exec vote/weapon/zonemod.cfg");
-	}
-	else if (Weapon == 0)
-	{
-		ServerCommand("exec vote/weapon/AnneHappy.cfg");
-	}
-	else if (Weapon == 3)
-	{
-		ServerCommand("exec vote/weapon/AnneHappyOld.cfg");
-	}
-	else if (Weapon == 2)
-	{
-		if(CommonLimit >= 10 || (StrContains(tags, "Alone", false) != -1) || (StrContains(tags, "1vHunters", false) != -1))
-			ServerCommand("exec vote/weapon/AnneHappyPlusOld.cfg");
-		else
+		if (CommonLimit < 10 && StrContains(tags, "Alone", false) == -1 && StrContains(tags, "1vHunters", false) == -1)
 		{
 			CPrintToChatAll("%t", "Text_CannotUseAnneHappyPlus");
 			g_hCvarWeapon.IntValue = GetDefaultAnneWeaponForCurrentVersion();
+			return;
 		}
 	}
+
+	SyncLegacyMp5Rule(true);
+	ExecAnneWeaponConfig(Weapon);
 }
 
 
@@ -343,6 +481,10 @@ void PrintInfoToClient(int client)
 		FormatEx(weaponName, sizeof(weaponName), "%T", "Text_WeaponOldAnne", client);
 	else if(Weapon == 2)
 		FormatEx(weaponName, sizeof(weaponName), "%T", "Text_WeaponOldAnnePlus", client);
+	else if(Weapon == 4)
+		FormatEx(weaponName, sizeof(weaponName), "%T", "Text_WeaponAnne2608", client);
+	else if(Weapon == 5)
+		FormatEx(weaponName, sizeof(weaponName), "%T", "Text_WeaponAnnePlus2608", client);
 	else
 		strcopy(weaponName, sizeof(weaponName), Weapon == 1 ? "Zone" : "Anne");
 	FormatEx(part, sizeof(part), "%t", "Text_Weapon", weaponName);
@@ -499,6 +641,8 @@ public Action InfectedStatus(int Client, int args)
 public void event_RoundStart(Handle event, char[] name, bool dontBroadcast)
 {
 	printinfo();
+	if (ShouldReplaceLegacyMp5())
+		CreateTimer(0.6, Timer_ReplaceLegacyMp5, _, TIMER_FLAG_NO_MAPCHANGE);
 }
 public void OnClientPutInServer(int Client)
 {

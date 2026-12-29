@@ -112,4 +112,12 @@
 	{
 		"zho"		"舊Anne+"
 	}
+	"Text_WeaponAnne2608"
+	{
+		"zho"		"26-08 Anne"
+	}
+	"Text_WeaponAnnePlus2608"
+	{
+		"zho"		"26-08 Anne+"
+	}
 }

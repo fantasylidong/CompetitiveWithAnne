@@ -25,12 +25,14 @@ stock int Stats_GetAnnePlusLimit()
 	if (g_cvStatsWeaponConfig != null)
 		g_cvStatsWeaponConfig.GetString(config, sizeof(config));
 	bool isAnnePlus = config[0]
-		? (StrEqual(config, "AnneHappyPlus", false) || StrEqual(config, "AnneHappyPlusOld", false))
-		: (g_cvStatsWeapon.IntValue == 2);
+		? (StrEqual(config, "AnneHappyPlus", false)
+			|| StrEqual(config, "AnneHappyPlusOld", false)
+			|| StrEqual(config, "AnneHappyPlus2608", false))
+		: (g_cvStatsWeapon.IntValue == 2 || g_cvStatsWeapon.IntValue == 5);
 	if (!isAnnePlus)
 		return 0;
 	int limit = GetAnneInfectedNumber();
-	return limit >= 10 && IsAnne() == 1 && AnneAI_UsesLegacyWeaponRules() ? limit : 0;
+	return limit >= 10 && IsAnne() == 1 ? limit : 0;
 }
 
 void Stats_OnWeaponChanged(ConVar convar, const char[] oldValue, const char[] newValue)
@@ -44,7 +46,7 @@ stock int Stats_AdjustAnnePlusScore(int score, char[] formula = "", int maxlen =
 {
 	if (score <= 0)
 		return score;
-	if (!killLimit && (!g_iAnnePlusRoundLimit || IsAnne() != 1 || !AnneAI_UsesLegacyWeaponRules()))
+	if (!killLimit && (!g_iAnnePlusRoundLimit || IsAnne() != 1))
 		return score;
 
 	int percent = killLimit ? 80 : 60;

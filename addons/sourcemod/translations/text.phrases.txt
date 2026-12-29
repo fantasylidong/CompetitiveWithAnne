@@ -36,6 +36,14 @@
 	{
 		"en"		"OldAnne+"
 	}
+	"Text_WeaponAnne2608"
+	{
+		"en"		"Anne 26-08"
+	}
+	"Text_WeaponAnnePlus2608"
+	{
+		"en"		"Anne+ 26-08"
+	}
 	"Text_AiDifficulty"
 	{
 		"en"		"{lightgreen}Dynamic AI{olive}[{green}%s-%s{olive}]"
