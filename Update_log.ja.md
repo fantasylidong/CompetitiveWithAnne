@@ -1780,3 +1780,4 @@
   - 競技対戦モード設定から廃止済みの `confogl_boss_unprohibit`・`confogl_ghost_warp`・`confogl_ghost_warp_reload`・`hc_bridge_car_damage` を削除。
   - `fixes/l4d2_takeover_state_fix.smx` を追加（`cfg/generalfixes.cfg` で読み込み、待機フレームの負荷をゼロにするアクティブ数ガードとマップ終了時クリーンアップを追加）：プレイヤーと生存者 Bot の交代時に無敵フレーム・硬直・起き上がりアニメーション・押し疲労を引き継いで観戦切替によるリセットを防止し、人間 Charger が突進中に離脱・チーム変更した際も代替 Bot が即死せず直進突進を完走（再度感染者チームに戻った場合は再引き継ぎ）するよう修正。置き換えられた `optional/blockheatseekingchargers.smx` を廃止・アーカイブ化。
   - `fixes/l4d2_si_sound_fixes.smx` を追加（`cfg/generalfixes.cfg` で読み込み）：特殊感染者のハードランディング時に `common/null.wav` でボイスが切断・1秒遅延する問題を修正し、Smoker/Boomer/Spitter/Charger の被弾ボイス終了後に待機ボイスを即時再開させ、エンジンの PAS 外でも `1500` ユニット以内の人間生存者へボイスを配信するよう改善。各競技対戦設定から `optional/l4d2_unsilent_jockey.smx` の読み込みを削除（Anne の過去アーカイブ版切替用にバイナリとソースは保持）。
+  - `optional/l4d2_ragdoll_tweaks.smx` を追加し、`zonemod`・`zonehunters`・`zoneretro` の `optional/l4d_common_ragdolls_be_gone.smx` を置き換え（Anne およびキャンペーンモードでの一般感染者ラグドール整理と AED 用死亡モデル維持のため後者は保持）。
