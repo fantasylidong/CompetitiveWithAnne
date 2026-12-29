@@ -1772,3 +1772,8 @@
 - `optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx`(`2026.12.27.1`): 자동 난이도 판정을 기존 5단계에서 「보통(`2`) / 어려움(`3`) / 전문가(`4`)」 3단계로 통합하고 수동 고정 전용 「음리(`6`)」를 유지하며 「쉬움(`1`)」과 「극한(`5`)」을 폐지했습니다. 자동 임계값은 일일 분위수 테이블의 `ppm_p60`(어려움 진입, 기본 `30.89`)과 `ppm_p90`(전문가 진입, 기본 `63.70`)을 직접 읽습니다. `l4d_stats` 맵 기록, 솔로 난이도 보너스, 프리셋 발차와의 호환성을 위해 내부 ID는 그대로 유지하며, 구 `1` / `5` 입력은 보통(`2`) / 전문가(`4`)로 자동 병합되고 라운드 초반 미확정 기본값도 보통(`2`)으로 변경했습니다.
 - `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg`, `ai_path_movement.inc`, `optional/AnneHappy/infected_control.smx`: 자동 최고 단계인 새 전문가(`level4`)는 순수 대전 메커니즘 경계를 유지하면서(`0s` 즉시 혀, `3s` 혀 빗나감 쿨다운, 공중 강화 산성 침, Hunter 방향 전환/웅크려 덮치기/벽 반사 등은 비활성화하고 초월 기믹은 음리 `level6` 전용으로 한정) 순수 PC 키보드/마우스 연속 점프 기동력을 끌어올렸습니다(보통 / 어려움 / 전문가 / 음리 순으로 `AirGainScale` `0.48 / 0.72 / 0.95 / 1.00`, `YawRate` `380 / 620 / 1020 / 1140 deg/s`, 전문가 첫 점프 비율 `0.98`, Charger 상한 `500`을 적용해 6종 모두 4.8초 기준 순수 입력 이론 한계 속도의 `97.2%–98.4%`에 도달). 또한 `inf_ai_wave_check_time`을 보통 `14.0s` / 어려움 `10.0s` / 전문가 `8.0s` / 음리 `6.0s`로 맞추고 관련 특수 감염자 및 스폰 플러그인을 모두 재컴파일했습니다.
 - `addons/sourcemod/configs/{annehappy,annehappy_hardcore,annehappy_shotgun,multiplayermode,singleplayermode,hunters}.txt` 및 `docs/plugin_commands.md`: 「고정 특감 난이도」 투표 메뉴에서 고정 쉬움과 고정 극한을 제거하고 「자동 / 고정 보통 / 고정 어려움 / 고정 전문가 / 고정 음리」 5개 항목으로 정리했습니다.
+
+### 2026년 12월 29일 SirPlease/L4D2-Competitive-Rework 업스트림 업데이트 `187b0e5f2`까지 동기화
+
+- `upstream/master`의 `85139a242` 이후 10개 커밋(`187b0e5f2`까지)을 병합했습니다:
+  - Stripper 맵 수정: `l4d2_ff04_plant` 이벤트 버튼 입력 3초 후 문 제거 수정을 `zonemod`와 `zonemod_anne`에 동기화하고, `l4d_dbd2dc_anna_is_gone` 추락 헬기 및 인접 산울타리 차단을 `zonemod`에 반영했으며 `zonemod_anne`에는 생존자 전용(`BlockType = 1`) `env_physics_blocker`만 미러링했습니다(대응 Anne Nav가 없는 `script_nav_blocker`는 제외).

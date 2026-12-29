@@ -1772,3 +1772,8 @@
 - `optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx`（`2026.12.27.1`）：自動判定を従来の 5 段階から「普通（`2`）/ 困難（`3`）/ エキスパート（`4`）」の 3 段階へ集約し、手動固定専用の「音理（`6`）」を維持して「簡単（`1`）」と「極限（`5`）」を廃止しました。自動閾値は日次分位テーブルの `ppm_p60`（困難突入、既定 `30.89`）と `ppm_p90`（エキスパート突入、既定 `63.70`）を直接参照します。`l4d_stats` のマップ記録、ソロ難度ボーナス、編成プリセットとの互換性を保つため内部 ID は維持し、旧 `1` / `5` が指定された場合は自動的に普通（`2`）/ エキスパート（`4`）へ丸め、ラウンド開始時の未確定フォールバックも普通（`2`）へ変更しました。
 - `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg`、`ai_path_movement.inc`、`optional/AnneHappy/infected_control.smx`：新しい自動上限のエキスパート（`level4`）は純粋な対戦ルールの境界を維持しつつ（`0s` 即時舌・`3s` 舌外し再使用・空中強酸スピット・Hunter の空中変向/しゃがみ飛び/壁反射などは有効化せず、特殊能力系は音理 `level6` 専用に限定）、純 PC キーボード/マウス連跳の機動上限を引き上げました（普通 / 困難 / エキスパート / 音理で `AirGainScale` を `0.48 / 0.72 / 0.95 / 1.00`、`YawRate` を `380 / 620 / 1020 / 1140 deg/s`、エキスパート初回ジャンプ比率 `0.98`、Charger 上限 `500` とし、全 6 職が 4.8 秒で純入力理論極限速度の `97.2%–98.4%` に到達）。あわせて `inf_ai_wave_check_time` を普通 `14.0s` / 困難 `10.0s` / エキスパート `8.0s` / 音理 `6.0s` に揃え、影響する全特殊感染者・スポーンプラグインを再コンパイルしました。
 - `addons/sourcemod/configs/{annehappy,annehappy_hardcore,annehappy_shotgun,multiplayermode,singleplayermode,hunters}.txt` および `docs/plugin_commands.md`：「固定特感難度」投票メニューから固定簡単と固定極限を除外し、「自動 / 固定普通 / 固定困難 / 固定エキスパート / 固定音理」の 5 項目に整理しました。
+
+### 2026年12月29日 SirPlease/L4D2-Competitive-Rework 上流更新を `187b0e5f2` まで同期
+
+- `upstream/master` の `85139a242` 以降の 10 コミット（`187b0e5f2` まで）を統合：
+  - Stripper マップ修正：`l4d2_ff04_plant` のイベントボタン押下3秒後のドア削除修正を `zonemod` と `zonemod_anne` に同期。`l4d_dbd2dc_anna_is_gone` の墜落ヘリおよび隣接生垣のブロックを `zonemod` に同期し、`zonemod_anne` には生存者のみを遮断する（`BlockType = 1`）`env_physics_blocker` のみを反映（対応する Anne Nav がない `script_nav_blocker` は除外）。
