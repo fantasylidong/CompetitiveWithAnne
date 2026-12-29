@@ -1765,7 +1765,8 @@
 ### 2026년 12월 29일 도약 중 특수 감염자 밀치기 랙 보상 창 축소 및 공중 접촉 밀치기 경직 누락 수정
 
 - `anne_fixes`(`1.5.2`): `anne_fixes_shove_air_nolagcomp`(기본값 `1`)을 추가해 `CTerrorWeapon::DoSwing()` 밀치기 판정 중 공중이거나 플레이어 위에 있는 Jockey 및 도약 상태 Hunter(`m_isAttemptingToPounce != 0`)에 대해서는 랙 보상 되감기를 건너뛰고 서버 실시간 위치로 판정하도록 수정했습니다. 이로써 `RTT + lerp`가 정면 도약 밀치기 판정 창을 줄이는 문제를 방지하면서도 지상 특수 감염자 밀치기와 사격 랙 보상은 그대로 유지합니다. 확장을 교체한 뒤 서버를 재시작해야 합니다.
-- `fixes/l4d_fix_shove_duration.smx`(`1.5.0`), `cfg/cfgogl/annehappy/shared_plugins.cfg`, `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`: `l4d_shove_duration_air_jockey_fix`(기본값 `0`으로 대전/ZoneMod 무영향, Anne 모드에서는 AI Jockey 대상으로 `1` 설정 및 모드 전환 자동 초기화 목록에 등록)를 추가했습니다. 공중 Jockey가 `OnLeptOnSurvivor` 접촉 순간 `IsShoving()`으로 밀려났지만 엔진 경직이 생략된 경우 `m_isLeaping`을 해제하고 경직·밀쳐내기 속도와 `Weapon.HitInfected` 효과음을 보완해 “밀쳤는데 소리나 경직 없이 머리 위로 떨어지는” 이질감을 해소했습니다.
+- `fixes/l4d_fix_shove_duration.smx`(`1.5.0`), `cfg/cfgogl/annehappy/shared_plugins.cfg`, `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`: `l4d_shove_duration_air_jockey_fix`(기본값 `0`으로 대전/ZoneMod 무영향, Anne 모드에서는 AI Jockey 대상으로 `1` 설정 및 모드 전환 자동 초기화 목록에 등록)를 추가했습니다. 공중 Jockey가 `OnLeptOnSurvivor` 접촉 순간 `IsShoving()`으로 밀려났지만 엔진 경직이 생략된 경우 `m_isLeaping`을 해제하고 경직·밀쳐내기 속도와 `Weapon.HitInfected` 효과음을 보완해 “밀쳤는데 소리나 경직 없이 머리 위로 떨어지는” 이질감을 해소했습니다. 아울러 공중 밀치기 판정 창 복구에 맞춰 Anne 모드의 AI 봇 접촉 유예를 순수 지연 보상(`l4d_shove_duration_bot_base_grace 0.0`, `l4d_shove_duration_bot_max_grace 0.15`)으로 조정해 밀치기 종료 후 허공 튕겨내기나 정상 헛밀치기 반격 상쇄를 방지했습니다.
+- `optional/AnneHappy/ai_jockey_2.smx`(`2026.12.29.1`): 밀치기 시작 후 `0.20s`가 지난 뒤 헛밀치기로 판정해 반격 도약하는 `SHOVE_REACTION_TIME`을 복원해, 생존자가 우클릭을 누른 직후 Jockey가 속임 동작을 끊고 진행 중인 밀치기나 유예 창으로 스스로 뛰어드는 문제를 방지했습니다. 특수 감염자를 밀친 경우에는 기존처럼 반격 표시를 지웁니다.
 
 ### 2026년 12월 29일 동적 특수 감염자 난이도를 「보통 / 어려움 / 전문가 + 음리」 4단계로 통합하고 전문가 순수 입력 연속 점프를 상한화
 

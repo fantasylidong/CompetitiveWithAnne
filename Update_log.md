@@ -2349,7 +2349,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月29日 修复飞扑特感推击滞后补偿压缩扫中窗口与空中接触推开 Jockey 无硬直问题
 
 - `anne_fixes`（`1.5.2`）：新增 `anne_fixes_shove_air_nolagcomp`（默认 `1`），在 `CTerrorWeapon::DoSwing()` 推击扫掠期间对空中/踩在玩家头顶的 Jockey 与飞扑态 Hunter（`m_isAttemptingToPounce != 0`）跳过滞后补偿倒回、改按服务端实时位置判定，避免 `RTT + lerp` 压缩迎面高速飞扑的扫中时间窗，同时保留地面/横向特感推击与枪械射击的滞后补偿。更换扩展后需要重启服务器。
-- `fixes/l4d_fix_shove_duration.smx`（`1.5.0`）、`cfg/cfgogl/annehappy/shared_plugins.cfg` 与 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：新增 `l4d_shove_duration_air_jockey_fix`（默认 `0` 不影响对抗/ZoneMod，Anne 模式设为 `1` 仅作用于 AI Jockey 并纳入切模式自动复位），当空中 Jockey 在 `OnLeptOnSurvivor` 接触瞬间因 `IsShoving()` 被推开且原版跳过硬直时，清除 `m_isLeaping`、补齐硬直、清空飞扑惯性并施加反向击退速度与 `Weapon.HitInfected` 命中音效，消除“推中却无声无硬直并继续砸头”的手感问题。
+- `fixes/l4d_fix_shove_duration.smx`（`1.5.0`）、`cfg/cfgogl/annehappy/shared_plugins.cfg` 与 `addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：新增 `l4d_shove_duration_air_jockey_fix`（默认 `0` 不影响对抗/ZoneMod，Anne 模式设为 `1` 仅作用于 AI Jockey 并纳入切模式自动复位），当空中 Jockey 在 `OnLeptOnSurvivor` 接触瞬间因 `IsShoving()` 被推开且原版跳过硬直时，清除 `m_isLeaping`、补齐硬直、清空飞扑惯性并施加反向击退速度与 `Weapon.HitInfected` 命中音效，消除“推中却无声无硬直并继续砸头”的手感问题；同时配合飞扑扫中窗口恢复，将 Anne 模式的 AI Bot 接触宽容收敛为纯延迟补偿（`l4d_shove_duration_bot_base_grace 0.0`、`l4d_shove_duration_bot_max_grace 0.15`），避免收手后空气弹飞或吞掉正常空推反扑。
+- `optional/AnneHappy/ai_jockey_2.smx`（`2026.12.29.1`）：恢复 `0.20s` 挥推结算后再判定空推反扑（`SHOVE_REACTION_TIME`），避免生还者刚抬手按右键时 Jockey 立刻中断骗推迎面跳进正在扫掠的推击或宽容窗里白给；推中任何特感仍会清零空推标记取消反扑。
 
 ### 2026年12月29日 动态特感难度收敛为「普通 / 困难 / 专家 + 音理」四档并拉满专家纯输入连跳
 

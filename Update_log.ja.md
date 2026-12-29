@@ -1765,7 +1765,8 @@
 ### 2026年12月29日 飛びかかり中の特殊感染者への押しラグ補償による判定縮小と空中接触押し硬直欠落を修正
 
 - `anne_fixes`（`1.5.2`）：`anne_fixes_shove_air_nolagcomp`（既定 `1`）を追加し、`CTerrorWeapon::DoSwing()` の押し判定中は空中またはプレイヤー頭上の Jockey と飛びかかり状態の Hunter（`m_isAttemptingToPounce != 0`）に対するラグ補償の巻き戻しをスキップしてリアルタイム位置で判定するようにした。これにより `RTT + lerp` で正面飛びかかりへの押し判定時間が削られる問題を防ぎつつ、地上の特殊感染者への押しや射撃のラグ補償は維持する。拡張の差し替え後はサーバーの再起動が必要。
-- `fixes/l4d_fix_shove_duration.smx`（`1.5.0`）、`cfg/cfgogl/annehappy/shared_plugins.cfg`、`addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：`l4d_shove_duration_air_jockey_fix`（既定 `0` で対戦／ZoneMod に影響なし、Anne モードでは AI Jockey 向けに `1` を設定しモード切替時の自動リセット対象へ登録）を追加。空中の Jockey が `OnLeptOnSurvivor` の接触時に `IsShoving()` で押し返されてもエンジン側で硬直が入らない場合、`m_isLeaping` を解除して硬直と押し返し速度を与え `Weapon.HitInfected` 音を再生し、「押したのに無音・無硬直のまま頭上へ落ちる」違和感を解消した。
+- `fixes/l4d_fix_shove_duration.smx`（`1.5.0`）、`cfg/cfgogl/annehappy/shared_plugins.cfg`、`addons/sourcemod/configs/confogl_untracked_cvar_resets.txt`：`l4d_shove_duration_air_jockey_fix`（既定 `0` で対戦／ZoneMod に影響なし、Anne モードでは AI Jockey 向けに `1` を設定しモード切替時の自動リセット対象へ登録）を追加。空中の Jockey が `OnLeptOnSurvivor` の接触時に `IsShoving()` で押し返されてもエンジン側で硬直が入らない場合、`m_isLeaping` を解除して硬直と押し返し速度を与え `Weapon.HitInfected` 音を再生し、「押したのに無音・無硬直のまま頭上へ落ちる」違和感を解消した。あわせて空中押し判定の回復に伴い、Anne モードの AI Bot 接触猶予を純粋な遅延補償（`l4d_shove_duration_bot_base_grace 0.0`、`l4d_shove_duration_bot_max_grace 0.15`）へ絞り、押し終了後の空中弾きや空振り反撃の打ち消しを防いだ。
+- `optional/AnneHappy/ai_jockey_2.smx`（`2026.12.29.1`）：押し開始から `0.20s` 経過後に空振り判定を行う `SHOVE_REACTION_TIME` を復元し、生存者が右クリックを押した瞬間に Jockey がフェイントを中断して押し判定や猶予窓へ自ら飛び込む挙動を防止。特殊感染者に押しが当たった場合は従来どおり反撃を取り消す。
 
 ### 2026年12月29日 動的特殊感染者難度を「普通 / 困難 / エキスパート + 音理」の4段階へ集約しエキスパートの純入力連跳を上限化
 

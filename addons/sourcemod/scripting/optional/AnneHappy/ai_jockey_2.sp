@@ -27,6 +27,7 @@
 #define HIGH_JUMP_PITCH_MAX 18.0
 #define FREEZE_MAX_TIME 0.8
 #define BAIT_MIN_TIME 0.20
+#define SHOVE_REACTION_TIME 0.20
 #define MAX_BHOP_BASE_SPEED 400.0
 #define JOCKEY_MIN_JUMP_SPEED 275.0
 #define JOCKEY_JUMPCAP_BLOCK_DEFAULT 3.0
@@ -66,18 +67,18 @@ public Plugin myinfo =
 	name 			= "Ai_Jockey 2.0 版本",
 	author 			= "Breezy，High Cookie，Standalone，Newteee，cravenge，Harry，Sorallll，PaimonQwQ，夜羽真白",
 	description 	= "觉得Ai猴子太弱了？ Try this！",
-	version 		= "2026.12.29",
+	version 		= "2026.12.29.1",
 	url 			= "https://steamcommunity.com/id/saku_ra/"
 }
 
 // ConVars
 ConVar g_hBhopSpeed, g_hBhopFirstHopRatio, g_hStartHopDistance, g_hJockeyStumbleRadius, g_hShovedCooldown,
 		g_hSpecialJumpAngle, g_hSpecialJumpChance, g_hActionChance, g_hAllowInterControl, g_hBackVision,
-		g_hActionReflex, g_hActionBait, g_hJumpCapBlockTime;
+		g_hActionReflex, g_hActionBait, g_hSwingDuration, g_hJumpCapBlockTime;
 // Ints
 int g_iState[MAXPLAYERS + 1][8], g_iActionArray[ACTION_COUNT], g_iShovedUserId[MAXPLAYERS + 1];
 // Float
-float g_fShovedTime[MAXPLAYERS + 1], g_fJumpCapBlockUntil[MAXPLAYERS + 1], g_fSwingCooldownEnd[MAXPLAYERS + 1],
+float g_fShovedTime[MAXPLAYERS + 1], g_fJumpCapBlockUntil[MAXPLAYERS + 1], g_fSwingResolvedAt[MAXPLAYERS + 1], g_fSwingCooldownEnd[MAXPLAYERS + 1],
 	g_fJockeyStandBaitUntil[MAXPLAYERS + 1];
 Handle g_hCLeapOnTouch = null;
 // Bools
@@ -140,6 +141,7 @@ public void OnPluginStart()
 	g_hShovedCooldown = CreateConVar("ai_JockeyShovedCooldown", "3.0", "Jockey 被推后多少秒内禁止再次扑跳（对齐对抗规则中被推 Jockey 的 jumpcap 封锁标准时长）", CVAR_FLAG, true, 0.0);
 	g_hActionReflex = CreateConVar("ai_jockey_action_reflex", "1", "启用原生 Actions OnShoved/OnStuck 事件反射（被推拉距变向与受卡脱困，无 actions.ext 自动降级）", CVAR_FLAG, true, 0.0, true, 1.0);
 	g_hActionBait = CreateConVar("ai_jockey_action_bait", "1", "启用原生 Actions 子状态机 AnneJockeyBait 替代纯输入停驻骗推（0 或无 actions.ext 回退纯松键停驻）", CVAR_FLAG, true, 0.0, true, 1.0);
+	g_hSwingDuration = FindConVar("z_gun_swing_duration");
 	g_hJumpCapBlockTime = FindConVar("l4d2_jumpcap_block_time");
 	// HookEvent
 	HookEvent("round_start", evt_RoundStart, EventHookMode_PostNoCopy);
@@ -306,6 +308,7 @@ void ResetJockeyClientState(int client)
 	g_iShovedUserId[client] = 0;
 	g_fShovedTime[client] = 0.0;
 	g_fJumpCapBlockUntil[client] = 0.0;
+	g_fSwingResolvedAt[client] = 0.0;
 	g_fSwingCooldownEnd[client] = 0.0;
 	g_fJockeyStandBaitUntil[client] = 0.0;
 	for (int k = 0; k < sizeof(g_iState[]); k++)
@@ -713,8 +716,8 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 				SetState(jockey, 0, IN_ATTACK);
 				return Plugin_Changed;
 			}
-			// 目标一出手就纯输入对齐并反扑（绝不写入实体速度），让这次推击仍有机会推中它。
-			if (IsShoveCommitted(jockey, iTarget, now) && CanJockeyPunish(jockey, iTarget))
+			// 推击结算（0.2s）后仍未推中任何特感，才允许纯输入对齐并反扑（绝不写入实体速度），避免刚抬手就跳进推击里白给。
+			if (IsMissedShove(jockey, iTarget, now) && CanJockeyPunish(jockey, iTarget))
 			{
 				#if DEBUG_ALL
 					PrintToConsoleAll("[Ai-Jockey]：目标：%N 正在推的 cd 内，直接进行攻击", iTarget);
@@ -923,6 +926,8 @@ public void L4D_OnSwingStart(int client, int weapon)
 	if (!IsValidSurvivor(client) || !IsPlayerAlive(client)) { return; }
 	// 只认这一次挥推的冷却，梯子等后续禁推不能延长空推窗口。
 	float now = GetGameTime();
+	float duration = g_hSwingDuration != null ? g_hSwingDuration.FloatValue : SHOVE_REACTION_TIME;
+	g_fSwingResolvedAt[client] = now + (duration > SHOVE_REACTION_TIME ? duration : SHOVE_REACTION_TIME);
 	float cooldown = GetEntPropFloat(client, Prop_Send, "m_flNextShoveTime");
 	if (cooldown > now)
 	{
@@ -1122,10 +1127,10 @@ bool IsTargetWatchingAttacker(int attacker, int target, int offset)
 	return AIWatch_Latch(attacker, target, candidate);
 }
 
-// 从挥推开始算起，不能等扫掠结束：等 0.2 秒会让 Jockey 避开这次推击，再趁冷却骑上。推中任何特感会清零冷却标记。
-bool IsShoveCommitted(int jockey, int target, float now)
+// 等挥推扫掠结束（至少 0.2 秒）确认未推中任何特感，才判定空推反扑，避免生还者刚按右键就起跳送进推击/宽容窗。
+bool IsMissedShove(int jockey, int target, float now)
 {
-	return now < g_fSwingCooldownEnd[target]
+	return now > g_fSwingResolvedAt[target] && now < g_fSwingCooldownEnd[target]
 		&& now < GetEntPropFloat(target, Prop_Send, "m_flNextShoveTime") && !IsShoveSuppressed(jockey);
 }
 
@@ -1848,7 +1853,7 @@ Action AnneJockeyBait_Update(BehaviorAction action, int actor, float interval, A
 
 	if (!IsTargetWatchingAttacker(actor, target, g_hSpecialJumpAngle.IntValue)
 		|| IsJockeyCoopWindowActive(target, targetPos)
-		|| IsShoveCommitted(actor, target, now))
+		|| IsMissedShove(actor, target, now))
 	{
 		g_fJockeyBaitPunishUntil[actor] = now + JOCKEY_BAIT_PUNISH_WINDOW;
 		return action.Done("punish window");
