@@ -2319,3 +2319,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月29日 将游戏内赞助模块拆分移出公开插件包
 
 - `extend/join.smx`（`1.9.6`）及六语 `join.phrases.txt`：将游戏内赞助命令（`!donate`、`!wc`、`!wanchen`、`!finish`、`!wccancel`、`sm_donate_reload`）、`configs/anne_donate.cfg` 及相关词条从公开仓库拆分移出，改由独立的私有插件包维护与自动更新；`cfg/sharedplugins.cfg` 增加可选私有加载项 `extend/anne_sponsor.smx`（无该私有插件的公开部署自动忽略，不影响进服换队与自动更新基础功能）。
+
+### 2026年12月29日 修复 anne_fixes 电锯燃料耗尽掉落导致的服务器崩溃
+
+- `anne_fixes`（`1.5.1`，含 Linux 二进制及文档更新）：移除 `CChainsaw::Drop` Detour 在原函数返回后再次调用 `UpdateOwnerAndViewmodel()` 清零 `m_pPlayer` 的逻辑，改为仅在 `Drop` 前通过安全的 `m_hOwner` 句柄同步 `m_pPlayer` / `m_pViewModel`。既继续消除未切出电锯跨持有人掉落时的悬垂指针 `SIGSEGV`，又避免 `CChainsaw::ItemPostFrame()` 在电锯耗尽燃料调用 `DropWeapon()` 后读取已被清零的 `m_pPlayer` 执行 `GiveNamedItem("weapon_pistol")` / `SwitchToNextBestWeapon(NULL)` 引发崩溃。

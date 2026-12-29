@@ -1735,3 +1735,7 @@
 ### 2026年12月29日 ゲーム内スポンサー機能を公開プラグインパックから分離
 
 - `extend/join.smx`（`1.9.6`）および 6 言語の `join.phrases.txt`：ゲーム内スポンサーコマンド（`!donate`、`!wc`、`!wanchen`、`!finish`、`!wccancel`、`sm_donate_reload`）、`configs/anne_donate.cfg`、関連翻訳フレーズを公開リポジトリから分離し、独立した自動更新対応のプライベートプラグインへ移行しました。`cfg/sharedplugins.cfg` に任意読み込み項目 `extend/anne_sponsor.smx` を追加しています（プライベートプラグインがない公開環境では自動的にスキップされ、チーム移動などの基本機能には影響しません）。
+
+### 2026年12月29日 anne_fixes でチェーンソーの燃料切れドロップ時にサーバーがクラッシュする問題を修正
+
+- `anne_fixes`（`1.5.1`、Linux バイナリおよびドキュメントを更新）：`CChainsaw::Drop` Detour の元関数実行後に `UpdateOwnerAndViewmodel()` を再度呼んで `m_pPlayer` をゼロクリアする処理を削除し、`Drop` 実行前に安全な `m_hOwner` ハンドルから `m_pPlayer` / `m_pViewModel` を同期する処理のみを残しました。未装備チェーンソーの所持者切替ドロップによるダングリングポインタ `SIGSEGV` 防護を維持しつつ、燃料切れ時の `CChainsaw::ItemPostFrame()` が `DropWeapon()` 直後に `m_pPlayer` を参照して `GiveNamedItem("weapon_pistol")` と `SwitchToNextBestWeapon(NULL)` を行う際にクラッシュする不具合を解消しています。

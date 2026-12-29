@@ -1735,3 +1735,7 @@
 ### December 29, 2026 — Extract in-game sponsorship module out of the public plugin pack
 
 - `extend/join.smx` (`1.9.6`) and all six `join.phrases.txt` translations: extracted the in-game sponsorship commands (`!donate`, `!wc`, `!wanchen`, `!finish`, `!wccancel`, `sm_donate_reload`), `configs/anne_donate.cfg`, and related translation phrases out of the public repository into a standalone private plugin with independent auto-updates; added optional `extend/anne_sponsor.smx` loading in `cfg/sharedplugins.cfg` (silently skipped on public deployments without the private plugin, leaving team switching and core functionality unaffected).
+
+### December 29, 2026 — Fix server crash when a chainsaw runs out of fuel in anne_fixes
+
+- `anne_fixes` (`1.5.1`, including the Linux binary and documentation): removed the post-`CChainsaw::Drop` call to `UpdateOwnerAndViewmodel()` that zeroed `m_pPlayer`, keeping only the pre-`Drop` refresh from the safe `m_hOwner` EHANDLE. This continues to prevent dangling-pointer `SIGSEGV` crashes when an undeployed chainsaw is dropped across owners while keeping `m_pPlayer` intact for `CChainsaw::ItemPostFrame()`'s fuel-empty handoff (`GiveNamedItem("weapon_pistol")` and `SwitchToNextBestWeapon(NULL)` immediately after `DropWeapon()`).
