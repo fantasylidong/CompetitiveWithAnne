@@ -1783,3 +1783,4 @@
   - `optional/l4d2_ragdoll_tweaks.smx`를 추가하고 `zonemod`, `zonehunters`, `zoneretro`에서 `optional/l4d_common_ragdolls_be_gone.smx`를 교체했습니다(Anne 및 캠페인 모드의 일반 감염자 래그돌 정리와 제세동기 사망 모델 유지를 위해 후자는 보존).
   - `fixes/command_buffer.smx`를 `2.11.1`로 업데이트했습니다(한 줄 다중 명령 버퍼 오버플로 시 후속 명령 중복 실행 수정, `511`자 이상 명령 무한 재시도 방지, 명령당 버퍼 메모리 축소 및 `command_buffer.games.txt` 갱신).
   - `(0, 0)` 오프셋으로 인한 투명 산성액/화염 지점을 정확히 교정하는 `fixes/l4d2_fix_deathspit.smx`(`2.0.1`, `cfg/generalfixes.cfg`에서 로드)를 복원·재작성하고, `fixes/l4d2_spit_spread_patch.smx`를 `1.23`으로 업데이트했습니다(`l4d2_deathspit_max_flames` 추가 및 경쟁 대전 설정에서 `1` 적용, `anne_fixes` M1 위임 및 비공개 ConVar 정책 유지).
+  - `optional/playermanagement.smx`를 `7.2`로 업데이트했습니다: 인간 Boomer 접속 종료 시 주변 생존자 담즙 폭발을 방지하고 `left4dhooks` 기반 생존자 봇 인계 및 예약 내려찍기 확인, 단일 프레임 재관전, 색상 태그 응답을 적용하면서 본 저장소의 팀 교체 `b` 권한 및 Anne 모드 Tank 봇 반환 관전 기능을 유지합니다.

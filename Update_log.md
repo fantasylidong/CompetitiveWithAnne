@@ -2367,3 +2367,4 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
   - 新增 `optional/l4d2_ragdoll_tweaks.smx` 并在 `zonemod`、`zonehunters`、`zoneretro` 中替换 `optional/l4d_common_ragdolls_be_gone.smx`（保留后者供 Anne 与战役模式继续清理普感布娃娃并维持电击器尸体可用）。
   - `fixes/command_buffer.smx` 升级至 `2.11.1`（修复同行多命令溢出时后续命令重复执行、超 `511` 字符命令无限重试并缩减单条缓冲内存，同步更新 `command_buffer.games.txt`）。
   - 恢复并重写 `fixes/l4d2_fix_deathspit.smx`（`2.0.1`，在 `cfg/generalfixes.cfg` 加载）以精准修正 `(0, 0)` 偏移导致的隐形酸液/火点；`fixes/l4d2_spit_spread_patch.smx` 升级至 `1.23`（新增 `l4d2_deathspit_max_flames`，竞技对抗配置设为 `1`，保留 `anne_fixes` M1 让权与非公开 ConVar 策略）。
+  - `optional/playermanagement.smx` 升级至 `7.2`：修复真人 Boomer 断线炸喷周围生还者、改用 `left4dhooks` 接管生还者 Bot 与读取排队捶地状态、单帧重旁观与颜色标签回复，同时保留本仓库换队 `b` 权限位与 Anne 模式 Tank 交还 Bot 切旁观定制。

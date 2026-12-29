@@ -1783,3 +1783,4 @@
   - `optional/l4d2_ragdoll_tweaks.smx` を追加し、`zonemod`・`zonehunters`・`zoneretro` の `optional/l4d_common_ragdolls_be_gone.smx` を置き換え（Anne およびキャンペーンモードでの一般感染者ラグドール整理と AED 用死亡モデル維持のため後者は保持）。
   - `fixes/command_buffer.smx` を `2.11.1` へ更新（同一行の複数コマンド溢れ時の重複実行修正、`511` 文字以上のコマンド無限再試行防止、コマンド単位のバッファメモリ削減、および `command_buffer.games.txt` 更新）。
   - `(0, 0)` オフセットによる透明スピット／火炎を正確に修正する `fixes/l4d2_fix_deathspit.smx`（`2.0.1`、`cfg/generalfixes.cfg` で読み込み）を復活・刷新。`fixes/l4d2_spit_spread_patch.smx` を `1.23` へ更新（`l4d2_deathspit_max_flames` を追加し競技対戦設定では `1` に設定、`anne_fixes` M1 委譲と非公開 ConVar 方針を維持）。
+  - `optional/playermanagement.smx` を `7.2` へ更新：人間 Boomer 切断時の周囲生存者への胆汁爆散を防止し、`left4dhooks` による生存者 Bot 引き継ぎと拘束予約判定・1フレーム再観戦・色タグ応答へ移行しつつ、本リポジトリのチーム入替 `b` 権限と Anne モードの Tank Bot 返却観戦仕様を維持。
