@@ -27,7 +27,13 @@ COMMENT_OR_STRING_RE = re.compile(
 
 def collect_version_menu_configs() -> list[Path]:
     menu_configs = sorted(CONFIGS_ROOT.glob("annehappy*.txt"))
-    for extra_name in ("multiplayermode.txt", "singleplayermode.txt", "hunters.txt"):
+    for extra_name in (
+        "witchparty.txt",
+        "allcharger.txt",
+        "multiplayermode.txt",
+        "singleplayermode.txt",
+        "hunters.txt",
+    ):
         extra_cfg = CONFIGS_ROOT / extra_name
         if extra_cfg.is_file():
             menu_configs.append(extra_cfg)
@@ -201,10 +207,11 @@ def check_active_release(violations: list[str]) -> tuple[str, int]:
     menu_configs = collect_version_menu_configs()
     if not menu_configs:
         violations.append(
-            "missing addons/sourcemod/configs/annehappy*.txt, multiplayermode.txt, singleplayermode.txt, and hunters.txt"
+            "missing addons/sourcemod/configs/annehappy*.txt, witchparty.txt, allcharger.txt, singleplayermode.txt, and hunters.txt"
         )
 
     cfgogl_dirs = {p.name for p in CFGOGL_ROOT.iterdir() if p.is_dir()}
+    menu_targets: dict[Path, list[str]] = {}
 
     for menu_path in menu_configs:
         rel_menu = menu_path.relative_to(REPO_ROOT).as_posix()
@@ -222,8 +229,10 @@ def check_active_release(violations: list[str]) -> tuple[str, int]:
         if not latest_entries:
             violations.append(f"{rel_menu}: missing sm_fchmatch latest-version entry in Anne版本选择")
             continue
+        targets: list[str] = []
         for cmd_key, latest_props in latest_entries:
             target_mode = cmd_key.split(None, 1)[1].strip() if len(cmd_key.split(None, 1)) > 1 else ""
+            targets.append(target_mode)
             if target_mode not in cfgogl_dirs:
                 violations.append(
                     f"{rel_menu}: {cmd_key!r} target {target_mode!r} does not match an exact cfg/cfgogl/<dir> name (case-sensitive on Linux)"
@@ -233,6 +242,47 @@ def check_active_release(violations: list[str]) -> tuple[str, int]:
                 violations.append(
                     f"{rel_menu}: latest label {label!r} missing active YY-MM {'/'.join(short_labels)!r}"
                 )
+        menu_targets[menu_path.resolve()] = targets
+
+    # Verify each Anne mode's votecfgfile returns to its own mode on latest selection
+    for cfg in sorted(CFGOGL_ROOT.glob("*/confogl_plugins.cfg")):
+        clean_cfg = strip_comments(cfg.read_text(encoding="utf-8", errors="replace"))
+        if not re.search(
+            r"^\s*sm\s+plugins\s+load\s+optional/AnneHappy/infected_control\.smx\b",
+            clean_cfg,
+            re.MULTILINE,
+        ):
+            continue
+        mode_name = cfg.parent.name
+        shared_settings = cfg.parent / "shared_settings.cfg"
+        if not shared_settings.is_file():
+            continue
+        clean_shared = strip_comments(shared_settings.read_text(encoding="utf-8", errors="replace"))
+        vote_m = re.search(
+            r'^\s*confogl_addcvar\s+votecfgfile\s+"?([^"\r\n]+)"?',
+            clean_shared,
+            re.MULTILINE,
+        )
+        if not vote_m:
+            violations.append(f"{shared_settings.relative_to(REPO_ROOT).as_posix()}: missing votecfgfile")
+            continue
+        vote_rel = vote_m.group(1).strip()
+        vote_path = (REPO_ROOT / "addons" / "sourcemod" / vote_rel).resolve()
+        if not vote_path.is_file():
+            violations.append(
+                f"{shared_settings.relative_to(REPO_ROOT).as_posix()}: votecfgfile {vote_rel!r} does not exist"
+            )
+            continue
+        targets = menu_targets.get(vote_path)
+        if targets is None:
+            violations.append(
+                f"{shared_settings.relative_to(REPO_ROOT).as_posix()}: votecfgfile {vote_rel!r} is not checked by collect_version_menu_configs()"
+            )
+            continue
+        if targets != [mode_name]:
+            violations.append(
+                f"{shared_settings.relative_to(REPO_ROOT).as_posix()}: votecfgfile {vote_rel!r} sm_fchmatch targets {targets!r} != [{mode_name!r}]"
+            )
 
     return bucket_ver, yyyymm
 
