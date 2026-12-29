@@ -22,6 +22,19 @@
 
 		}
 
+		"Offsets"
+		{
+			/* Server platform: 0 = Windows, 1 = Linux.
+			 * The plugin reads this offset directly to detect the platform, avoiding
+			 * some Left4DHooks versions where L4D_GetServerOS() returns an unexpected
+			 * value and Linux would pick the Windows-only signature. */
+			"OS"
+			{
+				"linux"		"1"
+				"windows"	"0"
+			}
+		}
+
 "Signatures"
 		{
 			/* CTerrorPlayer::SetCharacter(SurvivorCharacterType)
@@ -39,16 +52,9 @@
 				"windows"	"\x55\x8B\xEC\x56\x57\x8B\xF1\xE8\x2A\x2A\x2A\x2A\x50"
 			}
 
-			/* Engine query entry points for the "survivor_set actually in use":
-			 *   GetSurvivorSet / FastGetSurvivorSet
-			 * This plugin hooks their Post callbacks and observes the value returned by the engine
-			 * in real time (without depending on any other plugin).
-			 * When All_round_enable_identity_of_l4d2_in_l4d1_map is enabled,
-			 * another plugin rewrites that value to 2, so what we observe is the rewritten value. */
-
 			/* CTerrorGameRules::GetMissionInfo()
 			 * Used to read survivor_set from the map's mission file (L4D1 = 1 / L4D2 = 2),
-			 * and, together with All_round_enable_identity_of_l4d2_in_l4d1_map, decides
+			 * and, together with l4d2_survivor_set_manager's Identity_of_l4d2_in_l4d1_map, decides
 			 * which character index pool the engine is actually using. */
 			"CTerrorGameRules::GetMissionInfo"
 			{
@@ -78,7 +84,9 @@
 			 * virtual call).
 			 * When team=3 is attempted in Coop, the engine decides the final team here and may
 			 * re-select the character.
-			 * This plugin only hooks Pre to "record identity" and never intercepts. */
+			 * This plugin uses Pre to record jointeam 3 identity and, when needed, rewrite the
+			 * character argument in advance (returns ChangedHandled and still runs the original
+			 * function); it never blocks jointeam itself. */
 			"CTerrorPlayer::HandleCommand_JoinTeam"
 			{
 				"library"	"server"
@@ -200,33 +208,6 @@
 				"windows"	"\x80\x3D\x2A\x2A\x2A\x2A\x00\x75\x2A\x80\xB9\x8C\x02\x00\x00\x00"
 			}
 
-			"CDirector::AddSurvivorBot"
-			{
-				"library"	"server"
-				"linux"		"@_ZNK9CDirector14AddSurvivorBotE21SurvivorCharacterType"
-			}
-
-
-			"CTerrorPlayer::TransitionRestore"
-			{
-				"library"	"server"
-				"linux"		"@_ZN13CTerrorPlayer17TransitionRestoreEv"
-			}
-
-
-			"CDirector::Restart"
-			{
-				"library"	"server"
-				"linux"		"@_ZN9CDirector7RestartEv"
-			}
-
-
-			"CTerrorPlayer::OnRevived"
-			{
-				"library"	"server"
-				"linux"		"@_ZN13CTerrorPlayer9OnRevivedEv"
-				"windows"	"\x2A\x2A\x2A\x2A\x2A\x2A\x53\x56\x8B\xF1\x8B\x06\x8B\x90\x2A\x2A\x2A\x2A\x57\xFF\xD2\x84\xC0\x0F\x84\x2A\x2A\x2A\x2A\x8B\xCE"
-			}
 
 			"CTerrorPlayer::OnRevivedByDefibrillator"
 			{

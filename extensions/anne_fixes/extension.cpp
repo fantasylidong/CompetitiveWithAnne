@@ -1755,13 +1755,16 @@ inline void ResetTraceListDataVirtual(void *traceList)
 }
 
 // Engine fix: CChainsaw caches a raw CTerrorPlayer* in m_pPlayer (+0x1804) that is only refreshed
-// inside CChainsaw::UpdateOwnerAndViewmodel() (called by Deploy/Holster, omitted by Drop) and is
-// never cleared when dropped. When a dropped chainsaw's previous owner disconnects or a temporary
-// bot is destroyed, and another survivor/bot picks up that chainsaw without deploying it (e.g.
-// l4d2_pickup blocking automatic secondary switch), a subsequent CChainsaw::Drop dereferences the
-// dangling m_pPlayer in RumbleEffect() and crashes. Calling UpdateOwnerAndViewmodel() pre-Drop
-// syncs m_pPlayer from the safe m_hOwner EHANDLE, and calling it again post-Drop zeroes both
-// m_pPlayer and m_pViewModel once CTerrorWeapon::Drop clears m_hOwner.
+// inside CChainsaw::UpdateOwnerAndViewmodel() (called by Deploy/PrimaryAttack/Holster, omitted by
+// Drop) and is intentionally left populated by Drop because CChainsaw::ItemPostFrame()'s fuel-empty
+// path calls CCSPlayer::DropWeapon(this, true, NULL) and immediately re-reads m_pPlayer (+0x1804)
+// to call GiveNamedItem("weapon_pistol") and SwitchToNextBestWeapon(NULL).
+// When a dropped chainsaw's previous owner disconnects or a temporary bot is destroyed, and another
+// survivor/bot picks up that chainsaw without deploying it (e.g. l4d2_pickup blocking automatic
+// secondary switch), a subsequent CChainsaw::Drop dereferences the dangling m_pPlayer in
+// RumbleEffect() and crashes. Calling UpdateOwnerAndViewmodel() pre-Drop refreshes m_pPlayer from
+// the safe m_hOwner EHANDLE without zeroing it post-Drop, eliminating the UAF while keeping
+// ItemPostFrame()'s post-DropWeapon fuel-empty handoff intact.
 DETOUR_DECL_MEMBER1(Anne_CChainsaw_Drop, void, const Vector *, vecVelocity)
 {
     if (!g_ChainsawDropGuardCvar || !g_FnChainsawUpdateOwnerAndViewmodel)
@@ -1777,8 +1780,6 @@ DETOUR_DECL_MEMBER1(Anne_CChainsaw_Drop, void, const Vector *, vecVelocity)
         ++g_Stats.chainsawDropResynced;
 
     DETOUR_MEMBER_CALL(Anne_CChainsaw_Drop)(vecVelocity);
-
-    g_FnChainsawUpdateOwnerAndViewmodel(this);
 }
 
 // Engine fix: CGameMovement::SetupMovementBounds populates m_pTraceListData (+0x7cc) with raw

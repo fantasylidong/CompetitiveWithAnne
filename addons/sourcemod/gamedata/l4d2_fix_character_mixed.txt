@@ -1,0 +1,190 @@
+"Games"
+{
+	"left4dead2"
+	{
+		"Functions"
+		{
+			"l4d2_fix_character_mixed::CTerrorPlayer::GetPlayerByCharacter"
+			{
+				"signature"		"CTerrorPlayer::GetPlayerByCharacter"
+				"callconv"		"cdecl"
+				"return"		"cbaseentity"
+				"arguments"
+				{
+					"SurvivorCharacterType"
+					{
+						"type"	"int"
+					}
+				}
+			}
+
+			"l4d2_fix_character_mixed::CL4D1SurvivorSpawn::InputSpawnSurvivor"
+			{
+				"signature"		"CL4D1SurvivorSpawn::InputSpawnSurvivor"
+				"callconv"		"thiscall"
+				"return"		"void"
+				"this"			"entity"
+				"arguments"
+				{
+					"inputdata_t &"
+					{
+						"type"	"objectptr"
+					}
+				}
+			}
+
+			"l4d2_fix_character_mixed::CTerrorPlayer::GetCharacterDisplayName"
+			{
+				"signature"		"CTerrorPlayer::GetCharacterDisplayName"
+				"callconv"		"thiscall"
+				"return"		"charptr"
+				"this"			"entity"
+			}
+
+			"l4d2_fix_character_mixed::CGlobalEntityList::FindEntityByName"
+			{
+				"signature"		"CGlobalEntityList::FindEntityByName"
+				"callconv"		"thiscall"
+				"return"		"cbaseentity"
+				"this"			"ignore"
+				"arguments"
+				{
+					"pStartEntity"
+					{
+						"type"	"cbaseentity"
+					}
+					"szName"
+					{
+						"type"	"charptr"
+					}
+					"pSearchingEntity"
+					{
+						"type"	"cbaseentity"
+					}
+					"pActivator"
+					{
+						"type"	"cbaseentity"
+					}
+					"pCaller"
+					{
+						"type"	"cbaseentity"
+					}
+					"pFilter"
+					{
+						"type"	"int"
+					}
+				}
+			}
+
+			// Copied from left4dhooks
+			"l4d2_fix_character_mixed::CDirector::OnForceSurvivorPositions"
+			{
+				"signature"		"CDirector::OnForceSurvivorPositions"
+				"callconv"		"thiscall"
+				"return"		"void"
+				"this"			"ignore"
+				"arguments"
+				{
+					"a1"
+					{
+						"type"	"objectptr"
+					}
+				}
+			}
+		}
+
+		"Signatures"
+		{
+			/* Base: l4d2_fix_character_mixed (Forgetest) */
+			"CTerrorPlayer::GetPlayerByCharacter"
+			{
+				"library"		"server"
+				"linux"			"@_ZN13CTerrorPlayer20GetPlayerByCharacterE21SurvivorCharacterType"
+				"windows"		"\x55\x8B\xEC\x8B\x45\x08\x83\xEC\x08\x83\xF8\x08"
+			}
+
+			"CL4D1SurvivorSpawn::InputSpawnSurvivor"
+			{
+				"library"		"server"
+				"linux"			"@_ZN18CL4D1SurvivorSpawn18InputSpawnSurvivorER11inputdata_t"
+				"windows"		"\x56\x8B\xF1\x8B\x86\x2A\x2A\x2A\x2A\x83\xF8\x04"
+			}
+
+			/* Windows signature compatible with 2243/2155 as used by slot mirror. */
+			"CTerrorPlayer::GetCharacterDisplayName"
+			{
+				"library"		"server"
+				"linux"			"@_ZN13CTerrorPlayer23GetCharacterDisplayNameEv"
+				"windows"		"\x56\x8B\xF1\xE8\x2A\x2A\x2A\x2A\x50\xE8\x2A\x2A\x2A\x2A\x83\xC4\x04\x84\xC0\x74\x2A\x8B\xB6\x2A\x2A\x2A\x2A\x56\xE8\x2A\x2A\x2A\x2A\x83\xC4\x04\x5E\xC3"
+			}
+
+			"CGlobalEntityList::FindEntityByName"
+			{
+				"library"		"server"
+				"linux"			"@_ZN17CGlobalEntityList16FindEntityByNameEP11CBaseEntityPKcS1_S1_S1_P17IEntityFindFilter"
+				"windows"		"\x55\x8B\xEC\x53\x8B\x5D\x0C\x56\x8B\xF1\x85\xDB\x0F\x84"
+			}
+
+			/* Copied from left4dhooks. */
+			"CDirector::OnForceSurvivorPositions"
+			{
+				"library"		"server"
+				"linux"			"@_ZN9CDirector24OnForceSurvivorPositionsERK10CUtlVectorIP13CTerrorPlayer10CUtlMemoryIS2_iEE"
+				"windows"		"\x2A\x2A\x2A\x2A\x2A\x2A\x53\x56\x33\x2A\x57\x68\x2A\x2A\x2A\x2A\x33"
+			}
+
+			"CTerrorGameRules::GetMissionInfo"
+			{
+				"library"		"server"
+				"linux"			"@_ZN16CTerrorGameRules14GetMissionInfoEv"
+				"windows"		"\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x8B\x01\x8B\x50\x28\x56\xFF\xD2\x8B\x10\x8B\xC8\x8B\x42"
+			}
+
+			"KeyValues::GetInt"
+			{
+				"library"		"server"
+				"linux"			"@_ZN9KeyValues6GetIntEPKci"
+				"windows"		"\x55\x8B\xEC\x8B\x45\x08\x6A\x00\x50\xE8\x2A\x2A\x2A\x2A\x85\xC0\x74\x2A\x0F\xBE\x48\x10"
+			}
+
+			/* Camera extension: signatures copied from l4d2_survivor_slot_mirror
+			 * (Windows 2243/2155 compatible; Linux symbols exist in both builds). */
+			"CSurvivorCamera::InputEnable"
+			{
+				"library"		"server"
+				"linux"			"@_ZN15CSurvivorCamera11InputEnableER11inputdata_t"
+				"windows"		"\x55\x8B\xEC\x56\x57\x8B\x7D\x08\x8B\xF1\x8D\x4F\x08\xC7\x86\x54\x04\x00\x00\x2A\x2A\x2A\x2A\x83\x79\x10\x02\x75\x2A\x8B\x01\x85\xC0\x74\x2A\xEB\x2A\xE8\x2A\x2A\x2A\x2A\x80\x38\x00\x74\x2A\x6A\x00\x6A\x00\x6A\x00"
+			}
+
+			"CSurvivorCamera::Disable"
+			{
+				"library"		"server"
+				"linux"			"@_ZN15CSurvivorCamera7DisableEv"
+				"windows"		"\xD9\xEE\x53\x6A\x00\x51\xD9\x1C\x24\x8B\xD9\x6A\x00\xC6\x83\x2C\x04\x00\x00\x00\xE8\x2A\x2A\x2A\x2A\x68\x2A\x2A\x2A\x2A\x8B\xCB\xE8\x2A\x2A\x2A\x2A\x8B\x8B\x54\x04\x00\x00\x83\xF9\xFF\x0F\x84\x2A\x2A\x2A\x2A\x8B\x15\x2A\x2A\x2A\x2A\x8B\xC1"
+			}
+
+			"CBasePlayer::SetViewEntity"
+			{
+				"library"		"server"
+				"linux"			"@_ZN11CBasePlayer13SetViewEntityEP11CBaseEntity"
+				"windows"		"\x55\x8B\xEC\x8B\x45\x08\x56\x57\x8B\xF9\x50\x8D\x8F\x2A\x2A\x2A\x2A\xE8\x2A\x2A\x2A\x2A\x8B\x8F\x2A\x2A\x2A\x2A\x83\xF9\xFF\x74\x2A\xA1\x2A\x2A\x2A\x2A\x8B\xD1\x81\xE2\xFF\x0F\x00\x00"
+			}
+
+			"CBasePlayer::EnableControl"
+			{
+				"library"		"server"
+				"linux"			"@_ZN11CBasePlayer13EnableControlEb"
+				"windows"		"\x55\x8B\xEC\x80\x7D\x08\x00\x6A\x20\x75\x2A\xE8\x2A\x2A\x2A\x2A\x5D\xC2\x2A\x2A\xE8\x2A\x2A\x2A\x2A\x5D\xC2\x2A\x2A"
+			}
+
+			/* Windows 2243/2155 inline ShowViewModel; camera restore uses the
+			 * viewmodel-object fallback when this signature is unavailable. */
+			"CBasePlayer::ShowViewModel"
+			{
+				"library"		"server"
+				"linux"			"@_ZN11CBasePlayer13ShowViewModelEb"
+			}
+
+		}
+	}
+}

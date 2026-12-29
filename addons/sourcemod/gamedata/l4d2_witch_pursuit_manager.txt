@@ -11,27 +11,9 @@
 			}
 		}
 
-		"Functions"
-		{
-			"CDirector::AllowWitchesInCheckpoints"
-			{
-				"signature"  "CDirector::AllowWitchesInCheckpoints"
-				"callconv"  "thiscall"
-				"return"  "bool"
-				"this"  "ignore"
-			}
-		}
-
 		"Signatures"
 		{
-			"CDirector::AllowWitchesInCheckpoints"
-			{
-				"library"		"server"
-				"linux"			"@_ZNK9CDirector25AllowWitchesInCheckpointsEv"
-				"windows"		"\x56\x8B\xF1\xE8\x2A\x2A\x2A\x2A\x84\xC0\x75\x2A\xE8"
-			}
-
-			/* Witch target-acquisition entry point (patch: jz -> jmp, locked to entindex) */
+			/* Witch target-acquisition entry point (patch: force the entity-handle branch; the plugin scans the offset and jump direction at runtime) */
 			"WitchAttack::GetVictim"
 			{
 				"library"	"server"
