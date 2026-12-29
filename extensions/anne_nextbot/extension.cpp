@@ -218,6 +218,8 @@ CDetour *g_EndRestoreDetour = nullptr;
 
 IForward *g_TankPathForward = nullptr;
 IForward *g_ChargerPathForward = nullptr;
+IForward *g_LegacyTankPathForward = nullptr;
+IForward *g_LegacyChargerPathForward = nullptr;
 IForward *g_BoomerPathForward = nullptr;
 IForward *g_SpitterPathForward = nullptr;
 IForward *g_SmokerPathForward = nullptr;
@@ -573,6 +575,16 @@ PathForwardResult RunPathForward(IForward *forward, int client)
     return forward->Execute(nullptr) == SP_ERROR_NONE ? PathForwardResult::Forwarded : PathForwardResult::Error;
 }
 
+PathForwardResult RunLegacyPathForward(IForward *forward, int client, void *pathFollower)
+{
+    if (!forward || client <= 0 || !pathFollower)
+        return PathForwardResult::Invalid;
+
+    forward->PushCell(client);
+    forward->PushCell(static_cast<cell_t>(reinterpret_cast<std::uintptr_t>(pathFollower)));
+    return forward->Execute(nullptr) == SP_ERROR_NONE ? PathForwardResult::Forwarded : PathForwardResult::Error;
+}
+
 void ClearNativeSegmentReferences(int client)
 {
     if (client <= 0 || client > kMaxClients)
@@ -583,18 +595,42 @@ void ClearNativeSegmentReferences(int client)
         snapshot.segments[index].nativeSegment = nullptr;
 }
 
-void RecordPathForward(PathFollowerStats &stats, IForward *forward, int client, void *pathFollower)
+void RecordPathForward(
+    PathFollowerStats &stats,
+    IForward *forward,
+    int client,
+    void *pathFollower,
+    IForward *legacyForward = nullptr)
 {
     ++stats.matched;
-    if (!CapturePathSnapshot(client, pathFollower))
-        ++stats.invalid;
+    bool hasSnapshotListeners = forward && forward->GetFunctionCount() > 0;
+    bool hasLegacyListeners = legacyForward && legacyForward->GetFunctionCount() > 0;
 
-    g_ActivePathClient = client;
-    g_ActivePathFollower = pathFollower;
-    PathForwardResult result = RunPathForward(forward, client);
-    g_ActivePathFollower = nullptr;
-    g_ActivePathClient = -1;
-    ClearNativeSegmentReferences(client);
+    PathForwardResult result = PathForwardResult::Forwarded;
+    if (hasSnapshotListeners || !hasLegacyListeners)
+    {
+        if (!CapturePathSnapshot(client, pathFollower))
+            ++stats.invalid;
+
+        g_ActivePathClient = client;
+        g_ActivePathFollower = pathFollower;
+        result = RunPathForward(forward, client);
+        g_ActivePathFollower = nullptr;
+        g_ActivePathClient = -1;
+        ClearNativeSegmentReferences(client);
+    }
+
+    if (hasLegacyListeners && result == PathForwardResult::Forwarded)
+    {
+        PathForwardResult legacyResult = RunLegacyPathForward(legacyForward, client, pathFollower);
+        if (legacyResult == PathForwardResult::Invalid)
+        {
+            ++stats.invalid;
+            return;
+        }
+        result = legacyResult;
+    }
+
     if (result == PathForwardResult::Invalid || result == PathForwardResult::Error)
     {
         ++stats.errors;
@@ -1342,11 +1378,11 @@ DETOUR_DECL_MEMBER1(Anne_PathFollowerUpdate, void, void *, bot)
         {
             case kTankClass:
                 if ((g_PathConsumers & kPathConsumerTank) != 0)
-                    RecordPathForward(g_Stats.tank, g_TankPathForward, entry.entity, this);
+                    RecordPathForward(g_Stats.tank, g_TankPathForward, entry.entity, this, g_LegacyTankPathForward);
                 break;
             case kChargerClass:
                 if ((g_PathConsumers & kPathConsumerCharger) != 0)
-                    RecordPathForward(g_Stats.charger, g_ChargerPathForward, entry.entity, this);
+                    RecordPathForward(g_Stats.charger, g_ChargerPathForward, entry.entity, this, g_LegacyChargerPathForward);
                 break;
             case kBoomerClass:
                 if ((g_PathConsumers & kPathConsumerBoomer) != 0)
@@ -1505,13 +1541,21 @@ double GetLastAgeSeconds(const PathFollowerStats &stats)
     return static_cast<double>(gpGlobals->tickcount - stats.lastTick) * gpGlobals->interval_per_tick;
 }
 
-const char *GetPathState(bool requested, IForward *forward, const PathFollowerStats &stats)
+unsigned int CountPathListeners(IForward *forward, IForward *legacyForward = nullptr)
+{
+    unsigned int listeners = forward ? forward->GetFunctionCount() : 0;
+    if (legacyForward)
+        listeners += legacyForward->GetFunctionCount();
+    return listeners;
+}
+
+const char *GetPathState(bool requested, unsigned int listeners, const PathFollowerStats &stats)
 {
     if (!requested)
         return "not-requested";
     if (!g_PathBrokerEnabled)
         return "broker-off";
-    if (!forward || forward->GetFunctionCount() == 0)
+    if (listeners == 0)
         return "no-listener";
     if (stats.errors > 0 && stats.forwarded == 0)
         return "forward-error";
@@ -1522,10 +1566,15 @@ const char *GetPathState(bool requested, IForward *forward, const PathFollowerSt
     return age >= 0.0 && age <= 10.0 ? "active" : "idle";
 }
 
-void PrintPathStatus(const char *name, int consumer, IForward *forward, const PathFollowerStats &stats)
+void PrintPathStatus(
+    const char *name,
+    int consumer,
+    IForward *forward,
+    const PathFollowerStats &stats,
+    IForward *legacyForward = nullptr)
 {
     bool requested = (g_PathConsumers & consumer) != 0;
-    unsigned int listeners = forward ? forward->GetFunctionCount() : 0;
+    unsigned int listeners = CountPathListeners(forward, legacyForward);
     double age = GetLastAgeSeconds(stats);
     if (age < 0.0)
     {
@@ -1538,7 +1587,7 @@ void PrintPathStatus(const char *name, int consumer, IForward *forward, const Pa
             static_cast<unsigned long long>(stats.forwarded),
             static_cast<unsigned long long>(stats.invalid),
             static_cast<unsigned long long>(stats.errors),
-            GetPathState(requested, forward, stats));
+            GetPathState(requested, listeners, stats));
         return;
     }
 
@@ -1553,7 +1602,7 @@ void PrintPathStatus(const char *name, int consumer, IForward *forward, const Pa
         static_cast<unsigned long long>(stats.errors),
         stats.lastClient,
         age,
-        GetPathState(requested, forward, stats));
+        GetPathState(requested, listeners, stats));
 }
 
 void Command_NextBotStatus(const CCommand &)
@@ -1581,8 +1630,8 @@ void Command_NextBotStatus(const CCommand &)
     g_SMAPI->ConPrintf(
         "[Anne NextBot] pathFollower detourCalls=%llu\n",
         static_cast<unsigned long long>(g_Stats.pathFollowerCalls));
-    PrintPathStatus("ai_tank", kPathConsumerTank, g_TankPathForward, g_Stats.tank);
-    PrintPathStatus("ai_charger", kPathConsumerCharger, g_ChargerPathForward, g_Stats.charger);
+    PrintPathStatus("ai_tank", kPathConsumerTank, g_TankPathForward, g_Stats.tank, g_LegacyTankPathForward);
+    PrintPathStatus("ai_charger", kPathConsumerCharger, g_ChargerPathForward, g_Stats.charger, g_LegacyChargerPathForward);
     PrintPathStatus("ai_boomer", kPathConsumerBoomer, g_BoomerPathForward, g_Stats.boomer);
     PrintPathStatus("ai_spitter", kPathConsumerSpitter, g_SpitterPathForward, g_Stats.spitter);
     PrintPathStatus("ai_smoker", kPathConsumerSmoker, g_SmokerPathForward, g_Stats.smoker);
@@ -2024,6 +2073,10 @@ bool AnneNextBotExtension::SDK_OnLoad(char *error, size_t maxlength, bool late)
         "AnneNextBot_OnTankPathSnapshotUpdated", ET_Ignore, 1, nullptr, Param_Cell);
     g_ChargerPathForward = forwards->CreateForward(
         "AnneNextBot_OnChargerPathSnapshotUpdated", ET_Ignore, 1, nullptr, Param_Cell);
+    g_LegacyTankPathForward = forwards->CreateForward(
+        "AnneNextBot_OnTankPathFollowerUpdate", ET_Ignore, 2, nullptr, Param_Cell, Param_Cell);
+    g_LegacyChargerPathForward = forwards->CreateForward(
+        "AICharger3_OnPathFollowerUpdate", ET_Ignore, 2, nullptr, Param_Cell, Param_Cell);
     g_BoomerPathForward = forwards->CreateForward(
         "AnneNextBot_OnBoomerPathSnapshotUpdated", ET_Ignore, 1, nullptr, Param_Cell);
     g_SpitterPathForward = forwards->CreateForward(
@@ -2034,8 +2087,9 @@ bool AnneNextBotExtension::SDK_OnLoad(char *error, size_t maxlength, bool late)
         "AnneNextBot_OnHunterPathSnapshotUpdated", ET_Ignore, 1, nullptr, Param_Cell);
     g_JockeyPathForward = forwards->CreateForward(
         "AnneNextBot_OnJockeyPathSnapshotUpdated", ET_Ignore, 1, nullptr, Param_Cell);
-    if (!g_TankPathForward || !g_ChargerPathForward || !g_BoomerPathForward || !g_SpitterPathForward ||
-        !g_SmokerPathForward || !g_HunterPathForward || !g_JockeyPathForward)
+    if (!g_TankPathForward || !g_ChargerPathForward || !g_LegacyTankPathForward || !g_LegacyChargerPathForward ||
+        !g_BoomerPathForward || !g_SpitterPathForward || !g_SmokerPathForward || !g_HunterPathForward ||
+        !g_JockeyPathForward)
     {
         std::snprintf(error, maxlength, "Could not create PathFollower forwards");
         SDK_OnUnload();
@@ -2205,6 +2259,8 @@ void AnneNextBotExtension::SDK_OnUnload()
     ReleaseForwardPtr(g_SmokerPathForward);
     ReleaseForwardPtr(g_SpitterPathForward);
     ReleaseForwardPtr(g_BoomerPathForward);
+    ReleaseForwardPtr(g_LegacyChargerPathForward);
+    ReleaseForwardPtr(g_LegacyTankPathForward);
     ReleaseForwardPtr(g_ChargerPathForward);
     ReleaseForwardPtr(g_TankPathForward);
 

@@ -35,6 +35,23 @@ def smx_image(path):
     return image, natives
 
 
+def smx_publics(image):
+    _, _, _, _, _, count, names, _ = struct.unpack_from('<IHBII BII', image)
+
+    def string(offset):
+        return image[offset:image.index(b'\0', offset)].decode()
+
+    sections = {}
+    for i in range(count):
+        name, offset, size = struct.unpack_from('<III', image, 24 + i * 12)
+        sections[string(names + name)] = (offset, size)
+    if '.publics' not in sections:
+        return set()
+    start, length = sections['.publics']
+    return {string(sections['.names'][0] + struct.unpack_from('<II', image, start + i)[1])
+            for i in range(0, length, 8)}
+
+
 def show(commit, path):
     result = subprocess.run(['git', 'show', f'{commit}:{path}'], cwd=ROOT, capture_output=True)
     return result.stdout.decode('utf-8', 'replace') if result.returncode == 0 else ''
@@ -46,26 +63,42 @@ def native_signatures(text):
             for m in re.finditer(r'\bnative\s+([\w:\[\]]+)\s+(\w+)\s*\(([^;]*?)\)\s*;', text, re.S)}
 
 
+def forward_signatures(text):
+    text = re.sub(r'//[^\n]*', '', re.sub(r'/\*.*?\*/', '', text, flags=re.S))
+    return {m[2]: (' '.join(f'{m[1]} ({m[3]})'.split()), len([p for p in m[3].split(',') if p.strip()]))
+            for m in re.finditer(r'\bforward\s+([\w:\[\]]+)\s+(\w+)\s*\(([^;]*?)\)\s*;', text, re.S)}
+
+
 EXTENSIONS = {'AnneSpawn_': 'anne_spawn_accel', 'AnneNextBot_': 'anne_nextbot'}
 
 
 def check_extensions(manifest, spec):
-    """归档版本共用最新拓展：接口不能变，刷点规则的改动必须能按版本关掉。"""
+    """归档版本共用最新拓展：接口（native 与 forward）不能变，刷点规则的改动必须能按版本关掉。"""
     for profile, data in manifest['profiles'].items():
         smxs = [p['smx'] for p in data['plugins']] + [e['spawn'] for e in spec['profiles'][profile]['switch'].values()]
         for smx in smxs:
-            _, natives = smx_image(ROOT / 'addons/sourcemod/plugins' / smx)
+            image, natives = smx_image(ROOT / 'addons/sourcemod/plugins' / smx)
+            publics = smx_publics(image)
             for prefix, extension in EXTENSIONS.items():
                 used = {n for n in natives if n.startswith(prefix)}
                 if not used:
                     continue
                 include = f'addons/sourcemod/scripting/include/{extension}.inc'
-                then = native_signatures(show(data['commit'], include))
-                now = native_signatures((ROOT / include).read_text(encoding='utf-8'))
+                then_inc = show(data['commit'], include)
+                now_inc = (ROOT / include).read_text(encoding='utf-8')
+                then = native_signatures(then_inc)
+                now = native_signatures(now_inc)
                 source = (ROOT / 'extensions' / extension / 'extension.cpp').read_text(encoding='utf-8')
                 for native in sorted(used):
                     assert now.get(native) == then[native], f'{smx}: {native} signature changed since {data["commit"][:9]}'
                     assert f'{{"{native}",' in source, f'{smx}: {native} is no longer registered by {extension}'
+                then_fwds = forward_signatures(then_inc)
+                now_fwds = forward_signatures(now_inc)
+                for fwd in sorted(publics & set(then_fwds)):
+                    sig, arity = then_fwds[fwd]
+                    assert now_fwds.get(fwd) == (sig, arity), f'{smx}: forward {fwd} signature changed since {data["commit"][:9]}'
+                    assert re.search(rf'CreateForward\(\s*"{re.escape(fwd)}"\s*,\s*\w+\s*,\s*{arity}\b', source), (
+                        f'{smx}: forward {fwd} (arity {arity}) is no longer created by {extension}')
         assert data['settings']['parameters']['l4d_target_override_nav_field'] == '0', profile
     settings = manifest['profiles']['26-08']['settings']['parameters']
     assert settings['inf_spawn_accel_native_safety'] == '0' and settings['anne_spawn_accel_nav_attr_filter'] == '0'

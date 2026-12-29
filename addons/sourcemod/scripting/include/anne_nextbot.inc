@@ -100,6 +100,10 @@ forward void AnneNextBot_OnSmokerPathSnapshotUpdated(int client);
 forward void AnneNextBot_OnHunterPathSnapshotUpdated(int client);
 forward void AnneNextBot_OnJockeyPathSnapshotUpdated(int client);
 
+// Legacy raw-pointer callbacks retained for archived 26-07 AI plugins.
+forward void AnneNextBot_OnTankPathFollowerUpdate(int client, int pathFollower);
+forward void AICharger3_OnPathFollowerUpdate(int client, int pathFollower);
+
 public Extension __ext_anne_nextbot_opt =
 {
     name = "Anne NextBot",
