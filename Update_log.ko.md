@@ -1731,3 +1731,7 @@
 ### 2026년 12월 28일 1인칭 다리 표시 플러그인 충돌 판정으로 인한 서버 레이트레이스 크래시 수정
 
 - `extend/Survivor_Legs.smx` (`1.5.3`): 다리 모델 및 LMC 오버레이 엔티티에 잘못 설정되어 있던 `m_nSolidType = 6`(`SOLID_VPHYSICS`)을 제거하고, 생성 및 모델 변경 시 엔진 `DisableCollision` 입력을 호출해 `SOLID_NONE` + `FSOLID_NOT_SOLID`를 적용하고 `EFL_USE_PARTITION_WHEN_NOT_SOLID`를 해제하도록 수정했다. 클라이언트 시각 전용 다리 엔티티를 서버 충돌 공간 분할 목록에서 완전히 제외하여 탄환 및 플러그인 `TraceRay` 적중 시 `CBaseAnimating::TestHitboxes` / `SlerpBones`에서 발생하던 `SIGSEGV` 크래시를 해결하고 `m_ModelName` 길이 경계 검사를 보강했다.
+
+### 2026년 12월 29일 인게임 후원 모듈을 공개 플러그인 팩에서 분리
+
+- `extend/join.smx` (`1.9.6`) 및 6개 언어 `join.phrases.txt`: 인게임 후원 명령어(`!donate`, `!wc`, `!wanchen`, `!finish`, `!wccancel`, `sm_donate_reload`), `configs/anne_donate.cfg` 및 관련 번역 문구를 공개 저장소에서 분리하여 독립 자동 업데이트를 지원하는 비공개 플러그인으로 이전했다. `cfg/sharedplugins.cfg`에 선택적 로드 항목 `extend/anne_sponsor.smx`를 추가했다(비공개 플러그인이 없는 공개 배포 환경에서는 자동으로 건너뛰며 팀 변경 등 기본 기능에는 영향을 주지 않는다).

@@ -791,8 +791,6 @@ LEGACY_PHRASE_C_FMT_ALLOWLIST: dict[tuple[str, str], tuple[str, ...]] = {
     ('infected_control.phrases.txt', 'InfectedControl_WaveStatusSiCount'): ('chi:chi', 'jp:jp', 'ko:ko', 'root:en', 'vi:vi', 'zho:zho'),
     ('infected_control.phrases.txt', 'InfectedControl_WaveStatusState'): ('chi:chi', 'jp:jp', 'ko:ko', 'root:en', 'vi:vi', 'zho:zho'),
     ('infected_control.phrases.txt', 'InfectedControl_WaveStatusWaveIndex'): ('chi:chi', 'jp:jp', 'ko:ko', 'root:en', 'vi:vi', 'zho:zho'),
-    ('join.phrases.txt', 'Join_AnneDonatePaymentCompletionPrompts'): ('chi:chi', 'jp:jp', 'ko:ko', 'root:en', 'vi:vi', 'zho:zho'),
-    ('join.phrases.txt', 'Join_AnneDonateSponsorshipInformationSubmission'): ('chi:chi', 'jp:jp', 'ko:ko', 'root:en', 'vi:vi', 'zho:zho'),
     ('join.phrases.txt', 'Join_LeftGameReason'): ('chi:chi', 'jp:jp', 'ko:ko', 'root:en', 'vi:vi', 'zho:zho'),
     ('l4d2_ai_ladder_boost.phrases.txt', 'L4D2AILadderBoost_LadderAccelerationGetLadderAcceleration'): ('chi:chi', 'jp:jp', 'ko:ko', 'root:en', 'vi:vi', 'zho:zho'),
     ('l4d2_ai_ladder_boost.phrases.txt', 'L4D2AILadderBoost_LadderAccelerationRestoreOriginalSpeed'): ('chi:chi', 'jp:jp', 'ko:ko', 'root:en', 'vi:vi', 'zho:zho'),

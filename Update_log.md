@@ -2315,3 +2315,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年12月28日 修复第一人称看腿插件假腿碰撞导致的服务端射线崩溃
 
 - `extend/Survivor_Legs.smx`（`1.5.3`）：移除假腿与 LMC 覆盖实体上错误的 `m_nSolidType = 6`（`SOLID_VPHYSICS`）设置，统一在创建与切换模型后执行引擎 `DisableCollision` 输入、置为 `SOLID_NONE` + `FSOLID_NOT_SOLID` 并清除 `EFL_USE_PARTITION_WHEN_NOT_SOLID`，将纯客户端视觉假腿彻底移出服务端碰撞空间分区，根治子弹与插件 `TraceRay` 扫中假腿进入 `CBaseAnimating::TestHitboxes` / `SlerpBones` 触发的空矩阵 `SIGSEGV` 崩溃；同时加固 `m_ModelName` 长度边界检查。
+
+### 2026年12月29日 将游戏内赞助模块拆分移出公开插件包
+
+- `extend/join.smx`（`1.9.6`）及六语 `join.phrases.txt`：将游戏内赞助命令（`!donate`、`!wc`、`!wanchen`、`!finish`、`!wccancel`、`sm_donate_reload`）、`configs/anne_donate.cfg` 及相关词条从公开仓库拆分移出，改由独立的私有插件包维护与自动更新；`cfg/sharedplugins.cfg` 增加可选私有加载项 `extend/anne_sponsor.smx`（无该私有插件的公开部署自动忽略，不影响进服换队与自动更新基础功能）。

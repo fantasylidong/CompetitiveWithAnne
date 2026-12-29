@@ -1731,3 +1731,7 @@
 ### December 28, 2026 — Fix server hitbox ray-trace crashes caused by Survivor_Legs viewmodel props
 
 - `extend/Survivor_Legs.smx` (`1.5.3`): removed the erroneous `m_nSolidType = 6` (`SOLID_VPHYSICS`) assignment on base and LMC overlay leg props, invoking the engine `DisableCollision` input on creation and model changes while setting `SOLID_NONE` + `FSOLID_NOT_SOLID` and clearing `EFL_USE_PARTITION_WHEN_NOT_SOLID` so client-only leg props are completely excluded from the server solid spatial partition, eliminating `CBaseAnimating::TestHitboxes` / `SlerpBones` null-bone `SIGSEGV` crashes during bullet and `TraceRay` queries; also added `m_ModelName` length bounds checks.
+
+### December 29, 2026 — Extract in-game sponsorship module out of the public plugin pack
+
+- `extend/join.smx` (`1.9.6`) and all six `join.phrases.txt` translations: extracted the in-game sponsorship commands (`!donate`, `!wc`, `!wanchen`, `!finish`, `!wccancel`, `sm_donate_reload`), `configs/anne_donate.cfg`, and related translation phrases out of the public repository into a standalone private plugin with independent auto-updates; added optional `extend/anne_sponsor.smx` loading in `cfg/sharedplugins.cfg` (silently skipped on public deployments without the private plugin, leaving team switching and core functionality unaffected).

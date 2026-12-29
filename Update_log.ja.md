@@ -1731,3 +1731,7 @@
 ### 2026年12月28日 一人称足表示プラグインの当たり判定によるサーバー側レイトレースクラッシュを修正
 
 - `extend/Survivor_Legs.smx`（`1.5.3`）：足モデルおよび LMC オーバーレイエンティティに対する誤った `m_nSolidType = 6`（`SOLID_VPHYSICS`）設定を削除し、生成時およびモデル変更時にエンジンの `DisableCollision` 入力を呼び出して `SOLID_NONE` + `FSOLID_NOT_SOLID` を適用・`EFL_USE_PARTITION_WHEN_NOT_SOLID` を解除するよう修正しました。視覚専用の足エンティティをサーバー側の空間分割リストから完全に除外することで、銃弾やプラグインの `TraceRay` が足に命中した際に `CBaseAnimating::TestHitboxes` / `SlerpBones` で発生していた `SIGSEGV` クラッシュを解消し、あわせて `m_ModelName` の文字列長チェックを追加しました。
+
+### 2026年12月29日 ゲーム内スポンサー機能を公開プラグインパックから分離
+
+- `extend/join.smx`（`1.9.6`）および 6 言語の `join.phrases.txt`：ゲーム内スポンサーコマンド（`!donate`、`!wc`、`!wanchen`、`!finish`、`!wccancel`、`sm_donate_reload`）、`configs/anne_donate.cfg`、関連翻訳フレーズを公開リポジトリから分離し、独立した自動更新対応のプライベートプラグインへ移行しました。`cfg/sharedplugins.cfg` に任意読み込み項目 `extend/anne_sponsor.smx` を追加しています（プライベートプラグインがない公開環境では自動的にスキップされ、チーム移動などの基本機能には影響しません）。
