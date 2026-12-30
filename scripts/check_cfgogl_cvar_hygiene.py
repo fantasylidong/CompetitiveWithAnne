@@ -194,6 +194,8 @@ def check_plugin_manager_baseline(violations: list[str]) -> None:
 
     if "sourcemod/player_weapon_attrs_autoload.cfg" not in function_body(manager, "OnPluginStart"):
         violations.append("plugin_manager.sp: pm_refresh_execcfg default must include sourcemod/player_weapon_attrs_autoload.cfg")
+    if "pm_match_post_execcfg" not in function_body(manager, "OnPluginStart") or "QueueOptionalMatchPostConfigs();" not in function_body(manager, "CompleteMatchUnload"):
+        violations.append("plugin_manager.sp: CompleteMatchUnload must queue pm_match_post_execcfg so sm_fchmatch retains private autoload plugins")
 
     if UNTRACKED_RESET_PATH.is_file() and AI_PROFILES_PATH.is_file():
         resets = {
