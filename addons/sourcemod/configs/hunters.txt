@@ -22,7 +22,7 @@
 	{
 		"sm_fchmatch hunters"
 		{
-			"message" "1vHT 26-12月测试版"
+			"message" "1vHT 27-1月最新版本"
 		}
 		"exec vote/Anne/Anne26-08.cfg"
 		{

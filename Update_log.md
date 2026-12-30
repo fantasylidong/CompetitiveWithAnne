@@ -2389,3 +2389,8 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx`（`2026.12.29.1`）、`extend/vote.smx` 与 `addons/sourcemod/configs/{annehappy,witchparty,allcharger,singleplayermode,hunters,annehappy_hardcore,annehappy_shotgun}.txt`：在 `26-12` 现版保持四档动态难度（普通 `2` / 困难 `3` / 专家 `4` + 音理 `6`，隐藏 `sm_aidiff 1` 与 `sm_aidiff 5` 投票）的同时，按 `AnnePluginVersion` 为 `26-07` 与 `26-08` 归档版本恢复当时的完整六档动态难度（自动档 `1..5` + 音理 `6`、数据库四分位阈值 `p60/p75/p90/p95` 与简单/极限固定档投票），消除切到 `26-07` / `26-08` 后 `level1` 与 `level5` 无法触发及自动定档错位上移一档的问题。
 - `scripts/anne_ai_profiles.json` 与 `ai_versions/{22-07,22-11,26-07,26-08}`：为 `26-07` 与 `26-08` 补齐切入时一次性复位 `ah_ai_dynamic_fixed_level 0` 与 `ah_ai_dynamic_tank_bhop_override`（普通模式 `-1`，`alone` 单人模式 `0`），防止跨版本切换时残留上一版本的固定难度或 Tank 连跳投票覆盖；同时为 `22-07` 与 `22-11` 补齐 `alone` 与 `allcharger` 子模式当时的 Charger / Jockey 参数。
 - `plugin_manager.smx`（`1.2.5`）与 `scripts/check_cfgogl_cvar_hygiene.py`：新增 `pm_match_post_execcfg`（默认 `sourcemod/player_weapon_attrs_autoload.cfg`），在模式分阶段插件加载队尾自动补载本机已部署的私有自动加载配置（过滤中间 `load_lock` 交由 Confogl 统一收尾），修复通过 `sm_fchmatch` 切换子模式或从历史版本投回最新版后第一张图丢失私有武器属性与赞助授权插件的问题。
+
+### 2026年12月29日 推进至 2027-01 正式版
+
+- 将全部 Anne 模式（`annehappy`、`annehappy_hardcore`、`annehappy_shotgun`、`witchparty`、`allcharger`、`alone`、`hunters`）的 `AnnePluginVersion` 推进至 `2027-01`，`optional/AnneHappy/infected_control.smx` 升级至 `2027-01-01.1`（`BUCKET_CACHE_VER` 同步为 `2027-01`），7 份版本投票菜单的最新版本标签同步更新为 `27-1月最新版本`（及各子模式对应前缀）。`2026-12测试版` 直接替换，不保留回滚投票归档（历史可切换版本维持 `26-08` 及更早版本）。
+- 同步将 `include/anne_ai_version.inc` 的历史归档版本上界更新至 `< 202701`，并重编 `text.smx`、`vote.smx`、`annehappy_dynamic_ai_difficulty.smx`、`spawn_vote_menu.smx`、`l4d_air_abilities_patch.smx` 与 `l4d_stats.smx`。
