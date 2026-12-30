@@ -318,13 +318,13 @@ stock float AIPathMovement_GetAirGainScale()
     if (level >= 6)
         return 1.00;
     if (level == 4)
-        return 0.95;
+        return 0.90;
     if (level == 3)
         return 0.72;
     if (level == 2)
         return 0.48;
-    // 未启用动态难度插件（level == 0）时使用专家+ 默认效率。
-    return 0.92;
+    // 未启用动态难度插件（level == 0）时使用专家默认效率。
+    return 0.90;
 }
 
 // 无视野起跳夹角校验：已有有效速度时优先比对速度/航线朝向，避免受眼角瞬时抖动自噬。
@@ -421,7 +421,7 @@ stock void AIPathMovement_BeginPathHop(int client, const float goal[3], float sp
     if (turns >= 7 || level >= 6)
         sync = 1.0;
     else if (turns >= 5 || level == 4)
-        sync = turns >= 6 ? 0.96 : 0.95;
+        sync = 0.90;
     else
         sync = 0.60 + 0.055 * float(turns);
     g_AIPathMovementState[client].sync = sync;
@@ -556,7 +556,9 @@ stock bool AIPathMovement_BoostGroundMove(int &buttons, float move[3])
 }
 
 // 只按纯 A/D（move[0]=0, move[1]=±450）。侧移键的世界方向与视角垂直，按人类拟真转角速度平滑逼近最优侧移 yaw。
-// 仅修改 OnPlayerRunCmd 的 angles 驱动引擎 AirMove，不再调用 TeleportEntity 污染 m_angEyeAngles。
+// NextBotPlayer 每帧在 OnPlayerRunCmd 前调用 PlayerBody::Upkeep()->SnapEyeAngles() 将 pl.fixangle 置为 FIXANGLE_ABSOLUTE，
+// 导致 CPlayerMove::RunCommand 跳过 pl.v_angle = ucmd->viewangles；同步写入 Prop_Data "v_angle" 驱动服务端 EyeAngles、
+// 网络广播的 m_angEyeAngles 与骨骼动画 m_PlayerAnimState 随空中侧移真实左右甩头，不调用 TeleportEntity 干扰物理或 IK。
 stock void AIPathMovement_AirInput(int client, int &buttons, float move[3], float angles[3],
     const float velocity[3], float turn = 0.0, float budget = 0.0, bool fullSync = false)
 {
@@ -671,6 +673,7 @@ stock void AIPathMovement_AirInput(int client, int &buttons, float move[3], floa
         if (hasContinuousYaw)
         {
             angles[1] = g_AIPathMovementLastStrafeYaw[client];
+            SetEntPropVector(client, Prop_Data, "v_angle", angles);
             g_AIPathMovementLastAirTime[client] = now;
         }
         return;
@@ -701,6 +704,7 @@ stock void AIPathMovement_AirInput(int client, int &buttons, float move[3], floa
     float clamped = delta > step ? step : (delta < -step ? -step : delta);
     float newYaw = AIPathMovement_NormalizeYaw(curYaw + clamped);
     angles[1] = newYaw;
+    SetEntPropVector(client, Prop_Data, "v_angle", angles);
     g_AIPathMovementLastStrafeYaw[client] = newYaw;
     g_AIPathMovementLastAirTime[client] = now;
 

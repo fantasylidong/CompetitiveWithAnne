@@ -1810,3 +1810,9 @@
 
 - 모든 Anne 모드(`annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `witchparty`, `allcharger`, `alone`, `hunters`)의 `AnnePluginVersion`을 `2027-01`로 전환하고, 현행 `optional/AnneHappy/infected_control.smx`를 `2027-01-01.1`(`BUCKET_CACHE_VER` `2027-01`)로 갱신했으며, 7개 버전 투표 메뉴의 최신 항목을 `27-1月最新版本`(및 각 서브모드 접두사 표기)으로 업데이트했습니다. `2026-12测试版`은 별도의 롤백 투표 아카이브를 남기지 않고 바로 대체됩니다(전환 가능한 이전 버전은 기존과 동일하게 `26-08` 이하 유지).
 - `include/anne_ai_version.inc`의 아카이브 버전 상한을 `< 202701`로 업데이트하고 `text.smx`, `vote.smx`, `annehappy_dynamic_ai_difficulty.smx`, `spawn_vote_menu.smx`, `l4d_air_abilities_patch.smx`, `l4d_stats.smx`를 재컴파일했습니다.
+
+### 2026년 12월 30일 NextBot 공중 스트레이프 모델 고개 회전 동기화 수정 및 전문가 단계 연점프 계수 0.90 하향
+
+- `optional/AnneHappy/ai_path_movement.inc`, `addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` 및 관련 7개 특감 이동 플러그인(`ai_boomer_3.smx`, `ai_charger3.smx`, `ai_jockey_2.smx`, `ai_smoker3.smx`, `ai_spitter_3.smx`, `ai_tank3.smx`, `si_push_when_spawn.smx`):
+  - 순수 입력 A/D 연점프 중 AI 특감 모델이 좌우로 고개를 돌리지 않던 문제 수정: `NextBotPlayer`는 매 틱 `OnPlayerRunCmd` 전에 `PlayerBody::Upkeep()->SnapEyeAngles()`로 `pl.fixangle = FIXANGLE_ABSOLUTE`를 설정하여 `CPlayerMove::RunCommand`에서 `pl.v_angle = ucmd->viewangles`가 건너뛰어지고, `AirMove` 가속만 적용된 채 `m_angEyeAngles`와 `m_PlayerAnimState`는 목표 정면에 고정되어 있었습니다. 이제 `AIPathMovement_AirInput`에서 `Prop_Data` `"v_angle"`을 직접 동기화(`TeleportEntity` 없이 물리/IK 부작용 방지)하여 네트워크 시선 각도와 골격 애니메이션이 공중 스트레이프에 맞춰 실제로 좌우 회전하도록 수정했습니다.
+  - 전문가 단계(`level4` 및 호환 미러 `level5`)의 공중 가속 효율 `AIPathMovement_GetAirGainScale`(`0.95` → `0.90`), `sync`(`0.95`/`0.96` → `0.90`) 및 Spitter/Charger/Boomer/Tank `first_hop_ratio`(`0.98` → `0.90`)을 일괄 `0.90`으로 낮추고 `scripts/check_si_bhop_purity.py` 및 `scripts/check_tank_turning.py` 회귀 검증을 갱신했습니다.

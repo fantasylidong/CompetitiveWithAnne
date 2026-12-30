@@ -84,6 +84,7 @@ float GetVectorDotProduct(const Vec &a, const Vec &b) { return a[0]*b[0]+a[1]*b[
 float getVectorLength2D(const Vec &v) { return std::hypot(v[0], v[1]); }
 float getVectorDistance2D(const Vec &a, const Vec &b) { return std::hypot(a[0]-b[0], a[1]-b[1]); }
 void GetEntPropVector(int, int, const char *, Vec &o) { o = velocity; }
+void SetEntPropVector(int, int, const char *name, const Vec &) { assert(!std::strcmp(name, "v_angle")); }
 float GetEntPropFloat(int, int, const char *) { return crouched ? 75 : 250; }
 int GetEntityFlags(int) { return (grounded ? FL_ONGROUND : 0) | (crouched ? FL_DUCKING : 0); }
 void GetClientAbsOrigin(int, Vec &o) { o = origin; }

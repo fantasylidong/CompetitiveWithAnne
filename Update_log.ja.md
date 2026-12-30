@@ -1810,3 +1810,9 @@
 
 - 全 Anne モード（`annehappy`、`annehappy_hardcore`、`annehappy_shotgun`、`witchparty`、`allcharger`、`alone`、`hunters`）の `AnnePluginVersion` を `2027-01` に更新し、現行 `optional/AnneHappy/infected_control.smx` を `2027-01-01.1`（`BUCKET_CACHE_VER` `2027-01`）へ引き上げ、7 つのバージョン投票メニューの最新項目を `27-1月最新版本`（および各サブモードの接頭辞付き表記）に変更しました。`2026-12测试版` は直接置き換えとし、投票切替用のロールバックアーカイブは残しません（切替可能な過去バージョンは引き続き `26-08` 以前となります）。
 - `include/anne_ai_version.inc` のアーカイブ版判定上限を `< 202701` に更新し、`text.smx`、`vote.smx`、`annehappy_dynamic_ai_difficulty.smx`、`spawn_vote_menu.smx`、`l4d_air_abilities_patch.smx`、`l4d_stats.smx` を再コンパイルしました。
+
+### 2026年12月30日 NextBot 空中ストレイフのモデル振り向き同期修正およびエキスパート帯バニーホップ係数の 0.90 への引き下げ
+
+- `optional/AnneHappy/ai_path_movement.inc`、`addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` および関連する 7 つの特殊感染者移動プラグイン（`ai_boomer_3.smx`、`ai_charger3.smx`、`ai_jockey_2.smx`、`ai_smoker3.smx`、`ai_spitter_3.smx`、`ai_tank3.smx`、`si_push_when_spawn.smx`）：
+  - 純入力 A/D バニーホップ中に AI 特殊感染者のモデルが左右へ振り向かなかった問題を修正：`NextBotPlayer` は毎フレーム `OnPlayerRunCmd` 前に `PlayerBody::Upkeep()->SnapEyeAngles()` で `pl.fixangle = FIXANGLE_ABSOLUTE` を設定するため、`CPlayerMove::RunCommand` で `pl.v_angle = ucmd->viewangles` がスキップされ、`AirMove` だけ加速して `m_angEyeAngles` と `m_PlayerAnimState` が正面固定のままになっていました。`AIPathMovement_AirInput` で `Prop_Data` `"v_angle"` を同期更新（`TeleportEntity` を使わず物理・IK への副作用を回避）し、ネットワーク送信される視点角度と骨格アニメーションが空中ストレイフに合わせて左右に振れるようにしました。
+  - エキスパート帯（`level4` および互換ミラー `level5`）の空中加速効率 `AIPathMovement_GetAirGainScale`（`0.95` → `0.90`）、`sync`（`0.95` / `0.96` → `0.90`）、および Spitter / Charger / Boomer / Tank の `first_hop_ratio`（`0.98` → `0.90`）を一律 `0.90` へ引き下げ、`scripts/check_si_bhop_purity.py` と `scripts/check_tank_turning.py` の回帰検証を更新しました。

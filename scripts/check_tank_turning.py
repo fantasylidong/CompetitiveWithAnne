@@ -93,6 +93,7 @@ Cvar *FindConVar(const char *name) {
     return nullptr;
 }
 void TeleportEntity(int, std::nullptr_t, const Vec &angles, std::nullptr_t) { eyeAngles = angles; }
+void SetEntPropVector(int, int, const char *name, const Vec &angles) { assert(!std::strcmp(name, "v_angle")); eyeAngles = angles; }
 float FloatAbs(float x) { return std::abs(x); }
 float SquareRoot(float x) { return std::sqrt(x); }
 float Pow(float x, float y) { return std::pow(x,y); }
@@ -244,7 +245,7 @@ int main() {
     reset(); floorNormal = 1;
     int lower[] = {1,1,1,2,5,5,7};
     float expectedYawRate[] = {900.0f, 380.0f, 380.0f, 620.0f, 1020.0f, 1020.0f, 1140.0f};
-    float expectedGainScale[] = {0.92f, 0.48f, 0.48f, 0.72f, 0.95f, 0.95f, 1.00f};
+    float expectedGainScale[] = {0.90f, 0.48f, 0.48f, 0.72f, 0.90f, 0.90f, 1.00f};
     for (int level = 0; level <= 6; ++level) {
         levelCvar.IntValue = level;
         assert(std::abs(AIPathMovement_GetYawRate() - expectedYawRate[level]) < 0.01f);
@@ -257,7 +258,7 @@ int main() {
     upper = false; dynamic = false;
     assert(AIPathMovement_HopTurns() == 1);
     assert(std::abs(AIPathMovement_GetYawRate() - 900.0f) < 0.01f);
-    assert(std::abs(AIPathMovement_GetAirGainScale() - 0.92f) < 0.001f);
+    assert(std::abs(AIPathMovement_GetAirGainScale() - 0.90f) < 0.001f);
     dynamic = true; enabledCvar.BoolValue = false;
     assert(AIPathMovement_HopTurns() == 1);
     enabledCvar.BoolValue = true; levelCvar.IntValue = 4;
@@ -364,16 +365,16 @@ int main() {
     assert(hop.sync >= 0.70f && hop.sync <= 0.77f);
     levelCvar.IntValue = 4; reset(); actualVelocity = {220,0,0};
     AIPathMovement_BeginPathHop(1, nextGoal, 220, 300, 60);
-    assert(hop.sync >= 0.949f && hop.sync <= 0.961f);
+    assert(hop.sync >= 0.899f && hop.sync <= 0.911f);
     levelCvar.IntValue = 5; reset(); actualVelocity = {220,0,0};
     AIPathMovement_BeginPathHop(1, nextGoal, 220, 300, 60);
-    assert(hop.sync >= 0.949f && hop.sync <= 0.961f);
+    assert(hop.sync >= 0.899f && hop.sync <= 0.911f);
     levelCvar.IntValue = 6; reset(); actualVelocity = {220,0,0};
     AIPathMovement_NotifyGrounded(1);
     AIPathMovement_BeginPathHop(1, nextGoal, 220, 300, 60);
     assert(std::abs(hop.arcOffset-32) < 0.01f && hop.sync == 1 && hop.sideInterval < 0.1f);
     assert(launchWrites == 0 && actualVelocity == Vec({220,0,0}));
-    // AirInput drives AirMove via command angles only without polluting entity eyeAngles,
+    // AirInput syncs pl.v_angle (eyeAngles) with command angles so NextBot models visibly swing head/torso with A/D,
     // outputs strict discrete +/-450 A/D keys, and compensates crouch wishSpeed for all classes.
     for (float accel : {10.f, 8.f}) {
         airAccel.FloatValue = accel;
@@ -381,18 +382,19 @@ int main() {
         buttons = IN_JUMP | IN_FORWARD | IN_RIGHT; out = {230,0,12}; view = {8,0,0};
         AIPathMovement_AirInput(1, buttons, out, view, {220,12,160});
         assert(buttons == IN_MOVELEFT);
-        assert(out[0] == 0 && out[1] == -450.0f && out[2] == 12 && view[0] == 8 && eyeAngles == Vec({0,0,0}));
+        assert(out[0] == 0 && out[1] == -450.0f && out[2] == 12 && view[0] == 8 && eyeAngles == view);
         float yaw = DegToRad(view[1]);
         assert(std::abs(12*Cosine(yaw)-220*Sine(yaw) - (30-accel*225*GetTickInterval())) < 0.01f);
         // Crouched air input uses z_crouch_speed (75) uniformly across all classes.
         buttons = IN_DUCK | IN_JUMP | IN_FORWARD; out = {230,0,12}; view = {8,0,0};
         g_AIPathMovementLastAirTime[1] = 0;
         AIPathMovement_AirInput(1, buttons, out, view, {220,12,160});
-        assert(buttons == (IN_DUCK | IN_MOVELEFT) && out[1] == -450.0f);
+        assert(buttons == (IN_DUCK | IN_MOVELEFT) && out[1] == -450.0f && eyeAngles == view);
         float crouchYaw = DegToRad(view[1]);
         assert(std::abs(12*Cosine(crouchYaw)-220*Sine(crouchYaw) - (30-accel*75*GetTickInterval())) < 0.01f);
     }
     airAccel.FloatValue = 10;
+    eyeAngles = {0,0,0};
     Vec aim = view;
     buttons |= IN_ATTACK;
     AIPathMovement_AirInput(1, buttons, out, view, {220,-20,60});

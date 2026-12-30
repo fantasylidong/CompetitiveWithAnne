@@ -221,6 +221,10 @@ void GetEntPropVector(int, int, const char *name, Vec &out) {
     else if (!std::strcmp(name, "m_vecMaxs")) out = {16, 16, 72};
     else out = simVel;
 }
+void SetEntPropVector(int, int, const char *name, const Vec &val) {
+    assert(!std::strcmp(name, "v_angle"));
+    simEyeAngles = val;
+}
 float GetEntityGravity(int) { return 1.0f; }
 bool L4D_IsPlayerStaggering(int) { return false; }
 bool AIPathMovement_TryFindGround(int, const Vec &, float, bool, float, float &z, float = 0.2f) { z = 0.0f; return true; }
@@ -339,7 +343,9 @@ SimResult simulateClass(const char *name, float runSpeed, float softCap, float a
         // Strict purity assertions on every single tick
         assert(move[0] == -450.0f || move[0] == 0.0f || move[0] == 450.0f);
         assert(move[1] == -450.0f || move[1] == 0.0f || move[1] == 450.0f);
-        assert(simEyeAngles[0] == 0.0f && simEyeAngles[1] == 0.0f && simEyeAngles[2] == 0.0f);
+        if (!simOnGround) {
+            assert(std::abs(AIPathMovement_NormalizeYaw(simEyeAngles[1] - view[1])) < 0.01f);
+        }
 
         float dyaw = std::abs(AIPathMovement_NormalizeYaw(view[1] - prevYaw));
         if (dyaw > maxYawStep) maxYawStep = dyaw;
@@ -450,7 +456,7 @@ int main() {
     std::vector<ClassMatrixSpec> classes = {
         {"Boomer",  175.0f, 451.3f, false, {{
             {600.0f,  85.0f, 0.70f}, {600.0f,  85.0f, 0.70f}, {720.0f, 130.0f, 0.85f},
-            {900.0f, 185.0f, 0.98f}, {900.0f, 185.0f, 0.98f}, {1000.0f, 250.0f, 1.00f},
+            {900.0f, 185.0f, 0.90f}, {900.0f, 185.0f, 0.90f}, {1000.0f, 250.0f, 1.00f},
         }}},
         {"Smoker",  210.0f, 470.6f, false, {{
             {780.0f,  85.0f, 1.00f}, {780.0f,  85.0f, 1.00f}, {900.0f, 110.0f, 1.00f},
@@ -458,15 +464,15 @@ int main() {
         }}},
         {"Spitter", 210.0f, 470.6f, false, {{
             {600.0f,  65.0f, 0.70f}, {600.0f,  65.0f, 0.70f}, {720.0f,  95.0f, 0.85f},
-            {900.0f, 165.0f, 0.98f}, {900.0f, 165.0f, 0.98f}, {1000.0f, 250.0f, 1.00f},
+            {900.0f, 165.0f, 0.90f}, {900.0f, 165.0f, 0.90f}, {1000.0f, 250.0f, 1.00f},
         }}},
         {"Tank",    225.0f, 479.0f, true,  {{
             {600.0f,  50.0f, 0.70f}, {600.0f,  50.0f, 0.70f}, {700.0f,  75.0f, 0.85f},
-            {800.0f, 115.0f, 0.98f}, {800.0f, 115.0f, 0.98f}, {1000.0f, 150.0f, 1.00f},
+            {800.0f, 115.0f, 0.90f}, {800.0f, 115.0f, 0.90f}, {1000.0f, 150.0f, 1.00f},
         }}},
         {"Charger", 250.0f, 493.0f, false, {{
             {390.0f,  50.0f, 0.70f}, {390.0f,  50.0f, 0.70f}, {440.0f,  75.0f, 0.85f},
-            {500.0f, 115.0f, 0.98f}, {500.0f, 115.0f, 0.98f}, {600.0f, 150.0f, 1.00f},
+            {500.0f, 115.0f, 0.90f}, {500.0f, 115.0f, 0.90f}, {600.0f, 150.0f, 1.00f},
         }}},
         {"Jockey",  275.0f, 507.2f, false, {{
             {460.0f,  55.0f, 1.00f}, {460.0f,  55.0f, 1.00f}, {475.0f,  75.0f, 1.00f},
@@ -512,10 +518,10 @@ int main() {
         // L1 mirrors L2 (Normal), L5 mirrors L4 (Expert), with clear separation across L2 -> L3 -> L4 and full-speed L4/L6
         assert(std::abs(res[1].endSpeed - res[0].endSpeed) < 0.01f);
         assert(res[2].endSpeed - res[1].endSpeed >= 40.0f);
-        assert(res[3].endSpeed - res[2].endSpeed >= 30.0f);
+        assert(res[3].endSpeed - res[2].endSpeed >= 24.0f);
         assert(std::abs(res[4].endSpeed - res[3].endSpeed) < 0.01f);
         assert(res[3].endSpeed <= res[5].endSpeed + 1.0f);
-        assert(res[3].endSpeed >= c.theory100t * 0.965f && res[3].endSpeed <= c.theory100t + 2.0f);
+        assert(res[3].endSpeed >= c.theory100t * 0.945f && res[3].endSpeed <= c.theory100t + 2.0f);
         assert(res[5].endSpeed >= c.theory100t * 0.990f && res[5].endSpeed <= c.theory100t + 2.0f);
     }
     std::cout << "[MATRIX MAX YAW/TICK]  L1=" << tierMaxYaw[0] << "  L2=" << tierMaxYaw[1]

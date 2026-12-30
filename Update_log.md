@@ -2394,3 +2394,9 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - 将全部 Anne 模式（`annehappy`、`annehappy_hardcore`、`annehappy_shotgun`、`witchparty`、`allcharger`、`alone`、`hunters`）的 `AnnePluginVersion` 推进至 `2027-01`，`optional/AnneHappy/infected_control.smx` 升级至 `2027-01-01.1`（`BUCKET_CACHE_VER` 同步为 `2027-01`），7 份版本投票菜单的最新版本标签同步更新为 `27-1月最新版本`（及各子模式对应前缀）。`2026-12测试版` 直接替换，不保留回滚投票归档（历史可切换版本维持 `26-08` 及更早版本）。
 - 同步将 `include/anne_ai_version.inc` 的历史归档版本上界更新至 `< 202701`，并重编 `text.smx`、`vote.smx`、`annehappy_dynamic_ai_difficulty.smx`、`spawn_vote_menu.smx`、`l4d_air_abilities_patch.smx` 与 `l4d_stats.smx`。
+
+### 2026年12月30日 修复 NextBot 空中连跳模型甩头同步并下调专家档连跳参数至 0.90
+
+- `optional/AnneHappy/ai_path_movement.inc`、`addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` 与 7 个特感连跳插件（`ai_boomer_3.smx`、`ai_charger3.smx`、`ai_jockey_2.smx`、`ai_smoker3.smx`、`ai_spitter_3.smx`、`ai_tank3.smx`、`si_push_when_spawn.smx`）：
+  - 修复 AI 特感纯按键连跳时客户端模型不随 A/D 侧移左右甩头的问题：`NextBotPlayer` 每帧在 `OnPlayerRunCmd` 前调用 `PlayerBody::Upkeep()->SnapEyeAngles()` 将 `pl.fixangle` 置为 `FIXANGLE_ABSOLUTE`，导致 `CPlayerMove::RunCommand` 跳过 `pl.v_angle = ucmd->viewangles`，仅触发底层 `AirMove` 加速而 `m_angEyeAngles` 与 `m_PlayerAnimState` 始终直视目标；现于 `AIPathMovement_AirInput` 同步写入 `Prop_Data` `"v_angle"`，使服务端朝向、广播视角与骨骼动画真实跟随空中侧移甩头（不调用 `TeleportEntity` 干扰物理或 IK）。
+  - 将专家档（`level4` 及兼容镜像 `level5`）的纯输入连跳空中加速效率 `AIPathMovement_GetAirGainScale`（由 `0.95`）、同步系数 `sync`（由 `0.95` / `0.96`）与 Spitter / Charger / Boomer / Tank 首跳比例 `first_hop_ratio`（由 `0.98`）统一下调至 `0.90`，并更新 `scripts/check_si_bhop_purity.py` 与 `scripts/check_tank_turning.py` 回归校验。
