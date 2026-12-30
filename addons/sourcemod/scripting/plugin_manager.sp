@@ -7,7 +7,7 @@
 #define REQUIRE_PLUGIN
 #include "confoglcompmod/includes/untracked_cvars.inc"
 
-#define PLUGIN_VERSION "1.2.5"
+#define PLUGIN_VERSION "1.2.6"
 #define UNLOAD_BATCH 16
 #define STAGED_LOAD_BATCH 16
 #define MAX_UNLOAD_WAIT_FRAMES 60
@@ -647,6 +647,34 @@ bool IsPluginLoadLockCommand(const char[] sLine)
 	return sTrailing[0] == '\0';
 }
 
+bool IsCommandDependentOnPrivateAttrs(const char[] sLine)
+{
+	if (StrContains(sLine, "l4d2_player_attr_db_weapon_config", false) != -1
+		|| StrContains(sLine, "ZonemodWeapon", false) != -1
+		|| StrContains(sLine, "extend/l4d_stats", false) != -1
+		|| StrContains(sLine, "extend/l4d2_weapon_balance_stats", false) != -1)
+	{
+		return true;
+	}
+
+	char sCmd[64];
+	BreakString(sLine, sCmd, sizeof(sCmd));
+	return StrEqual(sCmd, "sm_weapon_attributes_reset", false)
+		|| StrEqual(sCmd, "sm_weapon", false);
+}
+
+int FindMatchPostInsertIndex()
+{
+	char sQueued[STAGED_CMD_MAXLEN];
+	for (int i = 0; i < g_aStagedCmds.Length; i++)
+	{
+		g_aStagedCmds.GetString(i, sQueued, sizeof(sQueued));
+		if (IsCommandDependentOnPrivateAttrs(sQueued))
+			return i;
+	}
+	return g_aStagedCmds.Length;
+}
+
 void QueueOptionalMatchPostConfigs()
 {
 	if (g_cvMatchPostExecCfg == null)
@@ -661,6 +689,7 @@ void QueueOptionalMatchPostConfigs()
 	char sPieces[8][PLATFORM_MAX_PATH];
 	int iCount = ExplodeString(sRaw, ";", sPieces, sizeof(sPieces), sizeof(sPieces[]));
 	char sAbsPath[PLATFORM_MAX_PATH];
+	int insertIdx = FindMatchPostInsertIndex();
 
 	for (int i = 0; i < iCount; i++)
 	{
@@ -687,6 +716,25 @@ void QueueOptionalMatchPostConfigs()
 			g_aStagedCmds.GetString(j, sQueued, sizeof(sQueued));
 			if (IsPluginLoadLockCommand(sQueued))
 				g_aStagedCmds.Erase(j);
+		}
+
+		int addedCount = g_aStagedCmds.Length - beforeLen;
+		if (insertIdx < beforeLen && addedCount > 0)
+		{
+			char sMoved[STAGED_CMD_MAXLEN];
+			for (int k = 0; k < addedCount; k++)
+			{
+				int srcIdx = beforeLen + k;
+				g_aStagedCmds.GetString(srcIdx, sMoved, sizeof(sMoved));
+				g_aStagedCmds.Erase(srcIdx);
+				g_aStagedCmds.ShiftUp(insertIdx);
+				g_aStagedCmds.SetString(insertIdx, sMoved);
+				insertIdx++;
+			}
+		}
+		else
+		{
+			insertIdx = g_aStagedCmds.Length;
 		}
 	}
 }

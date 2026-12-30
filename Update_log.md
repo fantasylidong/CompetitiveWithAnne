@@ -2400,3 +2400,10 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `optional/AnneHappy/ai_path_movement.inc`、`addons/sourcemod/configs/AnneHappy/dynamic_ai_difficulty.cfg` 与 7 个特感连跳插件（`ai_boomer_3.smx`、`ai_charger3.smx`、`ai_jockey_2.smx`、`ai_smoker3.smx`、`ai_spitter_3.smx`、`ai_tank3.smx`、`si_push_when_spawn.smx`）：
   - 修复 AI 特感纯按键连跳时客户端模型不随 A/D 侧移左右甩头的问题：`NextBotPlayer` 每帧在 `OnPlayerRunCmd` 前调用 `PlayerBody::Upkeep()->SnapEyeAngles()` 将 `pl.fixangle` 置为 `FIXANGLE_ABSOLUTE`，导致 `CPlayerMove::RunCommand` 跳过 `pl.v_angle = ucmd->viewangles`，仅触发底层 `AirMove` 加速而 `m_angEyeAngles` 与 `m_PlayerAnimState` 始终直视目标；现于 `AIPathMovement_AirInput` 同步写入 `Prop_Data` `"v_angle"`，使服务端朝向、广播视角与骨骼动画真实跟随空中侧移甩头（不调用 `TeleportEntity` 干扰物理或 IK）。
   - 将专家档（`level4` 及兼容镜像 `level5`）的纯输入连跳空中加速效率 `AIPathMovement_GetAirGainScale`（由 `0.95`）、同步系数 `sync`（由 `0.95` / `0.96`）与 Spitter / Charger / Boomer / Tank 首跳比例 `first_hop_ratio`（由 `0.98`）统一下调至 `0.90`，并更新 `scripts/check_si_bhop_purity.py` 与 `scripts/check_tank_turning.py` 回归校验。
+
+### 2026年12月30日 修复伤害显示插件多项结算与渲染问题并调整私有武器属性补载顺序
+
+- `extend/l4d2_damage_show.smx`（`2.6`）：
+  - 以按受击目标记录的 `SDKHook_OnTakeDamage` 受伤前生命/倒地快照（`g_iPreDamageHealth`、`g_bPreDamageIncap`）替代原先按攻击者分槽缓存的 `g_iVitcimHealth` 与 `remain > 1` 阈值，修复多人集火击杀回退为 `m_iMaxHealth` 或旧血量、剩余 `1` 血误判致死、爬梯 Tank `1` 血锁血虚标以及地面 Tank 致死进入 `IncapacitateHulk` 跳过 `player_hurt` 导致最后一击丢数或鞭尸余弹继续跳字的问题。
+  - 过滤 `0` 伤害回调（无敌帧、被拦截友伤不再跳 `0` 或刷新累加窗口），保留多弹丸霰弹枪合并与 `0.10s` `g_Sum` 累加窗口内的 `DMG_HEADSHOT` 爆头染色，新增 `round_start` / `player_spawn` 槽位缓冲清理防止复用特感 Bot 串数，将 3D 世界跳字升级为四角广告牌顶点（`DigitQuad`）消除高低仰俯角拉伸倒置，并补齐数据库不可用时的异步 Cookie 晚到回退、断连句柄释放、关闭菜单/退服静默落库与卸载刷写。
+- `plugin_manager.smx`（`1.2.6`）与 `scripts/check_cfgogl_cvar_hygiene.py`：调整 `QueueOptionalMatchPostConfigs()` 在 `g_aStagedCmds` 中的插入位置，使 `pm_match_post_execcfg`（`sourcemod/player_weapon_attrs_autoload.cfg`）在 `generalfixes.cfg`（`anne_db`、`left4dhooks`）之后、任何武器预设与统计指令（`l4d2_player_attr_db_weapon_config`、`ZonemodWeapon`、`sm_weapon_attributes_reset`、`sm_weapon`、`extend/l4d_stats`、`extend/l4d2_weapon_balance_stats`）之前执行，修复从默认战役直切 `annehappy_hardcore` 等模式时武器预设先于私有武器属性插件执行导致首图 `l4d2_player_attr_db_weapon_config` 未命中对应档位的问题。

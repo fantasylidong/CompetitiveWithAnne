@@ -196,6 +196,11 @@ def check_plugin_manager_baseline(violations: list[str]) -> None:
         violations.append("plugin_manager.sp: pm_refresh_execcfg default must include sourcemod/player_weapon_attrs_autoload.cfg")
     if "pm_match_post_execcfg" not in function_body(manager, "OnPluginStart") or "QueueOptionalMatchPostConfigs();" not in function_body(manager, "CompleteMatchUnload"):
         violations.append("plugin_manager.sp: CompleteMatchUnload must queue pm_match_post_execcfg so sm_fchmatch retains private autoload plugins")
+    if (
+        "FindMatchPostInsertIndex();" not in function_body(manager, "QueueOptionalMatchPostConfigs")
+        or "l4d2_player_attr_db_weapon_config" not in function_body(manager, "IsCommandDependentOnPrivateAttrs")
+    ):
+        violations.append("plugin_manager.sp: QueueOptionalMatchPostConfigs must insert pm_match_post_execcfg before weapon-preset commands")
 
     if UNTRACKED_RESET_PATH.is_file() and AI_PROFILES_PATH.is_file():
         resets = {

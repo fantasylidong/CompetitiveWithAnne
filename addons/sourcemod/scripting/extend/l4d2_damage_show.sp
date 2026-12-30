@@ -11,7 +11,7 @@
 // =========================
 // Plugin constants / config
 // =========================
-#define PLUGIN_VERSION  "2.5-mysql-cookie(db-first)+ondemand"
+#define PLUGIN_VERSION  "2.6-mysql-cookie(db-first)+ondemand"
 #define SPRITE_MATERIAL "materials/sprites/laserbeam.vmt"
 #define DMG_HEADSHOT    (1 << 30)
 #define L4D2_MAXPLAYERS 32
@@ -63,10 +63,12 @@ enum struct PlayerSetData
     bool  sgmerge;       // 霰弹合并
 }
 
-enum struct ReturnTwoFloat
+enum struct DigitQuad
 {
-    float startPt[3];
-    float endPt[3];
+    float topLeft[3];
+    float topRight[3];
+    float botLeft[3];
+    float botRight[3];
 }
 
 enum struct ShotgunDamageData
@@ -131,7 +133,9 @@ int    g_iAllowedBits = 0;
 bool   g_bGateActive  = false; // true=必须有这些flag之一才允许用
 
 int   g_sprite;
-int   g_iVitcimHealth[L4D2_MAXPLAYERS + 1][L4D2_MAXPLAYERS + 1];
+int   g_iPreDamageHealth[L4D2_MAXPLAYERS + 1];
+bool  g_bPreDamageIncap[L4D2_MAXPLAYERS + 1];
+bool  g_bHurtEventFired[L4D2_MAXPLAYERS + 1];
 float g_fTankIncap[L4D2_MAXPLAYERS + 1];
 
 // === 旁观管理员：查看所有人开关（默认关） ===
@@ -156,6 +160,7 @@ enum LoadState
     LS_Ready         // 已完成（DB 优先；若无则 cookie/默认并回写）
 };
 LoadState g_LoadState[MAXPLAYERS + 1];
+bool g_bLoadedFromDB[MAXPLAYERS + 1];
 bool g_HaveCookie[MAXPLAYERS + 1];
 char g_CookieRaw[MAXPLAYERS + 1][256];
 
@@ -175,6 +180,7 @@ static void ResetClientState(int client)
     Settings_Default(client);
     g_SaveSnapshot[client] = g_Plr[client];
     g_LoadState[client] = LS_None;
+    g_bLoadedFromDB[client] = false;
     g_HaveCookie[client] = false;
     g_CookieRaw[client][0] = '\0';
     g_PendingSave[client] = false;
@@ -305,6 +311,45 @@ static void Sum_ClearAllActive()
     g_bSumFirstFramePending = false;
 }
 
+static void SG_ClearClient(int client)
+{
+    if (client < 1 || client > L4D2_MAXPLAYERS)
+        return;
+
+    for (int i = 1; i <= L4D2_MAXPLAYERS; i++)
+    {
+        g_SGbuf[client][i].victim = 0;
+        g_SGbuf[client][i].attacker = 0;
+        g_SGbuf[client][i].totalDamage = 0;
+        g_SGbuf[client][i].damageType = 0;
+        g_SGbuf[client][i].isHeadshot = false;
+        g_SGbuf[client][i].isCreated = false;
+
+        g_SGbuf[i][client].victim = 0;
+        g_SGbuf[i][client].attacker = 0;
+        g_SGbuf[i][client].totalDamage = 0;
+        g_SGbuf[i][client].damageType = 0;
+        g_SGbuf[i][client].isHeadshot = false;
+        g_SGbuf[i][client].isCreated = false;
+
+        g_AttackCache[client][i].damage = 0;
+        g_AttackCache[client][i].forceHeadshot = false;
+        g_AttackCache[i][client].damage = 0;
+        g_AttackCache[i][client].forceHeadshot = false;
+    }
+}
+
+static void ResetVictimCombatState(int victim)
+{
+    if (victim < 1 || victim > L4D2_MAXPLAYERS)
+        return;
+
+    g_iPreDamageHealth[victim] = 0;
+    g_bPreDamageIncap[victim] = false;
+    g_bHurtEventFired[victim] = false;
+    g_fTankIncap[victim] = 0.0;
+}
+
 static void Sum_ClearClient(int client)
 {
     int index = 0;
@@ -314,6 +359,23 @@ static void Sum_ClearClient(int client)
         int attacker = pair / SUM_PAIR_STRIDE;
         int victim = pair % SUM_PAIR_STRIDE;
         if (attacker == client || victim == client)
+        {
+            Sum_RemoveActiveAt(index);
+            continue;
+        }
+        index++;
+    }
+
+    Sum_StopTimerIfIdle();
+}
+
+static void Sum_ClearVictim(int victim)
+{
+    int index = 0;
+    while (index < g_iActiveSumPairCount)
+    {
+        int pair = g_iActiveSumPairs[index];
+        if ((pair % SUM_PAIR_STRIDE) == victim)
         {
             Sum_RemoveActiveAt(index);
             continue;
@@ -347,7 +409,8 @@ static void Sum_ProcessActivePairs()
             continue;
         }
 
-        if (g_Sum[attacker][victim].lastShowTime + UPDATE_INTERVAL <= now)
+        // 致死一击立即刷新最后一帧，避免 AI 特感死亡被秒踢导致最后一跳丢失
+        if (g_Sum[attacker][victim].isHeadshot || g_Sum[attacker][victim].lastShowTime + UPDATE_INTERVAL <= now)
         {
             DisplayDamage(
                 victim, attacker,
@@ -359,6 +422,13 @@ static void Sum_ProcessActivePairs()
                 true
             );
             g_Sum[attacker][victim].lastShowTime = now;
+            // 当前窗口的普通爆头红字已渲染，清掉瞬时位；致死红字由 isHeadshot 单独控制并结束 needShow
+            g_Sum[attacker][victim].damageType &= ~DMG_HEADSHOT;
+            if (!g_Sum[attacker][victim].needShow)
+            {
+                Sum_RemoveActiveAt(index);
+                continue;
+            }
         }
         index++;
     }
@@ -421,6 +491,7 @@ static void DamageHooks_SetClient(int client, bool shouldHook)
     {
         if (!g_bDamageHooked[client] && !g_bClientLeaving[client] && IsClientInGame(client))
         {
+            SDKHook(client, SDKHook_OnTakeDamage, SDK_OnTakeDamagePre);
             SDKHook(client, SDKHook_OnTakeDamagePost, SDK_OnTakeDamagePost);
             g_bDamageHooked[client] = true;
         }
@@ -431,7 +502,10 @@ static void DamageHooks_SetClient(int client, bool shouldHook)
         return;
 
     if (IsClientInGame(client))
+    {
+        SDKUnhook(client, SDKHook_OnTakeDamage, SDK_OnTakeDamagePre);
         SDKUnhook(client, SDKHook_OnTakeDamagePost, SDK_OnTakeDamagePost);
+    }
     g_bDamageHooked[client] = false;
 }
 
@@ -768,6 +842,13 @@ public void SQLCB_Load(Handle owner, Handle hndl, const char[] error, any data)
 
     if (error[0])
     {
+        if (DB_IsConnectionLostError(error) && g_DB != INVALID_HANDLE && !AnneDB_IsShared(g_DB))
+        {
+            CloseHandle(g_DB);
+            g_DB = INVALID_HANDLE;
+            g_DbReady = false;
+        }
+
         bool ok = false;
         if (g_HaveCookie[client])
             ok = ApplyCookieRawString(client, g_CookieRaw[client]);
@@ -799,6 +880,7 @@ public void SQLCB_Load(Handle owner, Handle hndl, const char[] error, any data)
         g_Plr[client].show_other = false; // 非管理员不对外
         ClampStyle(client);
 
+        g_bLoadedFromDB[client] = true;
         g_LoadState[client] = LS_Ready;
         Settings_MarkClean(client);
         // ★ 新增：DB 数据落地后，执行门禁并保存
@@ -842,6 +924,7 @@ public void SQLCB_Load(Handle owner, Handle hndl, const char[] error, any data)
                 fromCookie ? "cookie" : "defaults", q);
         SQL_TQuery(g_DB, SQLCB_Nop, q);
 
+        g_bLoadedFromDB[client] = true;
         g_LoadState[client] = LS_Ready;
         Settings_MarkClean(client);
         // ★ 新增：DB 数据落地后，执行门禁并保存
@@ -916,7 +999,7 @@ static void DB_FlushPendingSaves()
 }
 
 // 返回：0 未保存/失败；1 仅 Cookie；2 已发起 DB 异步保存
-static int DB_Save(int client, bool force = false)
+static int DB_Save(int client, bool force = false, bool notify = true)
 {
     ClampStyle(client);
 
@@ -932,7 +1015,8 @@ static int DB_Save(int client, bool force = false)
         g_PendingSave[client] = true;
 
         Cookie_Save(client, true); // 强制写 Cookie 防丢
-        CPrintToChat(client, "%t", "L4D2DamageShow_HUDSavedLocallyCookieQueued");
+        if (notify && IsClientInGame(client))
+            CPrintToChat(client, "%t", "L4D2DamageShow_HUDSavedLocallyCookieQueued");
         LogInfo("[Save] Queued (not ready). client=%d state=%d", client, view_as<int>(g_LoadState[client]));
         return 1;
     }
@@ -944,7 +1028,8 @@ static int DB_Save(int client, bool force = false)
         g_PendingSave[client] = true;
         Cookie_Save(client);
         DB_BeginConnect(false);
-        CPrintToChat(client, "%t", "L4D2DamageShow_HUDSettingsSavedLocallyCookie");
+        if (notify && IsClientInGame(client))
+            CPrintToChat(client, "%t", "L4D2DamageShow_HUDSettingsSavedLocallyCookie");
         LogInfo("[Save] DB not available, saved to Cookie and queued. client=%d", client);
         return 1;
     }
@@ -954,7 +1039,8 @@ static int DB_Save(int client, bool force = false)
     if (!GetClientAuthId(client, AuthId_Steam2, sid2, sizeof sid2) || StrEqual(sid2, "BOT"))
     {
         Cookie_Save(client);
-        CPrintToChat(client, "%t", "L4D2DamageShow_HUDSettingsSavedLocallyCookieUnable");
+        if (notify && IsClientInGame(client))
+            CPrintToChat(client, "%t", "L4D2DamageShow_HUDSettingsSavedLocallyCookieUnable");
         LogErr("[Save] No valid Steam2, saved to Cookie. client=%d", client);
         return 1;
     }
@@ -988,7 +1074,8 @@ static int DB_Save(int client, bool force = false)
 
     // 双写 Cookie：本地立即生效
     Cookie_Save(client);
-    CPrintToChat(client, "%t", "L4D2DamageShow_HUDSettingsSavedLocalCookie");
+    if (notify && IsClientInGame(client))
+        CPrintToChat(client, "%t", "L4D2DamageShow_HUDSettingsSavedLocalCookie");
     return 2;
 }
 
@@ -999,11 +1086,20 @@ public void SQLCB_Save(Handle owner, Handle hndl, const char[] error, any data)
     if (error[0] != '\0')
     {
         LogErr("[Save] SQL error for userid %d (client %d): %s", userid, client, error);
-        if (DB_IsConnectionLostError(error) && IsValidClient(client))
+        if (DB_IsConnectionLostError(error))
         {
-            g_SaveSnapshot[client] = g_Plr[client];
-            g_PendingSave[client] = true;
-            Cookie_Save(client, true);
+            if (g_DB != INVALID_HANDLE && !AnneDB_IsShared(g_DB))
+            {
+                CloseHandle(g_DB);
+                g_DB = INVALID_HANDLE;
+                g_DbReady = false;
+            }
+            if (IsValidClient(client))
+            {
+                g_SaveSnapshot[client] = g_Plr[client];
+                g_PendingSave[client] = true;
+                Cookie_Save(client, true);
+            }
         }
     }
     else
@@ -1102,6 +1198,8 @@ public void OnPluginStart()
     g_hAllowedFlags.AddChangeHook(OnCvarChanged_AllowedFlags);
 
     // 事件/钩子
+    HookEvent("round_start", E_RoundStart, EventHookMode_PostNoCopy);
+    HookEvent("player_spawn", E_PlayerSpawn, EventHookMode_Post);
     HookEvent("player_left_safe_area", E_LeftSafe, EventHookMode_PostNoCopy);
     HookEvent("player_hurt", E_PlayerHurt);
     HookEvent("player_team", E_PlayerTeam, EventHookMode_Post);
@@ -1111,6 +1209,14 @@ public void OnPluginStart()
 
 public void OnPluginEnd()
 {
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (IsClientConnected(i) && !IsFakeClient(i) && (g_SettingsDirty[i] || g_PendingSave[i]))
+        {
+            Cookie_Save(i, true);
+        }
+    }
+
     g_bMapActive = false;
     Sum_ClearAllActive();
     DamageHooks_DisableAll();
@@ -1126,6 +1232,8 @@ public void OnClientConnected(int client)
 {
     g_bClientLeaving[client] = false;
     g_bDamageHooked[client] = false;
+    ResetVictimCombatState(client);
+    SG_ClearClient(client);
     ResetClientState(client);
 }
 
@@ -1134,6 +1242,7 @@ public void OnClientPutInServer(int client)
     g_bClientLeaving[client] = false;
     g_bDamageHooked[client] = false;
     g_bAdminObsViewAll[client] = false;
+    ResetVictimCombatState(client);
 
     if (g_bDamageHooksActive)
         DamageHooks_SetClient(client, true);
@@ -1197,6 +1306,35 @@ public void OnClientPostAdminCheck(int client)
     DamageHooks_Reconcile();
 }
 
+public void E_RoundStart(Event event, const char[] name, bool dontBroadcast)
+{
+    Sum_ClearAllActive();
+    for (int i = 1; i <= L4D2_MAXPLAYERS; i++)
+    {
+        ResetVictimCombatState(i);
+        SG_ClearClient(i);
+    }
+}
+
+public void E_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)
+{
+    int client = GetClientOfUserId(event.GetInt("userid"));
+    if (client < 1 || client > L4D2_MAXPLAYERS)
+        return;
+
+    ResetVictimCombatState(client);
+    Sum_ClearVictim(client);
+    for (int attacker = 1; attacker <= L4D2_MAXPLAYERS; attacker++)
+    {
+        g_SGbuf[attacker][client].totalDamage = 0;
+        g_SGbuf[attacker][client].damageType = 0;
+        g_SGbuf[attacker][client].isHeadshot = false;
+        g_SGbuf[attacker][client].isCreated = false;
+        g_AttackCache[attacker][client].damage = 0;
+        g_AttackCache[attacker][client].forceHeadshot = false;
+    }
+}
+
 public void E_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
 {
     if (event.GetBool("isbot"))
@@ -1219,7 +1357,7 @@ public void Frame_ReconcileDamageHooks(any data)
     DamageHooks_Reconcile();
 }
 
-// 仅缓存 Cookie（不在这里触发 DB_Load，避免某些时序下缺失）
+// 缓存 Cookie；若 DB 未启用/未加载且晚于 OnClientPostAdminCheck 到达，补做一次本地 Cookie 应用
 public void OnClientCookiesCached(int client)
 {
     if (IsFakeClient(client)) return;
@@ -1234,6 +1372,21 @@ public void OnClientCookiesCached(int client)
     {
         g_HaveCookie[client] = false;
         g_CookieRaw[client][0] = '\0';
+    }
+
+    if (g_HaveCookie[client]
+        && !g_bLoadedFromDB[client]
+        && g_LoadState[client] != LS_DBPending
+        && !g_SettingsDirty[client]
+        && !g_PendingSave[client])
+    {
+        if (ApplyCookieRawString(client, g_CookieRaw[client]))
+        {
+            g_LoadState[client] = LS_Ready;
+            Settings_MarkClean(client);
+            DamageHooks_Reconcile();
+            LogInfo("[Cookie] Applied late-cached cookie fallback for client %d.", client);
+        }
     }
 }
 
@@ -1280,22 +1433,26 @@ public void OnMapStart()
         g_Plr[i].wpn_type       = -1;
         g_Plr[i].last_set_time  = 0.0;
 
-        g_fTankIncap[i] = 0.0;
+        ResetVictimCombatState(i);
 
         for (int j = 1; j <= L4D2_MAXPLAYERS; j++)
         {
             g_SGbuf[i][j].victim = 0;
             g_SGbuf[i][j].attacker = 0;
             g_SGbuf[i][j].totalDamage = 0;
+            g_SGbuf[i][j].damageType = 0;
             g_SGbuf[i][j].isHeadshot = false;
             g_SGbuf[i][j].isCreated = false;
 
             g_Sum[i][j].needShow = false;
             g_Sum[i][j].totalDamage = 0;
+            g_Sum[i][j].damageType = 0;
+            g_Sum[i][j].isHeadshot = false;
             g_Sum[i][j].lastShowTime = 0.0;
             g_Sum[i][j].lastHitTime = 0.0;
 
-            g_iVitcimHealth[i][j] = 0;
+            g_AttackCache[i][j].damage = 0;
+            g_AttackCache[i][j].forceHeadshot = false;
         }
     }
     DamageHooks_Reconcile();
@@ -1309,7 +1466,7 @@ public void OnClientDisconnect(int client)
     {
         if (g_LoadState[client] == LS_Ready)
         {
-            DB_Save(client); // Ready 且有变更时才写库，避免断开/换图空写库
+            DB_Save(client, false, false); // Ready 且有变更时静默写库，避免断开/换图空写库
         }
         else if (g_SettingsDirty[client] || g_PendingSave[client])
         {
@@ -1319,6 +1476,8 @@ public void OnClientDisconnect(int client)
     }
 
     Sum_ClearClient(client);
+    SG_ClearClient(client);
+    ResetVictimCombatState(client);
     DamageHooks_SetClient(client, false);
     ResetClientState(client);
     g_bAdminObsViewAll[client] = false;
@@ -1481,6 +1640,12 @@ static void OpenRootMenu(int client)
 
 public int Menu_Root(Menu menu, MenuAction action, int client, int param2)
 {
+    if (action == MenuAction_Cancel)
+    {
+        if (param2 != MenuCancel_Disconnected && IsValidClient(client) && !IsFakeClient(client) && g_SettingsDirty[client])
+            DB_Save(client, false, false);
+        return 0;
+    }
     if (action == MenuAction_End) { delete menu; return 0; }
     if (action != MenuAction_Select) return 0;
 
@@ -1535,6 +1700,12 @@ static void OpenStyleMenu(int client)
 }
 public int Menu_Style(Menu menu, MenuAction action, int client, int param2)
 {
+    if (action == MenuAction_Cancel)
+    {
+        if (param2 != MenuCancel_Disconnected && IsValidClient(client) && !IsFakeClient(client) && g_SettingsDirty[client])
+            DB_Save(client, false, false);
+        return 0;
+    }
     if (action == MenuAction_End) { delete menu; return 0; }
     if (action != MenuAction_Select) return 0;
 
@@ -1601,6 +1772,12 @@ static void OpenShareMenu(int client)
 
 public int Menu_Share(Menu menu, MenuAction action, int client, int param2)
 {
+    if (action == MenuAction_Cancel)
+    {
+        if (param2 != MenuCancel_Disconnected && IsValidClient(client) && !IsFakeClient(client) && g_SettingsDirty[client])
+            DB_Save(client, false, false);
+        return 0;
+    }
     if (action == MenuAction_End) { delete menu; return 0; }
     if (action != MenuAction_Select) return 0;
 
@@ -1660,6 +1837,25 @@ void E_LeftSafe(Event event, const char[] name, bool dontBroadcast)
 }
 
 // ============ 事件/绘制 ============
+public Action SDK_OnTakeDamagePre(int victim, int &attacker, int &inflictor, float &fdamage, int &damagetype)
+{
+    if (IsValidClient(victim))
+    {
+        g_iPreDamageHealth[victim] = IsPlayerAlive(victim) ? GetClientHealth(victim) : 0;
+        g_bPreDamageIncap[victim] = (HasEntProp(victim, Prop_Send, "m_isIncapacitated")
+            && GetEntProp(victim, Prop_Send, "m_isIncapacitated") != 0);
+        g_bHurtEventFired[victim] = false;
+    }
+
+    if (attacker >= 1 && attacker <= L4D2_MAXPLAYERS && victim >= 1 && victim <= L4D2_MAXPLAYERS)
+    {
+        g_AttackCache[attacker][victim].damage = 0;
+        g_AttackCache[attacker][victim].forceHeadshot = false;
+    }
+
+    return Plugin_Continue;
+}
+
 public void E_PlayerHurt(Event hEvent, const char[] name, bool dontBroadcast)
 {
     if (!g_bDamageHooksActive) return;
@@ -1677,17 +1873,39 @@ public void E_PlayerHurt(Event hEvent, const char[] name, bool dontBroadcast)
     int remain = hEvent.GetInt("health");
     int damage = hEvent.GetInt("dmg_health");
     bool forceHS = false;
+    int preHealth = g_iPreDamageHealth[victim];
 
-    if (remain > 1) {
-        g_iVitcimHealth[attacker][victim] = remain;
-    } else {
-        if (g_iVitcimHealth[attacker][victim] == 0)
-            damage = GetEntProp(victim, Prop_Data, "m_iMaxHealth");
-        else
-            damage = g_iVitcimHealth[attacker][victim];
-        g_iVitcimHealth[attacker][victim] = 0;
-        forceHS = true; // 致死一枪；在累加模式里仍会进入 Sum 缓存，最终一帧统一显示
+    if (GetClientTeam(victim) == 3)
+    {
+        int zombieClass = GetEntProp(victim, Prop_Send, "m_zombieClass");
+        // 已处于死亡倒地动画的 Tank（5000 倒地血）不再计入伤害显示
+        if (zombieClass == ZC_TANK && (g_bPreDamageIncap[victim] || GetEntProp(victim, Prop_Send, "m_isIncapacitated") != 0))
+        {
+            g_fTankIncap[victim] = GetGameTime();
+            return;
+        }
+
+        if (remain <= 0)
+        {
+            // 特感致死一击：按本次受击前真实剩余血量封顶 overkill，避免多算或误取满血/他人打前的旧血量
+            if (preHealth > 0 && damage > preHealth)
+                damage = preHealth;
+            forceHS = true;
+        }
+        else if (zombieClass == ZC_TANK && remain == 1 && preHealth > 1 && damage >= preHealth)
+        {
+            // Tank 爬梯子受到致死伤害时引擎会锁在 1 血等爬完再倒地，当次真实扣血为 preHealth - 1
+            damage = preHealth - 1;
+        }
     }
+    else if (remain <= 0)
+    {
+        if (preHealth > 0 && damage > preHealth)
+            damage = preHealth;
+        forceHS = true;
+    }
+
+    g_bHurtEventFired[victim] = true;
     g_AttackCache[attacker][victim].damage = damage;
     g_AttackCache[attacker][victim].forceHeadshot = forceHS;
 }
@@ -1699,9 +1917,31 @@ public void SDK_OnTakeDamagePost(int victim, int attacker, int inflictor, float 
     if (!g_Plr[attacker].enable) return;
     if (!Gate_ClientAllowed(attacker)) return;
 
-    int wpn = (weapon == -1) ? inflictor : weapon;
     int dval = g_AttackCache[attacker][victim].damage;
     bool forceHS = g_AttackCache[attacker][victim].forceHeadshot;
+
+    // Tank 在地面受到致死一击时，引擎直接走 IncapacitateHulk（不发 player_hurt，并将 m_isIncapacitated 置为 1）
+    if (!g_bHurtEventFired[victim]
+        && GetClientTeam(victim) == 3
+        && GetEntProp(victim, Prop_Send, "m_zombieClass") == ZC_TANK
+        && !g_bPreDamageIncap[victim]
+        && GetEntProp(victim, Prop_Send, "m_isIncapacitated") != 0
+        && g_iPreDamageHealth[victim] > 0)
+    {
+        dval = g_iPreDamageHealth[victim];
+        forceHS = true;
+        g_fTankIncap[victim] = GetGameTime();
+    }
+
+    g_AttackCache[attacker][victim].damage = 0;
+    g_AttackCache[attacker][victim].forceHeadshot = false;
+    g_bHurtEventFired[victim] = false;
+
+    // 过滤未触发真实扣血（如无敌帧、0 伤友伤拦截、Tank 死亡动画鞭尸）的 0 伤回调
+    if (dval <= 0)
+        return;
+
+    int wpn = (weapon == -1) ? inflictor : weapon;
 
     // 霰弹合并
     #if defined DMG_BUCKSHOT
@@ -1712,16 +1952,17 @@ public void SDK_OnTakeDamagePost(int victim, int attacker, int inflictor, float 
     #else
         DisplayDamage(victim, attacker, wpn, dval, damagetype, damagePosition, forceHS);
     #endif
-
-    g_AttackCache[attacker][victim].damage = 0;
-    g_AttackCache[attacker][victim].forceHeadshot = false;
 }
 
 static void Handle_Shotgun(int attacker, int victim, int weapon, int damage, int damagetype, const float pos[3], bool forceHS)
 {
+    if (damage <= 0)
+        return;
+
     if (g_SGbuf[attacker][victim].isCreated)
     {
         g_SGbuf[attacker][victim].totalDamage += damage;
+        g_SGbuf[attacker][victim].damageType |= damagetype;
         if (forceHS) g_SGbuf[attacker][victim].isHeadshot = true;
     }
     else
@@ -1739,6 +1980,8 @@ static void Handle_Shotgun(int attacker, int victim, int weapon, int damage, int
         DataPack pack = new DataPack();
         pack.WriteCell(attacker);
         pack.WriteCell(victim);
+        pack.WriteCell(GetClientUserId(attacker));
+        pack.WriteCell(GetClientUserId(victim));
         g_SGbuf[attacker][victim].isCreated = true;
         RequestFrame(NextFrame_SG, pack);
     }
@@ -1746,12 +1989,23 @@ static void Handle_Shotgun(int attacker, int victim, int weapon, int damage, int
 public void NextFrame_SG(DataPack pack)
 {
     pack.Reset();
-    int attacker = pack.ReadCell();
-    int victim   = pack.ReadCell();
+    int aSlot    = pack.ReadCell();
+    int vSlot    = pack.ReadCell();
+    int aUserId  = pack.ReadCell();
+    int vUserId  = pack.ReadCell();
     delete pack;
 
-    if (!IsValidClient(attacker) || !IsValidClient(victim)) {
-        g_SGbuf[attacker][victim].isCreated = false;
+    int attacker = GetClientOfUserId(aUserId);
+    int victim   = GetClientOfUserId(vUserId);
+    if (attacker != aSlot || victim != vSlot || !IsValidClient(attacker) || !IsValidClient(victim))
+    {
+        if (aSlot >= 1 && aSlot <= L4D2_MAXPLAYERS && vSlot >= 1 && vSlot <= L4D2_MAXPLAYERS)
+        {
+            g_SGbuf[aSlot][vSlot].totalDamage = 0;
+            g_SGbuf[aSlot][vSlot].damageType = 0;
+            g_SGbuf[aSlot][vSlot].isHeadshot = false;
+            g_SGbuf[aSlot][vSlot].isCreated = false;
+        }
         return;
     }
 
@@ -1770,6 +2024,7 @@ public void NextFrame_SG(DataPack pack)
             tmp, g_SGbuf[attacker][victim].isHeadshot
         );
         g_SGbuf[attacker][victim].totalDamage = 0;
+        g_SGbuf[attacker][victim].damageType = 0;
         g_SGbuf[attacker][victim].isHeadshot = false;
     }
     g_SGbuf[attacker][victim].isCreated = false;
@@ -1798,9 +2053,9 @@ static int GetWpnType(int weapon)
     return 3;
 }
 
-static ReturnTwoFloat CalculatePoint(int client, const float base[3], float x1, float y1, float z1, float x2, float y2, float z2)
+static DigitQuad CalculatePoint(int client, const float base[3], float x1, float y1, float x2, float y2, float z)
 {
-    ReturnTwoFloat val;
+    DigitQuad quad;
     float ang[3], dir[3];
     GetClientEyeAngles(client, ang);
     GetAngleVectors(ang, dir, NULL_VECTOR, NULL_VECTOR);
@@ -1810,7 +2065,7 @@ static ReturnTwoFloat CalculatePoint(int client, const float base[3], float x1, 
     float up[3] = {0.0,0.0,1.0};
     float localX[3], localY[3];
 
-    if (GetVectorDotProduct(dir, up) > 0.99)
+    if (FloatAbs(GetVectorDotProduct(dir, up)) > 0.99)
     {
         float right[3] = {0.0,1.0,0.0};
         GetVectorCrossProduct(dir, right, localX);
@@ -1821,27 +2076,22 @@ static ReturnTwoFloat CalculatePoint(int client, const float base[3], float x1, 
     GetVectorCrossProduct(localX, dir, localY);
     NormalizeVector(localY, localY);
 
-    float p1[3], p2[3], v1[3], v2[3];
-    v1[0] = x1*localX[0] + y1*localY[0]; v1[1] = x1*localX[1] + y1*localY[1]; v1[2] = x1*localX[2] + y1*localY[2];
-    v2[0] = x2*localX[0] + y2*localY[0]; v2[1] = x2*localX[1] + y2*localY[1]; v2[2] = x2*localX[2] + y2*localY[2];
-    float n1[3], n2[3];
-    n1[0] = z1*dir[0]; n1[1]=z1*dir[1]; n1[2]=z1*dir[2];
-    n2[0] = z2*dir[0]; n2[1]=z2*dir[1]; n2[2]=z2*dir[2];
+    float origin[3];
+    origin[0] = base[0] + z * dir[0];
+    origin[1] = base[1] + z * dir[1];
+    origin[2] = base[2] + z * dir[2];
 
-    p1[0] = base[0] + v1[0] + n1[0];
-    p1[1] = base[1] + v1[1] + n1[1];
-    p1[2] = base[2] + v1[2] + n1[2];
-
-    p2[0] = base[0] + v2[0] + n2[0];
-    p2[1] = base[1] + v2[1] + n2[1];
-    p2[2] = base[2] + v2[2] + n2[2];
-
-    val.startPt = p1;
-    val.endPt   = p2;
-    return val;
+    for (int axis = 0; axis < 3; axis++)
+    {
+        quad.topLeft[axis]  = origin[axis] + x1 * localX[axis] + y1 * localY[axis];
+        quad.topRight[axis] = origin[axis] + x2 * localX[axis] + y1 * localY[axis];
+        quad.botLeft[axis]  = origin[axis] + x1 * localX[axis] + y2 * localY[axis];
+        quad.botRight[axis] = origin[axis] + x2 * localX[axis] + y2 * localY[axis];
+    }
+    return quad;
 }
 
-static void DrawNumber(const float StartPos[3], const float EndPos[3], int number, const int[] clients, int totals, float life, const int rgba[4], int speed, float width, float size)
+static void DrawNumber(const DigitQuad quad, int number, const int[] clients, int totals, float life, const int rgba[4], int speed, float width)
 {
     int Ptid[18], totalPt=0;
     switch (number)
@@ -1859,11 +2109,15 @@ static void DrawNumber(const float StartPos[3], const float EndPos[3], int numbe
     }
 
     float pt[6][3];
-    pt[1] = EndPos; pt[1][2] = StartPos[2];
-    pt[2] = StartPos; pt[2][2] = StartPos[2] - size;
-    pt[3] = EndPos; pt[3][2] = EndPos[2] + size;
-    pt[4] = StartPos; pt[4][2] = EndPos[2];
-    pt[0] = StartPos; pt[5] = EndPos;
+    pt[0] = quad.topLeft;
+    pt[1] = quad.topRight;
+    pt[4] = quad.botLeft;
+    pt[5] = quad.botRight;
+    for (int axis = 0; axis < 3; axis++)
+    {
+        pt[2][axis] = 0.5 * (pt[0][axis] + pt[4][axis]);
+        pt[3][axis] = 0.5 * (pt[1][axis] + pt[5][axis]);
+    }
 
     for (int k=0;k<9;k++)
     {
@@ -1923,25 +2177,29 @@ static void DisplayDamage(int victim, int attacker, int weapon, int damage, int 
     if (!g_Plr[attacker].enable) return;
     if (!Gate_ClientAllowed(attacker)) return;
 
+    int val = damage;
+    if (val <= 0) return;
+
     if (g_Plr[attacker].wpn_id != weapon && weapon != -1 && IsValidEdict(weapon))
     {
         g_Plr[attacker].wpn_id   = weapon;
         g_Plr[attacker].wpn_type = GetWpnType(weapon);
     }
 
+    if (val < 2 && g_Plr[attacker].wpn_type == 5) return;
+
     int recv[MAXPLAYERS], total;
     BuildReceivers(attacker, recv, total);
     if (total <= 0) return;
 
     int zombieClass = GetEntProp(victim, Prop_Send, "m_zombieClass");
-    if (zombieClass == ZC_TANK && (GetEntProp(victim, Prop_Send, "m_isIncapacitated") == 1 || g_fTankIncap[victim] + 1.0 > GetGameTime()))
+    // 放行致死一击与累加框的最终刷新帧，仅屏蔽 Tank 进入死亡倒地动画后的后续鞭尸伤害
+    if (!UpdateFrame && !forceHeadshot && zombieClass == ZC_TANK
+        && (GetEntProp(victim, Prop_Send, "m_isIncapacitated") == 1 || g_fTankIncap[victim] + 1.0 > GetGameTime()))
     {
         g_fTankIncap[victim] = GetGameTime();
         return;
     }
-
-    int val = damage;
-    if (val < 2 && g_Plr[attacker].wpn_type == 5) return;
 
     int rgba[4];
     int colorIndex;
@@ -1975,20 +2233,28 @@ static void DisplayDamage(int victim, int attacker, int weapon, int damage, int 
             g_Sum[attacker][victim].needShow = true;
             g_Sum[attacker][victim].lastShowTime = 0.0;
             g_Sum[attacker][victim].totalDamage = val;
+            g_Sum[attacker][victim].damageType = damagetype;
+            g_Sum[attacker][victim].isHeadshot = forceHeadshot;
         }
-        else g_Sum[attacker][victim].totalDamage += val;
+        else
+        {
+            g_Sum[attacker][victim].totalDamage += val;
+            g_Sum[attacker][victim].damageType = (damagetype | (g_Sum[attacker][victim].damageType & DMG_HEADSHOT));
+            if (forceHeadshot)
+                g_Sum[attacker][victim].isHeadshot = true;
+        }
 
         g_Sum[attacker][victim].damagePosition = damagePosition;
-        g_Sum[attacker][victim].damageType = damagetype;
         g_Sum[attacker][victim].weapon = weapon;
-        g_Sum[attacker][victim].isHeadshot = forceHeadshot;
 
         float now = GetGameTime();
         if (IsPlayerAlive(victim))
         {
             int zc = GetEntProp(victim, Prop_Send, "m_zombieClass");
-            if (zc == ZC_TANK) now += 3.0;
-            else if (g_Plr[attacker].wpn_type == 3) now += 0.5;
+            if (zc == ZC_TANK)
+                now += (forceHeadshot ? 0.5 : 3.0);
+            else if (g_Plr[attacker].wpn_type == 3)
+                now += 0.5;
         }
         g_Sum[attacker][victim].lastHitTime = now;
         Sum_ActivatePair(attacker, victim);
@@ -1997,7 +2263,7 @@ static void DisplayDamage(int victim, int attacker, int weapon, int damage, int 
 
     if (forceHeadshot)
     {
-        // 在非累加路径下，致死一枪的展示时间稍微延长一点
+        // 致死一击（含累加模式最终帧）延长驻留时间并结束累加对
         float temp_life = g_Sum[attacker][victim].lastHitTime + 0.5 - GetGameTime();
         life = (temp_life > 0.5) ? temp_life : 0.5;
         g_Sum[attacker][victim].needShow = false;
@@ -2017,7 +2283,7 @@ static void DisplayDamage(int victim, int attacker, int weapon, int damage, int 
     bool is_near = false;
     if (distance <= 120.0 * 120.0)
     {
-        float scale2 = (120.0 * 120.0) / distance;
+        float scale2 = (distance > 0.001) ? ((120.0 * 120.0) / distance) : 4.0;
         if (scale2 > 4.0) scale2 = 4.0;
         gap   /= scale2;
         size  /= scale2;
@@ -2067,13 +2333,14 @@ static void DisplayDamage(int victim, int attacker, int weapon, int damage, int 
     {
         float x_end = x_start - size;
         int digit = v / divisor;
-        ReturnTwoFloat fval;
-        fval = CalculatePoint(attacker,
+        DigitQuad quad;
+        quad = CalculatePoint(attacker,
             dmgpos,
-            x_start + scale * g_Plr[attacker].xoff, g_Plr[attacker].yoff + size, z_distance,
-            x_end   + scale * g_Plr[attacker].xoff, g_Plr[attacker].yoff - size, z_distance
+            x_start + scale * g_Plr[attacker].xoff, g_Plr[attacker].yoff + size,
+            x_end   + scale * g_Plr[attacker].xoff, g_Plr[attacker].yoff - size,
+            z_distance
         );
-        DrawNumber(fval.startPt, fval.endPt, digit, recv, total, life,  rgbaFull, 1, width, size);
+        DrawNumber(quad, digit, recv, total, life, rgbaFull, 1, width);
         v %= divisor;
         divisor /= 10;
         x_start = x_start - size - gap;
