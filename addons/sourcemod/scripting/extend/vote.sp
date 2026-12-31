@@ -247,6 +247,8 @@ bool DisplayBuiltinVoteCommandMenu(int client, const char[] category)
 				continue;
 			if (IsHiddenDynamicAiTierVoteCommand(sInfo))
 				continue;
+			if (IsHiddenLegacyTankVoteCommand(sInfo))
+				continue;
 			if (IsDynamicAiVoteCommand(sInfo) && !AnneAI_IsDynamicDifficultyAvailable())
 				continue;
 			int itemStyle = ITEMDRAW_DEFAULT;
@@ -515,6 +517,23 @@ bool IsHiddenDynamicAiTierVoteCommand(const char[] command)
 	return level == 1 || level == 5;
 }
 
+bool IsHiddenLegacyTankVoteCommand(const char[] command)
+{
+	// 现行版（ai_tank3.smx）已无消耗克与狡猾克，隐藏菜单中的旧 ai_tank_2 专属投票项；归档版本按各自时代门控。
+	if (AnneAI_IsArchivedVersion())
+		return false;
+
+	char name[64];
+	char target[128];
+	int next = BreakString(command, name, sizeof(name));
+	if (next == -1)
+		return false;
+	if (!StrEqual(name, "sm_cvar", false) && !StrEqual(name, "exec", false))
+		return false;
+	BreakString(command[next], target, sizeof(target));
+	return AnneAI_IsLegacyTank2VoteTarget(target);
+}
+
 bool IsAiVoteCommand(const char[] command)
 {
 	if (IsDynamicAiVoteCommand(command))
@@ -572,7 +591,7 @@ bool IsDynamicAiVoteCategory()
 
 bool IsAiVoteAllowed(const char[] command, int client = 0)
 {
-	if (IsHiddenDynamicAiTierVoteCommand(command))
+	if (IsHiddenDynamicAiTierVoteCommand(command) || IsHiddenLegacyTankVoteCommand(command))
 	{
 		if (client > 0)
 			CPrintToChat(client, "%t", "Vote_AiSettingsChanged");

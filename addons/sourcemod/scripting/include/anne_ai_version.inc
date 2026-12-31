@@ -81,6 +81,16 @@ stock int AnneAI_GetVersionMonth()
 	return AnneAI_ParseVersionMonth(version);
 }
 
+// 仅 22-07 ~ 24-05（ai_tank_2.smx）存在、25-10 起（含现行版 ai_tank3.smx）已退役的 Tank 投票目标。
+stock bool AnneAI_IsLegacyTank2VoteTarget(const char[] target)
+{
+	return StrEqual(target, "ai_TankSneakTime", false)
+		|| StrEqual(target, "ai_TankConsume", false)
+		|| StrEqual(target, "ai_TankThrowRange", false)
+		|| StrEqual(target, "vote/Consume_on.cfg", false)
+		|| StrEqual(target, "vote/Consume_off.cfg", false);
+}
+
 // 归档版本的 AI 参数固定，只放行该版本当时就有的 Tank 投票。
 stock bool AnneAI_IsArchivedVoteSupported(const char[] target)
 {

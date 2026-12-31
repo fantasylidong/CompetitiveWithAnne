@@ -622,13 +622,22 @@ void PrintInfoToClient(int client)
 		AppendChatPart(line3, sizeof(line3), part);
 	}
 
-	if(!archivedAi || AnneAI_IsArchivedVoteSupported("vote/Consume_on.cfg"))
+	if(AnneAI_IsArchivedVoteSupported("vote/Consume_on.cfg"))
 	{
 		ConVar tankConsume = FindConVar("ai_TankConsume");
 		if(tankConsume != null && GetConVarInt(tankConsume) > 0)
 		{
 			FormatEx(part, sizeof(part), "%t", "Text_TankConsumeOn");
 			AppendChatPart(line3, sizeof(line3), part);
+		}
+		else if(AnneAI_IsArchivedVoteSupported("ai_TankSneakTime"))
+		{
+			ConVar tankSneakTime = FindConVar("ai_TankSneakTime");
+			if(tankSneakTime != null && GetConVarFloat(tankSneakTime) > 0.0)
+			{
+				FormatEx(part, sizeof(part), "%t", "Text_SneakyTankOn");
+				AppendChatPart(line3, sizeof(line3), part);
+			}
 		}
 	}
 

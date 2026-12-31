@@ -788,6 +788,11 @@ stock int GetAnneSISpawnTime()
 stock char[] GetAnneVersion()
 {
 	char version[255];
+	if (!(IsAnne() || IsAnneShotgunMode() || IsWitchParty() || IsAllCharger() || IsAlone() || Is1vht()))
+	{
+		strcopy(version, sizeof(version), "NonAnne");
+		return version;
+	}
 	ConVar anneVersion = FindConVar("AnnePluginVersion");
 	if (anneVersion == null) {
 		strcopy(version, sizeof(version), "NonAnne");

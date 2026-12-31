@@ -115,7 +115,7 @@ stock MapRecords_GetRulesetVersion(String:Version[], MaxLength)
 	if (Version[0] != '\0')
 		return;
 
-	if (IsAnne() || IsAnneShotgunMode())
+	if (IsAnne() || IsAnneShotgunMode() || IsWitchParty() || IsAllCharger() || IsAlone() || Is1vht())
 	{
 		strcopy(Version, MaxLength, GetAnneVersion());
 		return;
