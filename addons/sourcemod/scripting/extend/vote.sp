@@ -450,7 +450,7 @@ bool IsHiddenAnneWeaponVoteCommand(const char[] command)
 	if (!ParseAnneWeaponVoteMode(command, weaponMode))
 		return false;
 
-	return false;
+	return !AnneAI_UsesLegacyWeaponRules() && weaponMode != 0 && weaponMode != 1;
 }
 
 bool IsSinglePlayerAnneVoteMode()
@@ -479,6 +479,9 @@ bool IsWeaponVoteAllowed(const char[] command)
 	int weaponMode;
 	if (!ParseAnneWeaponVoteMode(command, weaponMode))
 		return false;
+
+	if (!AnneAI_UsesLegacyWeaponRules())
+		return weaponMode == 0 || weaponMode == 1;
 
 	if (weaponMode != 2 && weaponMode != 5)
 		return true;

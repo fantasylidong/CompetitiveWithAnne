@@ -235,7 +235,7 @@ void Frame_SyncShotgunSpreadAfterConfogl()
 
 	ConVar centerPellet = FindConVar("sgspread_center_pellet");
 	if (centerPellet != null)
-		centerPellet.IntValue = IsAnnePlusWeaponMode(Weapon) ? 0 : 1;
+		centerPellet.IntValue = (Weapon == 2) ? 0 : 1;
 }
 
 // 老 Anne / 旧 Anne+ 枪械没有 MP5 数据，当时地图上的 MP5 会换成消音冲锋枪，随机刷新点也只出 Uzi 和消音。
@@ -490,7 +490,7 @@ Action Timer_ReplaceLegacyMp5(Handle timer)
 
 bool EnforceAnneWeapon()
 {
-	if (Weapon >= 0 && Weapon <= 5)
+	if (Weapon == 0 || Weapon == 1 || (AnneAI_UsesLegacyWeaponRules() && Weapon >= 2 && Weapon <= 5))
 		return false;
 
 	if (!IsManagedAnneWeaponMode())

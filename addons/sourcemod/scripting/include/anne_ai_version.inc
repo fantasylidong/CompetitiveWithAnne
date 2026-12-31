@@ -110,8 +110,8 @@ stock bool AnneAI_IsArchivedVersion()
 	return version > 0 && version < 202701;
 }
 
-// 2026-08 及更早的历史版本统一默认 26-08 完善枪械（4），2027-01 正式版起默认正式 Anne 枪械（0）。
-// 所有版本均开放全部 6 套武器投票（可随时切回原版老 Anne/Anne+；Plus 武器在非单人模式下仍需 10 特以上）。
+// 2027-01 正式版默认正式 Anne 枪械（0）且仅开放正式 Anne（0）与 zonemod（1）两套武器；
+// 2026-08 及更早的历史版本统一默认 26-08 完善枪械（4），并开放全部 6 套武器投票（Plus 武器在非单人模式下仍需 10 特以上）。
 stock int AnneAI_GetDefaultWeaponMode()
 {
 	int version = AnneAI_GetVersionMonth();
