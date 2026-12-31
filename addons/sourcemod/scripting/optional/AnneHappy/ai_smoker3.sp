@@ -1305,7 +1305,7 @@ stock bool getCachedTargetVisibility(int client, int target, const float targetE
 
 	float eyePos[3];
 	eyePos = targetEyePos;
-	bool visible = L4D2_IsVisibleToPlayer(client, TEAM_INFECTED, 0, 0, eyePos);
+	bool visible = L4D2_IsVisibleToPlayer(client, TEAM_INFECTED, AIPathMovement_GetSightModifiers(client), 0, eyePos);
 	g_AiSmokers[client].m_iVisCacheTarget = targetUserId;
 	g_AiSmokers[client].m_flVisCacheTime = nowEngine;
 	g_AiSmokers[client].m_bIsVisible2Target = visible;
@@ -1415,8 +1415,10 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 		&& !g_AiSmokers[client].m_bCoverActionActive
 		&& !onGround && GetEntityMoveType(client) != MOVETYPE_LADDER
 		&& smokerReady && isTargetEnterAttackRange(client, target, dist);
-	if (forceAirPull)
+	if (forceAirPull) {
+		aimSmokerAirPull(client, target, angles);
 		buttons |= IN_ATTACK;
+	}
 	// 无法立刻攻击时, 判断是否允许进行连跳操作（近身挥爪帧及非音理档地面准备拉人期不叠加起跳）
 	Action bhopResult = (cmdChangedButtons || blockGroundBhopForPull)
 		? Plugin_Continue
@@ -1424,6 +1426,28 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	// 是否允许拉人时视角转向背后
 	checkShouldBackVision(client);
 	return (cmdChangedButtons || forceAirPull || suppressedAttack) ? Plugin_Changed : bhopResult;
+}
+
+// 对抗吐舌要求目标在准星约 10° 内，空中侧移后的视角可能偏出，补按攻击的同一帧先对准。
+// 引擎量的是目标竖轴上离准星最近的点，取与自己眼睛同高、并限制在目标身高内的位置。
+// usercmd 与实体视角都要写：引擎按 fixangle 决定采用哪一份。
+void aimSmokerAirPull(int client, int target, float angles[3]) {
+	float eye[3], aimPos[3], maxs[3], aim[3];
+	GetClientEyePosition(client, eye);
+	GetClientAbsOrigin(target, aimPos);
+	GetClientMaxs(target, maxs);
+	float bottom = aimPos[2];
+	aimPos[2] = eye[2];
+	if (aimPos[2] < bottom)
+		aimPos[2] = bottom;
+	else if (aimPos[2] > bottom + maxs[2])
+		aimPos[2] = bottom + maxs[2];
+	MakeVectorFromPoints(eye, aimPos, aim);
+	GetVectorAngles(aim, angles);
+	if (angles[0] > 180.0)
+		angles[0] -= 360.0;
+	angles[2] = 0.0;
+	SetEntPropVector(client, Prop_Data, "v_angle", angles);
 }
 
 void ensureSmokerLureSoundsPrecached() {

@@ -1823,3 +1823,11 @@
   - 攻撃者別キャッシュ `g_iVitcimHealth` と `remain > 1` 判定を、被弾対象ごとの `SDKHook_OnTakeDamage` 被弾前 HP・行動不能スナップショット（`g_iPreDamageHealth`、`g_bPreDamageIncap`）に置き換え、複数人での撃破時に `m_iMaxHealth` や古い HP が表示される問題、残り HP `1` 生存時の撃破誤判定、梯子登攀中の Tank の HP `1` 固定による過大表示、および地上 Tank 撃破時の `IncapacitateHulk` 遷移（`player_hurt` 非発火）でトドメの一撃が欠落したり死体への残弾が加算される問題を修正しました。
   - `0` ダメージコールバックの除外、散弾マージおよび `0.10s` `g_Sum` 累積ウィンドウ内での `DMG_HEADSHOT` ヘッドショット色保持、`round_start` / `player_spawn` でのスロットバッファ初期化による特感 Bot 再利用時の数値混入防止、3D 空間数字の 4 頂点ビルボード（`DigitQuad`）化による高仰俯角での歪み・反転解消に加え、DB 未接続時の遅延 Cookie フォールバック、切断された非共有 DB ハンドルの解放、メニュー終了・切断時のサイレント DB 保存、プラグイン終了時の未保存 Cookie フラッシュを補完しました。
 - `plugin_manager.smx`（`1.2.6`）および `scripts/check_cfgogl_cvar_hygiene.py`：`QueueOptionalMatchPostConfigs()` が `g_aStagedCmds` に `pm_match_post_execcfg`（`sourcemod/player_weapon_attrs_autoload.cfg`）を挿入する位置を調整し、`generalfixes.cfg`（`anne_db`、`left4dhooks`）の後かつ武器プリセット・統計関連コマンド（`l4d2_player_attr_db_weapon_config`、`ZonemodWeapon`、`sm_weapon_attributes_reset`、`sm_weapon`、`extend/l4d_stats`、`extend/l4d2_weapon_balance_stats`）の前に実行されるようにして、デフォルトキャンペーンから `annehappy_hardcore` などのモードへ直接切り替えた際に武器プリセットが非公開武器属性プラグインより先に実行され初回マップで設定が反映されない問題を修正しました。
+
+### 2026年12月31日 空中ストレイフの振り向き後に側面の標的を見失う問題と最高難度 Smoker の空中舌の空振りを修正
+
+- `optional/AnneHappy/ai_path_movement.inc` および `ai_tank3.smx`、`ai_charger3.smx`、`ai_jockey_2.smx`、`ai_smoker3.smx`、`ai_boomer_3.smx`、`ai_spitter_3.smx`：
+  - 12月30日以降、空中ストレイフで特殊感染者の視点が実際に回るため、標的が飛行方向の側面に回ると、視野角を使う可視判定が「見えない」と誤判定していました。ストレイフ中とその後 `0.8` 秒間は遮蔽のみを確認し、それ以外は従来の視野角判定を維持します。壁越しの標的は引き続き見えません。
+  - Tank と Charger は、この誤判定で空中の直接追跡、逆方向ブレーキ、突進前の軸合わせを止めなくなりました。Jockey は、約 `0.5` 秒ごとにしか更新されない `m_hasVisibleThreats` のせいでバニーホップと空中旋回を失わなくなりました。Boomer の着地後の嘔吐と Spitter の着地後の補填の酸吐きも、遅れたり失われたりしません。
+  - 最高難度（`level6`）の Smoker は、空中で舌を出す際、攻撃を押す同じフレームで先に標的へ照準を合わせます。対戦モードの約 `10°` の舌判定から外れて空振りし、クールダウンに入る問題を防ぎます。他の難度では空中の舌は引き続き禁止です。
+- `scripts/check_si_hop_sight.py` を追加し、側面・背後・壁越しの標的、視点復帰後の可視判定、空中の舌の照準を検証します。

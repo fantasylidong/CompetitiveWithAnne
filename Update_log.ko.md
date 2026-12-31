@@ -1823,3 +1823,11 @@
   - 공격자별 캐시 `g_iVitcimHealth`와 `remain > 1` 판정을 피격 대상 기준 `SDKHook_OnTakeDamage` 피격 전 체력·행동불능 스냅샷(`g_iPreDamageHealth`, `g_bPreDamageIncap`)으로 대체하여, 다수 집중 사격 처치 시 `m_iMaxHealth` 또는 이전 체력으로 표시되던 문제, 잔여 체력 `1` 생존 시 처치 오판정, 사다리 등반 중인 Tank의 체력 `1` 고정으로 인한 과다 표시, 지상 Tank 처치 시 `IncapacitateHulk` 전환(`player_hurt` 미발생)으로 마지막 타격이 누락되거나 시체 잔탄이 합산되던 문제를 수정했습니다.
   - `0` 데미지 콜백 필터링, 산탄 병합 및 `0.10s` `g_Sum` 누적 창 내 `DMG_HEADSHOT` 헤드샷 색상 유지, `round_start` / `player_spawn` 시 슬롯 버퍼 초기화로 특수 감염자 봇 재사용 시 이전 수치가 섞이는 현상 방지, 3D 월드 숫자의 4꼭짓점 빌보드(`DigitQuad`) 적용으로 고각도 시점 왜곡·반전 해소를 적용했으며, DB 미사용 시 지연 Cookie 폴백, 끊어진 비공유 DB 핸들 정리, 메뉴 종료·퇴장 시 무알림 DB 저장 및 플러그인 종료 시 미저장 Cookie 플러시를 보완했습니다.
 - `plugin_manager.smx`(`1.2.6`) 및 `scripts/check_cfgogl_cvar_hygiene.py`: `QueueOptionalMatchPostConfigs()`가 `g_aStagedCmds`에 `pm_match_post_execcfg`(`sourcemod/player_weapon_attrs_autoload.cfg`)를 삽입하는 위치를 조정하여 `generalfixes.cfg`(`anne_db`, `left4dhooks`) 이후이면서 무기 프리셋·통계 명령(`l4d2_player_attr_db_weapon_config`, `ZonemodWeapon`, `sm_weapon_attributes_reset`, `sm_weapon`, `extend/l4d_stats`, `extend/l4d2_weapon_balance_stats`) 이전에 실행되도록 함으로써, 기본 캠페인에서 `annehappy_hardcore` 등의 모드로 바로 전환할 때 무기 프리셋이 비공개 무기 속성 플러그인보다 먼저 실행되어 첫 맵 설정이 누락되던 문제를 수정했습니다.
+
+### 2026년 12월 31일 공중 스트레이프 고개 회전 후 측면 목표를 놓치는 문제와 최고 난이도 Smoker 공중 혀 빗나감 수정
+
+- `optional/AnneHappy/ai_path_movement.inc` 및 `ai_tank3.smx`, `ai_charger3.smx`, `ai_jockey_2.smx`, `ai_smoker3.smx`, `ai_boomer_3.smx`, `ai_spitter_3.smx`:
+  - 12월 30일부터 공중 스트레이프가 특감의 시야를 실제로 회전시키면서, 목표가 비행 방향 측면으로 돌아가면 시야각 기반 가시 판정이 보이지 않는다고 잘못 판단했습니다. 이제 스트레이프 중과 이후 `0.8`초 동안은 가림 여부만 확인하고, 그 외에는 기존 시야각 판정을 유지합니다. 벽 뒤의 목표는 여전히 보이지 않습니다.
+  - Tank와 Charger가 이 때문에 공중 직접 추격, 역방향 제동, 돌진 전 정렬을 멈추지 않습니다. Jockey는 약 `0.5`초마다만 갱신되는 `m_hasVisibleThreats` 때문에 연점프와 공중 방향 전환을 잃지 않습니다. Boomer의 착지 후 구토와 Spitter의 착지 후 보충 산성 침도 지연되거나 누락되지 않습니다.
+  - 최고 난이도(`level6`) Smoker는 공중에서 혀를 쏠 때 공격을 누르는 같은 프레임에 먼저 목표를 조준합니다. 대전 모드의 약 `10°` 혀 판정 범위를 벗어나 빗나간 뒤 재사용 대기에 들어가는 문제를 방지합니다. 다른 난이도에서는 공중 혀가 계속 금지됩니다.
+- `scripts/check_si_hop_sight.py`를 추가하여 측면·후방·벽 뒤 목표, 시야 복귀 후의 가시 판정과 공중 혀 조준을 검증합니다.

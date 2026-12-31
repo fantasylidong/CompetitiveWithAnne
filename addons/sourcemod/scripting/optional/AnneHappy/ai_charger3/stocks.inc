@@ -1112,8 +1112,9 @@ stock bool isSurvivorVisibleToCharger(int client, int target, float targetEyePos
         return cached;
     }
 
-    // 第 3 参为引擎 IsVisibleToPlayer 的 VisibilityModifiers 标志位，0=常规视线判定（不可传入 TEAM_SURVIVOR）
-    bool visible = L4D2_IsVisibleToPlayer(client, TEAM_INFECTED, 0, 0, targetEyePos);
+    // 第 3 参为引擎 IsVisibleToPlayer 的 VisibilityModifiers 标志位（不可传入 TEAM_SURVIVOR）；
+    // 连跳侧移带开视角期间只查遮挡，否则目标绕到侧面就会停掉空中修正和冲锋前对线。
+    bool visible = L4D2_IsVisibleToPlayer(client, TEAM_INFECTED, AIPathMovement_GetSightModifiers(client), 0, targetEyePos);
     g_iVisibilityMemoTargetUserid[client][target] = targetUserid;
     g_flVisibilityMemoExpiry[client][target] = now + 0.04;
     g_bVisibilityMemoResult[client][target] = visible;

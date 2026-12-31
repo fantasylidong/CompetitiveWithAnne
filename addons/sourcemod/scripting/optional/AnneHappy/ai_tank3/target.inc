@@ -473,7 +473,8 @@ bool Target_IsVisible(int tank, int target, const float targetPos[3])
 
     float point[3];
     point = targetPos;
-    bool visible = L4D2_IsVisibleToPlayer(tank, TEAM_INFECTED, 0, 0, point);
+    // 连跳侧移会把视角带离目标，这段时间只查遮挡，否则目标绕到侧面就会停止直追和反向刹车。
+    bool visible = L4D2_IsVisibleToPlayer(tank, TEAM_INFECTED, AIPathMovement_GetSightModifiers(tank), 0, point);
     g_Tank[tank].visUser = userId;
     g_Tank[tank].visTime = now;
     g_Tank[tank].visResult = visible;

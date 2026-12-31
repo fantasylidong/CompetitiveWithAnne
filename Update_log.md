@@ -2407,3 +2407,11 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
   - 以按受击目标记录的 `SDKHook_OnTakeDamage` 受伤前生命/倒地快照（`g_iPreDamageHealth`、`g_bPreDamageIncap`）替代原先按攻击者分槽缓存的 `g_iVitcimHealth` 与 `remain > 1` 阈值，修复多人集火击杀回退为 `m_iMaxHealth` 或旧血量、剩余 `1` 血误判致死、爬梯 Tank `1` 血锁血虚标以及地面 Tank 致死进入 `IncapacitateHulk` 跳过 `player_hurt` 导致最后一击丢数或鞭尸余弹继续跳字的问题。
   - 过滤 `0` 伤害回调（无敌帧、被拦截友伤不再跳 `0` 或刷新累加窗口），保留多弹丸霰弹枪合并与 `0.10s` `g_Sum` 累加窗口内的 `DMG_HEADSHOT` 爆头染色，新增 `round_start` / `player_spawn` 槽位缓冲清理防止复用特感 Bot 串数，将 3D 世界跳字升级为四角广告牌顶点（`DigitQuad`）消除高低仰俯角拉伸倒置，并补齐数据库不可用时的异步 Cookie 晚到回退、断连句柄释放、关闭菜单/退服静默落库与卸载刷写。
 - `plugin_manager.smx`（`1.2.6`）与 `scripts/check_cfgogl_cvar_hygiene.py`：调整 `QueueOptionalMatchPostConfigs()` 在 `g_aStagedCmds` 中的插入位置，使 `pm_match_post_execcfg`（`sourcemod/player_weapon_attrs_autoload.cfg`）在 `generalfixes.cfg`（`anne_db`、`left4dhooks`）之后、任何武器预设与统计指令（`l4d2_player_attr_db_weapon_config`、`ZonemodWeapon`、`sm_weapon_attributes_reset`、`sm_weapon`、`extend/l4d_stats`、`extend/l4d2_weapon_balance_stats`）之前执行，修复从默认战役直切 `annehappy_hardcore` 等模式时武器预设先于私有武器属性插件执行导致首图 `l4d2_player_attr_db_weapon_config` 未命中对应档位的问题。
+
+### 2026年12月31日 修复特感空中甩头后看丢侧面目标与音理档 Smoker 空中吐舌放空
+
+- `optional/AnneHappy/ai_path_movement.inc` 与 `ai_tank3.smx`、`ai_charger3.smx`、`ai_jockey_2.smx`、`ai_smoker3.smx`、`ai_boomer_3.smx`、`ai_spitter_3.smx`：
+  - 12 月 30 日起空中侧移会真实转动特感视角，目标绕到飞行方向侧面时，带视野角度的可见判定会误报看不见。现在侧移期间及其后 `0.8` 秒内只检查遮挡，其余时候仍按原视野角度判定，隔墙目标依旧不可见。
+  - Tank 与 Charger 不再因此停止空中直追、反向刹车或冲锋前对线；Jockey 不再因 `m_hasVisibleThreats` 约 `0.5` 秒才刷新一次而丢失连跳和空中转向；Boomer 落地喷吐与 Spitter 落地补吐不再被推迟或丢掉。
+  - 音理档 Smoker 空中吐舌时，在按下攻击的同一帧先对准目标，避免偏出对抗模式约 `10°` 的吐舌范围后空吐并进入冷却。其他难度仍禁止空中吐舌。
+- 新增 `scripts/check_si_hop_sight.py`，覆盖目标在侧面、背后、隔墙及视角恢复后的可见判定和空中吐舌瞄准。

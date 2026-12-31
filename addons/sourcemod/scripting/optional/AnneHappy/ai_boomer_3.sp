@@ -447,7 +447,9 @@ Action BoomerRunCmd(int client, int &buttons, float vel[3], float angles[3])
 	}
 	if (targetList[client] == null) { targetList[client] = new ArrayList(2); }
 
-	has_sight = view_as<bool>(GetEntProp(client, Prop_Send, "m_hasVisibleThreats"));
+	// 连跳甩头会让原生值短暂失真，补查遮挡以免落地喷吐被推迟。
+	has_sight = view_as<bool>(GetEntProp(client, Prop_Send, "m_hasVisibleThreats"))
+		|| AIPathMovement_HasHopSight(client, target);
 	isAbilityUsing = GetEntProp(ability, Prop_Send, "m_isSpraying");
 	bool staggering = L4D_IsPlayerStaggering(client);
 	bool sprayingNow = (isAbilityUsing != 0) && !staggering;

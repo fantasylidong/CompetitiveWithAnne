@@ -301,6 +301,12 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 	bool onGround = (GetEntityFlags(spitter) & FL_ONGROUND) != 0;
 	bool onLadder = GetEntityMoveType(spitter) == MOVETYPE_LADDER;
 	bool hasSight = view_as<bool>(GetEntProp(spitter, Prop_Send, "m_hasVisibleThreats"));
+	// 连跳甩头会让原生值短暂失真，补查遮挡以免落地补吐被丢掉。
+	if (!hasSight)
+	{
+		int sightTarget = getSpitTarget(spitter);
+		hasSight = AIPathMovement_HasHopSight(spitter, sightTarget > 0 ? sightTarget : spitLedgerVictim(spitter));
+	}
 	bool buttonsChanged = false;
 	// 首次落地即消费欠账，先于攻击/梯子分支的提前返回；这一帧不能补吐就丢弃，不带到下一跳。
 	bool owedSpit = onGround && spitOweTake(spitter);
@@ -442,7 +448,7 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 			GetClientEyePosition(spitter, eye);
 			GetClientEyePosition(target, targetEye);
 			if (GetVectorDistance(eye, targetEye) <= g_hSpitRange.FloatValue &&
-				L4D2_IsVisibleToPlayer(spitter, TEAM_INFECTED, 0, 0, targetEye))
+				L4D2_IsVisibleToPlayer(spitter, TEAM_INFECTED, AIPathMovement_GetSightModifiers(spitter), 0, targetEye))
 				return buttonsChanged ? Plugin_Changed : Plugin_Continue;
 		}
 		float targetPos[3], hopVelocity[3];
@@ -488,7 +494,7 @@ public Action OnPlayerRunCmd(int spitter, int& buttons, int& impulse, float vel[
 	// 侧跳相对追击方向换边，短距离导航点只用来避障和转弯。
 	float chaseEye[3];
 	GetClientEyePosition(closest, chaseEye);
-	bool clear = L4D2_IsVisibleToPlayer(spitter, TEAM_INFECTED, 0, 0, chaseEye);
+	bool clear = L4D2_IsVisibleToPlayer(spitter, TEAM_INFECTED, AIPathMovement_GetSightModifiers(spitter), 0, chaseEye);
 	if (pathGuided && !clear)
 		chaseGoal = pathGoal;
 	buttons &= ~(IN_DUCK | IN_BACK);

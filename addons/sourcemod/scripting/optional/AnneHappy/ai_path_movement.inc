@@ -17,6 +17,11 @@
 #define AI_PATH_MOVEMENT_KEY_SPEED 450.0
 #define AI_PATH_MOVEMENT_SECTOR_TAN 0.41421356237
 #define AI_PATH_MOVEMENT_COAST_TURN_DEG 15.0
+// m_hasVisibleThreats 约 0.5 秒刷新一次，落地后 NextBot 把视角转回目标最多约 0.3 秒，两段相加。
+#define AI_PATH_MOVEMENT_VIEW_SWING_GRACE 0.8
+#define AI_PATH_MOVEMENT_HOP_SIGHT_TTL 0.05
+// 引擎 IsVisibleToPlayer 的 VMT_DISREGARD_FOV：只查遮挡，不查视野角度。
+#define AI_PATH_MOVEMENT_VIS_DISREGARD_FOV 1
 
 enum struct AIPathMovementState
 {
@@ -726,6 +731,43 @@ stock void AIPathMovement_AirInput(int client, int &buttons, float move[3], floa
             g_AIPathMovementState[client].sideInterval * (previous == 0.0 ? 0.5 : 1.0);
     }
     AIPathMovement_SetInput(buttons, move, 0.0, -side);
+}
+
+// AirInput 会把真实视角带到飞行方向，此时按视野角度判断可见会漏掉侧面的目标。
+// 返回 L4D2_IsVisibleToPlayer 第 3 参：视角刚被侧移带开时只查遮挡，其余时候保持原生视野判定。
+stock int AIPathMovement_GetSightModifiers(int client)
+{
+    if (client < 1 || client > MaxClients)
+        return 0;
+
+    float lastAir = g_AIPathMovementLastAirTime[client];
+    float now = GetGameTime();
+    return lastAir > 0.0 && now >= lastAir && now - lastAir <= AI_PATH_MOVEMENT_VIEW_SWING_GRACE
+        ? AI_PATH_MOVEMENT_VIS_DISREGARD_FOV : 0;
+}
+
+// m_hasVisibleThreats 为假时的补充判定：仅在视角刚被侧移带开时，按遮挡确认目标是否仍可见。
+stock bool AIPathMovement_HasHopSight(int client, int target)
+{
+    if (AIPathMovement_GetSightModifiers(client) == 0 || target < 1 || target > MaxClients ||
+        !IsClientInGame(target) || !IsPlayerAlive(target))
+        return false;
+
+    static int cachedTarget[MAXPLAYERS + 1];
+    static float cachedTime[MAXPLAYERS + 1];
+    static bool cachedResult[MAXPLAYERS + 1];
+    float now = GetGameTime();
+    int userId = GetClientUserId(target);
+    if (cachedTarget[client] == userId && now >= cachedTime[client] &&
+        now - cachedTime[client] < AI_PATH_MOVEMENT_HOP_SIGHT_TTL)
+        return cachedResult[client];
+
+    float eye[3];
+    GetClientEyePosition(target, eye);
+    cachedTarget[client] = userId;
+    cachedTime[client] = now;
+    cachedResult[client] = L4D2_IsVisibleToPlayer(client, GetClientTeam(client), AI_PATH_MOVEMENT_VIS_DISREGARD_FOV, 0, eye);
+    return cachedResult[client];
 }
 
 stock void AIPathMovement_UpdateGoal(int client, const float goal[3])

@@ -399,7 +399,7 @@ public Action L4D2_ActivateAbility_Jockey(int client, int ability)
 	// 同层（高差 <= m_flStepSize）且视线通畅时仅修正水平 yaw，保留 pitch 与原生起扑物理，避免高速连跳后歪扑。
 	if (GetEntProp(client, Prop_Send, "m_isGhost") || GetEntPropEnt(client, Prop_Send, "m_jockeyVictim") > 0
 		|| L4D_IsPlayerStaggering(client) || GetEntityMoveType(client) != MOVETYPE_WALK || !IsGrounded(client)
-		|| !GetEntProp(client, Prop_Send, "m_hasVisibleThreats")
+		|| (!GetEntProp(client, Prop_Send, "m_hasVisibleThreats") && !AIPathMovement_HasHopSight(client, GetJockeyTarget(client)))
 		|| ability <= MaxClients || !IsValidEntity(ability)
 		|| GetEntProp(ability, Prop_Send, "m_isLeaping"))
 		return Plugin_Continue;
@@ -671,7 +671,9 @@ public Action OnPlayerRunCmd(int jockey, int &buttons, int &impulse, float vel[3
 		if (AIPathMovement_BoostGroundMove(buttons, vel))
 			groundChanged = true;
 	}
-	if (!view_as<bool>(GetEntProp(jockey, Prop_Send, "m_hasVisibleThreats")))
+	// 原生值约 0.5 秒才按视角刷新一次。连跳甩头时补查遮挡，避免目标侧移或擦身后丢掉空中控制。
+	if (!view_as<bool>(GetEntProp(jockey, Prop_Send, "m_hasVisibleThreats"))
+		&& !AIPathMovement_HasHopSight(jockey, GetJockeyTarget(jockey)))
 	{
 		return groundChanged ? Plugin_Changed : Plugin_Continue;
 	}
@@ -1153,7 +1155,7 @@ bool CanJockeyPunish(int jockey, int target)
 
 	float eye[3];
 	GetClientEyePosition(target, eye);
-	return L4D2_IsVisibleToPlayer(jockey, TEAM_INFECTED, 0, 0, eye);
+	return L4D2_IsVisibleToPlayer(jockey, TEAM_INFECTED, AIPathMovement_GetSightModifiers(jockey), 0, eye);
 }
 
 bool CanJockeyHighJump(int jockey, int target, const float jockeyPos[3], const float targetPos[3])
