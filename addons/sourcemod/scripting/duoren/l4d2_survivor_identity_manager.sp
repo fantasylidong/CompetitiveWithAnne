@@ -96,7 +96,7 @@ Handle            g_hDH_ReplaceWithBot       = null;
 Handle            g_hDH_ChangeTeam            = null;    // Windows inlines ReplaceWithBot
 Handle            g_hDH_CCSChangeTeam         = null;    // CCSPlayer::ChangeTeam, common entry for all team changes
 Handle            g_hDH_TakeOverBot          = null;
-Handle            g_hDH_HandleJoinTeam       = null;    // the function where the engine actually handles jointeam (record on Pre only)
+Handle            g_hDH_HandleJoinTeam       = null;    // the function where the engine actually handles jointeam (Pre records/injects, Post finalizes)
 Handle            g_hDH_TransitionStart      = null;    // CreateInfoTransitioningPlayers
 Handle            g_hDH_TransitionEnd        = null;    // FillRemainingSurvivorTeamSlotsWithBots
 Handle            g_hDH_TransitionRestore    = null;    // RestoreTransitionedSurvivorBots
@@ -156,7 +156,8 @@ bool              g_bInModelSet                = false;
 int               g_iInjectTotal               = 0;
 
 // Identity recorded when the player uses jointeam 3 (-1 means no record).
-// The next time this player spawns as a survivor, reuse this character instead of the one the engine gives.
+// Only used for the character creation inside this HandleCommand_JoinTeam call; cleared immediately in Post
+// so a later takeover/survivor join in the same frame cannot reuse the stale identity.
 int               g_iSavedChar[MAXPLAYERS + 1] = { -1, ... };
 bool              g_bBotNameSyncQueued[MAXPLAYERS + 1];   // Bot name sync deferred (merges multiple SetCharacter calls per frame)
 
@@ -165,6 +166,9 @@ char              g_sSavedModel[MAXPLAYERS + 1][128];
 
 // Time of recording (server tick): valid for only 1 tick
 int               g_iSavedTick[MAXPLAYERS + 1];
+
+// Current requested team of HandleCommand_JoinTeam; lets Post detect "jointeam3 rejected/rolled back".
+int               g_iJoinTeamReqTeam[MAXPLAYERS + 1] = { -1, ... };
 
 // Log throttling: a spectator holding the left mouse button repeatedly triggers TakeOverBot; avoid log spam
 float             g_fTakeOverLogAt[MAXPLAYERS + 1];
@@ -249,7 +253,7 @@ public Plugin myinfo =
     name        = "[L4D2] Survivor Identity Manager",
     author      = "DeepSeek | Easy",
     description = "Survivor identity manager: injects the target identity during spawn, preserving character and model without breaking animations",
-    version     = "1.1.1",
+    version     = "1.1.4",
     url         = ""
 };
 
@@ -360,6 +364,7 @@ void ResetIdentityRuntimeState()
         g_iSavedChar[i]             = -1;
         g_sSavedModel[i][0]         = '\0';
         g_iSavedTick[i]             = 0;
+        g_iJoinTeamReqTeam[i]       = -1;
         g_sRestoreModel[i][0]       = '\0';
         g_iRestoreDisplay[i]        = -1;
     }
@@ -441,6 +446,7 @@ public void OnMapStart()
         g_iSavedChar[i]     = -1;
         g_sSavedModel[i][0] = '\0';
         g_iSavedTick[i]     = 0;
+        g_iJoinTeamReqTeam[i] = -1;
         g_sRestoreModel[i][0] = '\0';
         g_iRestoreDisplay[i]  = -1;
     }
@@ -507,7 +513,10 @@ public void OnPluginEnd()
         DHookDisableDetour(g_hDH_TakeOverBot, true, Hook_TakeOverBot_Post);
     }
     if (g_hDH_HandleJoinTeam != null)
+    {
         DHookDisableDetour(g_hDH_HandleJoinTeam, false, Hook_HandleJoinTeam_Pre);
+        DHookDisableDetour(g_hDH_HandleJoinTeam, true, Hook_HandleJoinTeam_Post);
+    }
     if (g_hDH_ChangeLevelNow != null)
         DHookDisableDetour(g_hDH_ChangeLevelNow, true, Hook_ChangeLevelNow_Post);
     if (g_hDH_InputRescue != null)
@@ -731,6 +740,8 @@ void SetupDetours()
         DHookAddParam(g_hDH_HandleJoinTeam, HookParamType_Bool);
         if (!DHookEnableDetour(g_hDH_HandleJoinTeam, false, Hook_HandleJoinTeam_Pre))
             LogError("DHookEnableDetour(HandleCommand_JoinTeam, Pre) failed");
+        if (!DHookEnableDetour(g_hDH_HandleJoinTeam, true, Hook_HandleJoinTeam_Post))
+            LogError("DHookEnableDetour(HandleCommand_JoinTeam, Post) failed");
     }
     else
     {
@@ -2353,6 +2364,17 @@ public MRESReturn Hook_TakeOverBot_Pre(int pThis, DHookReturn hReturn, DHookPara
         return MRES_Ignored;
     }
 
+    // ★ A new takeover must use the taken-over Bot's identity:
+    //   the player may have just triggered jointeam3 (especially when rejected) in the same frame;
+    //   discard that stale record, otherwise SetCharacter Pre would apply the old identity to the new Bot.
+    if (g_iSavedChar[pThis] >= 0)
+    {
+        if (DebugOn())
+            DebugPrint("[IdentityFix] TakeOverBot: clearing stale jointeam3 record ent=%d saved=%d (new takeover wins)",
+                          pThis, g_iSavedChar[pThis]);
+        ClearJoinTeam3Record(pThis);
+    }
+
     PushCtx(pThis, character, CTX_SOURCE_ONLY);
 
     // A takeover happened during ptr restore: this takeover identity must not be dropped, otherwise it falls back to the engine's default character.
@@ -2730,6 +2752,7 @@ public void Event_RoundStartPre(Event event, const char[] name, bool dontBroadca
         g_iSavedChar[i]     = -1;
         g_sSavedModel[i][0] = '\0';
         g_iSavedTick[i]     = 0;
+        g_iJoinTeamReqTeam[i] = -1;
     }
 
     if (DebugOn())
@@ -2891,6 +2914,58 @@ int ToDisplayChar(int ch)
     return ch;
 }
 
+/**
+ * Discard a pending jointeam3 identity record.
+ *
+ * Apart from the same jointeam3 rollback/replacement spawn, this record must not affect later operations:
+ * notably in "dead survivor jointeam 3; say /join", jointeam3 is rejected and still triggers a character
+ * creation first; the following sm_join TakeOverBot must only use the taken-over Bot's identity.
+ * If the pending model is owned by this player, clear it too to avoid polluting later spawns.
+ */
+void ClearJoinTeam3Record(int client)
+{
+    if (client < 1 || client > MaxClients)
+        return;
+
+    int saved = g_iSavedChar[client];
+
+    g_iSavedChar[client] = -1;
+    g_sSavedModel[client][0] = '\0';
+    g_iSavedTick[client] = 0;
+
+    if (saved >= 0 && saved < CHAR_COUNT && g_iPendingOwner[saved] == client)
+    {
+        g_sPendingModel[saved][0] = '\0';
+        g_iPendingTick[saved] = -1;
+        g_iPendingOwner[saved] = 0;
+    }
+}
+
+/**
+ * Whether this entity has a handoff context that explicitly applies to it
+ * (TakeOverBot / ReplaceWithBot / ChangeTeam).
+ *
+ * A handoff context means "this spawn must use that Bot/player's identity", which has priority
+ * over the temporary jointeam3 record. Scan the whole stack so an outer TakeOverBot context is
+ * not hidden by an inner CTX_NONE frame.
+ */
+bool HasHandoffContextForClient(int client)
+{
+    for (int i = g_iCtxDepth - 1; i >= 0; i--)
+    {
+        if (g_iCtxKind[i] == CTX_NONE)
+            continue;
+
+        if (g_iCtxKind[i] == CTX_BOT_ONLY && IsFakeClient(client))
+            return true;
+
+        if (g_iCtxKind[i] == CTX_SOURCE_ONLY && g_iCtxSource[i] == client)
+            return true;
+    }
+
+    return false;
+}
+
 // ============================================================================
 //  SetCharacter : Pre -- inject the target character by scope
 // ============================================================================
@@ -2988,7 +3063,15 @@ public MRESReturn Hook_SetCharacter_Pre(int pThis, DHookParam hParams)
 
     // ★ Prioritize the identity recorded for jointeam 3:
     //   recorded when the engine actually handles jointeam 3 (HandleCommand_JoinTeam), valid for only 1 frame.
-    if (g_iSavedChar[pThis] >= 0)
+    //   ★ But handoff contexts (TakeOverBot / ReplaceWithBot / ChangeTeam) take priority:
+    //     after a rejected jointeam3 triggers character creation, another Bot may be taken over
+    //     in the same frame; that takeover identity must not be overridden by the stale record.
+    bool hasHandoff = HasHandoffContextForClient(pThis);
+    if (g_iSavedChar[pThis] >= 0 && hasHandoff && DebugOn())
+        DebugPrint("[IdentityFix] handoff context takes priority, ignoring stale jointeam3 record: ent=%d saved=%d",
+                      pThis, g_iSavedChar[pThis]);
+
+    if (g_iSavedChar[pThis] >= 0 && !hasHandoff)
     {
         int savedAge = GetGameTickCount() - g_iSavedTick[pThis];
 
@@ -3519,7 +3602,7 @@ bool TryEarlyInjectJoinTeam(int pThis, DHookParam hParams)
 }
 
 // ============================================================================
-//  jointeam 3: record the player's current identity for the next spawn to reuse
+//  jointeam 3: record the player's current identity for the character creation in this call
 // ============================================================================
 
 /**
@@ -3535,11 +3618,14 @@ bool TryEarlyInjectJoinTeam(int pThis, DHookParam hParams)
  * Recording rules (★ bottom line):
  *   · Record only when team == 3 is requested, the player currently belongs to the survivor team (team==2), and is a real player
  *   · Infected / spectators never produce a record, and never get a character or model injected
- *   · The record is kept for only 1 frame: the engine completes ChangeTeam / character reselect / SetCharacter within that same frame;
- *     if not consumed within 1 frame it becomes invalid, never waiting for a later spawn
+ *   · The record only serves this HandleCommand_JoinTeam call: the engine completes ChangeTeam / character reselect /
+ *     SetCharacter in the same frame; Post discards it immediately (1 frame is only the fallback expiry)
+ *   · When jointeam3 is rejected/rolled back (campaign request to infected), the engine still runs SetCharacter on the
+ *     current survivor inside this call; the record preserves that creation, and Post clears it so a later
+ *     sm_join/TakeOverBot in the same frame cannot carry the old identity onto the newly taken-over Bot
  *
- * Also enabled in versus: even if the player really joins the infected, the 1-frame record expires naturally,
- * and will not affect the character generated when he later rejoins the survivors.
+ * Also enabled in versus: even if the player really joins the infected, Post cleans the record / the replacement Bot
+ * is handled by the handoff context, and it will not affect the character generated when he later rejoins the survivors.
  */
 public MRESReturn Hook_HandleJoinTeam_Pre(int pThis, DHookReturn hReturn, DHookParam hParams)
 {
@@ -3552,16 +3638,36 @@ public MRESReturn Hook_HandleJoinTeam_Pre(int pThis, DHookReturn hReturn, DHookP
 
     int team = hParams.Get(1);
 
+    if (pThis >= 1 && pThis <= MaxClients && IsClientInGame(pThis))
+        g_iJoinTeamReqTeam[pThis] = team;
+
     // On Windows, ChangeTeam/SetCharacter may run before CCSPlayer::ChangeTeam
     // Pre; register a direct survivor join when the engine actually handles jointeam.
     if (team == 2)
     {
+        // A new jointeam2/takeover is starting: an old jointeam3 record must not affect it.
+        // Typical case: a dead survivor runs "jointeam 3; say /join"; jointeam3 is rejected
+        // and triggers a character creation first, then sm_join takes over another Bot;
+        // only the taken-over Bot's identity may be used.
+        if (pThis >= 1 && pThis <= MaxClients && IsClientInGame(pThis)
+            && g_iSavedChar[pThis] >= 0)
+        {
+            if (DebugOn())
+                DebugPrint("[IdentityFix] new jointeam2/takeover starting, discarding jointeam3 record ent=%d saved=%d",
+                              pThis, g_iSavedChar[pThis]);
+            ClearJoinTeam3Record(pThis);
+        }
+
         if (pThis >= 1 && pThis <= MaxClients && IsClientInGame(pThis)
             && !IsFakeClient(pThis) && GetClientTeam(pThis) != 2)
         {
             g_bDirectJoinPending[pThis] = true;
-            if (!ServerIsWindows())
-                RequestFrame(Frame_ClearDirectJoinPending, GetClientUserId(pThis));
+            // Cross-platform next-frame fallback: if the engine rejects/rolls back early it may not
+            // enter ChangeTeam or queue Frame_Apply; even if the Post callback does not run on
+            // an early return, this still clears the flag next frame.
+            // On Windows, successful joins already clear the flag next frame in
+            // Frame_ApplyIdentityAssignment; this is never earlier and does not affect same-frame SetCharacter.
+            RequestFrame(Frame_ClearDirectJoinPending, GetClientUserId(pThis));
             if (DebugOn())
                 DebugPrint("[IdentityFix] direct survivor join: ent=%d (pre-SetCharacter registration)", pThis);
 
@@ -3618,12 +3724,88 @@ public MRESReturn Hook_HandleJoinTeam_Pre(int pThis, DHookReturn hReturn, DHookP
     return MRES_Ignored;
 }
 
-// Clear stale direct-join flag on Linux if HandleCommand_JoinTeam fails without entering CCSChangeTeam
+/**
+ * Finalize after HandleCommand_JoinTeam returns: identify and end jointeam3 records.
+ *
+ * Key point: the engine's jointeam3 rejection/rollback happens inside HandleCommand_JoinTeam:
+ *   1. Target team unavailable (campaign request to infected) -> engine falls back to the survivor team;
+ *   2. After ChangeTeam(2), IsASurvivorTeam(2) is true -> Choose/SetModel/SetCharacter;
+ *   3. After the function returns, the command handler finds final team(2) != requested(3)
+ *      and only then opens the team selection panel.
+ * So the "rejection" appears at the UI level after character creation already happened synchronously.
+ *
+ * The jointeam3 record only serves the character creation inside this call; discard it as soon as
+ * the call returns, so the next command in the same frame (say /join -> sm_join -> TakeOverBot)
+ * can no longer see the old identity.
+ *
+ * Also finalizes failed/rolled-back jointeam2 requests:
+ *   On early returns from the engine (team full/rollback), ChangeTeam/CCSChangeTeam is not entered
+ *   and Frame_ApplyIdentityAssignment is not queued; the leftover g_bDirectJoinPending would
+ *   relax the team guard in SetCharacter_Pre. Clear it immediately here; the next-frame
+ *   Frame_ClearDirectJoinPending remains a fallback that does not depend on Post running on early returns.
+ */
+public MRESReturn Hook_HandleJoinTeam_Post(int pThis, DHookReturn hReturn, DHookParam hParams)
+{
+    if (pThis < 1 || pThis > MaxClients)
+        return MRES_Ignored;
+
+    int requested = g_iJoinTeamReqTeam[pThis];
+    g_iJoinTeamReqTeam[pThis] = -1;
+
+    // A jointeam2 request that did not actually enter the survivor team: clear the direct-join flag immediately.
+    // Successful team2 joins still clear it next frame in Frame_ApplyIdentityAssignment / Frame_ClearDirectJoinPending,
+    // preserving the original same-frame SetCharacter timing.
+    if (requested == 2 && g_bDirectJoinPending[pThis])
+    {
+        bool inGame = IsClientInGame(pThis);
+        int finalTeam = inGame ? GetClientTeam(pThis) : 0;
+
+        if (!inGame || finalTeam != 2)
+        {
+            g_bDirectJoinPending[pThis] = false;
+            g_bSkipCTChangeTeamCtx[pThis] = false;
+
+            if (DebugOn())
+                DebugPrint("[IdentityFix] jointeam2 did not enter the survivor team, clearing direct-join flag: ent=%d team=%d",
+                              pThis, finalTeam);
+        }
+    }
+
+    if (g_iSavedChar[pThis] < 0)
+        return MRES_Ignored;
+
+    if (requested == 3 && DebugOn())
+    {
+        if (IsClientInGame(pThis) && GetClientTeam(pThis) == 2)
+            DebugPrint("[IdentityFix] jointeam3 rejected/rolled back: ent=%d is still a survivor (character creation already completed), clearing pending identity record", pThis);
+        else
+            DebugPrint("[IdentityFix] jointeam3 finished: ent=%d left the survivor team, clearing pending identity record", pThis);
+    }
+
+    ClearJoinTeam3Record(pThis);
+    return MRES_Ignored;
+}
+
+// If HandleCommand_JoinTeam fails/rolls back without entering CCSChangeTeam, clear the stale direct-join flag next frame
+// (Linux/Windows common fallback; does not depend on Post running on early returns)
 public void Frame_ClearDirectJoinPending(int userid)
 {
     int client = GetClientOfUserId(userid);
-    if (client >= 1 && client <= MaxClients)
-        g_bDirectJoinPending[client] = false;
+    if (client < 1 || client > MaxClients)
+        return;
+
+    if (!g_bDirectJoinPending[client])
+        return;
+
+    g_bDirectJoinPending[client] = false;
+
+    // On a normal successful join the team is already 2 next frame, so do not print; only log failed/rolled-back cleanup.
+    if (DebugOn())
+    {
+        int team = IsClientInGame(client) ? GetClientTeam(client) : 0;
+        if (team != 2)
+            DebugPrint("[IdentityFix] next-frame cleanup of failed/rolled-back direct-join flag: ent=%d team=%d", client, team);
+    }
 }
 
 // Clear the record after the spawn sequence finishes (one spawn calls SetCharacter several times in a row)
@@ -3660,6 +3842,7 @@ public void OnClientDisconnect(int client)
     g_iSavedChar[client]     = -1;
     g_sSavedModel[client][0] = '\0';
     g_iSavedTick[client]     = 0;
+    g_iJoinTeamReqTeam[client] = -1;
     g_sRestoreModel[client][0] = '\0';
     g_iRestoreDisplay[client]  = -1;
 

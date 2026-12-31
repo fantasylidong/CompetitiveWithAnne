@@ -1831,3 +1831,15 @@
   - Tank와 Charger가 이 때문에 공중 직접 추격, 역방향 제동, 돌진 전 정렬을 멈추지 않습니다. Jockey는 약 `0.5`초마다만 갱신되는 `m_hasVisibleThreats` 때문에 연점프와 공중 방향 전환을 잃지 않습니다. Boomer의 착지 후 구토와 Spitter의 착지 후 보충 산성 침도 지연되거나 누락되지 않습니다.
   - 최고 난이도(`level6`) Smoker는 공중에서 혀를 쏠 때 공격을 누르는 같은 프레임에 먼저 목표를 조준합니다. 대전 모드의 약 `10°` 혀 판정 범위를 벗어나 빗나간 뒤 재사용 대기에 들어가는 문제를 방지합니다. 다른 난이도에서는 공중 혀가 계속 금지됩니다.
 - `scripts/check_si_hop_sight.py`를 추가하여 측면·후방·벽 뒤 목표, 시야 복귀 후의 가시 판정과 공중 혀 조준을 검증합니다.
+
+### 2026년 12월 30일 업스트림 Survivor Identity Manager v1.1.4 및 Survivor Set Manager v1.0.2 동기화
+
+- `duoren/l4d2_survivor_identity_manager.smx`(`1.1.4`): 업스트림 `HandleCommand_JoinTeam` Post 마무리 처리 및 인계 컨텍스트 우선순위 수정을 동기화하여, 캠페인 모드에서 `jointeam 3`이 거부·롤백된 직후 같은 프레임 안에 `!join`(`TakeOverBot`)을 실행할 때 사망한 이전 생존자 정체성이 새로 인계한 Bot으로 누수되던 문제를 수정하고, Linux / Windows 공통으로 생존자 직접 합류가 실패·롤백될 때의 `g_bDirectJoinPending` 정리를 일원화했습니다(로컬 `L4D2_IdentityManager_ReleaseNewChar` 네이티브 및 비정상 모델 진단 로그는 유지).
+- `duoren/l4d2_survivor_set_manager.smx`(`1.0.2`): 업스트림의 지연 `survivor_set` 캐시 구조(`GetMissionSetCached` / `GetEffectiveSetCached`)를 동기화하여 맵 준비 전 `OnPluginStart` 단계에서 `CTerrorGameRules::GetMissionInfo`를 조기 호출하지 않도록 개선하고, 맵 진입 후 `FastGetSurvivorSet` 무(無) SDKCall 핫패스를 유지했습니다.
+
+### 2026년 12월 30일 현행 버전 MP5 확산, 소음 SMG 감쇠 및 SMG 3종 대 Tank 배율 미세 조정
+
+- `cfg/vote/weapon/AnneHappy.cfg`:
+  - MP5: 과도한 정지 정밀도와 극단적인 이동 사격 페널티 간 격차를 완화해 `minstandspread`를 `0.45 → 0.55`, `minduckspread`를 `0.10 → 0.20`, `spreadpershot`을 `0.08 → 0.10`, `maxmovespread`를 `3.60 → 2.70`으로 조정했습니다. T1 중 정지 시 최강·이동 시 최약이라는 역할 분담은 유지하면서 카이팅과 위치 이동 시의 위화감을 줄였습니다.
+  - 소음 SMG: 기본 2차 감쇠 구간을 복원하고 중원거리 감쇠를 완만하게 다듬어 `range`를 `2000 → 2200`, `gainrange`를 `300 → 900`, `rangemod`를 `0.82 → 0.75`로 변경했습니다. 근거리 순간 화력 1위 포지션을 유지하고 `500u` 이후 자연스럽게 Uzi / MP5에 역할을 넘기면서, `1100u` 밖에서 2차 감쇠가 너무 일찍 걸려 데미지가 급락하던 문제를 해소했습니다.
+  - SMG 3종의 대 Tank 데미지 배율을 `26-08` 대 Tank DPS 수준으로 맞췄습니다: 소음 SMG `tankdamagemult` `0.96 → 1.04`, Uzi `0.98 → 1.01`, MP5 `0.96 → 1.00`.

@@ -1831,3 +1831,15 @@
   - Tank と Charger は、この誤判定で空中の直接追跡、逆方向ブレーキ、突進前の軸合わせを止めなくなりました。Jockey は、約 `0.5` 秒ごとにしか更新されない `m_hasVisibleThreats` のせいでバニーホップと空中旋回を失わなくなりました。Boomer の着地後の嘔吐と Spitter の着地後の補填の酸吐きも、遅れたり失われたりしません。
   - 最高難度（`level6`）の Smoker は、空中で舌を出す際、攻撃を押す同じフレームで先に標的へ照準を合わせます。対戦モードの約 `10°` の舌判定から外れて空振りし、クールダウンに入る問題を防ぎます。他の難度では空中の舌は引き続き禁止です。
 - `scripts/check_si_hop_sight.py` を追加し、側面・背後・壁越しの標的、視点復帰後の可視判定、空中の舌の照準を検証します。
+
+### 2026年12月30日 上流の Survivor Identity Manager v1.1.4 および Survivor Set Manager v1.0.2 を同期
+
+- `duoren/l4d2_survivor_identity_manager.smx`（`1.1.4`）：上流の `HandleCommand_JoinTeam` Post 終了処理と引き継ぎコンテキスト優先度修正を同期し、キャンペーンで `jointeam 3` が拒否・ロールバックされた直後に同一フレーム内で `!join`（`TakeOverBot`）を実行した際、死亡前の古い生存者アイデンティティが引き継ぎ先 Bot へ漏れる問題を修正するとともに、Linux / Windows 共通で直接生存者参加が失敗・ロールバックした場合の `g_bDirectJoinPending` クリアを統一しました（ローカルの `L4D2_IdentityManager_ReleaseNewChar` ネイティブおよび異常モデル診断ログは維持）。
+- `duoren/l4d2_survivor_set_manager.smx`（`1.0.2`）：上流の遅延 `survivor_set` キャッシュ機構（`GetMissionSetCached` / `GetEffectiveSetCached`）を同期し、マップ準備前の `OnPluginStart` で `CTerrorGameRules::GetMissionInfo` を早期呼び出ししないようにしつつ、マップ開始後の `FastGetSurvivorSet` ゼロ SDKCall ホットパスを維持しました。
+
+### 2026年12月30日 現行版 MP5 の拡散・サイレンサー SMG の減衰・SMG 3 種の対 Tank 倍率を微調整
+
+- `cfg/vote/weapon/AnneHappy.cfg`：
+  - MP5：極端な立ち・しゃがみ高精度と過大な移動撃ちペナルティの差を緩和し、`minstandspread` を `0.45 → 0.55`、`minduckspread` を `0.10 → 0.20`、`spreadpershot` を `0.08 → 0.10`、`maxmovespread` を `3.60 → 2.70` に調整しました。T1 中で静止精度最高・移動撃ち最弱という役割分担を維持しつつ、引き撃ちや位置調整時の違和感を抑えています。
+  - サイレンサー SMG：バニラの二次減衰区間へ戻しつつ中遠距離減衰を滑らかに調整し、`range` を `2000 → 2200`、`gainrange` を `300 → 900`、`rangemod` を `0.82 → 0.75` に変更しました。近距離瞬間火力トップの立ち位置を保ち、`500u` 以降で自然に Uzi / MP5 へ役割を譲りながら、`1100u` 以遠で極端にダメージが落ち込む問題を解消しています。
+  - SMG 3 種の対 Tank 倍率を `26-08` の対 Tank DPS 水準へ引き上げました：サイレンサー SMG `tankdamagemult` `0.96 → 1.04`、Uzi `0.98 → 1.01`、MP5 `0.96 → 1.00`。

@@ -2415,3 +2415,15 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
   - Tank 与 Charger 不再因此停止空中直追、反向刹车或冲锋前对线；Jockey 不再因 `m_hasVisibleThreats` 约 `0.5` 秒才刷新一次而丢失连跳和空中转向；Boomer 落地喷吐与 Spitter 落地补吐不再被推迟或丢掉。
   - 音理档 Smoker 空中吐舌时，在按下攻击的同一帧先对准目标，避免偏出对抗模式约 `10°` 的吐舌范围后空吐并进入冷却。其他难度仍禁止空中吐舌。
 - 新增 `scripts/check_si_hop_sight.py`，覆盖目标在侧面、背后、隔墙及视角恢复后的可见判定和空中吐舌瞄准。
+
+### 2026年12月30日 同步上游生还者身份管理 v1.1.4 与角色索引池管理 v1.0.2
+
+- `duoren/l4d2_survivor_identity_manager.smx`（`1.1.4`）：同步上游 `HandleCommand_JoinTeam` Post 收尾与交接作用域优先级修复，防止战役模式下 `jointeam 3` 被拒绝回切后同一帧内执行 `!join`（`TakeOverBot`）时把旧死亡生还者身份泄漏到新接管 Bot 身上，并统一 Linux / Windows 直接加入生还者失败或回退时的 `g_bDirectJoinPending` 清理；继续保留本地 `L4D2_IdentityManager_ReleaseNewChar` 接口与异常模型诊断日志。
+- `duoren/l4d2_survivor_set_manager.smx`（`1.0.2`）：同步上游按需惰性读取与缓存 `survivor_set` 机制（`GetMissionSetCached` / `GetEffectiveSetCached`），避免在 `OnPluginStart` 地图未就绪阶段提前调用 `CTerrorGameRules::GetMissionInfo`，同时维持进图后 `FastGetSurvivorSet` 零 SDKCall 热路径。
+
+### 2026年12月30日 微调现行版 MP5 散布、消音冲锋枪衰减与三把冲锋枪对克倍率
+
+- `cfg/vote/weapon/AnneHappy.cfg`：
+  - MP5：收拢站蹲激光精度与极端跑打惩罚的两极差距——`minstandspread` `0.45 → 0.55`、`minduckspread` `0.10 → 0.20`、`spreadpershot` `0.08 → 0.10`、`maxmovespread` `3.60 → 2.70`，在保持 MP5 为 T1 定点最稳、移动最差定位的前提下改善边走边打与拉扯手感。
+  - 消音冲锋枪：恢复原生二次衰减区间并平滑中远衰减——`range` `2000 → 2200`、`gainrange` `300 → 900`、`rangemod` `0.82 → 0.75`，保留近距离爆发第一定位并在 `500u` 起自然让位给 Uzi / MP5，同时消除 `1100u` 以外因二次衰减过早触发导致的极端刮痧。
+  - 三把冲锋枪对克倍率对齐 `26-08` 打克输出水平：消音 `tankdamagemult` `0.96 → 1.04`、Uzi `0.98 → 1.01`、MP5 `0.96 → 1.00`。

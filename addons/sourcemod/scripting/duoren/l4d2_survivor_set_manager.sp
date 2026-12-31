@@ -31,7 +31,7 @@
 #include <dhooks>
 #include <l4d2_survivor_set>
 
-#define PLUGIN_VERSION "1.0.1"
+#define PLUGIN_VERSION "1.0.2"
 #define LOG_TAG        "[SurvivorSet]"
 
 ConVar g_cvEnable;
@@ -45,10 +45,10 @@ Handle g_hSDK_KeyValues_GetInt;
 
 
 bool   g_bLateLoad;
-bool   g_bMapReady;    // Only enforced after OnMapStart, so that resource precaching is correct
-bool   g_bEnable = true;
-int    g_iMissionSet = 2;
+bool   g_bMapReady;    // Map ready: takes effect from OnMapStart, set again in OnConfigsExecuted (late-load fallback)
 int    g_iLastEffective = -1;
+int    g_iMissionSet = -1;      // Cached survivor_set value from the map mission (read once per map)
+int    g_iEffectiveSet = -1;    // Cached effective index pool (invalidated on map/cvar changes)
 
 public Plugin myinfo =
 {
@@ -68,11 +68,9 @@ public void OnPluginStart()
     g_cvDebug  = CreateConVar("l4d2_survivor_set_manager_debug", "0",
                               "=== Debug logging (0: off | 1: on) === ", FCVAR_NONE, true, 0.0, true, 1.0);
 
-    g_bEnable = g_cvEnable.BoolValue;
     g_cvEnable.AddChangeHook(OnEnableChanged);
 
     LoadEngineCalls();
-    g_iMissionSet = ReadMissionSet();
     if (g_bLateLoad)
         g_bMapReady = true;
     LoadHooks();
@@ -87,29 +85,34 @@ public void OnPluginEnd()
         DHookDisableDetour(g_hDH_FastGetSurvivorSet, true, Detour_FastGetSurvivorSet);
 }
 
-public void OnMapEnd()
-{
-    g_bMapReady = false;
-}
-
 public void OnMapStart()
 {
-    // ★ Kept consistent with the behavior of the original All_round_survivor_identity_select:
-    //   The old plugin set g_bMapStartDone to true as early as OnMapStart, so it began returning the
-    //   index pool according to the switch from the map loading stage on; likewise, this takes effect starting at OnMapStart.
+    // ★ Mark the map ready as early as OnMapStart (consistent with the original All_round_survivor_identity_select),
+    //   so the index pool is returned according to the switch from the map loading stage on.
     //
     //   If it only took effect at OnConfigsExecuted, the engine would already have established the
     //   survivor/voice mapping according to the "native index pool" during the loading stage; when it is later forced to the L4D2 pool, the voice side still uses the old mapping,
     //   so switching back to 0 produces the symptom of "the survivor is Bill but the voice is Nick".
-    g_iMissionSet = ReadMissionSet();
     g_bMapReady = true;
+    g_iMissionSet = -1;
+    g_iEffectiveSet = -1;
+}
+
+public void OnMapEnd()
+{
+    // The next map may have a different mission; drop the caches and disable forced overrides during precache.
+    // OnMapStart / OnConfigsExecuted will read and rebuild them.
+    g_bMapReady = false;
+    g_iMissionSet = -1;
+    g_iEffectiveSet = -1;
 }
 
 public void OnConfigsExecuted()
 {
-    g_bEnable = g_cvEnable.BoolValue;
-    g_iMissionSet = ReadMissionSet();
+    // Late-load fallback: OnMapStart does not fire for a late-loaded plugin, so mark the map ready here as well
     g_bMapReady = true;
+    g_iMissionSet = -1;
+    g_iEffectiveSet = -1;
 
     if (GetFeatureStatus(FeatureType_Native, "L4D2_SetLeast_IsAvailable") == FeatureStatus_Available)
         L4D2_SetLeast_IsAvailable();
@@ -119,7 +122,8 @@ public void OnConfigsExecuted()
 
 void OnEnableChanged(ConVar convar, const char[] oldValue, const char[] newValue)
 {
-    g_bEnable = g_cvEnable.BoolValue;
+    // The mission did not change; only invalidate the effective pool so it is recomputed.
+    g_iEffectiveSet = -1;
     NotifyIfChanged();
 
     // ★ Whenever Identity_of_l4d2_in_l4d1_map changes (any direction, any value),
@@ -165,6 +169,8 @@ void LoadEngineCalls()
     delete gd;
 }
 
+// Note: this function contains SDKCall and is expensive. It must only be reached through the
+// cache helpers once per map, never directly from the hot FastGetSurvivorSet hook path.
 int ReadMissionSetOrZero()
 {
     if (g_hSDK_GetMissionInfo == null || g_hSDK_KeyValues_GetInt == null)
@@ -181,6 +187,27 @@ int ReadMissionSet()
 {
     int set = ReadMissionSetOrZero();
     return (set == 1 || set == 2) ? set : 2;
+}
+
+int GetMissionSetCached()
+{
+    if (g_iMissionSet == -1)
+        g_iMissionSet = ReadMissionSet();
+
+    return g_iMissionSet;
+}
+
+int GetEffectiveSetCached()
+{
+    if (g_iEffectiveSet != -1)
+        return g_iEffectiveSet;
+
+    if (g_cvEnable != null && g_cvEnable.BoolValue && g_bMapReady)
+        g_iEffectiveSet = 2;
+    else
+        g_iEffectiveSet = (GetMissionSetCached() == 1) ? 1 : 2;
+
+    return g_iEffectiveSet;
 }
 
 // ============================================================================
@@ -279,7 +306,10 @@ MRESReturn HandleSurvivorSet(Handle hReturn)
     //     on → 2
     //     off → the original value from the map's mission (L4D1 map=1)
     //   That way, no matter what is in the engine cache, every caller gets the correct value.
-    int set = (g_bEnable && g_bMapReady) ? 2 : g_iMissionSet;
+    // Hot path: FastGetSurvivorSet is called very frequently by the engine's response
+    // criteria collection (CTerrorPlayer::ModifyOrAppendCriteria) on every speech attempt.
+    // Read only cached values here; an SDKCall mission read per invocation stalls the server.
+    int set = GetEffectiveSetCached();
 
     DHookSetReturn(hReturn, set);
     return MRES_Supercede;
@@ -289,22 +319,20 @@ MRESReturn HandleSurvivorSet(Handle hReturn)
 //  Public interface
 // ============================================================================
 /**
- * The survivor index set the engine is actually using right now
+ * The survivor index pool the engine is actually using right now
  *
  * When the switch is off, returns the original value from the map's mission; when on (and the map is ready), forces it to 2.
  */
 public int Native_GetEffective(Handle plugin, int numParams)
 {
-    // ★ Defensive: plugin load order is not fixed, this may be called before this plugin's OnPluginStart
-    if (g_cvEnable != null && g_bEnable && g_bMapReady)
-        return 2;
-
-    return (g_iMissionSet == 1) ? 1 : 2;
+    // ★ Defensive: plugin load order is not fixed, this may be called before this plugin's OnPluginStart;
+    //   GetEffectiveSetCached handles g_cvEnable == null internally.
+    return GetEffectiveSetCached();
 }
 
 void NotifyIfChanged()
 {
-    int set = (g_bEnable && g_bMapReady) ? 2 : ((g_iMissionSet == 1) ? 1 : 2);
+    int set = GetEffectiveSetCached();
 
     if (g_cvDebug.BoolValue)
         PrintToServer("%s index pool=%s (switch=%d map ready=%d)",

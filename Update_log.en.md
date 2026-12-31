@@ -1831,3 +1831,15 @@
   - Tank and Charger no longer stop mid-air direct chase, reverse braking, or pre-charge alignment because of this. Jockey no longer loses bhop and air steering to `m_hasVisibleThreats`, which refreshes only about every `0.5` seconds. Boomer landing vomit and Spitter owed landing spit are no longer delayed or dropped.
   - On the highest tier (`level6`), Smoker now aims at the target in the same frame it presses attack for a mid-air tongue, instead of drifting outside the roughly `10°` versus tongue cone, missing, and going on cooldown. Mid-air tongues remain disabled on other tiers.
 - Added `scripts/check_si_hop_sight.py`, covering visibility for flanking, rear, and walled targets, visibility after the view recovers, and mid-air tongue aim.
+
+### December 30, 2026 — Sync upstream Survivor Identity Manager v1.1.4 and Survivor Set Manager v1.0.2
+
+- `duoren/l4d2_survivor_identity_manager.smx` (`1.1.4`): Synced upstream `HandleCommand_JoinTeam` Post finalization and handoff-context priority fixes so a rejected/rolled-back `jointeam 3` in campaign mode cannot leak a dead survivor's old identity onto a Bot taken over in the same frame (e.g., `jointeam 3; say /join`), and unified Linux/Windows `g_bDirectJoinPending` cleanup on failed or rolled-back direct survivor joins while keeping Anne's `L4D2_IdentityManager_ReleaseNewChar` native and diagnostic error logging for unexpected models.
+- `duoren/l4d2_survivor_set_manager.smx` (`1.0.2`): Synced upstream lazy `survivor_set` caching (`GetMissionSetCached` / `GetEffectiveSetCached`) to avoid calling `CTerrorGameRules::GetMissionInfo` eagerly during `OnPluginStart` before map readiness while preserving the zero-SDKCall `FastGetSurvivorSet` hot path once in-map.
+
+### December 30, 2026 — Tune live MP5 spread, Silenced SMG falloff, and SMG Tank damage multipliers
+
+- `cfg/vote/weapon/AnneHappy.cfg`:
+  - MP5: Narrowed the extreme split between stationary laser precision and punishing run-and-gun spread — `minstandspread` `0.45 → 0.55`, `minduckspread` `0.10 → 0.20`, `spreadpershot` `0.08 → 0.10`, and `maxmovespread` `3.60 → 2.70`, preserving MP5 as the steadiest stationary and weakest moving T1 SMG while making kiting and repositioning feel less jarring.
+  - Silenced SMG: Restored the native secondary falloff window with smoother mid-range falloff — `range` `2000 → 2200`, `gainrange` `300 → 900`, and `rangemod` `0.82 → 0.75`, keeping close-range burst leadership while handing off cleanly to Uzi/MP5 past `500u` without collapsing below usable chip damage beyond `1100u`.
+  - SMG Tank damage multipliers aligned back to `26-08` Tank DPS levels: Silenced SMG `tankdamagemult` `0.96 → 1.04`, Uzi `0.98 → 1.01`, and MP5 `0.96 → 1.00`.

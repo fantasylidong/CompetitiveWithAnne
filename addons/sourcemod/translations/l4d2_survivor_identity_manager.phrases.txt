@@ -11,8 +11,8 @@
 	"DetourLine"
 	{
 		"#format"	"{1:s},{2:s},{3:s},{4:s}"
-		"chi"	"[IdentityFix] detours: SetCharPre={1} SetCharPost={2} ReplaceWithBot={3} TakeOverBot={4}"
-		"zho"	"[IdentityFix] detours: SetCharPre={1} SetCharPost={2} ReplaceWithBot={3} TakeOverBot={4}"
+		"chi"	"[IdentityFix] 钩子：SetCharPre={1} SetCharPost={2} ReplaceWithBot={3} TakeOverBot={4}"
+		"zho"	"[IdentityFix] 鉤子：SetCharPre={1} SetCharPost={2} ReplaceWithBot={3} TakeOverBot={4}"
 		"en"	"[IdentityFix] detours: SetCharPre={1} SetCharPost={2} ReplaceWithBot={3} TakeOverBot={4}"
 		"jp"	"[IdentityFix] detours: SetCharPre={1} SetCharPost={2} ReplaceWithBot={3} TakeOverBot={4}"
 	}
