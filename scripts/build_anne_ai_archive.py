@@ -102,9 +102,15 @@ def target_rules(commit: str) -> str:
 DIFFICULTY_PLUGIN = 'optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx'
 
 
-def version_cfg(profile: str, data: dict, entry: dict) -> str:
-    lines = ['// 由 scripts/build_anne_ai_archive.py 生成，请改 scripts/anne_ai_profiles.json。',
-             'anne_unload_ai']
+def version_entry_cfg(name: str) -> str:
+    return (
+        '// 由 scripts/build_anne_ai_archive.py 生成，请改 scripts/anne_ai_profiles.json。\n'
+        f'anne_unload_ai vote/Anne/apply/{name}\n'
+    )
+
+
+def version_apply_cfg(profile: str, data: dict, entry: dict) -> str:
+    lines = ['// 由 scripts/build_anne_ai_archive.py 生成，请改 scripts/anne_ai_profiles.json。']
     lines += ['sm plugins load ' + x for x in entry.get('before_spawn', [])]
     lines += ['sm plugins load ' + entry['spawn'], 'sm_cvar AnnePluginVersion ' + entry['label']]
     lines += ['// 历史 AI 预设；源码和参数出处见 ai_versions/manifest.json']
@@ -588,7 +594,8 @@ def generate(check=False):
             if data.get(optional):
                 record[optional] = data[optional]
         for name, entry in data['switch'].items():
-            outputs[ROOT / 'cfg/vote/Anne' / name] = version_cfg(profile, data, entry)
+            outputs[ROOT / 'cfg/vote/Anne' / name] = version_entry_cfg(name)
+            outputs[ROOT / 'cfg/vote/Anne/apply' / name] = version_apply_cfg(profile, data, entry)
         record['plugins'] = []
         for entry in data['sources']:
             # Dynamic log names are pinned explicitly by their assigned handle.

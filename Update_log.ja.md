@@ -1846,6 +1846,6 @@
 
 ### 2026年12月31日 履歴バージョン切替時のコマンドバッファ溢れおよび投票・統計境界の不具合を修正
 
-- `optional/AnneHappy/text.smx` と `cfg/vote/Anne/Anne*.cfg`：`cfg/vote/Anne/unloadall.cfg` の順序に従って現在実際にロード済みの AI / 湧き制御 / `settings.smx` プラグインのみをアンロードする `anne_unload_ai` コマンドを追加しました。9.7 KB の `unloadall.cfg` が L4D2 エンジンの 8,192 バイト `CCommandBuffer` 上限を超えて `command_buffer.smx` により次フレームへ遅延され、直前に読み込んだ切替先バージョンの `settings.smx` や `25-11`/`26-07`/`26-08` AI を誤ってアンロードしてしまう問題を解消しています。あわせて `!xx` が `22-07`–`24-05` 履歴バージョンで消耗 Tank 状態を表示しない不具合を修正しました。
+- `optional/AnneHappy/text.smx`、`cfg/vote/Anne/Anne*.cfg`、`cfg/vote/Anne/apply/Anne*.cfg`：2 フレーム分割の `anne_unload_ai <applyCfg>` コマンドを追加しました。1 フレーム目でロードロックを解除して `unloadall.cfg` 順に現在ロード済みの AI / 湧き制御 / `settings.smx` のみをアンロードし、コマンドバッファが空になった次フレームで `vote/Anne/apply/Anne*.cfg` を実行することで、8,192 バイト `CCommandBuffer` 溢れによる遅延アンロードとロードロック順序逆転を根絶しています。あわせて `!xx` が `22-07`–`24-05` 履歴バージョンで消耗 Tank 状態を表示しない不具合を修正しました。
 - `include/anne_ai_version.inc`、`extend/vote.smx`、`cfg/cfgogl/witchparty/shared_settings.cfg`：`AnneAI_IsArchivedVersion()` の下限を修正して `21-7-7`–`2022-02` 互換バージョンも対象に含め、`exec vote/tank_bhop_on.cfg` / `tank_bhop_off.cfg` を AI 投票ゲートへ追加しました（`22-06` 以降で許可、互換版では無効化、投票中のバージョン切替時は無効化）。また `witchparty` の不要な `confogl_addcvar ai_Tank_Bhop 1` を外し、マップ切替時に Tank バニーホップ投票が上書きされないようにしました。
 - `extend/l4d_stats.smx` と `extend/rpg.smx`：動的難易度がない `25-11` 以前のバージョンへ切り替えた際に残留した `ah_ai_dynamic_current_level` / `ah_ai_dynamic_fixed_level` によって `Alone` ソロ難易度ボーナスが失われたりタイム記録に誤った難度帯が保存されたりする問題を修正し、`rpg.smx` が `infected_control` ライブラリ未登録の `22-10` 以前版湧きプラグインも正しく認識できるようにしました。

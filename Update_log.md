@@ -2430,6 +2430,6 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 ### 2026年12月31日 修复历史版本切换命令缓冲溢出及跨版本投票/统计边界问题
 
-- `optional/AnneHappy/text.smx` 与 `cfg/vote/Anne/Anne*.cfg`：新增 `anne_unload_ai` 命令，按 `cfg/vote/Anne/unloadall.cfg` 既定顺序仅卸载当前实际已加载的 AI / 刷特 / `settings.smx` 插件，避免 `unloadall.cfg`（9.7 KB）超过 L4D2 引擎 8,192 字节 `CCommandBuffer` 上限后被 `command_buffer.smx` 推迟到下一帧执行、反手卸载刚加载的目标版本 `settings.smx` 与 `25-11`/`26-07`/`26-08` AI 插件；同时修复 `!xx` 在归档 `22-07`–`24-05` 版本不显示消耗克提示的问题。
+- `optional/AnneHappy/text.smx`、`cfg/vote/Anne/Anne*.cfg` 与 `cfg/vote/Anne/apply/Anne*.cfg`：新增 `anne_unload_ai <applyCfg>` 分帧切换命令，首帧按 `cfg/vote/Anne/unloadall.cfg` 顺序解锁并仅卸载当前实际已加载的 AI / 刷特 / `settings.smx` 插件，次帧缓冲区清空后再加载目标版本配置，彻底避免 `unloadall.cfg`（9.7 KB）超过 L4D2 引擎 8,192 字节 `CCommandBuffer` 上限引发的延迟反手卸载与解锁顺序倒置；同时修复 `!xx` 在归档 `22-07`–`24-05` 版本不显示消耗克提示的问题。
 - `include/anne_ai_version.inc`、`extend/vote.smx` 与 `cfg/cfgogl/witchparty/shared_settings.cfg`：将 `AnneAI_IsArchivedVersion()` 下限修正为覆盖 `21-7-7`–`2022-02` 兼容版，把 `exec vote/tank_bhop_on.cfg` / `tank_bhop_off.cfg` 纳入 AI 投票门控（`22-06` 起可用，兼容版禁用，且投票期间切版本自动作废），并移除 `witchparty` 中多余的 `confogl_addcvar ai_Tank_Bhop 1` 防止换图覆盖投票结果。
 - `extend/l4d_stats.smx` 与 `extend/rpg.smx`：修复切到 `25-11` 及更早无动态难度版本后，因残留 `ah_ai_dynamic_current_level` / `ah_ai_dynamic_fixed_level` 导致 `Alone` 单人难度加分失效及地图通关计时记录错误档位的问题；并让 `rpg.smx` 兼容 `22-10` 及更早未注册 `infected_control` 库的归档刷特插件。

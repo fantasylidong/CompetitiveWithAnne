@@ -37,6 +37,8 @@ int
 	MaxPlayers;
 char PLUGIN_VERSION[64];
 char g_sAppliedPluginVersion[64];
+char g_sPendingVersionCfg[PLATFORM_MAX_PATH];
+bool g_bPendingVersionSwitch;
 
 public void OnPluginStart()
 {
@@ -245,16 +247,26 @@ Action Cmd_SyncMp5Rule(int args)
 	return Plugin_Handled;
 }
 
-// L4D2 CCommandBuffer 上限为 8192 字节；直接 exec 完整的 unloadall.cfg（>9 KB）会触发溢出，
-// 被 command_buffer.smx 延迟到下一帧卸载，反而把刚加载的目标版本 settings/AI 卸掉。
-// 这里按 unloadall.cfg 既定顺序仅对当前已加载插件插队下发 unload，单帧仅几百字节。
+// L4D2 CCommandBuffer 上限为 8192 字节，且执行 cfg 期间追加的命令排在当前 cfg 剩余行之后。
+// 入口 cfg 只调用 anne_unload_ai <applyCfg>：本帧仅解锁并卸载当前已加载插件（<1 KB），
+// 下一帧缓冲区清空且旧插件卸载完成后再执行目标版本加载 cfg，杜绝 8 KB 溢出与解锁顺序倒置。
 Action Cmd_UnloadAnneVersionPlugins(int args)
 {
-	char relPath[PLATFORM_MAX_PATH];
+	char nextCfg[PLATFORM_MAX_PATH];
+	nextCfg[0] = '\0';
 	if (args >= 1)
 	{
-		GetCmdArg(1, relPath, sizeof(relPath));
+		GetCmdArg(1, nextCfg, sizeof(nextCfg));
+		TrimString(nextCfg);
+		StripQuotes(nextCfg);
+	}
+
+	char relPath[PLATFORM_MAX_PATH];
+	if (args >= 2)
+	{
+		GetCmdArg(2, relPath, sizeof(relPath));
 		TrimString(relPath);
+		StripQuotes(relPath);
 	}
 	else
 	{
@@ -270,7 +282,7 @@ Action Cmd_UnloadAnneVersionPlugins(int args)
 		return Plugin_Handled;
 	}
 
-	InsertServerCommand("sm plugins load_unlock");
+	ServerCommand("sm plugins load_unlock");
 
 	char line[256];
 	char pluginFile[PLATFORM_MAX_PATH];
@@ -290,11 +302,45 @@ Action Cmd_UnloadAnneVersionPlugins(int args)
 			continue;
 
 		if (FindPluginByFile(pluginFile) != null)
-			InsertServerCommand("sm plugins unload %s", pluginFile);
+			ServerCommand("sm plugins unload %s", pluginFile);
 	}
 
 	delete file;
+
+	if (nextCfg[0] != '\0')
+	{
+		if (StrContains(nextCfg, ";") != -1 || StrContains(nextCfg, "\n") != -1 || StrContains(nextCfg, "\r") != -1)
+		{
+			LogError("[AnneVersion] Invalid target version cfg: %s", nextCfg);
+			return Plugin_Handled;
+		}
+		BuildPath(Path_SM, absPath, sizeof(absPath), "../../cfg/%s", nextCfg);
+		if (!FileExists(absPath))
+		{
+			LogError("[AnneVersion] Target version cfg not found: %s", absPath);
+			return Plugin_Handled;
+		}
+		strcopy(g_sPendingVersionCfg, sizeof(g_sPendingVersionCfg), nextCfg);
+		if (!g_bPendingVersionSwitch)
+		{
+			g_bPendingVersionSwitch = true;
+			RequestFrame(Frame_ApplyAnneVersionSwitch);
+		}
+	}
+
 	return Plugin_Handled;
+}
+
+void Frame_ApplyAnneVersionSwitch(any data)
+{
+	g_bPendingVersionSwitch = false;
+	if (g_sPendingVersionCfg[0] == '\0')
+		return;
+
+	char cfg[PLATFORM_MAX_PATH];
+	strcopy(cfg, sizeof(cfg), g_sPendingVersionCfg);
+	g_sPendingVersionCfg[0] = '\0';
+	ServerCommand("exec %s", cfg);
 }
 
 bool IsLegacyMp5RuleMode()

@@ -339,13 +339,26 @@ def check_archived_versions(violations: list[str]) -> int:
             violations.append(f"{rel_sp}: missing compiled SMX addons/sourcemod/plugins/{smx_rel}")
 
         vote_cfg = VOTE_ANNE_ROOT / f"Anne{ver_tag}.cfg"
+        apply_cfg = VOTE_ANNE_ROOT / "apply" / f"Anne{ver_tag}.cfg"
         if not vote_cfg.is_file():
             violations.append(f"{rel_sp}: missing cfg/vote/Anne/Anne{ver_tag}.cfg")
         else:
-            vote_clean = strip_comments(vote_cfg.read_text(encoding="utf-8", errors="replace"))
+            entry_clean = strip_comments(vote_cfg.read_text(encoding="utf-8", errors="replace"))
+            if not re.search(
+                rf"^\s*anne_unload_ai\s+vote/Anne/apply/Anne{re.escape(ver_tag)}\.cfg\b",
+                entry_clean,
+                re.MULTILINE,
+            ):
+                violations.append(
+                    f"cfg/vote/Anne/Anne{ver_tag}.cfg: missing 'anne_unload_ai vote/Anne/apply/Anne{ver_tag}.cfg'"
+                )
+        if not apply_cfg.is_file():
+            violations.append(f"{rel_sp}: missing cfg/vote/Anne/apply/Anne{ver_tag}.cfg")
+        else:
+            vote_clean = strip_comments(apply_cfg.read_text(encoding="utf-8", errors="replace"))
             if not re.search(rf"^\s*sm\s+plugins\s+load\s+{re.escape(smx_rel)}\b", vote_clean, re.MULTILINE):
                 violations.append(
-                    f"cfg/vote/Anne/Anne{ver_tag}.cfg: does not load {smx_rel}"
+                    f"cfg/vote/Anne/apply/Anne{ver_tag}.cfg: does not load {smx_rel}"
                 )
             if not re.search(
                 rf'^\s*sm_cvar\s+AnnePluginVersion\s+"?20{re.escape(ver_tag)}"?\b',
@@ -353,7 +366,7 @@ def check_archived_versions(violations: list[str]) -> int:
                 re.MULTILINE,
             ):
                 violations.append(
-                    f"cfg/vote/Anne/Anne{ver_tag}.cfg: missing sm_cvar AnnePluginVersion 20{ver_tag}"
+                    f"cfg/vote/Anne/apply/Anne{ver_tag}.cfg: missing sm_cvar AnnePluginVersion 20{ver_tag}"
                 )
 
         unload_cmd = f"sm plugins unload {smx_rel}"

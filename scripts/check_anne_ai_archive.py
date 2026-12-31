@@ -201,9 +201,11 @@ def check():
         assert len(data['load_order']) == len(set(data['load_order']))
         assert set(data['load_order']) == {data['settings']['smx'], *data['compatibility_plugins'], *(p['smx'] for p in data['plugins'])}
         for cfg in data['versions']:
-            lines = (ROOT / 'cfg/vote/Anne' / cfg).read_text().splitlines()
-            assert 'anne_unload_ai' in lines and 'exec vote/Anne/unloadall.cfg' not in lines, (
-                f'{cfg}: must use anne_unload_ai instead of raw exec vote/Anne/unloadall.cfg (exceeds 8192-byte CCommandBuffer)')
+            entry_lines = (ROOT / 'cfg/vote/Anne' / cfg).read_text().splitlines()
+            expected_cmd = f'anne_unload_ai vote/Anne/apply/{cfg}'
+            assert expected_cmd in entry_lines and 'exec vote/Anne/unloadall.cfg' not in entry_lines, (
+                f'{cfg}: must delegate to {expected_cmd} to avoid 8192-byte CCommandBuffer overflow & lock ordering bugs')
+            lines = (ROOT / 'cfg/vote/Anne/apply' / cfg).read_text().splitlines()
             label = next(i for i, line in enumerate(lines) if line.startswith('sm_cvar AnnePluginVersion '))
             loads = [line.removeprefix('sm plugins load ') for line in lines[label + 1:] if line.startswith('sm plugins load ')]
             expected = data['load_order'] + data.get('environment_plugins', [])
