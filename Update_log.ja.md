@@ -1843,3 +1843,9 @@
   - MP5：極端な立ち・しゃがみ高精度と過大な移動撃ちペナルティの差を緩和し、`minstandspread` を `0.45 → 0.55`、`minduckspread` を `0.10 → 0.20`、`spreadpershot` を `0.08 → 0.10`、`maxmovespread` を `3.60 → 2.70` に調整しました。T1 中で静止精度最高・移動撃ち最弱という役割分担を維持しつつ、引き撃ちや位置調整時の違和感を抑えています。
   - サイレンサー SMG：バニラの二次減衰区間へ戻しつつ中遠距離減衰を滑らかに調整し、`range` を `2000 → 2200`、`gainrange` を `300 → 900`、`rangemod` を `0.82 → 0.75` に変更しました。近距離瞬間火力トップの立ち位置を保ち、`500u` 以降で自然に Uzi / MP5 へ役割を譲りながら、`1100u` 以遠で極端にダメージが落ち込む問題を解消しています。
   - SMG 3 種の対 Tank 倍率を `26-08` の対 Tank DPS 水準へ引き上げました：サイレンサー SMG `tankdamagemult` `0.96 → 1.04`、Uzi `0.98 → 1.01`、MP5 `0.96 → 1.00`。
+
+### 2026年12月31日 履歴バージョン切替時のコマンドバッファ溢れおよび投票・統計境界の不具合を修正
+
+- `optional/AnneHappy/text.smx` と `cfg/vote/Anne/Anne*.cfg`：`cfg/vote/Anne/unloadall.cfg` の順序に従って現在実際にロード済みの AI / 湧き制御 / `settings.smx` プラグインのみをアンロードする `anne_unload_ai` コマンドを追加しました。9.7 KB の `unloadall.cfg` が L4D2 エンジンの 8,192 バイト `CCommandBuffer` 上限を超えて `command_buffer.smx` により次フレームへ遅延され、直前に読み込んだ切替先バージョンの `settings.smx` や `25-11`/`26-07`/`26-08` AI を誤ってアンロードしてしまう問題を解消しています。あわせて `!xx` が `22-07`–`24-05` 履歴バージョンで消耗 Tank 状態を表示しない不具合を修正しました。
+- `include/anne_ai_version.inc`、`extend/vote.smx`、`cfg/cfgogl/witchparty/shared_settings.cfg`：`AnneAI_IsArchivedVersion()` の下限を修正して `21-7-7`–`2022-02` 互換バージョンも対象に含め、`exec vote/tank_bhop_on.cfg` / `tank_bhop_off.cfg` を AI 投票ゲートへ追加しました（`22-06` 以降で許可、互換版では無効化、投票中のバージョン切替時は無効化）。また `witchparty` の不要な `confogl_addcvar ai_Tank_Bhop 1` を外し、マップ切替時に Tank バニーホップ投票が上書きされないようにしました。
+- `extend/l4d_stats.smx` と `extend/rpg.smx`：動的難易度がない `25-11` 以前のバージョンへ切り替えた際に残留した `ah_ai_dynamic_current_level` / `ah_ai_dynamic_fixed_level` によって `Alone` ソロ難易度ボーナスが失われたりタイム記録に誤った難度帯が保存されたりする問題を修正し、`rpg.smx` が `infected_control` ライブラリ未登録の `22-10` 以前版湧きプラグインも正しく認識できるようにしました。

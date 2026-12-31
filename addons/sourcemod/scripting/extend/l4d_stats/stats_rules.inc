@@ -666,9 +666,10 @@ public CheckSurvivorsWin()
 	new SinglePlayerDifficultyBonus = 0;
 	if (FormulaSinglePlayer)
 	{
-		ConVar aiLevel = FindConVar("ah_ai_dynamic_current_level");
+		bool dynamicAiAvailable = AnneAI_IsDynamicDifficultyAvailable();
+		ConVar aiLevel = dynamicAiAvailable ? FindConVar("ah_ai_dynamic_current_level") : null;
 		if (GetAnneInfectedNumber() > 3
-			&& (aiLevel == null || aiLevel.IntValue >= 3)
+			&& (!dynamicAiAvailable || aiLevel == null || aiLevel.IntValue >= 3)
 			&& g_brpgAvailable && L4D_RPG_GetGlobalValue(INDEX_VALID) && IsThisRoundValid())
 		{
 			SinglePlayerDifficultyBonus = (GetAnneInfectedNumber() - 3) * 100;

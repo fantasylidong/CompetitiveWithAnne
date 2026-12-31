@@ -82,7 +82,7 @@ ConVar g_hAntiKickBlockVote;
 ConVar g_hAntiKickBlockCmdKick;
 ConVar g_hAntiKickMinImmunity;   // 0=只要有任意管理员标识就保护；>0=要求免疫等级>=此值才保护
 ConVar g_hAntiKickEqualBlock;    // 同级免疫是否禁止互踢（默认禁用互踢）
-bool g_bHitSoundAvailable = false,g_bGodFrameSystemAvailable = false, g_bHatSystemAvailable = false, g_bHextagsSystemAvailable = false, g_bl4dstatsSystemAvailable = false, g_bMysqlSystemAvailable = false, g_bReadyUpSystemAvailable = false, g_bInfectedControlAvailable = false, g_bpunchangelSystemAvailable= false, g_bDamageShowHudAvailable = false, g_bBeamItemAvailable = false;
+bool g_bHitSoundAvailable = false,g_bGodFrameSystemAvailable = false, g_bHatSystemAvailable = false, g_bHextagsSystemAvailable = false, g_bl4dstatsSystemAvailable = false, g_bMysqlSystemAvailable = false, g_bReadyUpSystemAvailable = false, g_bInfectedControlAvailable = false, g_bInfectedLimitHooked = false, g_bpunchangelSystemAvailable= false, g_bDamageShowHudAvailable = false, g_bBeamItemAvailable = false;
 bool g_bPendingCustomTagApply[MAXPLAYERS + 1];
 //new lastpoints[MAXPLAYERS + 1];
 
@@ -1004,18 +1004,66 @@ public void OnAllPluginsLoaded()
 	g_bpunchangelSystemAvailable = LibraryExists("punch_angle");
 	g_bHitSoundAvailable = LibraryExists("l4d2_hitsound");
 
-    // 只在 infected_control 库存在时再去找 l4d_infected_limit
-    g_bInfectedControlAvailable  = LibraryExists("infected_control");
-    if (g_bInfectedControlAvailable)
-    {
-        g_hInfectedLimit = FindConVar("l4d_infected_limit");
-        if (g_hInfectedLimit != null)
-        {
-            g_hInfectedLimit.AddChangeHook(ConVarChanged_Cvars);
-        }
-    }
+    // 兼容 22-10 及更早未注册 infected_control 库的归档刷特插件
+    SyncInfectedControlAvailability();
 	g_bDamageShowHudAvailable = LibraryExists("damage_show");
 	g_bBeamItemAvailable = LibraryExists("l4d_random_beam_item");
+}
+
+static bool HasAnyInfectedControlPluginRunning()
+{
+    if (LibraryExists("infected_control"))
+        return true;
+
+    Handle iter = GetPluginIterator();
+    bool found = false;
+    char filename[PLATFORM_MAX_PATH];
+    while (MorePlugins(iter))
+    {
+        Handle plugin = ReadPlugin(iter);
+        if (plugin == INVALID_HANDLE || GetPluginStatus(plugin) != Plugin_Running)
+            continue;
+
+        GetPluginFilename(plugin, filename, sizeof(filename));
+        if (StrContains(filename, "optional/AnneHappy/infected_control", false) == 0
+            && StrContains(filename, ".smx", false) != -1)
+        {
+            found = true;
+            break;
+        }
+    }
+    delete iter;
+    return found;
+}
+
+static void SyncInfectedControlAvailability()
+{
+    bool available = HasAnyInfectedControlPluginRunning();
+    g_bInfectedControlAvailable = available;
+    if (available)
+    {
+        if (g_hInfectedLimit == null)
+            g_hInfectedLimit = FindConVar("l4d_infected_limit");
+        if (g_hInfectedLimit != null && !g_bInfectedLimitHooked)
+        {
+            g_hInfectedLimit.AddChangeHook(ConVarChanged_Cvars);
+            g_bInfectedLimitHooked = true;
+        }
+    }
+    else
+    {
+        if (g_hInfectedLimit != null && g_bInfectedLimitHooked)
+        {
+            g_hInfectedLimit.RemoveChangeHook(ConVarChanged_Cvars);
+            g_bInfectedLimitHooked = false;
+        }
+        g_hInfectedLimit = null;
+    }
+}
+
+public void Frame_SyncInfectedControlAvailability(any data)
+{
+    SyncInfectedControlAvailability();
 }
 
 public void OnLibraryAdded(const char[] name)
@@ -1043,12 +1091,7 @@ public void OnLibraryAdded(const char[] name)
     else if (StrEqual(name, "readyup")) { g_bReadyUpSystemAvailable = true; }
     else if (StrEqual(name, "infected_control"))
     {
-        g_bInfectedControlAvailable = true;
-        g_hInfectedLimit = FindConVar("l4d_infected_limit");
-        if (g_hInfectedLimit != null)
-        {
-            g_hInfectedLimit.AddChangeHook(ConVarChanged_Cvars);
-        }
+        SyncInfectedControlAvailability();
     }
 	else if (StrEqual(name, "punch_angle")) { g_bpunchangelSystemAvailable = true; }
 	else if (StrEqual(name, "damage_show")) { g_bDamageShowHudAvailable = true; }
@@ -1075,12 +1118,9 @@ public void OnLibraryRemoved(const char[] name)
     else if (StrEqual(name, "readyup")) { g_bReadyUpSystemAvailable = false; }
     else if (StrEqual(name, "infected_control"))
     {
-        g_bInfectedControlAvailable = false;
-        if (g_hInfectedLimit != null)
-        {
-            g_hInfectedLimit.RemoveChangeHook(ConVarChanged_Cvars);
-            g_hInfectedLimit = null;
-        }
+        SyncInfectedControlAvailability();
+        // 切到 22-10 及更早版本时旧版刷特在同帧后续加载且不注册 infected_control 库，次帧复查一次。
+        RequestFrame(Frame_SyncInfectedControlAvailability);
     }
 	else if (StrEqual(name, "punch_angle")) { g_bpunchangelSystemAvailable = false; }
 	else if (StrEqual(name, "damage_show")) { g_bDamageShowHudAvailable = false; }
@@ -1222,15 +1262,7 @@ public void  OnPluginStart()
 	AddCommandListener(OnCallVote, "callvote");   // 阻止对管理员的投票踢
 	AddCommandListener(OnSmKick,  "sm_kick");     // 限制同级/低级管理员踢更高级（或同级）
 	GaoJiRenJi = FindConVar("sb_fix_enabled");
-	if (LibraryExists("infected_control"))
-	{
-		g_bInfectedControlAvailable = true;
-		g_hInfectedLimit = FindConVar("l4d_infected_limit");
-		if (g_hInfectedLimit != null)
-		{
-			g_hInfectedLimit.AddChangeHook(ConVarChanged_Cvars);
-		}
-	}
+	SyncInfectedControlAvailability();
 	AllowBigGun.AddChangeHook(ConVarChanged_Cvars);
 	g_hEnableGlow.AddChangeHook(ConVarChanged_Cvars);
 	if(GaoJiRenJi != null)
@@ -1269,6 +1301,7 @@ public void OnPluginEnd()
 
 public void OnConfigsExecuted()
 {
+	SyncInfectedControlAvailability();
 	// Init MySQL connections
 	if (!ConnectDB())
 	{

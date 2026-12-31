@@ -533,7 +533,9 @@ bool IsAiVoteCommand(const char[] command)
 			|| StrContains(target, "ah_ai_dynamic_", false) == 0;
 	return StrEqual(name, "exec", false)
 		&& (StrEqual(target, "vote/Consume_on.cfg", false)
-			|| StrEqual(target, "vote/Consume_off.cfg", false));
+			|| StrEqual(target, "vote/Consume_off.cfg", false)
+			|| StrEqual(target, "vote/tank_bhop_on.cfg", false)
+			|| StrEqual(target, "vote/tank_bhop_off.cfg", false));
 }
 
 bool IsArchivedAiVoteBlocked(const char[] command)

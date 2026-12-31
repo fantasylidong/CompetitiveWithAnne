@@ -104,7 +104,7 @@ DIFFICULTY_PLUGIN = 'optional/AnneHappy/annehappy_dynamic_ai_difficulty.smx'
 
 def version_cfg(profile: str, data: dict, entry: dict) -> str:
     lines = ['// 由 scripts/build_anne_ai_archive.py 生成，请改 scripts/anne_ai_profiles.json。',
-             'exec vote/Anne/unloadall.cfg']
+             'anne_unload_ai']
     lines += ['sm plugins load ' + x for x in entry.get('before_spawn', [])]
     lines += ['sm plugins load ' + entry['spawn'], 'sm_cvar AnnePluginVersion ' + entry['label']]
     lines += ['// 历史 AI 预设；源码和参数出处见 ai_versions/manifest.json']

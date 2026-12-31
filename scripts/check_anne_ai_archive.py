@@ -202,6 +202,8 @@ def check():
         assert set(data['load_order']) == {data['settings']['smx'], *data['compatibility_plugins'], *(p['smx'] for p in data['plugins'])}
         for cfg in data['versions']:
             lines = (ROOT / 'cfg/vote/Anne' / cfg).read_text().splitlines()
+            assert 'anne_unload_ai' in lines and 'exec vote/Anne/unloadall.cfg' not in lines, (
+                f'{cfg}: must use anne_unload_ai instead of raw exec vote/Anne/unloadall.cfg (exceeds 8192-byte CCommandBuffer)')
             label = next(i for i, line in enumerate(lines) if line.startswith('sm_cvar AnnePluginVersion '))
             loads = [line.removeprefix('sm plugins load ') for line in lines[label + 1:] if line.startswith('sm plugins load ')]
             expected = data['load_order'] + data.get('environment_plugins', [])
@@ -271,6 +273,8 @@ def check():
     assert 'z_max_player_zombies' in compat_settings_src and 'GetBounds(ConVarBound_Upper' in compat_settings_src
     compat_settings_img, compat_settings_natives = smx_image(ROOT / 'addons/sourcemod/plugins' / manifest['profiles']['compat']['settings']['smx'])
     assert b'z_max_player_zombies' in compat_settings_img and 'SetConVarBounds' in compat_settings_natives
+    text_img, _ = smx_image(ROOT / 'addons/sourcemod/plugins/optional/AnneHappy/text.smx')
+    assert b'anne_unload_ai' in text_img and b'vote/Anne/unloadall.cfg' in text_img, 'text.smx missing anne_unload_ai'
     print(f'PASS: {count} SMXs, {len(parameters)} frozen parameters, 16 version entries, engine restore order, extension interfaces, {mode_checked} per-mode values and compatibility paths')
 
 

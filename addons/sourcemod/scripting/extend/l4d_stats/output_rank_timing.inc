@@ -117,7 +117,7 @@ GetCurrentDifficulty()
 
 GetMapTimingDifficulty()
 {
-	if (AnneMultiPlayerMode() || IsAnneShotgunMode())
+	if ((AnneMultiPlayerMode() || IsAnneShotgunMode()) && AnneAI_IsDynamicDifficultyAvailable())
 	{
 		ConVar enabled = FindConVar("ah_ai_dynamic_enable");
 		ConVar currentLevel = FindConVar("ah_ai_dynamic_current_level");

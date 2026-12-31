@@ -89,13 +89,15 @@ stock bool AnneAI_IsArchivedVoteSupported(const char[] target)
 		return version >= 202212 && version <= 202405;
 	if (StrEqual(target, "vote/Consume_on.cfg", false) || StrEqual(target, "vote/Consume_off.cfg", false))
 		return version >= 202207 && version <= 202405;
+	if (StrEqual(target, "vote/tank_bhop_on.cfg", false) || StrEqual(target, "vote/tank_bhop_off.cfg", false))
+		return version >= 202206;
 	return false;
 }
 
 stock bool AnneAI_IsArchivedVersion()
 {
 	int version = AnneAI_GetVersionMonth();
-	return version >= 202206 && version < 202701;
+	return version > 0 && version < 202701;
 }
 
 // 2026-08 及更早的历史版本统一默认 26-08 完善枪械（4），2027-01 正式版起默认正式 Anne 枪械（0）。

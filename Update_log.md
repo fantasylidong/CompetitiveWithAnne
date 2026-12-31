@@ -2427,3 +2427,9 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
   - MP5：收拢站蹲激光精度与极端跑打惩罚的两极差距——`minstandspread` `0.45 → 0.55`、`minduckspread` `0.10 → 0.20`、`spreadpershot` `0.08 → 0.10`、`maxmovespread` `3.60 → 2.70`，在保持 MP5 为 T1 定点最稳、移动最差定位的前提下改善边走边打与拉扯手感。
   - 消音冲锋枪：恢复原生二次衰减区间并平滑中远衰减——`range` `2000 → 2200`、`gainrange` `300 → 900`、`rangemod` `0.82 → 0.75`，保留近距离爆发第一定位并在 `500u` 起自然让位给 Uzi / MP5，同时消除 `1100u` 以外因二次衰减过早触发导致的极端刮痧。
   - 三把冲锋枪对克倍率对齐 `26-08` 打克输出水平：消音 `tankdamagemult` `0.96 → 1.04`、Uzi `0.98 → 1.01`、MP5 `0.96 → 1.00`。
+
+### 2026年12月31日 修复历史版本切换命令缓冲溢出及跨版本投票/统计边界问题
+
+- `optional/AnneHappy/text.smx` 与 `cfg/vote/Anne/Anne*.cfg`：新增 `anne_unload_ai` 命令，按 `cfg/vote/Anne/unloadall.cfg` 既定顺序仅卸载当前实际已加载的 AI / 刷特 / `settings.smx` 插件，避免 `unloadall.cfg`（9.7 KB）超过 L4D2 引擎 8,192 字节 `CCommandBuffer` 上限后被 `command_buffer.smx` 推迟到下一帧执行、反手卸载刚加载的目标版本 `settings.smx` 与 `25-11`/`26-07`/`26-08` AI 插件；同时修复 `!xx` 在归档 `22-07`–`24-05` 版本不显示消耗克提示的问题。
+- `include/anne_ai_version.inc`、`extend/vote.smx` 与 `cfg/cfgogl/witchparty/shared_settings.cfg`：将 `AnneAI_IsArchivedVersion()` 下限修正为覆盖 `21-7-7`–`2022-02` 兼容版，把 `exec vote/tank_bhop_on.cfg` / `tank_bhop_off.cfg` 纳入 AI 投票门控（`22-06` 起可用，兼容版禁用，且投票期间切版本自动作废），并移除 `witchparty` 中多余的 `confogl_addcvar ai_Tank_Bhop 1` 防止换图覆盖投票结果。
+- `extend/l4d_stats.smx` 与 `extend/rpg.smx`：修复切到 `25-11` 及更早无动态难度版本后，因残留 `ah_ai_dynamic_current_level` / `ah_ai_dynamic_fixed_level` 导致 `Alone` 单人难度加分失效及地图通关计时记录错误档位的问题；并让 `rpg.smx` 兼容 `22-10` 及更早未注册 `infected_control` 库的归档刷特插件。

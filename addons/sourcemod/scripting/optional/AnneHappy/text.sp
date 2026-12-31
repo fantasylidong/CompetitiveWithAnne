@@ -68,6 +68,7 @@ public void OnPluginStart()
 	HookEvent("player_incapacitated", Incap_Event, EventHookMode_Post);
 	HookEvent("round_start", event_RoundStart);
 	RegServerCmd("anne_sync_mp5_rule", Cmd_SyncMp5Rule, "按当前 Anne 版本与枪械同步地图 MP5 的替换规则");
+	RegServerCmd("anne_unload_ai", Cmd_UnloadAnneVersionPlugins, "按 cfg/vote/Anne/unloadall.cfg 顺序仅卸载当前已加载的 Anne AI 与刷特插件");
 	RegAdminCmd("sm_killall", killall, ADMFLAG_BAN, "处死所有玩家");
 }
 
@@ -241,6 +242,58 @@ void Frame_SyncShotgunSpreadAfterConfogl()
 Action Cmd_SyncMp5Rule(int args)
 {
 	SyncLegacyMp5Rule(false);
+	return Plugin_Handled;
+}
+
+// L4D2 CCommandBuffer 上限为 8192 字节；直接 exec 完整的 unloadall.cfg（>9 KB）会触发溢出，
+// 被 command_buffer.smx 延迟到下一帧卸载，反而把刚加载的目标版本 settings/AI 卸掉。
+// 这里按 unloadall.cfg 既定顺序仅对当前已加载插件插队下发 unload，单帧仅几百字节。
+Action Cmd_UnloadAnneVersionPlugins(int args)
+{
+	char relPath[PLATFORM_MAX_PATH];
+	if (args >= 1)
+	{
+		GetCmdArg(1, relPath, sizeof(relPath));
+		TrimString(relPath);
+	}
+	else
+	{
+		strcopy(relPath, sizeof(relPath), "vote/Anne/unloadall.cfg");
+	}
+
+	char absPath[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, absPath, sizeof(absPath), "../../cfg/%s", relPath);
+	File file = OpenFile(absPath, "r");
+	if (file == null)
+	{
+		LogError("[AnneVersion] Failed to open unload manifest: %s", absPath);
+		return Plugin_Handled;
+	}
+
+	InsertServerCommand("sm plugins load_unlock");
+
+	char line[256];
+	char pluginFile[PLATFORM_MAX_PATH];
+	while (!file.EndOfFile() && file.ReadLine(line, sizeof(line)))
+	{
+		int comment = StrContains(line, "//");
+		if (comment != -1)
+			line[comment] = '\0';
+		TrimString(line);
+		if (StrContains(line, "sm plugins unload ", false) != 0)
+			continue;
+
+		strcopy(pluginFile, sizeof(pluginFile), line[18]);
+		TrimString(pluginFile);
+		StripQuotes(pluginFile);
+		if (pluginFile[0] == '\0')
+			continue;
+
+		if (FindPluginByFile(pluginFile) != null)
+			InsertServerCommand("sm plugins unload %s", pluginFile);
+	}
+
+	delete file;
 	return Plugin_Handled;
 }
 
@@ -523,7 +576,7 @@ void PrintInfoToClient(int client)
 		AppendChatPart(line3, sizeof(line3), part);
 	}
 
-	if(!archivedAi)
+	if(!archivedAi || AnneAI_IsArchivedVoteSupported("vote/Consume_on.cfg"))
 	{
 		ConVar tankConsume = FindConVar("ai_TankConsume");
 		if(tankConsume != null && GetConVarInt(tankConsume) > 0)

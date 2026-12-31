@@ -1843,3 +1843,9 @@
   - MP5: 과도한 정지 정밀도와 극단적인 이동 사격 페널티 간 격차를 완화해 `minstandspread`를 `0.45 → 0.55`, `minduckspread`를 `0.10 → 0.20`, `spreadpershot`을 `0.08 → 0.10`, `maxmovespread`를 `3.60 → 2.70`으로 조정했습니다. T1 중 정지 시 최강·이동 시 최약이라는 역할 분담은 유지하면서 카이팅과 위치 이동 시의 위화감을 줄였습니다.
   - 소음 SMG: 기본 2차 감쇠 구간을 복원하고 중원거리 감쇠를 완만하게 다듬어 `range`를 `2000 → 2200`, `gainrange`를 `300 → 900`, `rangemod`를 `0.82 → 0.75`로 변경했습니다. 근거리 순간 화력 1위 포지션을 유지하고 `500u` 이후 자연스럽게 Uzi / MP5에 역할을 넘기면서, `1100u` 밖에서 2차 감쇠가 너무 일찍 걸려 데미지가 급락하던 문제를 해소했습니다.
   - SMG 3종의 대 Tank 데미지 배율을 `26-08` 대 Tank DPS 수준으로 맞췄습니다: 소음 SMG `tankdamagemult` `0.96 → 1.04`, Uzi `0.98 → 1.01`, MP5 `0.96 → 1.00`.
+
+### 2026년 12월 31일 과거 버전 전환 명령 버퍼 오버플로 및 교차 버전 투표·통계 경계 문제 수정
+
+- `optional/AnneHappy/text.smx` 및 `cfg/vote/Anne/Anne*.cfg`: `cfg/vote/Anne/unloadall.cfg` 순서에 따라 현재 실제로 로드된 AI·스폰·`settings.smx` 플러그인만 언로드하는 `anne_unload_ai` 명령을 추가했습니다. 9.7 KB 크기의 `unloadall.cfg`가 L4D2 엔진의 8,192바이트 `CCommandBuffer` 한도를 초과해 `command_buffer.smx`가 다음 프레임으로 지연 실행하면서 방금 로드한 대상 버전의 `settings.smx`와 `25-11`/`26-07`/`26-08` AI 플러그인을 되려 언로드하던 문제를 해결했습니다. 아울러 `!xx`가 아카이브 `22-07`–`24-05` 버전에서 소모 탱크 상태를 표시하지 않던 문제도 수정했습니다.
+- `include/anne_ai_version.inc`, `extend/vote.smx`, `cfg/cfgogl/witchparty/shared_settings.cfg`: `AnneAI_IsArchivedVersion()` 하한을 보정해 `21-7-7`–`2022-02` 호환 버전까지 포함하도록 했고, `exec vote/tank_bhop_on.cfg` / `tank_bhop_off.cfg`를 AI 투표 제어 대상에 편입했습니다(`22-06` 이상 허용, 호환 버전 차단, 투표 중 버전 전환 시 자동 무효화). 또한 `witchparty`의 불필요한 `confogl_addcvar ai_Tank_Bhop 1`을 제거해 맵 전환 시 탱크 연점프 투표 결과가 덮어써지지 않도록 했습니다.
+- `extend/l4d_stats.smx` 및 `extend/rpg.smx`: 동적 난이도가 없는 `25-11` 이하 버전으로 전환했을 때 잔류 `ah_ai_dynamic_current_level` / `ah_ai_dynamic_fixed_level` 때문에 `Alone` 솔로 난이도 보너스가 누락되거나 맵 클리어 타임 기록에 잘못된 난이도 티어가 저장되던 문제를 수정하고, `rpg.smx`가 `infected_control` 라이브러리를 등록하지 않는 `22-10` 이전 스폰 플러그인도 정상 인식하도록 보완했습니다.
