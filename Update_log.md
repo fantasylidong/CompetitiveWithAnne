@@ -1371,7 +1371,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年11月11日 AnneHappy 与 AnneHappyPlus 一级枪械三段甜点重塑
 
 - 重塑三把一级冲锋枪的距离生态位，两档站立 12 连发有效 DPS 均精准切分为消音 SMG（`0–300u`）→ MP5（`300–650u`）→ Uzi（`650–2500u`）：消音 SMG（`smg_silenced`）在 `AnneHappy` / `AnneHappyPlus` 下设为伤害 `29 / 31`、衰减 `0.87 / 0.875`、二段衰减起点 `gainrange` `250 / 255`、射程 `1400`、换弹 `1.90s`、站立/蹲姿/移动散布 `0.95° / 0.68° / 1.95°`、每发扩散 `0.21°`、最大散布 `28°`，专注 `0–300u` 近距离爆发；MP5（`smg_mp5`）弹匣与初始弹量（`clipsize` / `defclip`）统一改为 `60` 发、换弹 `2.70s`，两档设为伤害 `31 / 33`、衰减 `0.945 / 0.955`、`gainrange` `378 / 380`、射程 `1580 / 1600`、站立/蹲姿/移动散布 `0.48° / 0.28° / 2.65°`、每发扩散 `0.15°`，并配置 `penlayers 2`、`penpower 40`、`charpenmaxdist 350` 统治 `300–650u` 中距离架点与穿潮；Uzi（`smg`）两档设为伤害 `24 / 26`、射程 `2500`、衰减 `0.965` 且 `gainrange 0`、换弹 `1.55s`、站立/蹲姿/移动散布 `0.72° / 0.45° / 1.15°`、每发扩散 `0.13°`、最大散布 `18°`，统治 `650u+` 远距离压制与 `255–265u+` 满移速跑打。
-- 校准对 Tank 伤害顺位并严守集火预算：普通档 Uzi / 消音 SMG / MP5 的 `tankdamagemult` 设为 `0.91 / 0.85 / 0.92`，加强档设为 `0.84 / 0.80 / 0.86`，使含换弹持续打 Tank 单人 DPS 顺位回归近距离消音第 1 → 中距离 MP5 第 1 → 远距离风筝 Uzi 第 1，同时将 `100u` 三人最优冲锋枪首梭集火爆发稳定在基线附近（普通档约 `1151 DPS`、加强档约 `1159 DPS`）。
+- 调整对 Tank 的伤害顺位：普通档 Uzi / 消音 SMG / MP5 的 `tankdamagemult` 设为 `0.91 / 0.85 / 0.92`，加强档设为 `0.84 / 0.80 / 0.86`，使含换弹持续打 Tank 单人 DPS 顺位回归近距离消音第 1 → 中距离 MP5 第 1 → 远距离风筝 Uzi 第 1。
 - 重塑两把一级单发霰弹枪甜点与整数扣血阈值：`AnneHappyPlus.cfg` 同步开启中心弹丸（`sgspread_center_pellet 1`）。普通档木喷（`pumpshotgun`）设为 `16×20=320`、`2.50°` 散布、`0.67` 衰减，铁喷（`shotgun_chrome`）设为 `21×14=294`、`1.75°` 散布、`0.79` 衰减，对 Tank 倍率均为 `0.85`，使两枪在 `100u` 内按逐颗整数扣血均达 `280 HP`（稳秒 `275 HP` Jockey 且铁喷满伤低于 `300` 避免两枪秒满血 Charger）并在 `160u` 完成远近交接；加强档木喷设为 `17×20=340`（`0.67` 衰减、`0.84` 对 Tank 倍率），铁喷设为 `18×17=306`（`0.78` 衰减、`0.85` 对 Tank 倍率），消除此前对 Tank 伤害倒挂。
 
 ### 2026年11月12日 Anne 版本推进至 2026-11测试版 并归档 2026-08 回退投票
@@ -1446,7 +1446,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 - 依据枪械平衡统计（最近 14 天）：消音 SMG 在两个模式里持有每秒有效伤害都是三把冲锋枪最低（AnneHappyPlus 44.9、AnneHappy 33.1），AnneHappyPlus 中持有占比只有 12.3%。按弹道模型，它在任何距离都不是五把主武器里输出最高的：0–180u 被木喷和铁喷压住，再往后是 MP5 和 Uzi。
 - `cfg/vote/weapon/AnneHappyPlus.cfg` 与 `cfg/vote/weapon/AnneHappy.cfg` 的消音 SMG：`minstandspread` 0.95 → 0.80，`minduckspread` 0.68 → 0.55，`spreadpershot` 0.21 → 0.17，`maxmovespread` 1.95 → 1.70，`gainrange` 255/250 → 320（两个模式一致）。
-- 伤害、射速、射程、换弹和 Tank 倍率不变，100u 三人集火 Tank 的理论上限不变。
+- 伤害、射速、射程、换弹和 Tank 倍率不变。
 - 按理论模型，AnneHappyPlus 中消音在站立约 255–310u、移动约 215–255u 成为输出最高的主武器；300u 站立含换弹输出约提高 8%，400u 约提高 13%。按实战距离分布加权，持续输出站立约提高 14%，移动约提高 20%（模型按满速计算移动惩罚，实际移动提升会更小）。
 
 ### 2026年11月17日 喷子蹲下散布从 0 调到 0.4
@@ -1459,7 +1459,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2026年11月17日 MP5 重新定位：站定打中远距离
 
 - MP5 和 Uzi 原来都是"300u 以外"的冲锋枪：站立时 MP5 只在约 320–690u 小幅领先（500u 约高 6%），更远是 Uzi；移动时 MP5 在任何距离都不领先，换弹还最慢。实战里 MP5 在 AnneHappyPlus 的持有占比只有 8.7%。
-- `cfg/vote/weapon/AnneHappyPlus.cfg` 与 `cfg/vote/weapon/AnneHappy.cfg` 的 MP5：`gainrange` 380/378 → 600，`range` 1600/1580 → 2200，`maxmovespread` 2.65 → 2.2（两个模式一致）。伤害、射速、弹匣、换弹和 Tank 倍率不变，100u 三人集火 Tank 的理论上限不变。
+- `cfg/vote/weapon/AnneHappyPlus.cfg` 与 `cfg/vote/weapon/AnneHappy.cfg` 的 MP5：`gainrange` 380/378 → 600，`range` 1600/1580 → 2200，`maxmovespread` 2.65 → 2.2（两个模式一致）。伤害、射速、弹匣、换弹和 Tank 倍率不变。
 - 定位按姿态分开：MP5 负责站定或蹲下的中远距离，Uzi 负责边走边打。按理论模型（AnneHappyPlus），站立时 MP5 从约 320u 领先到约 1170u（原来到约 690u），蹲下时从约 350u 领先到约 980u；移动时仍由 Uzi 从约 260u 起领先，MP5 移动命中率 50% 的距离从约 360u 提到约 410u。
 - 按 MP5 实战距离分布加权，站立持续输出约提高 6%；移动部分模型估算约提高 30%，但模型按满速计算移动惩罚，实际提升会小得多。
 
@@ -1478,7 +1478,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - 复核数据：枪械平衡统计 11 月 14–22 日（对应当前上线数值），持有时间 AnneHappy 约 1172 小时、AnneHappyPlus 约 747 小时。AnneHappyPlus 中 Uzi 持有占比从首日约 48% 升到近几日 56–67%（9 天合计 55.1%）；主力玩家持有每秒有效伤害为 Uzi 56.4、铁喷 51.7、木喷 51.1、MP5 49.9、消音 45.6。普通 AnneHappy 主力玩家为 Uzi 39.9、铁喷 39.8、MP5 38.0、木喷 37.7、消音 36.1。
 - 实测拆解：Uzi 的领先主要来自开火量（AnneHappyPlus 每分钟持有 347 发，消音 306、MP5 261），其次是命中率。约一半的冲锋枪命中发生在 300–650u，0–160u 只占一成左右；消音在 300–650u 的单发有效伤害已与 Uzi 持平，命中率还低 7–10%。移动散布对实战命中率影响很小：MP5 移动散布 2.65、Uzi 1.15，两者移动命中率只差 1–2 个百分点。
 - 结论：11 月 16–17 日的 Uzi、消音、MP5 与喷子蹲下散布调整保持不变。用实测数据标定后估算，普通模式五把主武器的持有每秒有效伤害会落在约 38–40；AnneHappyPlus 中 Uzi 约 54、MP5 约 51.5，但消音只到约 48，仍明显落后。
-- `cfg/vote/weapon/AnneHappyPlus.cfg`：消音 SMG `gainrange` 320 → 450（普通模式仍为 320）。伤害、`rangemod` 和 Tank 倍率不变，100u 三人集火 Tank 的理论上限仍约 1159。预计 AnneHappyPlus 消音的持有每秒有效伤害到约 49.4。
+- `cfg/vote/weapon/AnneHappyPlus.cfg`：消音 SMG `gainrange` 320 → 450（普通模式仍为 320）。伤害、`rangemod` 和 Tank 倍率不变。预计 AnneHappyPlus 消音的持有每秒有效伤害到约 49.4。
 - `cfg/vote/weapon/AnneHappy.cfg`：木喷 `reloaddurationmult` 0.9 → 0.8（铁喷仍为 0.9），预计木喷输出提高约 3%。普通模式里木喷 9 天每天的持有每秒有效伤害都低于铁喷（合计 33.9 对 36.1），木喷换成铁喷 629 次、反向只有 308 次。AnneHappyPlus 两把喷子输出接近，不改。
 - 以上为估算，未在游戏内实测。上线后需按新数据复核，尤其是 AnneHappyPlus 的 Uzi，预计仍比喷子和 MP5 高约 4%。
 
@@ -2221,12 +2221,12 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 ### 2026年12月22日 标准 Anne 枪械按实战遥测与 `1.6°` 真人瞄准抖动模型重定强度与分工
 
-- `cfg/vote/weapon/AnneHappy.cfg`：结合近 14 天实战遥测、`1.6°` 真人瞄准抖动（跑打 `2.0°`）与 Linux 双环固定散射汇编机制，将标准 Anne 五把一级主武器严格校准在 2026-08 老 Anne 与冻结的老 Anne+ 天花板之间（在 `1.6°` 真人抖动与 `0°` 锁头双模型下，全距离全姿态曲线及加权输出均不超老 Anne+，对 Tank 持续输出全部落在 08 月老 Anne 与老 Anne+ 之间），明确各枪距离、姿态与装填节奏分工。
+- `cfg/vote/weapon/AnneHappy.cfg`：结合近 14 天实战遥测、`1.6°` 真人瞄准抖动（跑打 `2.0°`）与 Linux 双环固定散射汇编机制，重新调整标准 Anne 五把一级主武器，明确各枪距离、姿态与装填节奏分工。
 - 消音冲锋枪：`damage` 保持 30（0–191u 引擎截断实伤 ≥28，完整覆盖近 5 米接扑圈的 9 枪秒杀 250 HP 特感断点）、`range` 1800 → 1750、`gainrange` 400 → 330、`rangemod` 0.87 → 0.835、`minstandspread` 0.80 → 0.82、`minduckspread` 0.55 → 0.56、`maxmovespread` 1.70 → 1.62、`reloadduration` 1.82 → 1.98、`tankdamagemult` 0.8217 → 0.835；统治 0–250u 近战爆发并在 300u 以外干净交棒。
-- Uzi：`damage` 保持 26（0–168u 保持截断 25 伤害，保住 2 枪 Boomer / 4 枪 Spitter / 10 枪 250 HP 特感阈值）、`rangemod` 0.95 → 0.89、`minstandspread` 0.72 → 0.82、`minduckspread` 0.45 → 0.58、`maxmovespread` 1.15 → 1.24、`spreadpershot` 0.13 → 0.14、`reloadduration` 1.70 → 1.78、`tankdamagemult` 0.89 → 0.875；领跑 250u+ 跑打机动与最快换弹，同时跑打曲线全程严格压在老 Anne+ 之下。
+- Uzi：`damage` 保持 26（0–168u 保持截断 25 伤害，保住 2 枪 Boomer / 4 枪 Spitter / 10 枪 250 HP 特感阈值）、`rangemod` 0.95 → 0.89、`minstandspread` 0.72 → 0.82、`minduckspread` 0.45 → 0.58、`maxmovespread` 1.15 → 1.24、`spreadpershot` 0.13 → 0.14、`reloadduration` 1.70 → 1.78、`tankdamagemult` 0.89 → 0.875；领跑 250u+ 跑打机动与最快换弹。
 - MP5：`damage` 保持 31、`cycletime` 保持 0.073、`rangemod` 0.93 → 0.915、`reloadduration` 2.60 → 2.70、`minstandspread` 0.48 → 0.50、`minduckspread` 0.27 → 0.30、`spreadpershot` 0.15 → 0.145、`spreaddecay` 6.0 → 5.5、`tankdamagemult` 0.8613 → 0.82；去掉被 `1.6°` 手抖稀释的溢出初扩，改以实伤保伤与换弹节奏在 `1.6°` 真人视角下实现 300–800u 站立/蹲伏持续输出全程领先 Uzi。
-- 木喷：保持 20 颗弹丸，`damage` 17 → 19、`scatterpitch/scatteryaw` 2.25 → 1.98、`rangemod` 0.72 → 0.55、`reloaddurationmult` 0.75 → 0.74、`tankdamagemult` 0.82 → 0.79；收紧外圈散射使 0–220u 近战单喷与持续输出高出铁喷约 8%–10%，装填比铁喷快 10.8%，230u 以外交棒给铁喷且综合加权不反超铁喷与老 Anne+。
-- 铁喷：`damage` 21 → 20、`bullets` 14 → 15（外圈由 5 颗补为正六边形对称 6 颗以降低大空隙漏弹方差）、`scatterpitch/scatteryaw` 1.75 → 1.72、`rangemod` 0.79 → 0.80、`reloaddurationmult` 0.84 → 0.82、`tankdamagemult` 0.85 → 0.83；全距离单喷实伤与持续输出均优于现服 12/19 版本并严格低于老 Anne+ 铁喷（18×17），稳固 230u 以外的中远距控场定位。AnneHappyPlus 配置保持不变。
+- 木喷：保持 20 颗弹丸，`damage` 17 → 19、`scatterpitch/scatteryaw` 2.25 → 1.98、`rangemod` 0.72 → 0.55、`reloaddurationmult` 0.75 → 0.74、`tankdamagemult` 0.82 → 0.79；收紧外圈散射使 0–220u 近战单喷与持续输出高出铁喷约 8%–10%，装填比铁喷快 10.8%，230u 以外交棒给铁喷。
+- 铁喷：`damage` 21 → 20、`bullets` 14 → 15（外圈由 5 颗补为正六边形对称 6 颗以降低大空隙漏弹方差）、`scatterpitch/scatteryaw` 1.75 → 1.72、`rangemod` 0.79 → 0.80、`reloaddurationmult` 0.84 → 0.82、`tankdamagemult` 0.85 → 0.83；全距离单喷实伤与持续输出均优于现服 12/19 版本，稳固 230u 以外的中远距控场定位。AnneHappyPlus 配置保持不变。
 
 ### 2026年12月22日 修复电锯掉落与旋转门推人悬垂指针崩服并加固回合重启实体回收
 
@@ -2279,7 +2279,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 ### 2026年12月26日 标准 Anne 一级武器改按节奏与代价分工
 
-- `cfg/vote/weapon/AnneHappy.cfg`：取代 12 月 22 日条目的一级主武器数值。平衡口径改为只约束总体强度介于 2026-08 老 Anne 与 Anne+ 之间，单项可以超过 Anne+，但须以其他短板抵偿；AnneHappyPlus 配置保持不变。为配合特感连跳改为纯输入后接近变慢，对特感的整体持续输出比 12 月 19 日版低约 16%；Tank 接近速度变化不大，对 Tank 的整体输出比 12 月 19 日版低约 6%。使用该武器配置的 `annehappy`、`witchparty`、`allcharger`、`alone`、`hunters` 模式同步生效。
+- `cfg/vote/weapon/AnneHappy.cfg`：取代 12 月 22 日条目的一级主武器数值。AnneHappyPlus 配置保持不变。为配合特感连跳改为纯输入后接近变慢，对特感的整体持续输出比 12 月 19 日版低约 16%；Tank 接近速度变化不大，对 Tank 的整体输出比 12 月 19 日版低约 6%。使用该武器配置的 `annehappy`、`witchparty`、`allcharger`、`alone`、`hunters` 模式同步生效。
 - 消音冲锋枪（近距爆发最快，跑动散布大、远距衰减重）：`damage` 30 → 27、`reloadduration` 1.98 → 2.00、`range` 1750 → 2000、`gainrange` 330 → 300、`rangemod` 0.835 → 0.82、`minstandspread` 0.82 → 0.80、`minduckspread` 0.56 → 0.55、`maxmovespread` 1.62 → 1.90、`tankdamagemult` 0.835 → 0.96；250 HP 特感 10 枪击杀覆盖到 193u、11 枪覆盖到 396u。
 - Uzi（跑打最稳、远距衰减最小，单发最低、换弹放慢）：`damage` 26 → 22、`reloadduration` 1.78 → 2.00、`rangemod` 0.89 → 0.97、`minstandspread` 0.82 → 0.90、`minduckspread` 0.58 → 0.80、`maxmovespread` 1.24 → 0.90、`spreadpershot` 0.14 → 0.10、`tankdamagemult` 0.875 → 0.98；250 HP 特感 12 枪击杀覆盖到 763u，代价是失去 2 枪 Boomer、4 枪 Spitter 断点。
 - MP5（伤害中规中矩，站立很准、蹲下更准，跑打最差）：`damage` 31 → 26、`cycletime` 0.073 → 0.075、`reloadduration` 2.70 → 2.50、`range` 2000 → 2200、`gainrange` 480 → 600、`rangemod` 0.915 → 0.94、`minstandspread` 0.50 → 0.45、`minduckspread` 0.30 → 0.10、`maxmovespread` 2.20 → 3.60、`spreadpershot` 0.145 → 0.08、`spreaddecay` 5.5 → 6.0、`tankdamagemult` 0.82 → 0.96；250 HP 特感 10 枪击杀覆盖到 316u、11 枪覆盖到 809u。
@@ -2436,13 +2436,13 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 
 ### 2026年12月31日 现行版与 26-08 两套枪械的五把 T1 主武器及马格南/双枪手感与数值精修
 
-- `cfg/vote/weapon/AnneHappy.cfg`（总体 T1 强度严格维持在 `AnneHappy2608` 与 `AnneHappyPlus2608` 之间，坚持三把冲锋枪全自动零随机扩圈的纯粹跟枪正反馈、打磨推怪换弹与急停滑行衔接手感、升级双喷对称弹幕与打克输出，并按真人手点习惯重塑马格南与双枪）：
+- `cfg/vote/weapon/AnneHappy.cfg`（坚持三把冲锋枪全自动零随机扩圈的纯粹跟枪正反馈、打磨推怪换弹与急停滑行衔接手感、升级双喷对称弹幕与打克输出，并按真人手点习惯重塑马格南与双枪）：
   - Uzi（`smg`，灵巧跑打与跳射游骑兵）：`damage` `22 → 23`、`rangemod` `0.97 → 0.91`、`gainrange` `0 → 900`、`reloadduration` `2.00 → 1.75`、`minstandspread` `0.90 → 0.75`、`minduckspread` `0.80 → 0.50`、新增 `minairspread 1.15`、`maxmovespread` `0.90 → 0.88`、`spreadpershot` `0.10 → 0.12`、`maxspread` `18.0 → 16.0`、`tankdamagemult` `1.01 → 0.98`。恢复 `1.75s`“一推接满换弹”敏捷节奏、急停/蹲射精度奖励与下台阶/侧跳滞空跟枪准度，`235u` 内单发 `22` 真实伤害拿回 `7` 枪 `150 HP` 空爆 Hunter 与 `13` 枪秒 `275 HP` Jockey 断点，`12` 枪击杀 `250 HP` 特感覆盖至 `482u`，代价为近距打 `50 HP` 普感/Boomer 身体仍需 `3` 枪。
   - 消音冲锋枪（`smg_silenced`，近距清脆撕裂者）：`rangemod` `0.75 → 0.76`、`reloadduration` `2.00 → 1.95`、`minstandspread` `0.80 → 0.82`、`maxmovespread` `1.90 → 1.75`、`spreadpershot` `0.17 → 0.16`、`maxspread` `28.0 → 22.0`、`tankdamagemult` `1.04 → 1.00`。保持零连射随机扩圈的跟手准星与 `0–260u` 近战第一爆发（`140u` 内 `2` 枪清 `50 HP` 普感/Boomer、`10` 枪击杀 `250 HP` 特感，`292u` 内 `11` 枪），靠干净的距离衰减在 `350u+` 自然交棒，不以随机描边惩罚玩家。
   - MP5（`smg_mp5`，60 发重管定点卡宾）：`damage` `26 → 27`、`range` `2200 → 2300`、`rangemod` `0.94 → 0.92`、`gainrange` `600 → 620`、`reloadduration` `2.50 → 2.45`、`minstandspread` `0.55 → 0.42`、`minduckspread` `0.20 → 0.16`、`maxmovespread` `2.70 → 2.35`、`spreadpershot` `0.10 → 0.12`、`maxspread` `25.0 → 22.0`、`tankdamagemult` `1.00 → 0.96`。`10` 枪击杀 `250 HP` 延伸至 `461u`（`11` 枪至 `834u`），同时将移动散布收顺至 `2.35` 消除躲酸液与松键急停惯性滑行前几发飘飞的割裂感。
   - 木喷（`pumpshotgun`）与铁喷（`shotgun_chrome`）：木喷改为 `17×20`、`scatterpitch/yaw` `2.12 → 2.22`、`rangemod` `0.56 → 0.65`、`reloaddurationmult` `0.82 → 0.78`、`tankdamagemult` `0.82 → 0.92`（`180u` 内迎面稳秒 `275 HP` Jockey 且 `78u` 外不两枪秒满血 Charger，塞弹更轻快）；铁喷改为 `18×17`（`1+8+8` 八向对称米字星芒，消除 `15` 颗布局外环上下缺口漏弹）、`scatterpitch/yaw` `1.74 → 1.70`、`rangemod` `0.785 → 0.765`、`reloaddurationmult` `1.00 → 0.86`、`tankdamagemult` `0.86 → 0.92`，根治原版慢装填便秘感并将双喷 `350u` 对 Tank 持续输出恢复至 `26-08` 水平。
-  - 马格南（`pistol_magnum`）与双枪/小手枪（`pistol`）：马格南保持 `damage 100` 与 `tankdamagemult 0.80`（严守全距离 `2` 枪破 `100 HP` Tank 石头），新增 `rangemod 0.84`、`minstandspread 0.45`、`minduckspread 0.20`、`minairspread 1.60`、`penlayers 3` 并调整 `maxmovespread` `2.0 → 1.35`、`spreadpershot` `1.4 → 1.20`、`maxspread` `20 → 10.0`（首发甩枪极准、危急三连点零飘移、`500u` 内 `3` 枪秒 `250 HP` 特感、尸潮一穿三）；小手枪/双枪改为 `damage` `45 → 44`、`rangemod 0.81`、`minstandspread 0.90`、`minduckspread 0.55`、`minairspread 1.80`、`maxmovespread` `2.0 → 1.65`、`spreadpershot` `1.4 → 0.74`、`spreaddecay 5.5`、`maxspread` `20 → 6.5`、`tankdamagemult` `0.80 → 0.74`，使真人正常手点（`~7–7.5` 次/秒）完全零扩圈指哪打哪并保住近距 `6` 枪秒特感/`4` 枪空爆/`3` 枪破石手感，同时让 `10` 次/秒连点宏自动受扩散阻尼抑制，严守 `50 HP` 普感身体 `2` 枪与副武器火力上限。
-- `cfg/vote/weapon/AnneHappy2608.cfg`、`cfg/vote/weapon/AnneHappyPlus2608.cfg`、`cfg/vote/weapon/AnneHappyOld.cfg`、`cfg/vote/weapon/AnneHappyPlusOld.cfg` 与 `optional/AnneHappy/text.smx`（在不改变 `AnneHappyOld < AnneHappy2608 < AnneHappy < AnneHappyPlus2608` 阶梯强度秩序的前提下，消除 `26-08` 两套枪械的卡手痛点，并修复 7 月前老枪存档的双枪连射炸膛问题）：
+  - 马格南（`pistol_magnum`）与双枪/小手枪（`pistol`）：马格南保持 `damage 100` 与 `tankdamagemult 0.80`（全距离 `2` 枪破 `100 HP` Tank 石头），新增 `rangemod 0.84`、`minstandspread 0.45`、`minduckspread 0.20`、`minairspread 1.60`、`penlayers 3` 并调整 `maxmovespread` `2.0 → 1.35`、`spreadpershot` `1.4 → 1.20`、`maxspread` `20 → 10.0`（首发甩枪极准、危急三连点零飘移、`500u` 内 `3` 枪秒 `250 HP` 特感、尸潮一穿三）；小手枪/双枪改为 `damage` `45 → 44`、`rangemod 0.81`、`minstandspread 0.90`、`minduckspread 0.55`、`minairspread 1.80`、`maxmovespread` `2.0 → 1.65`、`spreadpershot` `1.4 → 0.74`、`spreaddecay 5.5`、`maxspread` `20 → 6.5`、`tankdamagemult` `0.80 → 0.74`，使真人正常手点（`~7–7.5` 次/秒）完全零扩圈指哪打哪并保住近距 `6` 枪秒特感/`4` 枪空爆/`3` 枪破石手感，同时让 `10` 次/秒连点宏自动受扩散阻尼抑制，打 `50 HP` 普感身体仍需 `2` 枪。
+- `cfg/vote/weapon/AnneHappy2608.cfg`、`cfg/vote/weapon/AnneHappyPlus2608.cfg`、`cfg/vote/weapon/AnneHappyOld.cfg`、`cfg/vote/weapon/AnneHappyPlusOld.cfg` 与 `optional/AnneHappy/text.smx`（消除 `26-08` 两套枪械的卡手痛点，并修复 7 月前老枪存档的双枪连射炸膛问题）：
   - `AnneHappyOld.cfg` 与 `AnneHappyPlusOld.cfg`：4 把主武器与马格南保持 7 月前历史原味不变，仅在保留小手枪/双枪原有 `damage 45` 与原生 `0.75` 距离衰减的基础上修复双持连射扩散参数（`minstandspread 0.95`、`minduckspread 0.58`、`minairspread 1.80`、`maxmovespread` `2.0 → 1.70`、`spreadpershot` `1.4 → 0.74`、`spreaddecay 5.5`、`maxspread` `20 → 6.5`、`tankdamagemult` `0.8 → 0.76`），消除真人手点双枪炸膛至 `19.5°` 导致输出低于单手枪的历史缺陷。
   - `AnneHappy2608.cfg`：Uzi `damage` `20 → 21`、`rangemod` `0.945 → 0.95`、`reloadduration` `1.85 → 1.75`、`minstandspread/minduckspread` `0.90/0.75 → 0.75/0.50`、新增 `minairspread 1.15`（`475u` 内真实伤害 `20`，`5` 枪秒 `100 HP` Spitter、`13` 枪击杀 `250 HP` 特感，对齐同档消音强度）；MP5 `maxmovespread` `3.60 → 2.35`、`rangemod` `0.905 → 0.925`、`reloadduration` `2.45 → 2.42`（消除应对 `26-08` 高速连跳特感拉扯时的急停飘弹）；铁喷由 `16×16` 改为 `16×17`（`1+8+8` 米字对称弹幕，`100u` 满伤由 `240` 升至 `255` 修复贴脸秒不掉满血 `250 HP` 特感的痛点，同时维持 `<275 HP` 需接推击的老图协作节奏，双喷补齐 `minduckspread 0.4`）；马格南与双枪同步升级为精准三穿与真人手点零炸膛参数。
   - `AnneHappyPlus2608.cfg` 与 `text.smx`：恢复中心弹丸 `sgspread_center_pellet 1`（`text.smx` 换图重放仅对 7 月前 `AnneHappyPlusOld` 维持 `0`），消除准星正中心挖空漏怪；Uzi 升至 `damage 24`、`rangemod 0.92`、`gainrange 900`、`reloadduration 1.70`（`255u` 内 `11` 枪秒 `250 HP`、`12` 枪秒 `275 HP` Jockey，消除此前低于普通老 Anne Uzi 的倒挂）；消音补齐 `0.80/0.52` 站蹲散布与 `1.92s` 换弹（`rangemod 0.86`）；MP5 `maxmovespread` `3.60 → 2.20`、`rangemod` `0.915 → 0.935`、`reloadduration` `2.40 → 2.35`；木喷 `17×20`（`0.75` 装填）与铁喷 `18×17`（`1+8+8` 对称弹幕，`0.80` 装填）补齐 `minduckspread 0.4`，马格南与双枪同步升级。
