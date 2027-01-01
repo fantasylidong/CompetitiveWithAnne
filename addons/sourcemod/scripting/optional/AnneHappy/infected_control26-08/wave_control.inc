@@ -300,6 +300,10 @@ Action Timer_CheckSpawnWindow(Handle timer)
         return Plugin_Continue;
     }
 
+    ElevatorRide_Update(GetGameTime());
+    if (ElevatorRide_IsActive())
+        return Plugin_Continue;
+
     gST.lastSpawnSecs++;
 
     // 更新 Anti-Bait 状态

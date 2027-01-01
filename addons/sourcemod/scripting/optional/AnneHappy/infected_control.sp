@@ -303,6 +303,7 @@ bool CheckClassEnabled(int zc)
 #include "infected_control/spawn_core.inc"
 #include "infected_control/spawn_attempts.inc"
 #include "infected_control/teleport_monitor.inc"
+#include "infected_control/elevator_ride.inc"
 
 // =========================
 // 前置：事件 & 库
@@ -530,6 +531,7 @@ public void OnPluginStart()
     ClassCapMirrors_Create();
     gQ.Create();
     gST.Reset();
+    ElevatorRide_Reset();
     InitSDK_FromGamedata();   // ← 加载 NavArea SDK/偏移
     g_bInfectedControlStarted = true;
     RecalcSiCapFromAlive(true);
@@ -841,6 +843,7 @@ static void StopAll()
     Traitor_ShutdownDamageHooks();
     AntiBait_OnRoundStart();
     WaveDecider_OnRoundStart();
+    ElevatorRide_Reset();
     SpawnMemory_ClearLastSpawns();
     Tactical_ResetSupportGateWaiver();
 
@@ -1226,12 +1229,14 @@ public void OnClientDisconnect(int client)
     Traitor_UnhookClientDamage(client);
     Traitor_OnClientDisconnect(client);
     TeleportState_ClearClient(client);
+    ElevatorRide_ClearClient(client);
     AntiBait_ClearLureClient(client, true);
 }
 
 public void OnClientPutInServer(int client)
 {
     TeleportState_ClearClient(client);
+    ElevatorRide_ClearClient(client);
     TraitorQuota_InvalidateClientCache(client);
     Traitor_OnClientPutInServer(client);
     Traitor_InitializeClientDamage(client);
@@ -1479,16 +1484,19 @@ public void OnGameFrame()
 
     float now = GetGameTime();
     RuntimeWatchdog(now);
+    ElevatorRide_Update(now);
+    bool elevatorRide = ElevatorRide_IsActive();
 
-    bool teleportReuseWork = gCV.bTeleport && TeleportReuseQueue_Length() > 0;
-    bool teleportWork = TeleportQueue_Length() > 0
+    bool teleportReuseWork = !elevatorRide && gCV.bTeleport && TeleportReuseQueue_Length() > 0;
+    bool teleportWork = !elevatorRide && TeleportQueue_Length() > 0
         && !SpawnAttempts_IsTeleportQueueBlocked(now);
-    bool hasSpawnWork = (gST.bLate && (Traitor_HasSpawnWork()
+    bool hasSpawnWork = (!elevatorRide && gST.bLate && (Traitor_HasSpawnWork()
         || teleportReuseWork
         || (gST.totalSI < gCV.iSiLimit
             && (teleportWork || gST.siQueueCount > 0 || SpawnQueue_Length() > 0))));
     float releaseEta = WaveDecider_GetReleaseEta();
-    bool candidateWarm = hasSpawnWork
+    bool candidateWarm = elevatorRide
+        || hasSpawnWork
         || gST.hSpawn != INVALID_HANDLE
         || g_hFirstWaveTimer != INVALID_HANDLE
         || (releaseEta >= 0.0 && releaseEta <= NAV_CANDIDATE_WARMUP_LEAD);
@@ -1511,6 +1519,9 @@ public void OnGameFrame()
     if (hasSpawnWork)
         nextThinkStep = FloatMin(nextThinkStep, 0.01);
     gST.nextFrameThink = now + nextThinkStep;
+
+    if (elevatorRide)
+        return;
 
     // 原地实体复用不增加存活特感数，满场（totalSI >= iSiLimit）时仍必须正常执行；
     // 放在总上限闸门之前，既保证满场卡位可零 Kick 复用，也严格守住上限门控不放行任何新生成。

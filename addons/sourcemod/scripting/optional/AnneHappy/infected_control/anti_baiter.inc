@@ -43,6 +43,7 @@ enum struct AntiBaitRuntime
     bool allPinned;
     bool spreadStallPressure;
     bool eventSuppressed;
+    float elevatorStartedAt;
     AntiBaitState resumeState;
 
     void Reset()
@@ -77,6 +78,7 @@ enum struct AntiBaitRuntime
         this.allPinned = false;
         this.spreadStallPressure = false;
         this.eventSuppressed = false;
+        this.elevatorStartedAt = 0.0;
         this.resumeState = AB_Grace;
     }
 }
@@ -545,6 +547,8 @@ static void AntiBait_Resume(float now)
             gAB.spreadSince += pausedFor;
         if (gAB.runnerLostSince > 0.0)
             gAB.runnerLostSince += pausedFor;
+        if (gAB.elevatorStartedAt > 0.0)
+            gAB.elevatorStartedAt += pausedFor;
     }
 
     AntiBaitState resume = gAB.resumeState;
@@ -726,6 +730,55 @@ void AntiBait_OnUnpause()
         AntiBait_Resume(GetGameTime());
 }
 
+void AntiBait_OnElevatorEnter(float now)
+{
+    if (gAB.elevatorStartedAt > 0.0)
+        return;
+
+    AntiBait_ClearRunner();
+    float effectiveNow = (gAB.state == AB_Paused && gAB.blockedSince > 0.0)
+        ? gAB.blockedSince : now;
+    gAB.elevatorStartedAt = effectiveNow;
+    gAB.spreadStallPressure = false;
+    gAB.spreadSince = 0.0;
+    AntiBait_Debug("elevator freeze started");
+}
+
+void AntiBait_OnElevatorExit(float now)
+{
+    if (gAB.elevatorStartedAt <= 0.0)
+        return;
+
+    float effectiveNow = (gAB.state == AB_Paused && gAB.blockedSince > 0.0)
+        ? gAB.blockedSince : now;
+    float rideFor = FloatMax(0.0, effectiveNow - gAB.elevatorStartedAt);
+    gAB.elevatorStartedAt = 0.0;
+
+    if (rideFor > 0.0)
+    {
+        gAB.lastProgressTime += rideFor;
+        gAB.stateSince += rideFor;
+        if (gAB.runnerLostSince > 0.0)
+            gAB.runnerLostSince += rideFor;
+    }
+
+    // 出电梯后重新按新楼层建立空间与 Flow 基线，防止电梯垂直高差被误判为推进。
+    gAB.baselineCenterValid = false;
+    gAB.baselineAvgPct = -1;
+    gAB.baselineMaxPct = -1;
+    gAB.baselineMedianPct = -1;
+    gAB.pressureSince = 0.0;
+    gAB.spreadSince = 0.0;
+    gAB.spreadStallPressure = false;
+
+    if (gAB.state == AB_Pressure)
+        AntiBait_SetState(AB_Observe, effectiveNow, "elevator exit");
+    else if (gAB.state == AB_Paused && gAB.resumeState == AB_Pressure)
+        gAB.resumeState = AB_Observe;
+
+    AntiBait_Debug("elevator freeze ended (+%.1fs)", rideFor);
+}
+
 void AntiBait_OnWaveStart()
 {
     float now = GetGameTime();
@@ -740,6 +793,9 @@ void AntiBait_OnWaveStart()
 
 void AntiBait_Update()
 {
+    if (gAB.elevatorStartedAt > 0.0)
+        return;
+
     float now = GetGameTime();
     gAB.allPinned = Survivors_AllPinnedOrDown();
 

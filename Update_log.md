@@ -2447,3 +2447,10 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
   - `AnneHappy2608.cfg`：Uzi `damage` `20 → 21`、`rangemod` `0.945 → 0.95`、`reloadduration` `1.85 → 1.75`、`minstandspread/minduckspread` `0.90/0.75 → 0.75/0.50`、新增 `minairspread 1.15`（`475u` 内真实伤害 `20`，`5` 枪秒 `100 HP` Spitter、`13` 枪击杀 `250 HP` 特感，对齐同档消音强度）；MP5 `maxmovespread` `3.60 → 2.35`、`rangemod` `0.905 → 0.925`、`reloadduration` `2.45 → 2.42`（消除应对 `26-08` 高速连跳特感拉扯时的急停飘弹）；铁喷由 `16×16` 改为 `16×17`（`1+8+8` 米字对称弹幕，`100u` 满伤由 `240` 升至 `255` 修复贴脸秒不掉满血 `250 HP` 特感的痛点，同时维持 `<275 HP` 需接推击的老图协作节奏，双喷补齐 `minduckspread 0.4`）；马格南与双枪同步升级为精准三穿与真人手点零炸膛参数。
   - `AnneHappyPlus2608.cfg` 与 `text.smx`：恢复中心弹丸 `sgspread_center_pellet 1`（`text.smx` 换图重放仅对 7 月前 `AnneHappyPlusOld` 维持 `0`），消除准星正中心挖空漏怪；Uzi 升至 `damage 24`、`rangemod 0.92`、`gainrange 900`、`reloadduration 1.70`（`255u` 内 `11` 枪秒 `250 HP`、`12` 枪秒 `275 HP` Jockey，消除此前低于普通老 Anne Uzi 的倒挂）；消音补齐 `0.80/0.52` 站蹲散布与 `1.92s` 换弹（`rangemod 0.86`）；MP5 `maxmovespread` `3.60 → 2.20`、`rangemod` `0.915 → 0.935`、`reloadduration` `2.40 → 2.35`；木喷 `17×20`（`0.75` 装填）与铁喷 `18×17`（`1+8+8` 对称弹幕，`0.80` 装填）补齐 `minduckspread 0.4`，马格南与双枪同步升级。
 - `extend/vote.smx`、`optional/AnneHappy/text.smx` 与 `include/anne_ai_version.inc`：收敛 `2027-01` 现行最新版本的武器投票与运行门控——最新版本（`>= 2027-01`）仅开放并允许使用 `正式AnneHappy枪械`（`ZonemodWeapon 0`）与 `zonemod2.9.2b枪械`（`ZonemodWeapon 1`）两套武器（隐藏并拦截 `2..5` 历史枪械投票与赋值）；切换到 `26-08` 及更早的历史版本时仍默认 `AnneHappy2608`（`4`）并开放全部 6 套武器投票。
+
+### 2027年1月1日 乘梯运行期间冻结刷特波次时钟并静默清理旧楼层残余特感
+
+- `optional/AnneHappy/infected_control.smx` 与 `optional/AnneHappy/infected_control26-08.smx`（新增独立 `elevator_ride.inc`，联动各自 `wave_decider.inc`、`anti_baiter.inc`、`wave_control.inc` 与 `teleport_monitor.inc`）：
+  - **乘梯运行态识别**：通过 `m_hGroundEntity -> m_hMoveParent` 承载链识别 `func_elevator` 以及垂直升降中的 `func_tracktrain` / `func_movelinear` / `func_door`（同时基于载体局部相对坐标保持轿厢内原地起跳判定，不误判大厅外开门防守或水平列车）。
+  - **杜绝电梯内攒波与偷跑下一波时钟**：当至少半数存活生还者位于移动中的电梯内时，立即清空尚未刷出的待刷队列与传送/原地复用队列，正交冻结 `WaveDecider` 与 `Anti-Bait` 时钟，并在电梯到站停稳确认（`0.35s`）后按新楼层重建 Anti-Bait 空间/Flow 基线、为临近到点的倒计时保底留出 `4.0s` 出轿厢缓冲，彻底消除“进梯打一波 + 出梯吃攒波 + 偷跑计时紧接第三波”的连刷问题。
+  - **旧楼层残余特感静默清理**：乘梯期间暂停传送入队，并对不在活跃电梯内、未控人且已脱离视线或拉开跨层高度差（`>= 220u`）的旧楼层 AI 特感直接静默踢除（不记死亡 CD、不回填传送队列）。
