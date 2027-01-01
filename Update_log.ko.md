@@ -787,7 +787,7 @@
 ### 2026년 11월 11일 AnneHappy 및 AnneHappyPlus 1티어 무기 거리별 스위트 스폿 재설계
 
 - 1티어 SMG 3종의 거리별 생태계를 재설계하여 두 설정 모두 서서 12연사 유효 DPS 구간을 소음 SMG(`0–300u`) → MP5(`300–650u`) → Uzi(`650–2500u`)의 3단계로 명확히 분리했습니다. 소음 SMG(`smg_silenced`)는 `AnneHappy` / `AnneHappyPlus`에서 피해량 `29 / 31`, 거리 감쇠 `0.87 / 0.875`, 2차 감쇠 시작점 `gainrange` `250 / 255`, 사거리 `1400`, 재장전 `1.90s`, 서기 / 앉기 / 이동 산포 `0.95° / 0.68° / 1.95°`, 발당 산포 증가 `0.21°`, 최대 산포 `28°`로 설정해 `0–300u` 근접 폭딜에 집중합니다. MP5(`smg_mp5`)는 탄창과 초기 장탄수(`clipsize` / `defclip`)를 `60`발, 재장전을 `2.70s`로 통일하고 피해량 `31 / 33`, 거리 감쇠 `0.945 / 0.955`, `gainrange` `378 / 380`, 사거리 `1580 / 1600`, 서기 / 앉기 / 이동 산포 `0.48° / 0.28° / 2.65°`, 발당 산포 증가 `0.15°` 및 `penlayers 2`, `penpower 40`, `charpenmaxdist 350`을 부여해 `300–650u` 중거리 거점 사격과 호드 관통을 담당합니다. Uzi(`smg`)는 피해량 `24 / 26`, 사거리 `2500`, 거리 감쇠 `0.965`(`gainrange 0`), 재장전 `1.55s`, 서기 / 앉기 / 이동 산포 `0.72° / 0.45° / 1.15°`, 발당 산포 증가 `0.13°`, 최대 산포 `18°`로 `650u+` 원거리 견제와 `255–265u+` 이동 사격을 주도합니다.
-- Tank 대상 화력 순위 보정 및 집중 사격 예산 유지: Uzi / 소음 SMG / MP5의 `tankdamagemult`를 일반 설정 `0.91 / 0.85 / 0.92`, Plus 설정 `0.84 / 0.80 / 0.86`으로 조정해 재장전을 포함한 1인 지속 Tank DPS 순위를 근거리 소음 SMG 1위 → 중거리 MP5 1위 → 원거리 카이팅 Uzi 1위로 바로잡으면서, `100u` 3인 최적 SMG 첫 탄창 집중 화력을 기존 기준선 부근(일반 약 `1151 DPS`, Plus 약 `1159 DPS`)으로 유지했습니다.
+- Tank 대상 화력 순위 보정: Uzi / 소음 SMG / MP5의 `tankdamagemult`를 일반 설정 `0.91 / 0.85 / 0.92`, Plus 설정 `0.84 / 0.80 / 0.86`으로 조정해 재장전을 포함한 1인 지속 Tank DPS 순위를 근거리 소음 SMG 1위 → 중거리 MP5 1위 → 원거리 카이팅 Uzi 1위로 바로잡았습니다.
 - 1티어 단발 산탄총 2종의 스위트 스폿 및 정수 피해 임계값 재조정: `AnneHappyPlus.cfg`에서도 중앙 펠릿(`sgspread_center_pellet 1`)을 활성화했습니다. 일반 설정의 펌프 샷건(`pumpshotgun`)은 `16×20=320`·산포 `2.50°`·감쇠 `0.67`, 크롬 샷건(`shotgun_chrome`)은 `21×14=294`·산포 `1.75°`·감쇠 `0.79` 및 두 총기 모두 Tank 배율 `0.85`로 설정해 펠릿별 내림 계산 기준 `100u` 이내에서 모두 `280 HP`(`275 HP` Jockey 원샷 처치 보장, 크롬 최대 피해는 `300` 미만으로 제한해 만피 Charger 2발 처치 방지)를 달성하고 `160u`에서 근·중거리 우위가 교차합니다. Plus 설정은 펌프 `17×20=340`(감쇠 `0.67`, Tank 배율 `0.84`), 크롬 `18×17=306`(감쇠 `0.78`, Tank 배율 `0.85`)으로 맞추어 기존 Tank 피해 역전 현상을 해소했습니다.
 
 ### 2026년 11월 12일 Anne 버전을 2026-11测试版으로 전환 및 2026-08 롤백 투표 아카이브
@@ -862,7 +862,7 @@
 
 - 무기 밸런스 통계(최근 14일)에 따른 조정입니다. 소음 SMG는 두 모드 모두에서 보유 중 초당 유효 피해가 세 기관단총 중 가장 낮았고(AnneHappyPlus 44.9, AnneHappy 33.1), AnneHappyPlus 보유 비율도 12.3%에 그쳤습니다. 탄도 모델에서는 어느 거리에서도 다섯 주무기 중 화력이 가장 높지 않았으며, 0–180u는 펌프·크롬 샷건이, 그 이후는 MP5와 Uzi가 앞섰습니다.
 - `cfg/vote/weapon/AnneHappyPlus.cfg`와 `cfg/vote/weapon/AnneHappy.cfg`의 소음 SMG: `minstandspread` 0.95 → 0.80, `minduckspread` 0.68 → 0.55, `spreadpershot` 0.21 → 0.17, `maxmovespread` 1.95 → 1.70, `gainrange` 255/250 → 320(두 모드 공통).
-- 피해량, 연사 속도, 사거리, 재장전, Tank 배율은 그대로이므로 100u에서 3인 집중 사격 시 대 Tank 이론 상한은 변하지 않습니다.
+- 피해량, 연사 속도, 사거리, 재장전, Tank 배율은 그대로입니다.
 - 이론 모델 기준 AnneHappyPlus에서 소음 SMG가 정지 시 약 255–310u, 이동 시 약 215–255u에서 화력이 가장 높은 주무기가 됩니다. 정지 상태의 재장전 포함 화력은 300u에서 약 8%, 400u에서 약 13% 오릅니다. 실전 교전 거리 분포로 가중하면 지속 화력이 정지 시 약 14%, 이동 시 약 20% 오릅니다(모델은 전속 이동 탄퍼짐으로 계산하므로 실제 이동 시 상승 폭은 이보다 작습니다).
 
 ### 2026년 11월 17일 샷건 앉아 쏘기 탄퍼짐을 0에서 0.4로 변경
@@ -875,7 +875,7 @@
 ### 2026년 11월 17일 MP5 재정의: 멈춰서 쏘는 중·원거리 SMG
 
 - MP5와 Uzi는 모두 "300u 이후" 기관단총이었습니다. 서서 쏠 때 MP5는 약 320–690u에서만 근소하게 앞섰고(500u에서 약 6%), 그 이후는 Uzi가 앞섰으며, 이동 사격에서는 어느 거리에서도 1위가 아니었고 재장전도 가장 느렸습니다. AnneHappyPlus에서 MP5 보유 비율은 8.7%에 그쳤습니다.
-- `cfg/vote/weapon/AnneHappyPlus.cfg`와 `cfg/vote/weapon/AnneHappy.cfg`의 MP5: `gainrange` 380/378 → 600, `range` 1600/1580 → 2200, `maxmovespread` 2.65 → 2.2(두 모드 공통). 피해량, 연사 속도, 탄창, 재장전, Tank 배율은 그대로이므로 100u에서 3인 집중 사격 시 대 Tank 이론 상한은 변하지 않습니다.
+- `cfg/vote/weapon/AnneHappyPlus.cfg`와 `cfg/vote/weapon/AnneHappy.cfg`의 MP5: `gainrange` 380/378 → 600, `range` 1600/1580 → 2200, `maxmovespread` 2.65 → 2.2(두 모드 공통). 피해량, 연사 속도, 탄창, 재장전, Tank 배율은 그대로입니다.
 - 역할을 자세로 나눕니다. MP5는 멈추거나 앉은 상태의 중·원거리, Uzi는 이동하며 쏘는 사격을 맡습니다. 이론 모델(AnneHappyPlus) 기준, 서서 쏘는 MP5는 약 320u부터 약 1170u까지(기존에는 약 690u까지), 앉아서는 약 350u부터 약 980u까지 화력이 가장 높습니다. 이동 사격은 여전히 Uzi가 약 260u부터 앞서며, MP5가 이동 중 명중률 50%를 유지하는 거리는 약 360u에서 약 410u로 늘어납니다.
 - MP5의 실전 교전 거리 분포로 가중하면 서서 쏠 때 지속 화력이 약 6% 오릅니다. 이동 시에는 모델상 약 30% 상승이지만 모델이 전속 이동 탄퍼짐으로 계산하므로 실제 상승 폭은 훨씬 작습니다.
 
@@ -894,7 +894,7 @@
 - 검증 데이터: 11월 14–22일 총기 밸런스 통계(현재 적용 중인 수치). 보유 시간은 AnneHappy 약 1172시간, AnneHappyPlus 약 747시간입니다. AnneHappyPlus에서 Uzi 보유 비율은 첫날 약 48%에서 최근 며칠 56–67%로 올랐습니다(9일 합계 55.1%). 주력 플레이어의 보유 1초당 유효 피해는 Uzi 56.4, 크롬 51.7, 펌프 51.1, MP5 49.9, 소음 SMG 45.6입니다. 일반 AnneHappy에서는 Uzi 39.9, 크롬 39.8, MP5 38.0, 펌프 37.7, 소음 SMG 36.1입니다.
 - 실측 분석: Uzi의 우위는 주로 발사량(AnneHappyPlus에서 보유 1분당 347발, 소음 SMG 306발, MP5 261발)에서 나오고, 그다음이 명중률입니다. SMG 명중의 약 절반은 300–650u에서 나오며 0–160u는 10% 정도입니다. 300–650u에서 소음 SMG의 1발당 유효 피해는 이미 Uzi와 같고, 명중률은 7–10% 낮습니다. 이동 탄퍼짐은 실전 명중률에 거의 영향을 주지 않습니다. MP5의 이동 탄퍼짐은 2.65, Uzi는 1.15이지만 이동 중 명중률 차이는 1–2%p뿐입니다.
 - 결론: 11월 16–17일의 Uzi, 소음 SMG, MP5, 샷건 앉기 탄퍼짐 조정은 그대로 유지합니다. 실측 데이터로 보정한 모델 추정으로는 일반 모드 주무기 5종의 보유 1초당 유효 피해가 약 38–40에 들어옵니다. AnneHappyPlus에서는 Uzi 약 54, MP5 약 51.5가 되지만 소음 SMG는 약 48에 그쳐 여전히 뚜렷하게 뒤처집니다.
-- `cfg/vote/weapon/AnneHappyPlus.cfg`: 소음 SMG `gainrange` 320 → 450(일반 모드는 320 유지). 피해량, `rangemod`, Tank 배율은 그대로이므로 100u에서 3인 집중 사격 시 대 Tank 이론 상한은 약 1159로 유지됩니다. AnneHappyPlus 소음 SMG의 보유 1초당 유효 피해는 약 49.4가 될 것으로 예상합니다.
+- `cfg/vote/weapon/AnneHappyPlus.cfg`: 소음 SMG `gainrange` 320 → 450(일반 모드는 320 유지). 피해량, `rangemod`, Tank 배율은 그대로입니다. AnneHappyPlus 소음 SMG의 보유 1초당 유효 피해는 약 49.4가 될 것으로 예상합니다.
 - `cfg/vote/weapon/AnneHappy.cfg`: 펌프 `reloaddurationmult` 0.9 → 0.8(크롬은 0.9 유지). 펌프 화력이 약 3% 오를 것으로 예상합니다. 일반 모드에서는 9일 내내 펌프의 보유 1초당 유효 피해가 크롬보다 낮았고(합계 33.9 대 36.1), 펌프에서 크롬으로 바꾼 횟수는 629회, 반대는 308회뿐이었습니다. AnneHappyPlus에서는 두 샷건의 화력이 비슷해 변경하지 않습니다.
 - 위 내용은 추정이며 게임 내에서 실측하지 않았습니다. 출시 후 새 데이터로 다시 검증해야 하며, 특히 AnneHappyPlus의 Uzi는 샷건과 MP5보다 약 4% 높은 상태로 남을 것으로 예상합니다.
 
@@ -1637,12 +1637,12 @@
 
 ### 2026년 12월 22일 실전 텔레메트리 및 `1.6°` 조준 흔들림 모델 기반 표준 Anne 총기 재조정
 
-- `cfg/vote/weapon/AnneHappy.cfg`: 최근 14일 실전 텔레메트리, `1.6°` 인간 조준 흔들림(이동 사격 시 `2.0°`) 모델, Linux 고정 2링 산탄 어셈블리 배치를 반영해 표준 Anne 1티어 주무기 5종을 2026년 8월 Anne과 동결된 구 Anne+ 상한 사이(`1.6°` 조준 흔들림과 `0°` 무오차 두 모델 모두 전 거리와 전 자세에서 구 Anne+ 미만, 360u 대 Tank 지속 DPS 역시 모두 2026년 8월 Anne과 구 Anne+ 사이)로 엄격히 재조정했다.
+- `cfg/vote/weapon/AnneHappy.cfg`: 최근 14일 실전 텔레메트리, `1.6°` 인간 조준 흔들림(이동 사격 시 `2.0°`) 모델, Linux 고정 2링 산탄 어셈블리 배치를 반영해 표준 Anne 1티어 주무기 5종을 재조정했다.
 - 소음 기관단총: `damage` 30 유지(0–191u 정수 버림 후 28 이상 피해를 유지해 약 5m 근접 저지권 전역에서 250 HP 특수 감염자 9발 처치 분기점 확보), `range` 1800 → 1750, `gainrange` 400 → 330, `rangemod` 0.87 → 0.835, `minstandspread` 0.80 → 0.82, `minduckspread` 0.55 → 0.56, `maxmovespread` 1.70 → 1.62, `reloadduration` 1.82 → 1.98, `tankdamagemult` 0.8217 → 0.835. 0–250u 근접 폭발력을 주도하고 300u 이후에는 깔끔하게 역할을 넘긴다.
-- Uzi: `damage` 26 유지(0–168u 실효 25 피해를 유지해 Boomer 2발 / Spitter 4발 / 250 HP 특수 감염자 10발 분기점 확보), `rangemod` 0.95 → 0.89, `minstandspread` 0.72 → 0.82, `minduckspread` 0.45 → 0.58, `maxmovespread` 1.15 → 1.24, `spreadpershot` 0.13 → 0.14, `reloadduration` 1.70 → 1.78, `tankdamagemult` 0.89 → 0.875. 구 Anne+ 곡선을 전혀 넘지 않는 범위에서 250u 이후 이동 사격과 최단 재장전을 맡는다.
+- Uzi: `damage` 26 유지(0–168u 실효 25 피해를 유지해 Boomer 2발 / Spitter 4발 / 250 HP 특수 감염자 10발 분기점 확보), `rangemod` 0.95 → 0.89, `minstandspread` 0.72 → 0.82, `minduckspread` 0.45 → 0.58, `maxmovespread` 1.15 → 1.24, `spreadpershot` 0.13 → 0.14, `reloadduration` 1.70 → 1.78, `tankdamagemult` 0.89 → 0.875. 250u 이후 이동 사격과 최단 재장전을 맡는다.
 - MP5: `damage` 31 및 `cycletime` 0.073 유지, `rangemod` 0.93 → 0.915, `reloadduration` 2.60 → 2.70, `minstandspread` 0.48 → 0.50, `minduckspread` 0.27 → 0.30, `spreadpershot` 0.15 → 0.145, `spreaddecay` 6.0 → 5.5, `tankdamagemult` 0.8613 → 0.82. `1.6°` 손떨림에 희석되는 과잉 초탄 정밀도를 실피해 유지력과 재장전 속도로 전환해 실전 조준 기준에서도 300–800u 서기/앉기 지속 DPS가 Uzi를 일관되게 앞서도록 조정했다.
-- 펌프 샷건: 20펠릿을 유지하고 `damage` 17 → 19, `scatterpitch/scatteryaw` 2.25 → 1.98, `rangemod` 0.72 → 0.55, `reloaddurationmult` 0.75 → 0.74, `tankdamagemult` 0.82 → 0.79. 0–220u 근거리 단발 및 지속 화력이 크롬보다 약 8%–10% 높고 재장전도 10.8% 빠르며, 230u 이후는 크롬에 넘기고 종합 출력이 크롬이나 구 Anne+를 넘지 않도록 했다.
-- 크롬 샷건: `damage` 21 → 20, `bullets` 14 → 15(외곽 링을 정육각형 대칭 6발로 늘려 탄막 빈틈 편차를 완화), `scatterpitch/scatteryaw` 1.75 → 1.72, `rangemod` 0.79 → 0.80, `reloaddurationmult` 0.84 → 0.82, `tankdamagemult` 0.85 → 0.83. 모든 거리에서 현행 12/19 크롬보다 단발 및 지속 화력이 높으면서도 구 Anne+ 크롬(18×17) 미만으로 유지해 230u 이후 중원거리 제어 역할을 확립했다. AnneHappyPlus 설정은 변경하지 않았다.
+- 펌프 샷건: 20펠릿을 유지하고 `damage` 17 → 19, `scatterpitch/scatteryaw` 2.25 → 1.98, `rangemod` 0.72 → 0.55, `reloaddurationmult` 0.75 → 0.74, `tankdamagemult` 0.82 → 0.79. 0–220u 근거리 단발 및 지속 화력이 크롬보다 약 8%–10% 높고 재장전도 10.8% 빠르며, 230u 이후는 크롬에 넘긴다.
+- 크롬 샷건: `damage` 21 → 20, `bullets` 14 → 15(외곽 링을 정육각형 대칭 6발로 늘려 탄막 빈틈 편차를 완화), `scatterpitch/scatteryaw` 1.75 → 1.72, `rangemod` 0.79 → 0.80, `reloaddurationmult` 0.84 → 0.82, `tankdamagemult` 0.85 → 0.83. 모든 거리에서 현행 12/19 크롬보다 단발 및 지속 화력이 높아 230u 이후 중원거리 제어 역할을 확립했다. AnneHappyPlus 설정은 변경하지 않았다.
 
 ### 2026년 12월 22일 전기톱 드롭·회전문 밀침 댕글링 포인터 크래시 수정 및 라운드 재시작 edict 회수 강화
 
@@ -1695,7 +1695,7 @@
 
 ### 2026년 12월 26일 표준 Anne 1티어 무기를 템포와 대가 기준으로 역할 분담
 
-- `cfg/vote/weapon/AnneHappy.cfg`: 12월 22일 항목의 1티어 주무기 수치를 대체한다. 밸런스 기준은 종합 강도를 2026년 8월 Anne과 Anne+ 사이에 두는 것만 제한하며, 다른 약점으로 상쇄하는 한 개별 성능은 Anne+를 넘을 수 있다. AnneHappyPlus 설정은 변경하지 않았다. 특수 감염자 연속 점프가 순수 입력 방식으로 바뀌어 접근이 느려지는 데 맞춰 특수 감염자 대상 종합 지속 화력을 12월 19일 버전보다 약 16% 낮췄다. 탱크 접근 속도는 거의 변하지 않으므로 탱크 대상 종합 화력은 12월 19일 버전보다 약 6% 낮은 정도로 유지했다. 이 무기 설정을 불러오는 `annehappy`, `witchparty`, `allcharger`, `alone`, `hunters` 모드에 함께 적용된다.
+- `cfg/vote/weapon/AnneHappy.cfg`: 12월 22일 항목의 1티어 주무기 수치를 대체한다. AnneHappyPlus 설정은 변경하지 않았다. 특수 감염자 연속 점프가 순수 입력 방식으로 바뀌어 접근이 느려지는 데 맞춰 특수 감염자 대상 종합 지속 화력을 12월 19일 버전보다 약 16% 낮췄다. 탱크 접근 속도는 거의 변하지 않으므로 탱크 대상 종합 화력은 12월 19일 버전보다 약 6% 낮은 정도로 유지했다. 이 무기 설정을 불러오는 `annehappy`, `witchparty`, `allcharger`, `alone`, `hunters` 모드에 함께 적용된다.
 - 소음 기관단총(근거리 폭발력이 가장 빠르고 이동 시 탄 퍼짐과 원거리 감쇠가 큼): `damage` 30 → 27, `reloadduration` 1.98 → 2.00, `range` 1750 → 2000, `gainrange` 330 → 300, `rangemod` 0.835 → 0.82, `minstandspread` 0.82 → 0.80, `minduckspread` 0.56 → 0.55, `maxmovespread` 1.62 → 1.90, `tankdamagemult` 0.835 → 0.96. 250 HP 특수 감염자를 193u까지 10발, 396u까지 11발에 처치한다.
 - Uzi(이동 사격이 가장 안정적이고 원거리 감쇠가 가장 작으며 단발 피해는 가장 낮고 재장전도 느림): `damage` 26 → 22, `reloadduration` 1.78 → 2.00, `rangemod` 0.89 → 0.97, `minstandspread` 0.82 → 0.90, `minduckspread` 0.58 → 0.80, `maxmovespread` 1.24 → 0.90, `spreadpershot` 0.14 → 0.10, `tankdamagemult` 0.875 → 0.98. 250 HP 특수 감염자는 763u까지 12발에 처치하며, 대가로 Boomer 2발, Spitter 4발 처치 분기점을 잃는다.
 - MP5(피해량은 평범하고 서서 쏘면 정확하며 앉으면 더 정확, 이동 사격은 가장 약함): `damage` 31 → 26, `cycletime` 0.073 → 0.075, `reloadduration` 2.70 → 2.50, `range` 2000 → 2200, `gainrange` 480 → 600, `rangemod` 0.915 → 0.94, `minstandspread` 0.50 → 0.45, `minduckspread` 0.30 → 0.10, `maxmovespread` 2.20 → 3.60, `spreadpershot` 0.145 → 0.08, `spreaddecay` 5.5 → 6.0, `tankdamagemult` 0.82 → 0.96. 250 HP 특수 감염자를 316u까지 10발, 809u까지 11발에 처치한다.
@@ -1850,6 +1850,6 @@
 - `include/anne_ai_version.inc`, `extend/vote.smx`, `cfg/cfgogl/witchparty/shared_settings.cfg`: `AnneAI_IsArchivedVersion()` 하한을 보정해 `21-7-7`–`2022-02` 호환 버전까지 포함하도록 했고, `exec vote/tank_bhop_on.cfg` / `tank_bhop_off.cfg`를 AI 투표 제어 대상에 편입(`22-06` 이상 허용, 호환 버전 차단, 투표 중 버전 전환 시 자동 무효화)했으며, 현행 `2027-01`(`ai_tank3.smx`)에서는 퇴역한 구 `ai_tank_2` 전용 소모·교활 Tank 투표(`vote/Consume_on.cfg`, `Consume_off.cfg`, `ai_TankSneakTime`)를 숨기고 차단했습니다. 또한 `witchparty`의 불필요한 `confogl_addcvar ai_Tank_Bhop 1`을 제거해 맵 전환 시 탱크 연점프 투표 결과가 덮어써지지 않도록 했습니다.
 - `extend/l4d_stats.smx` 및 `extend/rpg.smx`: 동적 난이도가 없는 `25-11` 이하 버전으로 전환했을 때 잔류 `ah_ai_dynamic_current_level` / `ah_ai_dynamic_fixed_level` 때문에 `Alone` 솔로 난이도 보너스가 누락되거나 맵 클리어 타임 기록에 잘못된 난이도 티어가 저장되던 문제를 수정하고, `GetAnneVersion()`을 Anne 계열 7개 모드 활성 시에만 수집하도록 제한해 일반 캠페인이나 비 Anne 모드로 복귀했을 때 잔류 기본값 `"Latest"` 대신 `"NonAnne"`을 기록하도록 보완했으며 `WitchParty` / `AllCharger` / `Alone` / `1vHunters`의 V2 맵 기록에도 `AnnePluginVersion` 버킷 분리를 적용했습니다. 또한 `rpg.smx`가 `infected_control` 라이브러리를 등록하지 않는 `22-10` 이전 스폰 플러그인도 정상 인식하도록 보완했습니다.
 
-### 2027년 1월 1일 무기 설정 주석에서 강도 제한 삭제
+### 2027년 1월 1일 무기 설정 주석과 업데이트 기록에서 강도 제한 삭제
 
-- `cfg/vote/weapon/AnneHappy.cfg`와 `cfg/vote/weapon/AnneHappyPlus.cfg`: "전체 강도를 두 설정 사이로 유지"와 "3명이 Tank를 집중 사격해도 약 1159 DPS를 넘지 않음"이라는 주석을 삭제했습니다. 앞으로 수치를 조정할 때 반드시 지켜야 할 제한으로 여겨지지 않도록 하기 위해서입니다. 주석만 바뀌었고 무기 수치는 그대로입니다.
+- `cfg/vote/weapon/AnneHappy.cfg`와 `cfg/vote/weapon/AnneHappyPlus.cfg`: 무기 강도를 제한하는 주석을 삭제했습니다. 4개 언어 업데이트 기록의 2026년 11월과 12월 항목에 있던 같은 내용도 삭제했고, 당시의 수치 변경 기록은 남겼습니다. 무기 수치는 그대로입니다.
