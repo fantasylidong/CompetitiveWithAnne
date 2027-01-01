@@ -2433,3 +2433,7 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `optional/AnneHappy/text.smx`、`cfg/vote/Anne/Anne*.cfg` 与 `cfg/vote/Anne/apply/Anne*.cfg`：新增 `anne_unload_ai <applyCfg>` 分帧切换命令，首帧按 `cfg/vote/Anne/unloadall.cfg` 顺序解锁并仅卸载当前实际已加载的 AI / 刷特 / `settings.smx` 插件，次帧缓冲区清空后再加载目标版本配置，彻底避免 `unloadall.cfg`（9.7 KB）超过 L4D2 引擎 8,192 字节 `CCommandBuffer` 上限引发的延迟反手卸载与解锁顺序倒置；同时修正 `!xx` 仅在支持该特性的归档版本（`22-07`–`24-05` 消耗克、`22-12`–`24-05` 狡猾克）读取对应 ConVar，杜绝现行版误读残留 `ai_TankConsume`。
 - `include/anne_ai_version.inc`、`extend/vote.smx` 与 `cfg/cfgogl/witchparty/shared_settings.cfg`：将 `AnneAI_IsArchivedVersion()` 下限修正为覆盖 `21-7-7`–`2022-02` 兼容版，把 `exec vote/tank_bhop_on.cfg` / `tank_bhop_off.cfg` 纳入 AI 投票门控（`22-06` 起可用，兼容版禁用，且投票期间切版本自动作废），在 `2027-01` 现行版（`ai_tank3.smx`）隐藏并拦截已退役的旧 `ai_tank_2` 专属消耗克与狡猾克投票（`vote/Consume_on.cfg`、`Consume_off.cfg`、`ai_TankSneakTime`），并移除 `witchparty` 中多余的 `confogl_addcvar ai_Tank_Bhop 1` 防止换图覆盖投票结果。
 - `extend/l4d_stats.smx` 与 `extend/rpg.smx`：修复切到 `25-11` 及更早无动态难度版本后，因残留 `ah_ai_dynamic_current_level` / `ah_ai_dynamic_fixed_level` 导致 `Alone` 单人难度加分失效及地图通关计时记录错误档位的问题；限制 `GetAnneVersion()` 仅在 7 个 Anne 系列模式生效时采集 `AnnePluginVersion`（退出至普通战役或非 Anne 模式时统一回退 `"NonAnne"`，避免写入残留默认值 `"Latest"`），并补齐 `WitchParty` / `AllCharger` / `Alone` / `1vHunters` 在 V2 地图速通记录中的 `AnnePluginVersion` 分桶；同时让 `rpg.smx` 兼容 `22-10` 及更早未注册 `infected_control` 库的归档刷特插件。
+
+### 2027年1月1日 去掉武器配置注释里的强度限制
+
+- `cfg/vote/weapon/AnneHappy.cfg` 与 `cfg/vote/weapon/AnneHappyPlus.cfg`：删除注释里“总体强度介于两套配置之间”和“三人集火 Tank 不超过约 1159 DPS”的说法，避免以后调整数值时被当成硬性限制。只改注释，枪械数值不变。
