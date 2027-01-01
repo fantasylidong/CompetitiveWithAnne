@@ -2454,3 +2454,11 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
   - **乘梯运行态识别**：通过 `m_hGroundEntity -> m_hMoveParent` 承载链识别 `func_elevator` 以及垂直升降中的 `func_tracktrain` / `func_movelinear` / `func_door`（同时基于载体局部相对坐标保持轿厢内原地起跳判定，不误判大厅外开门防守或水平列车）。
   - **杜绝电梯内攒波与偷跑下一波时钟**：当至少半数存活生还者位于移动中的电梯内时，立即清空尚未刷出的待刷队列与传送/原地复用队列，正交冻结 `WaveDecider` 与 `Anti-Bait` 时钟，并在电梯到站停稳确认（`0.35s`）后按新楼层重建 Anti-Bait 空间/Flow 基线、为临近到点的倒计时保底留出 `4.0s` 出轿厢缓冲，彻底消除“进梯打一波 + 出梯吃攒波 + 偷跑计时紧接第三波”的连刷问题。
   - **旧楼层残余特感静默清理**：乘梯期间暂停传送入队，并对不在活跃电梯内、未控人且已脱离视线或拉开跨层高度差（`>= 220u`）的旧楼层 AI 特感直接静默踢除（不记死亡 CD、不回填传送队列）。
+
+### 2027年1月1日 修复一代图 TAB 计分板左侧隐身与生还者角色 UI/模型错位
+
+- `duoren/l4d2_survivor_set_manager.smx` 与 `cfg/sourcemod/pve_character_select.cfg`：将 `Identity_of_l4d2_in_l4d1_map` 默认值由 `1` 改为 `0`，保持一代图服务端使用原生 `survivor_set = 1`（内部 `m_survivorCharacter` 为 `0..3`），消除服务端强置 `4..7` 而客户端本地 `FastGetSurvivorSet() == 1` 且 `CTerrorClientScoreBoardDialog` 仅扫描 `0..3` 导致的一代角色在 TAB 左侧集体隐身或仅剩 1 人显示的问题。
+- `duoren/l4d2_survivor_identity_manager.smx`：
+  - `Frame_ApplyIdentityAssignment` 在 `g_iNewChar[client] >= 0` 分支补齐 `m_survivorCharacter` 同步写入，修复未走 `SetCharacter` 路径时只更换 3D 模型不更新 `m_survivorCharacter` 造成的 HUD / TAB 角色头像与模型错配。
+  - `Hook_ChangeLevelNow_Post` 与 `OnMapStart` 增加 `CDirector::IsInTransition()` 校验，防止 `AnneHappy` 等 `versus` 底层模式触发 `InfoChangelevel::ChangeLevelNow` 时假阳性置位 `g_bInTransition` 跳过开局角色注入；同时将 `FillRemainingSurvivorTeamSlotsWithBots` 改为 `Hook_Pre` 退出过渡态，使补位新 Bot 正常接受角色分配，并让 `OnMapStart` 预缓存全部 8 个标准生还者模型、`Frame_SyncBotName` 优先按实体当前模型匹配真实角色名。
+- `extend/join.smx`（`join_character_select.inc`）：`ApplySurvivorModel` 在更换当前地图原生代生还者模型且目标 `0..3` 槽位空闲（或安全区内仅被跨代模型占用）时同步更新 `m_survivorCharacter` 与 Bot 名称，消除非 PVE 模式下管理员角色喜好或 `!csc` 换模后的 UI 与模型不匹配。

@@ -61,7 +61,7 @@ public Plugin myinfo =
 
 public void OnPluginStart()
 {
-    g_cvEnable = CreateConVar("Identity_of_l4d2_in_l4d1_map", "1",
+    g_cvEnable = CreateConVar("Identity_of_l4d2_in_l4d1_map", "0",
                               "=== Whether to enable the L4D2 survivor set on L4D1 maps (survivor_set = 2) (0: no | 1: yes) === ",
                               FCVAR_NONE, true, 0.0, true, 1.0);
 

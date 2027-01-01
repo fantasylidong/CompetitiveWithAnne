@@ -1870,3 +1870,11 @@
   - **엘리베이터 탑승 이동 감지**: `m_hGroundEntity -> m_hMoveParent` 지지 체인을 추적해 이동 중인 `func_elevator` 및 수직 승강 중인 `func_tracktrain` / `func_movelinear` / `func_door` 플랫폼을 식별하며, 플랫폼 기준 로컬 상대 좌표로 내부 점프 중에도 판정을 유지합니다(외부 대기형 이벤트나 수평 열차는 오판하지 않음).
   - **이동 중 웨이브 누적 및 다음 웨이브 타이머 선행 차감 방지**: 생존 중인 생존자의 절반 이상이 이동 중인 엘리베이터에 탑승해 있는 동안 아직 스폰되지 않은 일반·텔레포트·재사용 대기열을 즉시 비우고 `WaveDecider`와 `Anti-Bait` 시계를 일시정지와 직교하게 동결합니다. 도착 정지 확인(`0.35s`) 후에는 도착 층 기준으로 Anti-Bait 위치/Flow 기준선을 재구축하고 임박한 타이머에는 최소 `4.0s`의 하차 유예를 보장해 "탑승 전 1웨이브 + 문 열릴 때 누적된 1웨이브 + 이동 중 미리 돌아간 다음 웨이브 연속 스폰" 3연타 문제를 해소했습니다.
   - **이전 층 잔류 AI 특감 무음 정리**: 탑승 중 텔레포트 대기열 투입을 중단하고, 활성 엘리베이터 밖에 남겨진 비제압 AI 특감 중 시야에서 벗어났거나 층간 고도 차(`>= 220u`)가 벌어진 개체를 사망 쿨타임이나 재텔레포트 없이 조용히 제거합니다.
+
+### 2027년 1월 1일 L4D1 맵 Tab 스코어보드 생존자 누락 및 캐릭터 UI/모델 불일치 수정
+
+- `duoren/l4d2_survivor_set_manager.smx` 및 `cfg/sourcemod/pve_character_select.cfg`: `Identity_of_l4d2_in_l4d1_map` 기본값을 `1`에서 `0`으로 변경하여 L4D1 맵에서 서버도 기본 `survivor_set = 1`(내부 `m_survivorCharacter` `0..3`)을 유지하도록 했습니다. 서버가 `4..7`을 부여하는 반면 클라이언트는 `FastGetSurvivorSet() == 1` 상태에서 `CTerrorClientScoreBoardDialog`가 `0..3`만 조회해 Tab 왼쪽에 생존자가 사라지거나 1명만 표시되던 문제를 해소했습니다.
+- `duoren/l4d2_survivor_identity_manager.smx`:
+  - `Frame_ApplyIdentityAssignment`의 `g_iNewChar[client] >= 0` 분기에서 3D 모델과 함께 `m_survivorCharacter`도 동기화하도록 보완해 `SetCharacter`를 거치지 않는 경로에서 모델만 바뀌고 HUD/Tab 초상화와 모델이 어긋나던 문제를 수정했습니다.
+  - `Hook_ChangeLevelNow_Post`와 `OnMapStart`에서 `CDirector::IsInTransition()`을 검증해 `AnneHappy` 등 `versus` 기반 모드에서 `InfoChangelevel::ChangeLevelNow` 호출 후 가짜 `g_bInTransition` 상태로 들어가 초반 스폰 캐릭터 주입이 건너뛰어지던 문제를 막았습니다. 또한 `FillRemainingSurvivorTeamSlotsWithBots`를 `Hook_Pre`에서 전환 종료하도록 바꿔 빈 슬롯 보충 Bot도 정상적으로 캐릭터를 배정받고, `OnMapStart`에서 기본 생존자 모델 8종 전체를 프리캐시하며 `Frame_SyncBotName`에서 현재 실제 모델을 우선해 Bot 이름을 맞추도록 개선했습니다.
+- `extend/join.smx` (`join_character_select.inc`): `ApplySurvivorModel`에서 현재 맵 세대의 기본 생존자 모델로 변경할 때 대상 `0..3` 슬롯이 비어 있거나(또는 세이프룸 안에서 타 세대 모델만 점유 중일 때) `m_survivorCharacter`와 Bot 이름을 함께 갱신하도록 해 비 PVE 모드에서 관리자 선호 캐릭터 적용 및 `!csc` 모델 변경 후 발생하던 UI/모델 불일치를 해결했습니다.

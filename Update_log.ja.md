@@ -1870,3 +1870,11 @@
   - **エレベーター乗車移動状態の判定**：`m_hGroundEntity -> m_hMoveParent` の親チェーンから移動中の `func_elevator` および垂直昇降中の `func_tracktrain` / `func_movelinear` / `func_door` を検出し、エレベーター基準の相対座標でカゴ内ジャンプ中も判定を維持します（ロビー待機型イベントや水平列車は誤判定しません）。
   - **移動中のウェーブ蓄積および次ウェーブタイマー先行進行の防止**：生存中の生存者の半数以上が移動中のエレベーターに乗っている間、未スポーンの通常・テレポート・再利用キューを即時クリアし、`WaveDecider` と `Anti-Bait` の時計をポーズと独立して凍結します。到着停止確認（`0.35s`）後は新フロア基準で Anti-Bait の位置／Flow ベースラインを再構築し、残り時間の少ないタイマーには最低 `4.0s` の降車猶予を確保することで、「乗車前 1 波＋扉開放時の蓄積 1 波＋先行進行していた次ウェーブ即発」の 3 連撃を解消しました。
   - **旧フロア残留 AI 特感のサイレント整理**：乗車中はテレポートキュー投入を停止し、稼働中エレベーター外に取り残された非拘束 AI 特感のうち視界外または階層高低差（`>= 220u`）が開いた個体を死亡 CD や再テレポートを発生させずにサイレント除外します。
+
+### 2027年1月1日 L4D1 マップの Tab スコアボード生存者非表示およびキャラクター UI／モデル不一致の修正
+
+- `duoren/l4d2_survivor_set_manager.smx` および `cfg/sourcemod/pve_character_select.cfg`：`Identity_of_l4d2_in_l4d1_map` のデフォルト値を `1` から `0` に変更し、L4D1 マップではサーバー側もネイティブの `survivor_set = 1`（内部 `m_survivorCharacter` は `0..3`）を維持するようにしました。これにより、サーバー側が `4..7` を割り当てる一方でクライアント側は `FastGetSurvivorSet() == 1` かつ `CTerrorClientScoreBoardDialog` が `0..3` のみを走査するために発生していた、Tab 左側の生存者リストが消える（または 1 人だけ表示される）問題を解消しました。
+- `duoren/l4d2_survivor_identity_manager.smx`：
+  - `Frame_ApplyIdentityAssignment` の `g_iNewChar[client] >= 0` 分岐で 3D モデルと同時に `m_survivorCharacter` も同期書き込みするよう修正し、`SetCharacter` を経由しない経路でモデルだけ変更されて HUD／Tab アイコンとモデルが食い違う問題を解消しました。
+  - `Hook_ChangeLevelNow_Post` と `OnMapStart` に `CDirector::IsInTransition()` チェックを追加し、`AnneHappy` など `versus` 基盤モードで `InfoChangelevel::ChangeLevelNow` 発火時に誤って `g_bInTransition` に入り開幕スポーン時のキャラクター注入がスキップされる問題を防止しました。あわせて `FillRemainingSurvivorTeamSlotsWithBots` を `Hook_Pre` でトランジション終了するよう変更して補充 Bot にも通常通りキャラクターを割り当て、`OnMapStart` での全 8 標準生存者モデルのプリキャッシュと `Frame_SyncBotName` での実モデル優先の Bot 名同期を追加しました。
+- `extend/join.smx`（`join_character_select.inc`）：`ApplySurvivorModel` でマップ世代ネイティブの生存者モデルへ変更する際、対象の `0..3` スロットが空いている（またはセーフエリア内で世代越えモデルのみが占有している）場合に `m_survivorCharacter` と Bot 名を同期更新するようにし、非 PVE モードでの管理者優先キャラクター適用や `!csc` モデル変更後の UI／モデル不一致を解消しました。

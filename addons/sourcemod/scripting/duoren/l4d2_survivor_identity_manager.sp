@@ -401,12 +401,8 @@ public void OnMapStart()
     LogMapSetOnce();
 
     // ★ Must precache: UTIL_SetModel on an uncached model will Error() -> Sys_Error -> crash
-    char model[128];
     for (int i = 0; i < CHAR_COUNT; i++)
-    {
-        DefaultModelForIndex(i, model, sizeof(model));
-        PrecacheModel(model, true);
-    }
+        PrecacheModel(g_sCharModels[i], true);
 
     // Read the 8 custom model cvars and precache them (on first start the cfg may not have run yet; OnConfigsExecuted reads them again)
     RefreshConfiguredModels(true);
@@ -461,8 +457,9 @@ public void OnMapStart()
 
     g_iCapturedChar      = -1;
 
-    // Map-change pre-mark: already set by ChangeLevelNow Post, so it takes effect before the first spawn on the new map.
-    g_bInTransition      = g_bPendingTransition;
+    // Map-change pre-mark: set by ChangeLevelNow Post only when CDirector actually entered a transition,
+    // and re-verified here against CDirector::IsInTransition() so non-transition map loads never skip spawn injection.
+    g_bInTransition      = g_bPendingTransition && IsInTransition();
     g_bPendingTransition = false;
     g_bTransitionCompleted = false;
 
@@ -537,7 +534,7 @@ public void OnPluginEnd()
     if (g_hDH_TransitionStart != null)
         DHookDisableDetour(g_hDH_TransitionStart, true, Hook_TransitionStart_Post);
     if (g_hDH_TransitionEnd != null)
-        DHookDisableDetour(g_hDH_TransitionEnd, true, Hook_TransitionEnd_Post);
+        DHookDisableDetour(g_hDH_TransitionEnd, false, Hook_TransitionEnd_Pre);
     if (g_hDH_TransitionRestore != null)
     {
         DHookDisableDetour(g_hDH_TransitionRestore, false, Hook_TransitionRestore_Pre);
@@ -848,7 +845,7 @@ void SetupDetours()
     if (g_hDH_TransitionEnd != null
         && DHookSetFromConf(g_hDH_TransitionEnd, hConf, SDKConf_Signature, "CDirectorSessionManager::FillRemainingSurvivorTeamSlotsWithBots"))
     {
-        DHookEnableDetour(g_hDH_TransitionEnd, true, Hook_TransitionEnd_Post);
+        DHookEnableDetour(g_hDH_TransitionEnd, false, Hook_TransitionEnd_Pre);
     }
     else
     {
@@ -1735,6 +1732,9 @@ public void Frame_ClearRoundRespawn(int target)
 
 public MRESReturn Hook_ChangeLevelNow_Post(Address pThis)
 {
+    if (!IsInTransition())
+        return MRES_Ignored;
+
     g_bPendingTransition = true;
     DebugPrint("[IdentityManager] Transition pre-mark: InfoChangelevel::ChangeLevelNow");
     return MRES_Ignored;
@@ -1765,7 +1765,7 @@ public MRESReturn Hook_TransitionStart_Post()
     return MRES_Ignored;
 }
 
-public MRESReturn Hook_TransitionEnd_Post()
+public MRESReturn Hook_TransitionEnd_Pre()
 {
     if (g_bInTransition)
     {
@@ -2119,12 +2119,15 @@ public void Frame_ApplyIdentityAssignment(int client)
         return;
 
     // Early injection already decided the character, but the engine did not enter SetCharacter:
-    // do not change the character property (to avoid rebuilding animations after spawn); only fill model/name for the decided character.
+    // sync m_survivorCharacter, model, and bot name to the decided character.
     if (g_iNewChar[client] >= 0)
     {
         int displayChar  = g_iNewChar[client];
         int engineChar   = ToEngineChar(displayChar);
         g_bNeedModel[client] = false;
+
+        if (GetEntProp(client, Prop_Send, "m_survivorCharacter") != engineChar)
+            SetEntProp(client, Prop_Send, "m_survivorCharacter", engineChar);
 
         char model[128];
         ResolveModelForIndex(displayChar, model, sizeof(model));
@@ -2526,7 +2529,7 @@ void RenameBotToCharacter(int client, int displayChar)
         return;
 
     char wantName[32];
-    CharNameForIndex(displayChar, wantName, sizeof(wantName));
+    strcopy(wantName, sizeof(wantName), g_sCharNames[displayChar]);
 
     if (DebugOn())
     {
@@ -2576,12 +2579,16 @@ public void Frame_SyncBotName(int client)
     if (engineChar < 0 || engineChar >= CHAR_COUNT)
         return;
 
-    int displayChar = ToDisplayChar(engineChar);
+    char currentModel[128];
+    GetClientModel(client, currentModel, sizeof(currentModel));
+    int displayChar = CharacterForModel(currentModel);
+    if (displayChar < 0 || displayChar >= CHAR_COUNT)
+        displayChar = ToDisplayChar(engineChar);
     if (displayChar < 0 || displayChar >= CHAR_COUNT)
         return;
 
     char wantName[32];
-    CharNameForIndex(displayChar, wantName, sizeof(wantName));
+    strcopy(wantName, sizeof(wantName), g_sCharNames[displayChar]);
 
     char currentName[64];
     if (GetClientName(client, currentName, sizeof(currentName))

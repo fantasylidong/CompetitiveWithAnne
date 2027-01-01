@@ -220,6 +220,34 @@ void RestoreSurvivorSwapIdentity(int client, int character, const char[] model)
 	}
 }
 
+int GetJoinNativeCharForModel(int model, int survivorSet)
+{
+	if(survivorSet == 1)
+	{
+		switch(model)
+		{
+			case 4: return 0; // Bill
+			case 5: return 1; // Zoey
+			case 6: return 3; // Francis
+			case 7: return 2; // Louis
+		}
+		return -1;
+	}
+	return (0 <= model <= 3) ? model : -1;
+}
+
+int FindJoinCharacterOccupant(int character, int excludeClient)
+{
+	for(int i = 1; i <= MaxClients; i++)
+	{
+		if(i == excludeClient || !IsSurvivor(i))
+			continue;
+		if(GetEntProp(i, Prop_Send, "m_survivorCharacter") == character)
+			return i;
+	}
+	return 0;
+}
+
 void ApplySurvivorModel(int client, int model, bool refreshEquipment = true)
 {
 	if(!IsModelPrecached(g_SurvivorModels[model]) && PrecacheModel(g_SurvivorModels[model], false) == 0)
@@ -228,21 +256,46 @@ void ApplySurvivorModel(int client, int model, bool refreshEquipment = true)
 		return;
 	}
 
+	int survivorSet = (GetFeatureStatus(FeatureType_Native, "L4D2_GetSurvivorSetMod") == FeatureStatus_Available)
+		? L4D2_GetSurvivorSetMod()
+		: 2;
+	int character = GetEntProp(client, Prop_Send, "m_survivorCharacter");
+	int targetChar = character;
+	int nativeChar = GetJoinNativeCharForModel(model, survivorSet);
+	if(nativeChar >= 0 && nativeChar != character)
+	{
+		int charOccupant = FindJoinCharacterOccupant(nativeChar, client);
+		if(charOccupant == 0)
+		{
+			targetChar = nativeChar;
+		}
+		else if(0 <= character <= 3 && !L4D_HasAnySurvivorLeftSafeArea()
+			&& GetJoinNativeCharForModel(GetJoinSurvivorModelIndex(charOccupant), survivorSet) != nativeChar)
+		{
+			SetEntProp(charOccupant, Prop_Send, "m_survivorCharacter", character);
+			targetChar = nativeChar;
+		}
+	}
+
 	char previous[PLATFORM_MAX_PATH];
 	GetClientModel(client, previous, sizeof(previous));
-	if(StrEqual(previous, g_SurvivorModels[model], false))
+	bool modelChanged = !StrEqual(previous, g_SurvivorModels[model], false);
+	if(!modelChanged && GetEntProp(client, Prop_Send, "m_survivorCharacter") == targetChar)
 		return;
 
-	// A survivor's logical ID depends on the active character set and is used by scoring and respawns.
-	int character = GetEntProp(client, Prop_Send, "m_survivorCharacter");
-	SetEntityModel(client, g_SurvivorModels[model]);
-	if(GetEntProp(client, Prop_Send, "m_survivorCharacter") != character)
-		SetEntProp(client, Prop_Send, "m_survivorCharacter", character);
-	ResetJoinSurvivorAnimState(client);
-	RefreshJoinClientHat(client);
-
-	if(refreshEquipment)
-		RefreshSurvivorModelEquipment(client);
+	if(modelChanged)
+		SetEntityModel(client, g_SurvivorModels[model]);
+	if(GetEntProp(client, Prop_Send, "m_survivorCharacter") != targetChar)
+		SetEntProp(client, Prop_Send, "m_survivorCharacter", targetChar);
+	if(modelChanged)
+	{
+		ResetJoinSurvivorAnimState(client);
+		RefreshJoinClientHat(client);
+		if(IsFakeClient(client))
+			SetClientInfo(client, "name", g_ModelNames[model]);
+		if(refreshEquipment)
+			RefreshSurvivorModelEquipment(client);
+	}
 }
 
 void RefreshJoinClientHat(int client)
