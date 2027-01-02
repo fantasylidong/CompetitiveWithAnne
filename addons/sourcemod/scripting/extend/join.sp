@@ -57,7 +57,7 @@ public Plugin myinfo =
 	name = "simple join",
 	author = "东",
 	description = "A plugin designed CompetitiveWithAnne package change player team.",
-	version = "1.9.6",
+	version = "1.9.7",
 	url = "https://github.com/fantasylidong/CompetitiveWithAnne"
 };
 #define AUTOUPDATE_URL_LENGTH 256
@@ -66,8 +66,6 @@ public Plugin myinfo =
 #define AUTOUPDATE_NO_DATABASE 1
 #define AUTOUPDATE_DATABASE 2
 #define AUTOUPDATE_RESTORE_FILE "data/join_autoupdate.restore"
-#define CORE_RELOAD_PENDING_FILE "data/join_core_reload.pending"
-#define INFECTED_CONTROL_PLUGIN "optional/AnneHappy/infected_control.smx"
 
 bool  
 	g_bUpdateSystemAvailable = false, 
@@ -192,10 +190,6 @@ public void OnPluginStart()
 	RegAdminCmd("sm_restartmap", RestartMap, ADMFLAG_ROOT, "restarts map");
 	HookEvent("player_disconnect", PlayerDisconnect_Event, EventHookMode_Pre);
 	HookEvent("player_team", Event_PlayerTeam);
-	HookEvent("finale_win", Event_RoundEndReloadUpdatedPlugins, EventHookMode_PostNoCopy);
-	HookEvent("mission_lost", Event_RoundEndReloadUpdatedPlugins, EventHookMode_PostNoCopy);
-	HookEvent("map_transition", Event_RoundEndReloadUpdatedPlugins, EventHookMode_PostNoCopy);
-	HookEvent("round_end", Event_RoundEndReloadUpdatedPlugins, EventHookMode_PostNoCopy);
 	CreateTimer(ANNE_INFECTED_ENFORCE_INTERVAL, Timer_EnforceAnneInfectedTeam, _, TIMER_REPEAT);
 	PrimeSteamAuthStateForOnlineClients();
 }
@@ -262,22 +256,12 @@ bool GetAutoUpdateUrl(char[] updateUrl, int maxLength)
 {
 	updateUrl[0] = '\0';
 
-	switch (hCvarEnableAutoupdate.IntValue)
+	if (hCvarEnableAutoupdate.IntValue != AUTOUPDATE_DATABASE)
 	{
-		case AUTOUPDATE_NO_DATABASE:
-		{
-			hCvarAutoupdatePublicUrl.GetString(updateUrl, maxLength);
-		}
-		case AUTOUPDATE_DATABASE:
-		{
-			hCvarAutoupdatePrivateUrl.GetString(updateUrl, maxLength);
-		}
-		default:
-		{
-			return false;
-		}
+		return false;
 	}
 
+	hCvarAutoupdatePrivateUrl.GetString(updateUrl, maxLength);
 	TrimString(updateUrl);
 	return updateUrl[0] != '\0';
 }
@@ -343,8 +327,6 @@ public void Updater_OnPluginUpdated()
 		LogError("Unable to persist join_autoupdate=%d; skipping hot reload.", autoUpdateMode);
 		return;
 	}
-	if (!SavePendingCoreReload())
-		LogError("Unable to schedule infected_control reload for the next round.");
 
 	bool shouldRelock = LibraryExists("confogl")
 		&& GetFeatureStatus(FeatureType_Native, "LGO_IsMatchModeLoaded") == FeatureStatus_Available
@@ -363,56 +345,9 @@ public void Updater_OnPluginUpdated()
 	}
 }
 
-bool SavePendingCoreReload()
-{
-	char path[PLATFORM_MAX_PATH];
-	BuildPath(Path_SM, path, sizeof(path), CORE_RELOAD_PENDING_FILE);
-
-	File file = OpenFile(path, "w");
-	if (file == null)
-		return false;
-
-	file.WriteLine("1");
-	delete file;
-	return true;
-}
-
-bool ConsumePendingCoreReload()
-{
-	char path[PLATFORM_MAX_PATH];
-	BuildPath(Path_SM, path, sizeof(path), CORE_RELOAD_PENDING_FILE);
-	if (!FileExists(path))
-		return false;
-
-	DeleteFile(path);
-	return true;
-}
-
-public void Event_RoundEndReloadUpdatedPlugins(Event event, const char[] name, bool dontBroadcast)
-{
-	if (!ConsumePendingCoreReload() || !IsCurrentInfectedControlRunning())
-		return;
-
-	bool shouldRelock = LibraryExists("confogl")
-		&& GetFeatureStatus(FeatureType_Native, "LGO_IsMatchModeLoaded") == FeatureStatus_Available
-		&& LGO_IsMatchModeLoaded();
-
-	if (shouldRelock)
-		ServerCommand("sm plugins load_unlock");
-	ServerCommand("sm plugins reload %s", INFECTED_CONTROL_PLUGIN);
-	if (shouldRelock)
-		ServerCommand("sm plugins load_lock");
-}
-
-bool IsCurrentInfectedControlRunning()
-{
-	Handle plugin = FindPluginByFile(INFECTED_CONTROL_PLUGIN);
-	return plugin != INVALID_HANDLE && GetPluginStatus(plugin) == Plugin_Running;
-}
-
 bool SavePendingAutoUpdateMode(int mode)
 {
-	if (mode < AUTOUPDATE_NO_DATABASE || mode > AUTOUPDATE_DATABASE)
+	if (mode != AUTOUPDATE_DATABASE)
 	{
 		return false;
 	}
@@ -454,7 +389,7 @@ bool RestorePendingAutoUpdateMode()
 	DeleteFile(path);
 
 	int mode = StringToInt(value);
-	if (mode < AUTOUPDATE_NO_DATABASE || mode > AUTOUPDATE_DATABASE)
+	if (mode != AUTOUPDATE_DATABASE)
 	{
 		LogError("Invalid pending join_autoupdate value: %d", mode);
 		return false;
