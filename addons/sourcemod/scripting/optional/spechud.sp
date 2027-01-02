@@ -20,7 +20,7 @@
 #include <lerpmonitor>
 #include <witch_and_tankifier>
 
-#define PLUGIN_VERSION "3.10.3"
+#define PLUGIN_VERSION "3.10.4"
 
 public Plugin myinfo =
 {
@@ -197,7 +197,7 @@ void FillReadyConfig()
 void FindScoreMod()
 {
 	bScoremod = LibraryExists("l4d2_scoremod");
-	bHybridScoremod = LibraryExists("l4d2_hybrid_scoremod") || LibraryExists("l4d2_hybrid_scoremod_zone");
+	bHybridScoremod = LibraryExists("l4d2_hybrid_scoremod");
 	bNextScoremod = LibraryExists("l4d2_health_temp_bonus");
 }
 
@@ -875,7 +875,7 @@ void FillScoreInfo(Panel hSpecHud)
 				int damageBonus	= SMPlus_GetDamageBonus(),	maxDamageBonus	= SMPlus_GetMaxDamageBonus();
 				int pillsBonus	= SMPlus_GetPillsBonus(),	maxPillsBonus	= SMPlus_GetMaxPillsBonus();
 				
-				int totalBonus		= healthBonus		+ damageBonus		+ pillsBonus;
+				int totalBonus		= SMPlus_GetTotalBonus();
 				int maxTotalBonus	= maxHealthBonus	+ maxDamageBonus	+ maxPillsBonus;
 				
 				DrawPanelText(hSpecHud, " ");

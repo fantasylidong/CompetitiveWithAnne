@@ -74,7 +74,7 @@
 	}
 	"L4D2HybridScoremod_TiebreakerTeam1Team2"
 	{
-		"zho"		"%s{lightgreen}TIEBREAKER{default}：團隊 {green}%#1{default} - {olive}%i{default}，團隊 {green}%#2{default} - {olive}%i{default}"
+		"zho"		"%s{lightgreen}TIEBREAKER{default}：團隊 {green}#1{default} - {olive}%i{default}，團隊 {green}#2{default} - {olive}%i{default}"
 	}
 	"L4D2HybridScoremod_TeamsPerformedAbsolutelyEqualImpossible"
 	{

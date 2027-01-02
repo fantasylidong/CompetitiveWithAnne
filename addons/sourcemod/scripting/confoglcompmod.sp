@@ -3,7 +3,7 @@
 
 #define DEBUG_ALL				   0
 
-#define PLUGIN_VERSION			   "2.6.1"
+#define PLUGIN_VERSION			   "2.6.2"
 
 // Using these macros, you can disable unnecessary modules,
 // and they will not be included in the plugin at compile time,
@@ -302,11 +302,15 @@ public void OnMapStart()
 }
 #endif
 
-#if MODULE_MAPINFO || MODULE_WEAPONINFORMATION || MODULE_PASSWORDSYSTEM || MODULE_WATERSLOWDOWN
+#if MODULE_MAPINFO || MODULE_REQMATCH || MODULE_WEAPONINFORMATION || MODULE_PASSWORDSYSTEM || MODULE_WATERSLOWDOWN
 
 public void OnMapEnd()
 {
 	// Modules
+	#if MODULE_REQMATCH
+	RM_OnMapEnd();	  // ReqMatch
+	#endif
+
 	#if MODULE_MAPINFO
 	MI_OnMapEnd();	  // MapInfo
 	#endif
@@ -357,15 +361,11 @@ public bool OnClientConnect(int client, char[] rejectmsg, int maxlen)
 }
 #endif
 
-#if MODULE_REQMATCH || MODULE_UNRESERVELOBBY || MODULE_PASSWORDSYSTEM || MODULE_FINALESPAWN
+#if MODULE_UNRESERVELOBBY || MODULE_PASSWORDSYSTEM || MODULE_FINALESPAWN
 
 public void OnClientPutInServer(int client)
 {
 	// Modules
-	#if MODULE_REQMATCH
-	RM_OnClientPutInServer();	 // ReqMatch
-	#endif
-
 	#if MODULE_UNRESERVELOBBY
 	UL_OnClientPutInServer();	 // UnreserveLobby
 	#endif

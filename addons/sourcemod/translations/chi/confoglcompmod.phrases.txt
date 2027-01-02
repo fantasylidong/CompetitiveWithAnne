@@ -2,7 +2,7 @@
 {
 	"ConfoglCompMod_KickedIllegalValue"
 	{
-		"chi"		"{blue}[{default}Confogl{blue}] {olive}%L{default} 因“{green}%s{default}”值非法而被踢出{blue}({default}%f{blue})"
+		"chi"		"{blue}[{default}Confogl{blue}] {olive}%s{default} 因“{green}%s{default}”值非法而被踢出{blue}({default}%f{blue})"
 	}
 	"ConfoglCompMod_MaximumSniperRifleEnforced"
 	{

@@ -2,7 +2,7 @@
 {
 	"ConfoglCompMod_KickedIllegalValue"
 	{
-		"jp"		"{blue}[{default}Confogl{blue}] {olive}%L{default} は、「{green}%s{default}」の値が不正であるためキックされました {blue}({default}%f{blue})"
+		"jp"		"{blue}[{default}Confogl{blue}] {olive}%s{default} は、「{green}%s{default}」の値が不正であるためキックされました {blue}({default}%f{blue})"
 	}
 	"ConfoglCompMod_MaximumSniperRifleEnforced"
 	{

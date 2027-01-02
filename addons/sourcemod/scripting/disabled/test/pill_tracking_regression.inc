@@ -163,7 +163,7 @@ static Action PillRegression_Run(Handle timer)
     g_iSaferoomCount[0] = 0;
     g_iSaferoomCount[1] = 0;
     float started = GetEngineTime();
-    IT_RoundStartTimer(null);
+    IT_RoundStartTimer(null, GetGameTime() - IT_ROUNDSTART_DELAY);
     g_PillRegressionElapsed = GetEngineTime() - started;
     delete g_PillRegressionSaved;
     g_PillRegressionSaved = g_hItemSpawns[IL_PainPills].Clone();
@@ -247,7 +247,7 @@ static Action PillRegression_Restore(Handle timer)
     g_iSaferoomCount[0] = 0;
     g_iSaferoomCount[1] = 0;
     g_bIsRound1Over = true;
-    IT_RoundStartTimer(null);
+    IT_RoundStartTimer(null, GetGameTime() - IT_ROUNDSTART_DELAY);
     CreateTimer(0.1, PillRegression_Second, _, TIMER_FLAG_NO_MAPCHANGE);
     return Plugin_Stop;
 }

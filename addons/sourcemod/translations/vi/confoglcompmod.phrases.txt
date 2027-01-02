@@ -2,7 +2,7 @@
 {
 	"ConfoglCompMod_KickedIllegalValue"
 	{
-		"vi"		"{blue}[{default}Confogl{blue}] {olive}%L{default} đã bị kick vì '{green}%s{default}' có giá trị không hợp lệ {blue}({default}%f{blue})"
+		"vi"		"{blue}[{default}Confogl{blue}] {olive}%s{default} đã bị kick vì '{green}%s{default}' có giá trị không hợp lệ {blue}({default}%f{blue})"
 	}
 	"ConfoglCompMod_MaximumSniperRifleEnforced"
 	{

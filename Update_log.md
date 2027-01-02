@@ -2473,3 +2473,13 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 - `fixes/l4d2_fix_deathspit.smx`（`2.0.2`）：在 `InfernoThinkPost` 完成零坐标差火焰修正后，当 `m_fireCount >= L4D2Direct_GetInfernoMaxFlames(entity)`（酸液火焰数已达扩散上限）时立即解绑该实体的 `SDKHook_Think` / `SDKHook_ThinkPost`，省去酸液存续后半程的冗余逐帧回调开销。
 - `extend/l4d2_spec_target_memory.smx`（`1.1.1`）：定时轮询前先检查场上是否存在真人旁观者，无真人处于旁观队时跳过 `RefreshIdleOwners()` 闲置归属扫描。
 - `extend/anne_team_preset.smx`、`addons/sourcemod/configs/l4d2_private_license.cfg.example`、`database.sql` 与中英文文档（`README.md`、`README.en.md`、`docs/database.md`、`docs/plugin_commands.md`）：将 `sm_team_preset` 的 `ai_diff` 用法说明更新为现行四档加音理档 `0|2|3|4|6`；将私有授权示例更新为 `sourcebans:SID` / `sb_servers` 结构；在 `database.sql` 与数据库文档中补齐 `rygive_self_noff_prefs` 表基线（共 40 张业务表），并同步更新命令索引、6 套武器投票门控说明及 `join_autoupdate 0` 默认配置说明。
+
+### 2027年1月2日 同步 SirPlease/L4D2-Competitive-Rework 上游更新至 `19c5021cc`
+
+- 合入 `upstream/master` 自 `187b0e5f2` 以来的 12 个提交（至 `19c5021cc`）；上游本次没有 Stripper 改动，`zonemod_anne` 无需镜像：
+  - `confoglcompmod.smx`（`2.6.2`）：`confogl_match_autoload` 改为等玩家完全连入后再加载模式，减少客户端崩溃；空配置名不再只卸载插件；先确认地图存在再切换配置，上次指定的地图不再被后续加载误用；空服刚启动就加载模式时，首图多余的药和医疗包会正常清理；`gauntlet_finale_start` 类救援关按救援关处理 Tank；名字带颜色标签的玩家也能因非法客户端参数被踢出。未加载模式时 `sm_fchmatch` 等同 `sm_forcematch`。保留本地分帧加载、CVar 快照恢复和大小写兼容的配置名解析。
+  - `optional/l4d2_hybrid_scoremod.smx`（`2.3.0`）：合并原 `l4d2_hybrid_scoremod_zone.smx`，由新增的 `sm2_incap_penalty`（默认 `0`）控制倒地惩罚，`zonemod`、`zonehunters`、`zoneretro`、`neomod`、`nextmod` 设为 `1`。奖励分改经除颤器惩罚结算，`!health` 与实际得分一致；修复决胜分判错队伍、霰弹枪友伤不扣伤害分、游戏自动解除挂边和接管倒地 Bot 时误扣伤害分。旧 zone 插件与翻译已移除，源码归档。`optional/spechud.smx`（`3.10.4`）改用新的总分接口。
+  - `optional/l4d2_slowdown_control.smx`（`3.0`，新增 `gamedata/l4d2_slowdown_control.txt`）：客户端可正确预测水中减速，改善高延迟手感；修复 Tank 被踢后水中减速整回合不恢复、开镜绕过水中减速、被 Jockey 骑乘且有虚血时移速偏快，以及 Tank 吃到 `90` 伤狙击后短暂两倍速。
+  - `optional/l4d2_saferoom_detect.smx`（`0.0.9`）与 `configs/saferoominfo.txt`：`saferoominfo.txt` 未收录的地图现在会正确改用 `mapinfo.txt` 判断安全屋，并补充和修正多张三方图坐标；Anne 各模式的安全屋物品清理在这些地图上也会随之生效。保留本地 c4m1 第二处医疗包区域。
+  - `optional/l4d_tank_control_eq.smx`（`0.0.31`）：新增 `tankcontrol_circular_tank_assignment`（默认 `0`）。开启后全队都当过 Tank 时，由最久没当的人开始下一轮，避免连续当 Tank；已按本地抽签池与内鬼 Tank 规则适配。
+  - `optional/l4d2_ragdoll_tweaks.smx`（`1.2`）：普感尸体最多阻挡 `0.21` 秒，死亡动画结束或满 `0.5` 秒后淡出。`fixes/l4d2_si_sound_fixes.smx`（`1.1`）：特感死亡时语音会正常停止。`optional/l4d2_blind_infected.smx`（`1.2.4`）：空服直接加载救援图时，特感不再提前看到药。`cfg/cfgogl/deadman/mapinfo.txt`：修正一处失效的 `tank_ban_flow`。

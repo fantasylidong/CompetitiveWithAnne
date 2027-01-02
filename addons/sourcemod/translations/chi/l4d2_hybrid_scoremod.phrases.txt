@@ -74,7 +74,7 @@
 	}
 	"L4D2HybridScoremod_TiebreakerTeam1Team2"
 	{
-		"chi"		"%s{lightgreen}TIEBREAKER{default}：团队 {green}%#1{default} - {olive}%i{default}，团队 {green}%#2{default} - {olive}%i{default}"
+		"chi"		"%s{lightgreen}TIEBREAKER{default}：团队 {green}#1{default} - {olive}%i{default}，团队 {green}#2{default} - {olive}%i{default}"
 	}
 	"L4D2HybridScoremod_TeamsPerformedAbsolutelyEqualImpossible"
 	{

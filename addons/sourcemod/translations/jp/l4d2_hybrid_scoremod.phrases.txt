@@ -74,7 +74,7 @@
 	}
 	"L4D2HybridScoremod_TiebreakerTeam1Team2"
 	{
-		"jp"		"%s{lightgreen}TIEBREAKER{default}:チーム {green}%#1{default} - {olive}%i{default},チーム {green}%#2{default} - {olive}%i{default}"
+		"jp"		"%s{lightgreen}TIEBREAKER{default}:チーム {green}#1{default} - {olive}%i{default},チーム {green}#2{default} - {olive}%i{default}"
 	}
 	"L4D2HybridScoremod_TeamsPerformedAbsolutelyEqualImpossible"
 	{

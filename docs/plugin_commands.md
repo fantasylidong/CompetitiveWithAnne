@@ -314,14 +314,10 @@
 | `optional/l4d2_ghost_warp.smx` | `sm_warp` | 玩家/控制台 | - | - | 25 个模式 |
 | `optional/l4d2_ghost_warp.smx` | `sm_warpto` | 玩家/控制台 | - | - | 25 个模式 |
 | `optional/l4d2_ghost_warp.smx` | `sm_warptosurvivor` | 玩家/控制台 | - | - | 25 个模式 |
-| `optional/l4d2_hybrid_scoremod_zone.smx` | `sm_bonus` | 玩家/控制台 | - | - | 14 个模式 |
-| `optional/l4d2_hybrid_scoremod_zone.smx` | `sm_damage` | 玩家/控制台 | - | - | 14 个模式 |
-| `optional/l4d2_hybrid_scoremod_zone.smx` | `sm_health` | 玩家/控制台 | - | - | 14 个模式 |
-| `optional/l4d2_hybrid_scoremod_zone.smx` | `sm_mapinfo` | 玩家/控制台 | - | - | 14 个模式 |
-| `optional/l4d2_hybrid_scoremod.smx` | `sm_bonus` | 玩家/控制台 | - | - | `acemodrv`, `amrv1v1`, `amrv2v2`, `amrv3v3`, `eq`, `eq1v1`, `eq2v2`, `eq3v3` |
-| `optional/l4d2_hybrid_scoremod.smx` | `sm_damage` | 玩家/控制台 | - | - | `acemodrv`, `amrv1v1`, `amrv2v2`, `amrv3v3`, `eq`, `eq1v1`, `eq2v2`, `eq3v3` |
-| `optional/l4d2_hybrid_scoremod.smx` | `sm_health` | 玩家/控制台 | - | - | `acemodrv`, `amrv1v1`, `amrv2v2`, `amrv3v3`, `eq`, `eq1v1`, `eq2v2`, `eq3v3` |
-| `optional/l4d2_hybrid_scoremod.smx` | `sm_mapinfo` | 玩家/控制台 | - | - | `acemodrv`, `amrv1v1`, `amrv2v2`, `amrv3v3`, `eq`, `eq1v1`, `eq2v2`, `eq3v3` |
+| `optional/l4d2_hybrid_scoremod.smx` | `sm_bonus` | 玩家/控制台 | - | - | 22 个模式 |
+| `optional/l4d2_hybrid_scoremod.smx` | `sm_damage` | 玩家/控制台 | - | - | 22 个模式 |
+| `optional/l4d2_hybrid_scoremod.smx` | `sm_health` | 玩家/控制台 | - | - | 22 个模式 |
+| `optional/l4d2_hybrid_scoremod.smx` | `sm_mapinfo` | 玩家/控制台 | - | - | 22 个模式 |
 | `optional/l4d2_ledgeblock.smx` | `ledge_block_square` | 服务器配置 | - | - | `zm1v1`, `zm2v2`, `zm3v3`, `zonemod` |
 | `optional/l4d2_ledgeblock.smx` | `ledge_remove_block_square` | 服务器配置 | - | - | `zm1v1`, `zm2v2`, `zm3v3`, `zonemod` |
 | `optional/l4d2_map_transitions.smx` | `sm_add_map_transition` | 服务器配置 | - | - | 25 个模式 |

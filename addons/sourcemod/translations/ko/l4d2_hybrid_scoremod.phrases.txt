@@ -74,7 +74,7 @@
 	}
 	"L4D2HybridScoremod_TiebreakerTeam1Team2"
 	{
-		"ko"		"%s{lightgreen}TIEBREAKER{default}:팀 {green}%#1{default} - {olive}%i{default},팀 {green}%#2{default} - {olive}%i{default}"
+		"ko"		"%s{lightgreen}TIEBREAKER{default}:팀 {green}#1{default} - {olive}%i{default},팀 {green}#2{default} - {olive}%i{default}"
 	}
 	"L4D2HybridScoremod_TeamsPerformedAbsolutelyEqualImpossible"
 	{

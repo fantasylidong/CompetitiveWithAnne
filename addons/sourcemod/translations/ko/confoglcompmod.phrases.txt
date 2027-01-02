@@ -2,7 +2,7 @@
 {
 	"ConfoglCompMod_KickedIllegalValue"
 	{
-		"ko"		"{blue}[{default}Confogl{blue}] {olive}%L{default}는 '{green}%s{default}'에 잘못된 값이 있어서 쫓겨났습니다. {blue}({default}%f{blue})"
+		"ko"		"{blue}[{default}Confogl{blue}] {olive}%s{default}는 '{green}%s{default}'에 잘못된 값이 있어서 쫓겨났습니다. {blue}({default}%f{blue})"
 	}
 	"ConfoglCompMod_MaximumSniperRifleEnforced"
 	{

@@ -2,7 +2,7 @@
 {
 	"ConfoglCompMod_KickedIllegalValue"
 	{
-		"en"		"{blue}[{default}Confogl{blue}] {olive}%L{default} was kicked for having an illegal value for '{green}%s{default}' {blue}({default}%f{blue})"
+		"en"		"{blue}[{default}Confogl{blue}] {olive}%s{default} was kicked for having an illegal value for '{green}%s{default}' {blue}({default}%f{blue})"
 	}
 	"ConfoglCompMod_MaximumSniperRifleEnforced"
 	{

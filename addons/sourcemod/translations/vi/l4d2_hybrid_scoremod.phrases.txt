@@ -74,7 +74,7 @@
 	}
 	"L4D2HybridScoremod_TiebreakerTeam1Team2"
 	{
-		"vi"		"%s{lightgreen}TIEBREAKER{default}:Đội {green}%#1{default} - {olive}%i{default},Đội {green}%#2{default} - {olive}%i{default}"
+		"vi"		"%s{lightgreen}TIEBREAKER{default}:Đội {green}#1{default} - {olive}%i{default},Đội {green}#2{default} - {olive}%i{default}"
 	}
 	"L4D2HybridScoremod_TeamsPerformedAbsolutelyEqualImpossible"
 	{
