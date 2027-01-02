@@ -7,9 +7,9 @@
 #include <sdkhooks>
 #include <left4dhooks>
 #include <SteamWorks>
-#include <anne_ai_version>
 #undef REQUIRE_PLUGIN
 #include <confogl>
+#include <anne_ai_version>
 #define IsValidClient(%1)		(1 <= %1 <= MaxClients && IsClientInGame(%1))
 #define LEGACY_WEPID_SMG_SILENCED	7
 #define LEGACY_WEPID_SMG_MP5		33
@@ -120,15 +120,8 @@ public void Cvar_InfectedTime(ConVar convar, const char[] oldValue, const char[]
 public void Cvar_InfectedLimit(ConVar convar, const char[] oldValue, const char[] newValue)
 {
 	CommonLimit = GetConVarInt(g_hCvarInfectedLimit);
-	char tags[64];
-	tags[0] = '\0';
-	ConVar readyCfgName = FindConVar("l4d_ready_cfg_name");
-	if(readyCfgName != null)
-		GetConVarString(readyCfgName, tags, sizeof(tags));
 	if (IsAnnePlusWeaponMode(Weapon) && CommonLimit < 10
-		&& StrContains(tags, "HardCore", false) == -1
-		&& StrContains(tags, "Shotgun", false) == -1
-		&& (StrContains(tags, "WitchParty", false) != -1 || StrContains(tags, "AllCharger", false) != -1 || StrContains(tags, "AnneHappy", false) != -1))
+		&& IsManagedAnneWeaponMode() && !AnneAI_IsSinglePlayerMode())
 	{
 		g_hCvarWeapon.IntValue = GetDefaultAnneWeaponForCurrentVersion();
 		CPrintToChatAll("%t", "Text_NotExceed10SpecialAnne");
@@ -235,7 +228,7 @@ void Frame_SyncShotgunSpreadAfterConfogl()
 
 	ConVar centerPellet = FindConVar("sgspread_center_pellet");
 	if (centerPellet != null)
-		centerPellet.IntValue = IsAnnePlusWeaponMode(Weapon) ? 0 : 1;
+		centerPellet.IntValue = (Weapon == 2) ? 0 : 1;
 }
 
 // 老 Anne / 旧 Anne+ 枪械没有 MP5 数据，当时地图上的 MP5 会换成消音冲锋枪，随机刷新点也只出 Uzi 和消音。
@@ -490,7 +483,7 @@ Action Timer_ReplaceLegacyMp5(Handle timer)
 
 bool EnforceAnneWeapon()
 {
-	if (Weapon >= 0 && Weapon <= 5)
+	if (AnneAI_IsWeaponModeAvailable(Weapon, AnneAI_IsSinglePlayerMode()))
 		return false;
 
 	if (!IsManagedAnneWeaponMode())
@@ -506,15 +499,9 @@ public void CvarWeapon(ConVar convar, const char[] oldValue, const char[] newVal
 	if (EnforceAnneWeapon())
 		return;
 
-	char tags[64];
-	tags[0] = '\0';
-	ConVar readyCfgName = FindConVar("l4d_ready_cfg_name");
-	if(readyCfgName != null)
-		GetConVarString(readyCfgName, tags, sizeof(tags));
-
 	if (IsAnnePlusWeaponMode(Weapon))
 	{
-		if (CommonLimit < 10 && StrContains(tags, "Alone", false) == -1 && StrContains(tags, "1vHunters", false) == -1)
+		if (CommonLimit < 10 && !AnneAI_IsSinglePlayerMode())
 		{
 			CPrintToChatAll("%t", "Text_CannotUseAnneHappyPlus");
 			g_hCvarWeapon.IntValue = GetDefaultAnneWeaponForCurrentVersion();

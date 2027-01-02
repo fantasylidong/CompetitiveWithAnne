@@ -2437,3 +2437,39 @@ witchparty 和 allcharger模式在普通药役的基础上小僵尸再减少17-2
 ### 2027年1月1日 删除武器配置注释和更新日志里的强度限制
 
 - `cfg/vote/weapon/AnneHappy.cfg` 与 `cfg/vote/weapon/AnneHappyPlus.cfg`：删除注释里限制枪械强度的说法。四语更新日志里 2026 年 11 月和 12 月的同类说法也一并删除，当时的数值改动记录保留。枪械数值不变。
+
+### 2027年1月1日 乘梯运行期间冻结刷特波次时钟并静默清理旧楼层残余特感
+
+- `optional/AnneHappy/infected_control.smx` 与 `optional/AnneHappy/infected_control26-08.smx`（新增独立 `elevator_ride.inc`，联动各自 `wave_decider.inc`、`anti_baiter.inc`、`wave_control.inc` 与 `teleport_monitor.inc`）：
+  - **乘梯运行态识别**：通过 `m_hGroundEntity -> m_hMoveParent` 承载链识别 `func_elevator` 以及垂直升降中的 `func_tracktrain` / `func_movelinear` / `func_door`（同时基于载体局部相对坐标保持轿厢内原地起跳判定，不误判大厅外开门防守或水平列车）。
+  - **杜绝电梯内攒波与偷跑下一波时钟**：当至少半数存活生还者位于移动中的电梯内时，立即清空尚未刷出的待刷队列与传送/原地复用队列，正交冻结 `WaveDecider` 与 `Anti-Bait` 时钟，并在电梯到站停稳确认（`0.35s`）后按新楼层重建 Anti-Bait 空间/Flow 基线、为临近到点的倒计时保底留出 `4.0s` 出轿厢缓冲，彻底消除“进梯打一波 + 出梯吃攒波 + 偷跑计时紧接第三波”的连刷问题。
+  - **旧楼层残余特感静默清理**：乘梯期间暂停传送入队，并对不在活跃电梯内、未控人且已脱离视线或拉开跨层高度差（`>= 220u`）的旧楼层 AI 特感直接静默踢除（不记死亡 CD、不回填传送队列）。
+
+### 2027年1月1日 修复一代图 TAB 计分板左侧隐身与生还者角色 UI/模型错位
+
+- `duoren/l4d2_survivor_set_manager.smx` 与 `cfg/sourcemod/pve_character_select.cfg`：将 `Identity_of_l4d2_in_l4d1_map` 默认值由 `1` 改为 `0`，保持一代图服务端使用原生 `survivor_set = 1`（内部 `m_survivorCharacter` 为 `0..3`），消除服务端强置 `4..7` 而客户端本地 `FastGetSurvivorSet() == 1` 且 `CTerrorClientScoreBoardDialog` 仅扫描 `0..3` 导致的一代角色在 TAB 左侧集体隐身或仅剩 1 人显示的问题。
+- `duoren/l4d2_survivor_identity_manager.smx`：
+  - `Frame_ApplyIdentityAssignment` 在 `g_iNewChar[client] >= 0` 分支补齐 `m_survivorCharacter` 同步写入，修复未走 `SetCharacter` 路径时只更换 3D 模型不更新 `m_survivorCharacter` 造成的 HUD / TAB 角色头像与模型错配。
+  - `Hook_ChangeLevelNow_Post` 与 `OnMapStart` 增加 `CDirector::IsInTransition()` 校验，防止 `AnneHappy` 等 `versus` 底层模式触发 `InfoChangelevel::ChangeLevelNow` 时假阳性置位 `g_bInTransition` 跳过开局角色注入；同时将 `FillRemainingSurvivorTeamSlotsWithBots` 改为 `Hook_Pre` 退出过渡态，使补位新 Bot 正常接受角色分配，并让 `OnMapStart` 预缓存全部 8 个标准生还者模型、`Frame_SyncBotName` 优先按实体当前模型匹配真实角色名。
+- `extend/join.smx`（`join_character_select.inc`）：`ApplySurvivorModel` 在更换当前地图原生代生还者模型且目标 `0..3` 槽位空闲（或安全区内仅被跨代模型占用）时同步更新 `m_survivorCharacter` 与 Bot 名称，消除非 PVE 模式下管理员角色喜好或 `!csc` 换模后的 UI 与模型不匹配。
+
+### 2027年1月2日 重整现行版与 26-08 武器阶梯、恢复双喷蹲射零散布并统一武器档位门控
+
+- `include/anne_ai_version.inc`、`extend/vote.smx` 与 `optional/AnneHappy/text.smx`：
+  - 新增 `AnneAI_IsWeaponModeAvailable(weaponMode, isSinglePlayer)` 与 `AnneAI_IsSinglePlayerMode()` 统一武器档位门控，并将 `vote.sp` 与 `text.sp` 的单人模式判定统一收敛为优先读取 `LGO_GetConfigName`、回退 `l4d_ready_cfg_name` 同源逻辑：`2027-01` 正式版多人模式仅开放正式 `AnneHappy`（`ZonemodWeapon 0`）与 `zonemod`（`ZonemodWeapon 1`）；单人模式（`Alone` / `1vHunters`，默认 `0`）与 `2026-08` 及更早历史版本（默认 `4`）开放全部 6 套武器（`0..5`）投票与运行赋值（非单人模式下 `2` 与 `5` 仍需 `l4d_infected_limit >= 10`）。
+  - `AnneHappyPlus2608.cfg` 开启中心弹丸 `sgspread_center_pellet 1`，`text.smx` 换图次帧同步仅对 7 月前 `AnneHappyPlusOld`（`ZonemodWeapon 2`）维持 `0`，其余档位均为 `1`；同时将全部三套配置（`AnneHappy.cfg`、`AnneHappy2608.cfg`、`AnneHappyPlus2608.cfg`）的木喷与铁喷蹲伏散布 `minduckspread` 统一设为原生 `0.0`，恢复蹲定预瞄时的零随机中心弹道，并补齐所有冲锋枪的 `minairspread` 使其严格高于 `maxmovespread`。
+- `cfg/vote/weapon/AnneHappy.cfg`（正式版枪械，强化冲锋枪距离/姿态分工并使副武器回归经典伤害与原生衰减基线）：
+  - Uzi（`smg`）：`damage 23`、`range 2500`、`rangemod 0.88`、`gainrange 900`、`tankdamagemult 0.98`、`reloadduration 1.75`、站/蹲/空中/移动散布 `0.75 / 0.50 / 1.15 / 0.88`、`spreadpershot 0.12`、`spreaddecay 6.0`、`maxspread 16.0`（`174u` 内 `7` 枪 `150 HP` 空爆、`13` 枪击杀 `275 HP` Jockey，`356u` 内 `12` 枪击杀 `250 HP` 特感）。
+  - 消音冲锋枪（`smg_silenced`）：`damage 27`、`range 2200`、`rangemod 0.78`、`gainrange 900`、`tankdamagemult 0.97`、`reloadduration 1.95`、站/蹲/空中/移动散布 `0.82 / 0.55 / 1.90 / 1.75`、`spreadpershot 0.16`、`spreaddecay 5.5`、`maxspread 22.0`（`155u` 内 `2` 枪清 `50 HP` 普感/Boomer、`10` 枪击杀 `250 HP` 特感，`323u` 内 `11` 枪击杀 `250 HP` 特感，于 `~330u` 干净交棒给 MP5）。
+  - MP5（`smg_mp5`）：`damage 26`、`cycletime 0.075`、`range 2300`、`rangemod 0.925`、`gainrange 640`、`clipsize / defclip 60`、`reloadduration 2.45`、`tankdamagemult 1.00`、站/蹲/空中/移动散布 `0.42 / 0.16 / 2.75 / 2.60`、`spreadpershot 0.12`、`spreaddecay 6.0`、`maxspread 22.0`（`252u` 内 `2` 枪清普感、`10` 枪击杀 `250 HP` 特感，`754u` 内 `11` 枪击杀 `250 HP` 特感）。
+  - 双喷与副武器：木喷设为 `16×20`、`scatterpitch / scatteryaw 2.28`、`minduckspread 0.0`、`rangemod 0.66`、`reloaddurationmult 0.82`、`tankdamagemult 0.87`（`161u` 内全中秒 `275 HP` Jockey、`250u` 内全中秒 `250 HP` 特感）；铁喷设为 `17×17`（`1+8+8` 对称双环）、`scatterpitch / scatteryaw 1.73`、`minduckspread 0.0`、`rangemod 0.78`、`reloaddurationmult 0.88`、`tankdamagemult 0.88`（`252u` 内全中秒 `250 HP` 特感）；马格南设为 `damage 100`、`rangemod 0.75`、站/蹲/空中/移动散布 `1.15 / 0.48 / 2.50 / 1.95`、`spreadpershot 1.50`、`maxspread 18.0`、`tankdamagemult 0.80`（原生 `2` 层穿透，`1204u` 内 `2` 枪破石与 `1` 枪秒 `50 HP` 普感/Boomer，`500u` 内 `2` 枪空爆，`303u` 内 `3` 枪救急秒 `250 HP` 特感、`144u` 内 `3` 枪秒 `275 HP` Jockey）；小手枪/双枪设为 `damage 45`、`rangemod 0.75`、站/蹲/空中/移动散布 `1.25 / 0.70 / 2.50 / 1.95`、`spreadpershot 0.76`、`spreaddecay 5.2`、`maxspread 6.8`、`tankdamagemult 0.78`（`119u` 内 `6` 枪秒 `250 HP` 特感、`387u` 内 `7` 枪，`293u` 内 `4` 枪空爆，`521u` 内 `3` 枪破石，`1021u` 内 `2` 枪清普感）。
+- `cfg/vote/weapon/AnneHappy2608.cfg`、`cfg/vote/weapon/AnneHappyPlus2608.cfg`、`cfg/vote/weapon/AnneHappyOld.cfg` 与 `cfg/vote/weapon/AnneHappyPlusOld.cfg`：
+  - `AnneHappy2608.cfg`：还原 8 月 `24` 伤 Uzi（`rangemod 0.85`、`gainrange 0`、`reloadduration 1.80`、站/蹲/空中/移动散布 `0.78 / 0.52 / 1.15 / 0.86`、`spreadpershot 0.11`、`maxspread 18.0`、`tankdamagemult 0.97`）、`25` 伤消音冲锋枪（`rangemod 0.84`、`gainrange 900`、`reloadduration 2.00`、站/蹲/空中/移动散布 `0.88 / 0.60 / 1.85 / 1.65`、`spreadpershot 0.22`、`spreaddecay 5.0`、`maxspread 30.0`、`tankdamagemult 1.00`）与 `26` 伤 MP5（`range 2200`、`rangemod 0.92`、`gainrange 600`、`reloadduration 2.45`、站/蹲/空中/移动散布 `0.40 / 0.12 / 2.65 / 2.50`、`spreadpershot 0.08`、`maxspread 25.0`、`tankdamagemult 0.99`）；双喷为 `16×17` 铁喷（`1.76°`、`minduckspread 0.0`、`rangemod 0.79`、`reloaddurationmult 0.90`、`tankdamagemult 0.96`，`137u` 内全中秒 `250 HP` 特感并保留对 Jockey 一喷接推节奏）与 `14×20` 木喷（`2.38°`、`minduckspread 0.0`、`rangemod 0.75`、`reloaddurationmult 0.88`、`tankdamagemult 0.98`）；马格南与手枪同正式版 `AnneHappy.cfg`（`100` 伤 / `0.75` 衰减 / `0.80` 打克马格南与 `45` 伤 / `0.75` 衰减 / `0.76` 防炸膛扩散 / `0.78` 打克手枪）。
+  - `AnneHappyPlus2608.cfg`：开启 `sgspread_center_pellet 1`；Uzi 设为 `damage 24`、`rangemod 0.92`、`gainrange 900`、`reloadduration 1.70`、站/蹲/空中/移动散布 `0.70 / 0.45 / 1.10 / 0.82`、`spreadpershot 0.10`、`maxspread 16.0`、`tankdamagemult 0.94`；消音冲锋枪设为 `damage 27`、`rangemod 0.86`、`gainrange 900`、`reloadduration 1.92`、站/蹲/空中/移动散布 `0.80 / 0.52 / 1.75 / 1.60`、`spreadpershot 0.16`、`spreaddecay 5.5`、`maxspread 22.0`、`tankdamagemult 0.93`；MP5 设为 `damage 28`、`range 2300`、`rangemod 0.935`、`gainrange 640`、`reloadduration 2.40`、站/蹲/空中/移动散布 `0.36 / 0.12 / 2.50 / 2.35`、`spreadpershot 0.10`、`maxspread 22.0`、`tankdamagemult 0.93`；双喷为 `18×17` 铁喷（`1.68°`、`minduckspread 0.0`、`rangemod 0.81`、`reloaddurationmult 0.80`、`tankdamagemult 0.92`）与 `17×20` 木喷（`2.20°`、`minduckspread 0.0`、`rangemod 0.72`、`reloaddurationmult 0.75`、`tankdamagemult 0.88`）；马格南与手枪同正式版 `AnneHappy.cfg`（`100 / 0.75 / 0.80` 与 `45 / 0.75 / 0.78`）。
+  - `AnneHappyOld.cfg` 与 `AnneHappyPlusOld.cfg`：保留 7 月前老枪全部原始基线属性，仅将 `pistol` 的 `spreadpershot` 由 `1.4` 修正为 `0.75`、`maxspread` 由 `20` 修正为 `6.5`，修复双枪连点扩散炸膛至 `19.5°` 的问题。
+
+### 2027年1月2日 优化隐形酸液修复与旁观记忆轮询开销并同步数据库与命令文档
+
+- `fixes/l4d2_fix_deathspit.smx`（`2.0.2`）：在 `InfernoThinkPost` 完成零坐标差火焰修正后，当 `m_fireCount >= L4D2Direct_GetInfernoMaxFlames(entity)`（酸液火焰数已达扩散上限）时立即解绑该实体的 `SDKHook_Think` / `SDKHook_ThinkPost`，省去酸液存续后半程的冗余逐帧回调开销。
+- `extend/l4d2_spec_target_memory.smx`（`1.1.1`）：定时轮询前先检查场上是否存在真人旁观者，无真人处于旁观队时跳过 `RefreshIdleOwners()` 闲置归属扫描。
+- `extend/anne_team_preset.smx`、`addons/sourcemod/configs/l4d2_private_license.cfg.example`、`database.sql` 与中英文文档（`README.md`、`README.en.md`、`docs/database.md`、`docs/plugin_commands.md`）：将 `sm_team_preset` 的 `ai_diff` 用法说明更新为现行四档加音理档 `0|2|3|4|6`；将私有授权示例更新为 `sourcebans:SID` / `sb_servers` 结构；在 `database.sql` 与数据库文档中补齐 `rygive_self_noff_prefs` 表基线（共 40 张业务表），并同步更新命令索引、6 套武器投票门控说明及 `join_autoupdate 0` 默认配置说明。

@@ -14,6 +14,8 @@
  * 4. 诱敌阶段设硬超时上限（默认 8 秒）；生还队形变动、推进、受控或与诱饵交战后立即放行主力波
  */
 
+#define ELEVATOR_EXIT_MIN_WAVE_DELAY 4.0
+
 enum WaveDecisionState
 {
     WD_Idle = 0,           // 空闲：没有活跃波
@@ -29,6 +31,7 @@ enum struct WaveDecider
     float stateStartTime;      // 当前状态开始时间
     float timerStartTime;      // 16秒定时器开始时间
     float pauseStartedAt;      // 暂停期间冻结全部波次时钟
+    float elevatorStartedAt;   // 乘梯运行期间冻结波次时钟（与暂停正交）
     bool earlyTriggered;       // 是否已触发提前机制
     bool pressureObserved;     // 定时器运行期间是否观察到破点压力
     bool eventReleasePending;  // 暂停中触发机关时，解除暂停后立即结束 Anti-Bait 延长
@@ -44,6 +47,7 @@ enum struct WaveDecider
         this.stateStartTime = now;
         this.timerStartTime = 0.0;
         this.pauseStartedAt = 0.0;
+        this.elevatorStartedAt = 0.0;
         this.earlyTriggered = false;
         this.pressureObserved = false;
         this.eventReleasePending = false;
@@ -61,6 +65,7 @@ enum struct WaveDecider
         this.stateStartTime = 0.0;
         this.timerStartTime = 0.0;
         this.pauseStartedAt = 0.0;
+        this.elevatorStartedAt = 0.0;
         this.earlyTriggered = false;
         this.pressureObserved = false;
         this.eventReleasePending = false;
@@ -101,6 +106,8 @@ enum struct WaveDecider
                 this.timerStartTime += pausedFor;
             if (this.holdReleaseSince > 0.0)
                 this.holdReleaseSince += pausedFor;
+            if (this.elevatorStartedAt > 0.0)
+                this.elevatorStartedAt += pausedFor;
             this.pauseStartedAt = 0.0;
             AntiBait_OnLureUnpause(pausedFor);
         }
@@ -115,10 +122,67 @@ enum struct WaveDecider
         }
     }
 
+    void OnElevatorEnter(float now)
+    {
+        if (this.state == WD_Idle || this.elevatorStartedAt > 0.0)
+            return;
+
+        float effectiveNow = (this.pauseStartedAt > 0.0) ? this.pauseStartedAt : now;
+        if (this.state == WD_IntensiveCheck)
+        {
+            WaveSpawnReport_RecordAntiBaitHoldEnd(effectiveNow);
+            AntiBait_EndLurePhase(false);
+            this.holdReleaseSince = 0.0;
+            this.eventReleasePending = false;
+            this.pressureObserved = false;
+            if (this.timerStartTime <= 0.0)
+                this.timerStartTime = effectiveNow - DifficultyStrategy_GetConfiguredWaveDelay();
+            this.state = WD_TimerRunning;
+            this.stateStartTime = effectiveNow;
+            WaveDecider_Debug("Elevator enter during IntensiveCheck -> revert to TimerRunning");
+        }
+
+        this.elevatorStartedAt = effectiveNow;
+        WaveDecider_Debug("Elevator freeze started at %.1f", effectiveNow);
+    }
+
+    void OnElevatorExit(float now)
+    {
+        if (this.elevatorStartedAt <= 0.0)
+            return;
+
+        float effectiveNow = (this.pauseStartedAt > 0.0) ? this.pauseStartedAt : now;
+        float rideFor = FloatMax(0.0, effectiveNow - this.elevatorStartedAt);
+        this.elevatorStartedAt = 0.0;
+
+        this.waveStartTime += rideFor;
+        this.stateStartTime += rideFor;
+        if (this.timerStartTime > 0.0)
+            this.timerStartTime += rideFor;
+        if (this.holdReleaseSince > 0.0)
+            this.holdReleaseSince += rideFor;
+        this.pressureObserved = false;
+
+        if (this.state == WD_TimerRunning && this.timerStartTime > 0.0)
+        {
+            float interval = DifficultyStrategy_GetConfiguredWaveDelay();
+            float minDelay = FloatMin(interval, ELEVATOR_EXIT_MIN_WAVE_DELAY);
+            float remaining = interval - (effectiveNow - this.timerStartTime);
+            if (remaining < minDelay)
+            {
+                this.timerStartTime = effectiveNow - (interval - minDelay);
+                remaining = minDelay;
+            }
+            Traitor_UpdateSpawnLockedCountdown(remaining);
+        }
+
+        WaveDecider_Debug("Elevator freeze ended (+%.1fs)", rideFor);
+    }
+
     // 每秒调用一次的更新函数
     void Update()
     {
-        if (this.state == WD_Idle)
+        if (this.state == WD_Idle || this.elevatorStartedAt > 0.0)
             return;
 
         if (EventPressure_ShouldBypassAntiBait())
@@ -493,6 +557,32 @@ stock void WaveDecider_OnUnpause()
     gWD.OnUnpause();
 }
 
+stock void WaveDecider_OnElevatorEnter(float now)
+{
+    gWD.OnElevatorEnter(now);
+}
+
+stock void WaveDecider_OnElevatorExit(float now)
+{
+    gWD.OnElevatorExit(now);
+}
+
+stock bool WaveDecider_IsElevatorFrozen()
+{
+    return gWD.elevatorStartedAt > 0.0;
+}
+
+static float WaveDecider_GetEffectiveNow()
+{
+    if (gWD.pauseStartedAt > 0.0 && gWD.elevatorStartedAt > 0.0)
+        return FloatMin(gWD.pauseStartedAt, gWD.elevatorStartedAt);
+    if (gWD.pauseStartedAt > 0.0)
+        return gWD.pauseStartedAt;
+    if (gWD.elevatorStartedAt > 0.0)
+        return gWD.elevatorStartedAt;
+    return GetGameTime();
+}
+
 stock WaveDecisionState WaveDecider_GetState()
 {
     return gWD.state;
@@ -505,13 +595,15 @@ stock bool WaveDecider_IsActive()
 
 stock bool WaveDecider_IsAntiBaitArmWindowOpen()
 {
+    if (gWD.elevatorStartedAt > 0.0)
+        return false;
     if (gWD.state == WD_IntensiveCheck)
         return true;
     if (gWD.state != WD_TimerRunning || gWD.timerStartTime <= 0.0)
         return false;
 
     float interval = DifficultyStrategy_GetConfiguredWaveDelay();
-    float remaining = interval - (GetGameTime() - gWD.timerStartTime);
+    float remaining = interval - (WaveDecider_GetEffectiveNow() - gWD.timerStartTime);
     return remaining <= gCV.fAntiBaitArmBefore;
 }
 
@@ -523,7 +615,7 @@ stock float WaveDecider_GetReleaseEta()
         return -1.0;
 
     float remaining = DifficultyStrategy_GetConfiguredWaveDelay()
-        - (GetGameTime() - gWD.timerStartTime);
+        - (WaveDecider_GetEffectiveNow() - gWD.timerStartTime);
     return (remaining > 0.0) ? remaining : 0.0;
 }
 
@@ -536,6 +628,6 @@ stock float WaveDecider_GetEarlyCheckRemaining()
         return -1.0;
 
     float remaining = DifficultyStrategy_GetWaveCheckDelay()
-        - (GetGameTime() - gWD.waveStartTime);
+        - (WaveDecider_GetEffectiveNow() - gWD.waveStartTime);
     return (remaining > 0.0) ? remaining : 0.0;
 }

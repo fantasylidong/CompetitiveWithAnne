@@ -10,7 +10,7 @@
 
 1. **版本要求**：推荐使用 **MySQL 5.7+** 或 **MySQL 8.0+**（字符集统一使用 `utf8mb4`）。
 2. **一步导入完整基线**：
-   仓库根目录的 [`database.sql`](../database.sql) 始终维护当前最新、完整的数据库表结构，执行后会自动创建 **`chat`** 与 **`l4d2stats`** 两个数据库及全部 39 张业务表：
+   仓库根目录的 [`database.sql`](../database.sql) 始终维护当前最新、完整的数据库表结构，执行后会自动创建 **`chat`** 与 **`l4d2stats`** 两个数据库及全部 40 张业务表：
    ```bash
    mysql -h <你的MySQL地址> -P <端口> -u <用户名> -p < database.sql
    ```
@@ -27,7 +27,7 @@
 | Section 名称 | 对应 `database` | 驱动类型 | 主要使用插件与职责 |
 | --- | --- | --- | --- |
 | **`l4dstats`** | `l4d2stats` | `mysql` | `l4d_stats`（积分排行、季度记录、地图通关计时 `map_runs`）、`l4d2_weapon_balance_stats`（武器实战遥测）、`annehappy_dynamic_ai_difficulty`（动态 AI 难度分位阈值）、`anne_traitor_quota`（内鬼配额）、`l4d2_blacklist`、`l4d2_damage_show`、`l4d2_scripted_hud`、`l4d_player_count_unload_mode` 等 |
-| **`rpg`** | `l4d2stats` | `mysql` | `rpg`（RPG 商店、生还者角色优先级偏好、副武器拾取偏好）、`l4d_hats`（帽子佩戴与视角偏好）、`l4d2_hitsound`（个人击中/击杀音效配置），与 `l4dstats` 共用 `l4d2stats` 库 |
+| **`rpg`** | `l4d2stats` | `mysql` | `rpg`（RPG 商店、生还者角色优先级偏好、副武器拾取偏好）、`l4d_hats`（帽子佩戴与视角偏好）、`l4d2_hitsound`（个人击中/击杀音效配置）、`extend/rygive`（管理员 `!noff` 自身免友伤开关 `rygive_self_noff_prefs`，未配置或连不上时只用 `clientprefs`），与 `l4dstats` 共用 `l4d2stats` 库 |
 | **`chatlog`** | `chat` | `mysql` | `chatlog`（游戏内聊天记录 `chat_log` 及进出服/指令/回合审计日志 `chat_audit_log`） |
 | **`globalchat`** | `chat` | `mysql` | `global_chat`（跨服全服聊天与组队广播 `anne_global_chat*`），与 `chatlog` 共用 `chat` 库 |
 | **`sourcebans`** | `sourcebans` | `default` (`mysql`) | `sbpp_main`、`sbpp_comms`、`sbpp_checker`、`sbpp_admcfg`、`sbpp_report`。**注**：`sourcebans` 库表由 SourceBans++ Web 端安装程序初始化，不包含在 `database.sql` 中；若未部署 SourceBans++，请从 `cfg/sharedplugins.cfg` 中注释掉 `sbpp_*.smx` |

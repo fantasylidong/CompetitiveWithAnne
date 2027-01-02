@@ -2402,7 +2402,79 @@ int main() {
     assert(gAB.state == AB_Off && !gAB.spreadStallPressure && !AntiBait_ShouldHoldWave());
 
     std::cout << "[PASS] (15) Anti-Bait blocked multi-flag telemetry & clean AB_Off / scripted-event transitions\n";
-    std::cout << "ALL 14 INFECTED WAVE TIMING CONTRACTS PASSED\n";
+
+    // ------------------------------------------------------------------
+    // (16) Elevator ride freeze: no mid-shaft wave stacking/clock steal,
+    //      4s exit floor, Z-elevation baseline reset, and pause orthogonality
+    // ------------------------------------------------------------------
+    ResetSimulation(100.0f);
+    g_clients[1].origin = {-900.0f, 0.0f, 0.0f};
+    g_clients[3].origin = {900.0f, 0.0f, 0.0f};
+    StartFreshWave(0, 0);
+    TickAt(101.0f); // early trigger -> 16s timer starts at 101.0 (deadline 117.0)
+    assert(WaveDecider_GetState() == WD_TimerRunning);
+    TickAt(107.0f); // 6s elapsed, 10s remaining
+    assert(Approx(WaveDecider_GetReleaseEta(), 10.0f));
+
+    // Enter 30s elevator ride (107 -> 137) while rising +1500u in Z and losing flow readings
+    AntiBait_OnElevatorEnter(107.0f);
+    WaveDecider_OnElevatorEnter(107.0f);
+    assert(WaveDecider_IsElevatorFrozen());
+    for (int t = 108; t <= 137; ++t) {
+        for (int s = 1; s <= 4; ++s) {
+            g_clients[s].flowValid = false;
+            g_clients[s].origin[2] = float(t - 107) * 50.0f; // +1500u vertical travel
+        }
+        // Pause mid-ride for 5s (115 -> 120) to verify orthogonal clock shift
+        if (t == 115) {
+            g_now = 115.0f;
+            AntiBait_OnPause();
+            WaveDecider_OnPause();
+        } else if (t == 120) {
+            g_now = 120.0f;
+            AntiBait_OnUnpause();
+            WaveDecider_OnUnpause();
+        } else if (t < 115 || t > 120) {
+            TickAt(float(t));
+        }
+        assert(g_startWaveCalls == 0);
+        assert(Approx(WaveDecider_GetReleaseEta(), 10.0f));
+    }
+    g_now = 137.0f;
+    for (int s = 1; s <= 4; ++s) g_clients[s].flowValid = true;
+    AntiBait_OnElevatorExit(137.0f);
+    WaveDecider_OnElevatorExit(137.0f);
+    assert(!WaveDecider_IsElevatorFrozen());
+    assert(Approx(WaveDecider_GetReleaseEta(), 10.0f));
+    assert(!gAB.baselineCenterValid);
+    TickAt(146.0f);
+    assert(g_startWaveCalls == 0);
+    TickAt(147.0f); // 137 + 10s remaining -> clean single wave release
+    assert(g_startWaveCalls == 1);
+
+    // Near-deadline / IntensiveCheck elevator entry enforces 4.0s exit buffer
+    ResetSimulation(200.0f);
+    StartFreshWave(6, 6);
+    TickAt(208.0f);
+    gST.totalSI = 0;
+    gST.siQueueCount = 0;
+    TickAt(220.0f);
+    TickAt(224.0f); // enters WD_IntensiveCheck lure hold
+    assert(WaveDecider_GetState() == WD_IntensiveCheck && gST.lureActive);
+    AntiBait_OnElevatorEnter(225.0f);
+    WaveDecider_OnElevatorEnter(225.0f);
+    assert(WaveDecider_GetState() == WD_TimerRunning && !gST.lureActive);
+    g_now = 245.0f;
+    AntiBait_OnElevatorExit(245.0f);
+    WaveDecider_OnElevatorExit(245.0f);
+    assert(Approx(WaveDecider_GetReleaseEta(), 4.0f));
+    TickAt(248.0f);
+    assert(g_startWaveCalls == 0);
+    TickAt(249.0f); // fires after 4s exit grace
+    assert(g_startWaveCalls == 1);
+
+    std::cout << "[PASS] (16) Elevator ride freeze, Z-baseline reset, 4s exit grace, and pause orthogonality\n";
+    std::cout << "ALL INFECTED WAVE TIMING CONTRACTS PASSED\n";
     return 0;
 }
 """

@@ -15,7 +15,7 @@ static void TeleportMonitor_PauseInvisibleTime(int client)
     gST.teleLastSampleTime[client] = 0.0;
 }
 
-static void TeleportMonitor_ResetAllInvisibleTime()
+void TeleportMonitor_ResetAllInvisibleTime()
 {
     for (int client = 1; client <= MaxClients; client++)
         TeleportMonitor_ResetInvisibleTime(client);
@@ -57,6 +57,15 @@ Action Timer_TeleportTick(Handle timer)
         return Plugin_Continue;
     }
 
+    float now = GetGameTime();
+    ElevatorRide_Update(now);
+    if (ElevatorRide_IsActive())
+    {
+        TeleportMonitor_PauseAllInvisibleTime();
+        ElevatorRide_CullLeftBehindSpecials(now);
+        return Plugin_Continue;
+    }
+
     RefreshLastGoodSurPctTick();
     // AntiBait_Update() 已在 Timer_CheckSpawnWindow 中每秒调用，此处不重复调用
 
@@ -66,7 +75,6 @@ Action Timer_TeleportTick(Handle timer)
         return Plugin_Continue;
     }
 
-    float now = GetGameTime();
     Visibility_EnsureCurrentEyeSnapshot();
 
     for (int c = 1; c <= MaxClients; c++)

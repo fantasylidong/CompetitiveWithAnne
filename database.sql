@@ -484,6 +484,14 @@ CREATE TABLE IF NOT EXISTS `beam_item_prefs` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 
+CREATE TABLE IF NOT EXISTS `rygive_self_noff_prefs` (
+  `steamid` varchar(64) NOT NULL,
+  `enabled` tinyint(3) unsigned NOT NULL DEFAULT '0',
+  `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`steamid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
 CREATE TABLE IF NOT EXISTS `scripted_hud_prefs` (
   `steamid` varchar(64) NOT NULL,
   `hud_mask` smallint(5) unsigned NOT NULL DEFAULT '3',

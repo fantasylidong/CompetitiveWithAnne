@@ -5,9 +5,9 @@
 #include <builtinvotes>
 #include <left4dhooks>
 #include <colors>
-#include <anne_ai_version>
 #undef REQUIRE_PLUGIN
 #include <confogl>
+#include <anne_ai_version>
 #include <sourcebanspp>
 #include <l4dstats>
 
@@ -450,25 +450,14 @@ bool IsHiddenAnneWeaponVoteCommand(const char[] command)
 	if (!ParseAnneWeaponVoteMode(command, weaponMode))
 		return false;
 
-	return false;
+	return !AnneAI_IsWeaponModeAvailable(weaponMode, IsSinglePlayerAnneVoteMode());
 }
 
 bool IsSinglePlayerAnneVoteMode()
 {
-	if (StrEqual(g_sVoteFile, "configs/singleplayermode.txt", false)
-		|| StrEqual(g_sVoteFile, "configs/hunters.txt", false))
-	{
-		return true;
-	}
-
-	ConVar ready = FindConVar("l4d_ready_cfg_name");
-	if (ready == null)
-		return false;
-
-	char tags[64];
-	ready.GetString(tags, sizeof(tags));
-	return StrContains(tags, "Alone", false) != -1
-		|| StrContains(tags, "1vHunters", false) != -1;
+	return AnneAI_IsSinglePlayerMode()
+		|| StrEqual(g_sVoteFile, "configs/singleplayermode.txt", false)
+		|| StrEqual(g_sVoteFile, "configs/hunters.txt", false);
 }
 
 bool IsWeaponVoteAllowed(const char[] command)
@@ -480,9 +469,12 @@ bool IsWeaponVoteAllowed(const char[] command)
 	if (!ParseAnneWeaponVoteMode(command, weaponMode))
 		return false;
 
+	bool singlePlayer = IsSinglePlayerAnneVoteMode();
+	if (!AnneAI_IsWeaponModeAvailable(weaponMode, singlePlayer))
+		return false;
 	if (weaponMode != 2 && weaponMode != 5)
 		return true;
-	if (IsSinglePlayerAnneVoteMode())
+	if (singlePlayer)
 		return true;
 
 	ConVar limit = FindConVar("l4d_infected_limit");

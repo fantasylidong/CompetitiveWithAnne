@@ -111,7 +111,6 @@ stock bool AnneAI_IsArchivedVersion()
 }
 
 // 2026-08 及更早的历史版本统一默认 26-08 完善枪械（4），2027-01 正式版起默认正式 Anne 枪械（0）。
-// 所有版本均开放全部 6 套武器投票（可随时切回原版老 Anne/Anne+；Plus 武器在非单人模式下仍需 10 特以上）。
 stock int AnneAI_GetDefaultWeaponMode()
 {
 	int version = AnneAI_GetVersionMonth();
@@ -126,6 +125,35 @@ stock bool AnneAI_UsesLegacyWeaponRules()
 	int version = AnneAI_GetVersionMonth();
 	return version > 0 && version < 202701;
 }
+
+// 2027-01 正式版多人模式只开放正式 Anne（0）与 zonemod（1）两套武器；
+// 单人模式（Alone / 1vHunters）与 2026-08 及更早的历史版本开放全部 6 套（Plus 武器在非单人模式下仍需 10 特以上，由调用方校验）。
+stock bool AnneAI_IsWeaponModeAvailable(int weaponMode, bool isSinglePlayer = false)
+{
+	if (weaponMode < 0 || weaponMode > 5)
+		return false;
+	return weaponMode <= 1 || isSinglePlayer || AnneAI_UsesLegacyWeaponRules();
+}
+
+#if defined _confogl_included
+// 单人模式（Alone / 1vHunters）：模式加载期间 ReadyUp 仍可能显示上一模式，优先用 Confogl 目录名，
+// 未加载 Confogl 模式时回退 l4d_ready_cfg_name。需在本文件之前 #include <confogl>。
+stock bool AnneAI_IsSinglePlayerMode()
+{
+	char mode[64];
+	if (GetFeatureStatus(FeatureType_Native, "LGO_GetConfigName") == FeatureStatus_Available)
+		LGO_GetConfigName(mode, sizeof(mode));
+	if (mode[0] != '\0')
+		return StrEqual(mode, "alone", false) || StrEqual(mode, "hunters", false);
+
+	ConVar ready = FindConVar("l4d_ready_cfg_name");
+	if (ready == null)
+		return false;
+	ready.GetString(mode, sizeof(mode));
+	return StrContains(mode, "Alone", false) != -1
+		|| StrContains(mode, "1vHunters", false) != -1;
+}
+#endif
 
 // 26-07 起自带动态难度；归档版本用各自的 dynamic_ai_difficulty_<版本>.cfg。
 stock bool AnneAI_IsDynamicDifficultyAvailable()

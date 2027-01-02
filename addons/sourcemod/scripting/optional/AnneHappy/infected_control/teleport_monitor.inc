@@ -68,6 +68,15 @@ Action Timer_TeleportTick(Handle timer)
         return Plugin_Continue;
     }
 
+    float now = GetGameTime();
+    ElevatorRide_Update(now);
+    if (ElevatorRide_IsActive())
+    {
+        TeleportMonitor_PauseAllInvisibleTime();
+        ElevatorRide_CullLeftBehindSpecials(now);
+        return Plugin_Continue;
+    }
+
     RefreshLastGoodSurPctTick();
     // AntiBait_Update() 已在 Timer_CheckSpawnWindow 中每秒调用，此处不重复调用
 
@@ -77,7 +86,6 @@ Action Timer_TeleportTick(Handle timer)
         return Plugin_Continue;
     }
 
-    float now = GetGameTime();
     Visibility_EnsureCurrentEyeSnapshot();
     bool antiBaitFastTpActive = AntiBait_IsFastTeleportActive();
     bool highestSurPctReady = false;
