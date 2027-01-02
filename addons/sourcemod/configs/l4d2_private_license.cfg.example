@@ -1,10 +1,9 @@
 "PrivateLicense"
 {
-	// Do not commit the real key. Put the production file at:
+	// Put the production file at:
 	// addons/sourcemod/configs/l4d2_private_license.cfg
-	"license_key"	""
-	"server_id"	""
+	"server_id"	"sourcebans:SID"
 	"feature"	"player_weapon_attrs"
 	"database"	"sourcebans"
-	"table"		"l4d2_private_plugin_licenses"
+	"sourcebans_table"	"sb_servers"
 }

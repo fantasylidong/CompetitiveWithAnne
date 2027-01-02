@@ -3,13 +3,14 @@
 
 #include <sourcemod>
 #include <sdkhooks>
+#include <left4dhooks>
 
 public Plugin myinfo =
 {
 	name = "L4D2 Fix Invisible Spit",
 	author = "Jahze, Forgetest",
 	description = "Fixes invisible puddles",
-	version = "2.0.1",
+	version = "2.0.2",
 	url = "https://github.com/SirPlease/L4D2-Competitive-Rework"
 }
 
@@ -51,6 +52,13 @@ void InfernoThinkPost(int entity)
 	int start = g_iFireCountPreThink;
 	int end = GetEntProp(entity, Prop_Send, "m_fireCount");
 	CheckInfernoZeroDeltas(entity, start, end);
+
+	// 火焰数已达上限后不会再扩散，本帧修正完即可停止逐帧检查。
+	if (end >= L4D2Direct_GetInfernoMaxFlames(entity))
+	{
+		SDKUnhook(entity, SDKHook_Think, InfernoThink);
+		SDKUnhook(entity, SDKHook_ThinkPost, InfernoThinkPost);
+	}
 }
 
 void CheckInfernoZeroDeltas(int entity, int start, int end)

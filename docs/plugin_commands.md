@@ -9,6 +9,7 @@
 - 命令来源：对应 SourcePawn 源码中的 `RegConsoleCmd`、`RegAdminCmd`、`RegServerCmd` 和 `AddCommandListener`，并递归解析本地 `#include "..."`。
 - 未统计：`addons/sourcemod/plugins/disabled/`、`addons/sourcemod/scripting/archive/`、测试插件和只有历史源码但没有启用目录 `.smx` 的内容。
 - Anne 系列模式按配置归为：`allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `coop`, `hunters`, `realism`, `witchparty`。只在这些模式出现的命令放到“Anne 模式专用命令”；至少被一个非 Anne 对抗模式加载的命令放到“对抗通用命令”。
+- 赞助命令（`sm_donate`、`sm_wc`、`sm_wanchen`、`sm_finish`、`sm_wccancel`、`sm_donate_reload`）已从公开 `extend/join.smx` 拆到私有仓库的 `extend/anne_sponsor.smx`，不在本索引统计范围内。
 - `sm_xxx` 玩家/管理员命令通常也能在聊天中用 `!xxx` 或 `/xxx` 调用；`say`、`say_team` 标为聊天钩子，不建议当作普通命令使用。
 - 权限列保留源码里的 SourceMod `ADMFLAG_*` / `Admin_*` 标志；实际权限还会受到 `admin_overrides.cfg` 等覆盖配置影响。
 
@@ -16,8 +17,8 @@
 
 - 当前模式配置引用插件：362 个。
 - 主表已抽取命令/监听入口：467 条。
-- 对抗通用：396 条。
-- Anne 模式专用：71 条。
+- 对抗通用：391 条。
+- Anne 模式专用：76 条。
 - 启用目录存在但当前模式配置未加载的插件命令：31 条。
 - 未找到源码的未加载启用目录插件：16 个。
 - 配置引用但 `addons/sourcemod/plugins/` 启用目录未找到同路径二进制：1 个。
@@ -25,7 +26,7 @@
 
 ## 对抗通用命令
 
-共 395 条命令/监听入口。
+共 391 条命令/监听入口。
 
 | 插件 | 命令 | 类型 | 权限 | 说明 | 出现模式 |
 | --- | --- | --- | --- | --- | --- |
@@ -76,7 +77,7 @@
 | `confoglcompmod.smx` | `sm_resetmatch` | 管理员 | ADMFLAG_CONFIG | Forces match mode to turn off REGRADLESS for always on or forced match | 34 个模式 |
 | `extend/advertisements.smx` | `sm_advertisements_reload` | 服务器配置 | - | Reload the advertisements | 34 个模式 |
 | `extend/anne_db.smx` | `sm_annedb_status` | 管理员 | ADMFLAG_ROOT | 在控制台查看共享数据库连接状态：每个数据库目标的配置别名、shared/sync 通道是否就绪、已发出的连接副本数、失败次数和最近错误 | 34 个模式 |
-| `extend/anne_team_preset.smx` | `sm_team_preset` | 管理员/控制台 | ADMFLAG_GENERIC\|ADMFLAG_CHANGEMAP | sm_team_preset <mode_key> <si_count 0..24> <ai_diff 0..6> [map] - 跨 ForceChangeLevel 应用或持久化组队派单预设 | 34 个模式 |
+| `extend/anne_team_preset.smx` | `sm_team_preset` | 管理员/控制台 | ADMFLAG_GENERIC\|ADMFLAG_CHANGEMAP | sm_team_preset <mode_key> <si_count 0..24> <ai_diff 0\|2\|3\|4\|6> [map] - 跨 ForceChangeLevel 应用或持久化组队派单预设 | 34 个模式 |
 | `extend/attachments_api.smx` | `sm_attachment_qc` | 管理员 | ADMFLAG_ROOT | Parses .qc files to get model attachment names. Usage: sm_attachment_qc <folder path to .qc files>. Saves to sourcemod/data/attachments_new.cfg. | 34 个模式 |
 | `extend/attachments_api.smx` | `sm_attachment_reload` | 管理员 | ADMFLAG_ROOT | Reload the attachments config: sourcemod/data/attachments_api.<game>.cfg. | 34 个模式 |
 | `extend/fornite_l4d.smx` | `sm_dance` | 玩家/控制台 | - | - | 34 个模式 |
@@ -108,9 +109,6 @@
 | `extend/join.smx` | `sm_c` | 管理员 | ADMFLAG_GENERIC | 打开角色管理菜单，可在开局互换角色、更换模型或配置多优先级角色喜好 | 34 个模式 |
 | `extend/join.smx` | `sm_cpref` | 管理员 | ADMFLAG_GENERIC | 配置并保存管理员多优先级角色喜好及强制顶替开关（PVE 模式加载 `All_round_survivor_identity_select.smx` 时自动让权） | 34 个模式 |
 | `extend/join.smx` | `sm_csc` | 管理员 | ADMFLAG_GENERIC | 开局为符合目标权限的生还者更换外观（PVE 模式加载 `All_round_survivor_identity_select.smx` 时自动让权） | 启用模型选择时 |
-| `extend/join.smx` | `sm_donate` | 玩家/控制台 | - | - | 34 个模式 |
-| `extend/join.smx` | `sm_donate_reload` | 管理员 | ADMFLAG_CONFIG | Reload donate amount config | 34 个模式 |
-| `extend/join.smx` | `sm_finish` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_inf` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_infected` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_ip` | 玩家/控制台 | - | - | 34 个模式 |
@@ -125,8 +123,6 @@
 | `extend/join.smx` | `sm_swapchar` | 管理员 | ADMFLAG_GENERIC | 打开开局角色互换菜单 | 34 个模式 |
 | `extend/join.smx` | `sm_team2` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_team3` | 玩家/控制台 | - | - | 34 个模式 |
-| `extend/join.smx` | `sm_wanchen` | 玩家/控制台 | - | - | 34 个模式 |
-| `extend/join.smx` | `sm_wc` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_web` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/join.smx` | `sm_zombie` | 玩家/控制台 | - | - | 34 个模式 |
 | `extend/l4d_hats.smx` | `sm_hat` | 玩家/控制台 | - | Displays a menu of hats allowing players to change what they are wearing. Optional args: [0 - 128 or hat name or "random"] | 34 个模式 |
@@ -199,7 +195,7 @@
 | `extend/rpg.smx` | `sm_smg` | 玩家/控制台 | - | 快速买smg | 34 个模式 |
 | `extend/rpg.smx` | `sm_unsetch` | 玩家/控制台 | - | 设置自定义称号 | 34 个模式 |
 | `extend/rpg.smx` | `sm_uzi` | 玩家/控制台 | - | 快速买uzi | 34 个模式 |
-| `extend/rygive.smx` | `sm_noff` | 管理员 | ADMFLAG_GENERIC | 开关自身对队友的友伤（支持 `!noff [on\|off]`，排除仅 `c` 权限的 ServerGuest，仅 PVE/合作/Anne 模式生效且仅当前会话有效，自伤保留，不影响本局积分判定；亦可从 `!rygive` 杂项菜单切换） | 34 个模式 |
+| `extend/rygive.smx` | `sm_noff` | 管理员 | ADMFLAG_GENERIC | 开关自身对队友的友伤（支持 `!noff [on\|off]`，排除仅 `c` 权限的 ServerGuest，仅 PVE/合作/Anne 模式生效，自伤保留；开关写入 `clientprefs`，配置 `rpg` MySQL 时同步到 `rygive_self_noff_prefs` 表跨图跨服保留，不影响本局积分判定；亦可从 `!rygive` 杂项菜单切换） | 34 个模式 |
 | `extend/rygive.smx` | `sm_rygive` | 管理员 | ADMFLAG_CHAT | 多功能管理菜单（免疫 `<= 90` 的普通管理员单回合总刷物限 20 次、燃烧/高爆弹药包合计限 3 个且仅限单人发放，不可直接刷燃烧/高爆子弹） | 34 个模式 |
 | `extend/sbpp_checker.smx` | `sb_reload` | 管理员 | ADMFLAG_RCON | Reload sourcebans config and ban reason menu options | 34 个模式 |
 | `extend/sbpp_checker.smx` | `sm_listbans` | 管理员 | ADMFLAG_BAN | - | 34 个模式 |
@@ -428,7 +424,7 @@
 
 ## Anne 模式专用命令
 
-共 71 条命令/监听入口。
+共 76 条命令/监听入口。
 
 | 插件 | 命令 | 类型 | 权限 | 说明 | 出现模式 |
 | --- | --- | --- | --- | --- | --- |
@@ -494,12 +490,17 @@
 | `optional/AnneHappy/l4d2_dynamic_ammo.smx` | `sm_da_recalc` | 管理员 | ADMFLAG_GENERIC | 手动重算并应用 | `coop`, `realism` |
 | `optional/AnneHappy/l4d2_hunter_patch.smx` | `sm_hunter_patch_print_cvars` | 管理员 | ADMFLAG_ROOT | - | `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `hunters`, `witchparty` |
 | `optional/AnneHappy/l4d2_med_dynamic.smx` | `sm_srmedkit_apply` | 管理员 | ADMFLAG_GENERIC | Remove saferoom medkits now and distribute by survivor count. | `coop`, `realism` |
+| `optional/AnneHappy/l4d2_starting_weapon_select.smx` | `sm_gun` | 玩家/控制台 | - | 打开硬核药役初始 T1 主武器选择菜单（任一生还者离开安全区后锁定） | `annehappy_hardcore` |
+| `optional/AnneHappy/l4d2_starting_weapon_select.smx` | `sm_guns` | 玩家/控制台 | - | 打开硬核药役初始 T1 主武器选择菜单（任一生还者离开安全区后锁定） | `annehappy_hardcore` |
+| `optional/AnneHappy/l4d2_starting_weapon_select.smx` | `sm_xq` | 玩家/控制台 | - | 打开硬核药役初始 T1 主武器选择菜单（任一生还者离开安全区后锁定） | `annehappy_hardcore` |
 | `optional/AnneHappy/server.smx` | `sm_addbot` | 管理员 | ADMFLAG_ROOT | 添加一个生还者Bot（不会被本插件踢） | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `coop`, `hunters`, `realism`, `witchparty` |
 | `optional/AnneHappy/server.smx` | `sm_delbot` | 管理员 | ADMFLAG_ROOT | 删除一个未被接管的生还者Bot | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `coop`, `hunters`, `realism`, `witchparty` |
 | `optional/AnneHappy/server.smx` | `sm_kicktank` | 管理员 | ADMFLAG_KICK | 有多只Tank时，随机踢至只有一只 | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `coop`, `hunters`, `realism`, `witchparty` |
 | `optional/AnneHappy/server.smx` | `sm_kill` | 玩家/控制台 | - | - | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `coop`, `hunters`, `realism`, `witchparty` |
 | `optional/AnneHappy/server.smx` | `sm_setbot` | 玩家/控制台 | - | - | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `coop`, `hunters`, `realism`, `witchparty` |
 | `optional/AnneHappy/server.smx` | `sm_zs` | 玩家/控制台 | - | - | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `coop`, `hunters`, `realism`, `witchparty` |
+| `optional/AnneHappy/text.smx` | `anne_sync_mp5_rule` | 服务器配置 | - | 按当前 Anne 版本与枪械同步地图 MP5 的替换规则 | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `hunters`, `witchparty` |
+| `optional/AnneHappy/text.smx` | `anne_unload_ai` | 服务器配置 | - | 按 `cfg/vote/Anne/unloadall.cfg` 顺序仅卸载当前已加载的 Anne AI 与刷特插件 | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `hunters`, `witchparty` |
 | `optional/AnneHappy/text.smx` | `sm_killall` | 管理员 | ADMFLAG_BAN | 处死所有玩家 | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `hunters`, `witchparty` |
 | `optional/AnneHappy/text.smx` | `sm_xx` | 玩家/控制台 | - | - | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `hunters`, `witchparty` |
 | `optional/servercleanup.smx` | `sm_srvcln_now` | 管理员 | ADMFLAG_ROOT | - | `allcharger`, `alone`, `annehappy`, `annehappy_hardcore`, `annehappy_shotgun`, `coop`, `hunters`, `realism`, `witchparty` |

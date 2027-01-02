@@ -4,7 +4,7 @@
 #include <sourcemod>
 #include <sdktools>
 
-#define PLUGIN_VERSION "1.1.0"
+#define PLUGIN_VERSION "1.1.1"
 
 #define TEAM_SPECTATOR 1
 #define TEAM_SURVIVOR  2
@@ -168,7 +168,15 @@ public void OnGameFrame()
 	}
 	g_fNextPoll = now + POLL_INTERVAL;
 
-	RefreshIdleOwners();
+	// 闲置标记只在轮询真人旁观者时读取（闲置玩家本身也在旁观队），没有真人旁观就不用刷新。
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && !IsFakeClient(i) && GetClientTeam(i) == TEAM_SPECTATOR)
+		{
+			RefreshIdleOwners();
+			break;
+		}
+	}
 
 	bool grace = now < g_fGraceUntil;
 	for (int i = 1; i <= MaxClients; i++)

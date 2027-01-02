@@ -60,7 +60,7 @@ Matchmodes can be voted in-game via `!match` (`sm_match`). Full definitions live
 
 - **Common In-Game Vote & Admin Entry Points** (see [`docs/plugin_commands.md`](docs/plugin_commands.md) for all 460+ commands):
   - `!match` (`sm_match`): Switch matchmodes (AnneHappy pill coop, Campaign/Realism/Mutation, or Competitive Versus).
-  - `!vote` (`sm_vote`): Mode-specific gameplay votes powered by `cfg/vote/` (SI cap, wave interval, weapon damage presets `AnneHappy` / `AnneHappyPlus` / `zonemod`, Tank toggles/bhop, multi-survivor settings, and historical SI AI versions).
+  - `!vote` (`sm_vote`): Mode-specific gameplay votes powered by `cfg/vote/` (SI cap, wave interval, weapon presets `AnneHappy` / `zonemod` / `AnneHappy2608` / `AnneHappyPlus2608` / `AnneHappyOld` / `AnneHappyPlusOld` — `2027-01` multiplayer only offers the first two, while single-player `Alone` / `1vHunters` and `26-08`-or-older archived versions offer all six, with Plus presets still requiring 10+ SI outside single-player — Tank toggles/bhop, multi-survivor settings, and historical SI AI versions).
   - `!spawnvote`: AnneHappy spawning strategy and distance preset vote menu (`spawn_vote_menu.smx`).
   - `!mapvote` / `!chmap`: Vote to change official or installed custom campaigns.
   - `!slots`: Vote to adjust open player slots dynamically.
@@ -104,7 +104,7 @@ Two checked-in configs target Anne's private allowlisted servers by default. **U
 - **If your server is not on the website whitelist, set `nqh_report_enable "0"`** in `cfg/sourcemod/network_quality_hint.cfg`. Local detection and warnings continue to work normally.
 
 #### (3) `join` Auto-Updater & Database Settings
-- `join.smx` reads `join_autoupdate` from each mode's `shared_settings.cfg`: keep `join_autoupdate 1` when running without MySQL, or set it to `2` once your database is configured.
+- `join.smx` reads `join_autoupdate` from each mode's `shared_settings.cfg` and `cfg/confogl_personalize.cfg`. The current default is **`join_autoupdate 0`** (auto-update off); set it to `1` without MySQL, or `2` once your database is configured.
 - When deploying the full database archive, see [`docs/database.md`](docs/database.md): import [`database.sql`](database.sql) to bootstrap the `chat` and `l4d2stats` schemas (only the full latest `database.sql` baseline is maintained; no separate incremental migration scripts are provided — diff your existing schema against `database.sql` when upgrading), and configure consistent MySQL credentials across all sections in `addons/sourcemod/configs/databases.cfg` so `extend/anne_db.smx` deduplicates connection pools properly.
 
 <details>
@@ -114,7 +114,7 @@ Across all non-`disabled/` plugins, **17 `.smx` binaries** directly access exter
 
 - **Kept (Local SQLite only)**: `l4d2_map_vote.smx` and `optional/AnneHappy/spawn_vote_menu.smx` (`storage-local`).
 - **Replaced**: `extend/rpg.smx` is overwritten with the DB-free `disabled/rpg.smx` build so existing `.cfg` load lines remain valid.
-- **Graceful fallback**: Active and archived `infected_control` builds skip persistent traitor quota gates when `anne_traitor_quota.smx` is absent. `hextags_lite.smx`, `punch_angle.smx`, `l4d_hats.smx`, `l4d2_item_hint.smx`, and `join.smx` do not directly query MySQL and remain included.
+- **Graceful fallback**: Active and archived `infected_control` builds skip persistent traitor quota gates when `anne_traitor_quota.smx` is absent. `hextags_lite.smx`, `punch_angle.smx`, `l4d_hats.smx`, `l4d2_item_hint.smx`, and `join.smx` do not directly query MySQL and remain included. `extend/rygive.smx` is also kept: when the `rpg` section in `databases.cfg` cannot connect, the admin `!noff` toggle is stored in `clientprefs` only, and the plugin keeps retrying the connection with error-log notices.
 - **Removed 17 plugins (along with their `.cfg` load entries)**:
   ```text
   extend/l4d_stats.smx

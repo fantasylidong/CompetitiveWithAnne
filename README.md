@@ -71,7 +71,7 @@
 | 聊天 / 控制台命令 | 功能说明 |
 | --- | --- |
 | `!match`（`sm_match`） | 打开模式切换投票菜单（加载/切换药役、战役、写实、绝境或竞技对抗模式） |
-| `!vote`（`sm_vote`） | 打开当前模式的玩法投票菜单（基于 `cfg/vote/` 切换特感数量、刷新间隔、武器伤害表 `AnneHappy` / `AnneHappyPlus` / `zonemod`、Tank 开关/连跳、多人生还配置及历史特感 AI 版本） |
+| `!vote`（`sm_vote`） | 打开当前模式的玩法投票菜单（基于 `cfg/vote/` 切换特感数量、刷新间隔、武器预设（`AnneHappy` / `zonemod` / `AnneHappy2608` / `AnneHappyPlus2608` / `AnneHappyOld` / `AnneHappyPlusOld`；`2027-01` 多人只开放前两套，单人模式 `Alone` / `1vHunters` 与 `26-08` 及更早历史版本开放全部 6 套，Plus 类在非单人模式仍需 10 特以上）、Tank 开关/连跳、多人生还配置及历史特感 AI 版本） |
 | `!spawnvote` | Anne 药役模式下的刷特策略与距离预设投票菜单（`spawn_vote_menu.smx`） |
 | `!mapvote` / `!chmap` | 发起官方地图或已安装的第三方地图换图投票 |
 | `!slots` | 动态投票调整当前服务器开放的玩家槽位数 |
@@ -119,7 +119,7 @@
 - **非 Anne 网站白名单服务器部署时，请在 `cfg/sourcemod/network_quality_hint.cfg` 中将 `nqh_report_enable` 设为 `"0"`**，本地检测与聊天提示不受影响。
 
 #### (3) `join` 核心插件自动更新与数据库配置
-- `join.smx` 不生成独立 cfg，而是在各模式的 `shared_settings.cfg` 中控制 `join_autoupdate`：无外部数据库时保持 **`join_autoupdate 1`**；配置好自身数据库后可设为 **`2`**。
+- `join.smx` 不生成独立 cfg，由各模式 `shared_settings.cfg` 与 `cfg/confogl_personalize.cfg` 控制 `join_autoupdate`，当前默认 **`join_autoupdate 0`**（关闭自动更新）；需要时无外部数据库设为 **`1`**，配置好自身数据库后设为 **`2`**。
 - 使用完整数据库包时，请阅读 **[MySQL 数据库部署与 `anne_db` 连接中枢说明](docs/database.md)**：导入根目录完整的 [`database.sql`](database.sql) 初始化 `chat` 与 `l4d2stats` 库（本仓库只维护最新完整 `database.sql`，不单独提供历史增量迁移脚本；旧库升级可直接对比新旧 `database.sql` 交由 AI 生成差异 SQL），并在 `addons/sourcemod/configs/databases.cfg` 中统一填入你自己的 MySQL 连接凭据（Anne 私服数据库不对外开放）。
 
 <details>
@@ -129,7 +129,7 @@
 
 - **保留本地 SQLite 插件**：保留 `l4d2_map_vote.smx`（仅本地 SQLite）与 `optional/AnneHappy/spawn_vote_menu.smx`（默认 `storage-local` SQLite）。
 - **无数据库版替换**：使用 `disabled/rpg.smx` 覆盖 `extend/rpg.smx`，保持插件路径与 `.cfg` 加载项不变。
-- **可选持久化优雅降级**：当前版及历史归档版 `infected_control` 通过可选 provider `anne_traitor_quota.smx` 读写配额；移除后自动跳过持久化门槛正常运行。`hextags_lite.smx`、`punch_angle.smx`、`l4d_hats.smx`、`l4d2_item_hint.smx` 与 `join.smx` 不直接访问数据库，在 `nomysql` 包中继续保留。
+- **可选持久化优雅降级**：当前版及历史归档版 `infected_control` 通过可选 provider `anne_traitor_quota.smx` 读写配额；移除后自动跳过持久化门槛正常运行。`hextags_lite.smx`、`punch_angle.smx`、`l4d_hats.smx`、`l4d2_item_hint.smx` 与 `join.smx` 不直接访问数据库，在 `nomysql` 包中继续保留。`extend/rygive.smx` 也会保留：`databases.cfg` 的 `rpg` 段连不上时，管理员 `!noff` 开关只存 `clientprefs`，插件会定期重试连接并在错误日志中提示。
 - **移除的 17 个插件（同时自动清理 `cfg/` 中对应加载行）**：
   ```text
   extend/l4d_stats.smx

@@ -44,7 +44,7 @@ public void OnPluginStart()
 	RegConsoleCmd(
 		"sm_team_preset",
 		Cmd_TeamPreset,
-		"sm_team_preset <mode_key> <si_count 0..24> <ai_diff 0..6> [map] - Apply or persist Anne team preset across ForceChangeLevel"
+		"sm_team_preset <mode_key> <si_count 0..24> <ai_diff 0|2|3|4|6> [map] - Apply or persist Anne team preset across ForceChangeLevel"
 	);
 }
 
@@ -96,7 +96,7 @@ Action Cmd_TeamPreset(int client, int args)
 
 	if (args < 3 || args > 4)
 	{
-		ReplyTeamPreset(client, "[AnneTeamPreset] error=usage usage=\"sm_team_preset <mode_key> <si_count 0..24> <ai_diff 0..6> [map]\"");
+		ReplyTeamPreset(client, "[AnneTeamPreset] error=usage usage=\"sm_team_preset <mode_key> <si_count 0..24> <ai_diff 0|2|3|4|6> [map]\"");
 		return Plugin_Handled;
 	}
 
