@@ -120,15 +120,8 @@ public void Cvar_InfectedTime(ConVar convar, const char[] oldValue, const char[]
 public void Cvar_InfectedLimit(ConVar convar, const char[] oldValue, const char[] newValue)
 {
 	CommonLimit = GetConVarInt(g_hCvarInfectedLimit);
-	char tags[64];
-	tags[0] = '\0';
-	ConVar readyCfgName = FindConVar("l4d_ready_cfg_name");
-	if(readyCfgName != null)
-		GetConVarString(readyCfgName, tags, sizeof(tags));
 	if (IsAnnePlusWeaponMode(Weapon) && CommonLimit < 10
-		&& StrContains(tags, "HardCore", false) == -1
-		&& StrContains(tags, "Shotgun", false) == -1
-		&& (StrContains(tags, "WitchParty", false) != -1 || StrContains(tags, "AllCharger", false) != -1 || StrContains(tags, "AnneHappy", false) != -1))
+		&& IsManagedAnneWeaponMode() && !IsSinglePlayerAnneWeaponMode())
 	{
 		g_hCvarWeapon.IntValue = GetDefaultAnneWeaponForCurrentVersion();
 		CPrintToChatAll("%t", "Text_NotExceed10SpecialAnne");
@@ -488,9 +481,25 @@ Action Timer_ReplaceLegacyMp5(Handle timer)
 	return Plugin_Stop;
 }
 
+bool IsSinglePlayerAnneWeaponMode()
+{
+	char mode[64];
+	if (GetFeatureStatus(FeatureType_Native, "LGO_GetConfigName") == FeatureStatus_Available)
+		LGO_GetConfigName(mode, sizeof(mode));
+	if (mode[0] != '\0')
+		return StrEqual(mode, "alone", false) || StrEqual(mode, "hunters", false);
+
+	ConVar ready = FindConVar("l4d_ready_cfg_name");
+	if (ready == null)
+		return false;
+	ready.GetString(mode, sizeof(mode));
+	return StrContains(mode, "Alone", false) != -1
+		|| StrContains(mode, "1vHunters", false) != -1;
+}
+
 bool EnforceAnneWeapon()
 {
-	if (Weapon == 0 || Weapon == 1 || (AnneAI_UsesLegacyWeaponRules() && Weapon >= 2 && Weapon <= 5))
+	if (AnneAI_IsWeaponModeAvailable(Weapon, IsSinglePlayerAnneWeaponMode()))
 		return false;
 
 	if (!IsManagedAnneWeaponMode())
@@ -506,15 +515,9 @@ public void CvarWeapon(ConVar convar, const char[] oldValue, const char[] newVal
 	if (EnforceAnneWeapon())
 		return;
 
-	char tags[64];
-	tags[0] = '\0';
-	ConVar readyCfgName = FindConVar("l4d_ready_cfg_name");
-	if(readyCfgName != null)
-		GetConVarString(readyCfgName, tags, sizeof(tags));
-
 	if (IsAnnePlusWeaponMode(Weapon))
 	{
-		if (CommonLimit < 10 && StrContains(tags, "Alone", false) == -1 && StrContains(tags, "1vHunters", false) == -1)
+		if (CommonLimit < 10 && !IsSinglePlayerAnneWeaponMode())
 		{
 			CPrintToChatAll("%t", "Text_CannotUseAnneHappyPlus");
 			g_hCvarWeapon.IntValue = GetDefaultAnneWeaponForCurrentVersion();

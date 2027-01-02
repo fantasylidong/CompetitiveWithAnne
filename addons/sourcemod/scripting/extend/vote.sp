@@ -450,11 +450,17 @@ bool IsHiddenAnneWeaponVoteCommand(const char[] command)
 	if (!ParseAnneWeaponVoteMode(command, weaponMode))
 		return false;
 
-	return !AnneAI_UsesLegacyWeaponRules() && weaponMode != 0 && weaponMode != 1;
+	return !AnneAI_IsWeaponModeAvailable(weaponMode, IsSinglePlayerAnneVoteMode());
 }
 
 bool IsSinglePlayerAnneVoteMode()
 {
+	char mode[64];
+	if (GetFeatureStatus(FeatureType_Native, "LGO_GetConfigName") == FeatureStatus_Available)
+		LGO_GetConfigName(mode, sizeof(mode));
+	if (mode[0] != '\0')
+		return StrEqual(mode, "alone", false) || StrEqual(mode, "hunters", false);
+
 	if (StrEqual(g_sVoteFile, "configs/singleplayermode.txt", false)
 		|| StrEqual(g_sVoteFile, "configs/hunters.txt", false))
 	{
@@ -480,12 +486,12 @@ bool IsWeaponVoteAllowed(const char[] command)
 	if (!ParseAnneWeaponVoteMode(command, weaponMode))
 		return false;
 
-	if (!AnneAI_UsesLegacyWeaponRules())
-		return weaponMode == 0 || weaponMode == 1;
-
+	bool singlePlayer = IsSinglePlayerAnneVoteMode();
+	if (!AnneAI_IsWeaponModeAvailable(weaponMode, singlePlayer))
+		return false;
 	if (weaponMode != 2 && weaponMode != 5)
 		return true;
-	if (IsSinglePlayerAnneVoteMode())
+	if (singlePlayer)
 		return true;
 
 	ConVar limit = FindConVar("l4d_infected_limit");

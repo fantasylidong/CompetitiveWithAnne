@@ -110,8 +110,7 @@ stock bool AnneAI_IsArchivedVersion()
 	return version > 0 && version < 202701;
 }
 
-// 2027-01 正式版默认正式 Anne 枪械（0）且仅开放正式 Anne（0）与 zonemod（1）两套武器；
-// 2026-08 及更早的历史版本统一默认 26-08 完善枪械（4），并开放全部 6 套武器投票（Plus 武器在非单人模式下仍需 10 特以上）。
+// 2026-08 及更早的历史版本统一默认 26-08 完善枪械（4），2027-01 正式版起默认正式 Anne 枪械（0）。
 stock int AnneAI_GetDefaultWeaponMode()
 {
 	int version = AnneAI_GetVersionMonth();
@@ -125,6 +124,15 @@ stock bool AnneAI_UsesLegacyWeaponRules()
 {
 	int version = AnneAI_GetVersionMonth();
 	return version > 0 && version < 202701;
+}
+
+// 2027-01 正式版多人模式只开放正式 Anne（0）与 zonemod（1）两套武器；
+// 单人模式（Alone / 1vHunters）与 2026-08 及更早的历史版本开放全部 6 套（Plus 武器在非单人模式下仍需 10 特以上，由调用方校验）。
+stock bool AnneAI_IsWeaponModeAvailable(int weaponMode, bool isSinglePlayer = false)
+{
+	if (weaponMode < 0 || weaponMode > 5)
+		return false;
+	return weaponMode <= 1 || isSinglePlayer || AnneAI_UsesLegacyWeaponRules();
 }
 
 // 26-07 起自带动态难度；归档版本用各自的 dynamic_ai_difficulty_<版本>.cfg。
