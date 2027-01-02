@@ -391,7 +391,6 @@ void ElevatorRide_Update(float now, bool forceSample = false)
             ElevatorRide_DiscardPendingQueues();
             AntiBait_OnElevatorEnter(now);
             WaveDecider_OnElevatorEnter(now);
-            PauseSpawnTimer();
             ElevatorRide_CullLeftBehindSpecials(now);
         }
         return;
@@ -432,12 +431,6 @@ void ElevatorRide_Update(float now, bool forceSample = false)
 
     AntiBait_OnElevatorExit(now);
     WaveDecider_OnElevatorExit(now);
-    if (gST.bPausedSpawnTimer)
-    {
-        float delay = (gST.unpauseDelay > ELEVATOR_EXIT_MIN_WAVE_DELAY)
-            ? gST.unpauseDelay : ELEVATOR_EXIT_MIN_WAVE_DELAY;
-        UnpauseSpawnTimer(delay);
-    }
 
     LogMsg("[ELEVATOR] exit ride state wave=%d eta=%.1f",
         gST.waveIndex, WaveDecider_GetReleaseEta());

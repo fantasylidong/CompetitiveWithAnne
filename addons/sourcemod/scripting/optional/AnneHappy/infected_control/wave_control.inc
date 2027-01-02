@@ -233,7 +233,6 @@ void StartWave()
         remainingBudget = 0;
     gST.siQueueCount   += remainingBudget;
 
-    gST.bShouldCheck = true;
     gST.waveIndex++;
     Traitor_AdvanceNoDamageWaveBlocks();
     Traitor_OnWaveReleased(gST.waveIndex);
@@ -257,23 +256,6 @@ void StartWave()
     Debug_Print("Start wave %d", gST.waveIndex);
 }
 
-Action Timer_StartNewWave(Handle timer)
-{
-    if (timer != gST.hSpawn)
-        return Plugin_Stop;
-
-    gST.hSpawn = INVALID_HANDLE;
-    StartWave();
-    return Plugin_Stop;
-}
-
-static void ScheduleNextWave()
-{
-    gST.bShouldCheck = false;
-    StopTrackedTimer(gST.hSpawn);
-    gST.hSpawn = CreateTimer(0.1, Timer_StartNewWave, _, TIMER_FLAG_NO_MAPCHANGE);
-}
-
 Action Timer_CheckSpawnWindow(Handle timer)
 {
     if (timer != gST.hCheck)
@@ -288,17 +270,7 @@ Action Timer_CheckSpawnWindow(Handle timer)
 
     // 暂停检查
     if (g_bPauseLib && IsInPause())
-    {
-        if (gST.hSpawn != INVALID_HANDLE)
-        {
-            gST.unpauseDelay = gCV.fSiInterval - (GetGameTime() - gST.lastWaveStartTime);
-            if (gST.unpauseDelay < 0.1)
-                gST.unpauseDelay = 0.1;
-            StopTrackedTimer(gST.hSpawn);
-            gST.bPausedSpawnTimer = true;
-        }
         return Plugin_Continue;
-    }
 
     ElevatorRide_Update(GetGameTime());
     if (ElevatorRide_IsActive())
@@ -312,50 +284,5 @@ Action Timer_CheckSpawnWindow(Handle timer)
     // 更新波决策器（核心逻辑）
     WaveDecider_Update();
 
-    // 兼容性：保持原有的手动触发逻辑（如果波决策器未激活）
-    if (!WaveDecider_IsActive() && gST.bShouldCheck && gST.hSpawn == INVALID_HANDLE)
-    {
-        int survivorLimit = (gCV.SurvivorLimit != null) ? gCV.SurvivorLimit.IntValue : 4;
-        if (survivorLimit >= 2 && IsAnyTankOrAboveHalfSurvivorDownOrDied(1) && !DifficultyStrategy_CanEvaluateWave())
-            return Plugin_Continue;
-
-        bool reachedConfiguredSpawnTime = DifficultyStrategy_CanStartConfiguredWave();
-        if (reachedConfiguredSpawnTime)
-        {
-            if (gST.siQueueCount == gCV.iSiLimit)
-            {
-                gST.lastSpawnSecs = 0;
-            }
-            else
-            {
-                Tactical_PrepareBreachWave();
-                ScheduleNextWave();
-            }
-        }
-    }
-
     return Plugin_Continue;
-}
-
-void PauseSpawnTimer()
-{
-    if (gST.hSpawn != INVALID_HANDLE)
-    {
-        gST.unpauseDelay = gCV.fSiInterval - (GetGameTime() - gST.lastWaveStartTime);
-        if (gST.unpauseDelay < 0.1)
-            gST.unpauseDelay = 0.1;
-        StopTrackedTimer(gST.hSpawn);
-        gST.bPausedSpawnTimer = true;
-        Debug_Print("Pause spawn timer, resume after %.2f", gST.unpauseDelay);
-    }
-}
-
-void UnpauseSpawnTimer(float delay)
-{
-    if (gST.bPausedSpawnTimer && gST.hSpawn == INVALID_HANDLE)
-    {
-        gST.bPausedSpawnTimer = false;
-        gST.hSpawn = CreateTimer(delay, Timer_StartNewWave, _, TIMER_FLAG_NO_MAPCHANGE);
-        Debug_Print("Resume spawn in %.2f", delay);
-    }
 }

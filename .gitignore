@@ -102,8 +102,12 @@ docs/l4d2-docker.sh
 addons/sourcemod/configs/hextags.cfg.backup
 addons/sourcemod/plugins/extend/anne_status_privacy.smx
 addons/sourcemod/scripting/extend/anne_status_privacy.sp
+addons/sourcemod/plugins/extend/anne_sponsor.smx
+addons/sourcemod/scripting/extend/anne_sponsor.sp
 addons/sourcemod/plugins/anne_srcds_master_register.smx
 addons/sourcemod/scripting/anne_srcds_master_register.sp
+addons/sourcemod/plugins/anne_mission_cfg_rules.smx
+addons/sourcemod/scripting/anne_mission_cfg_rules.sp
 /docs/infected_control_refactor/test_results
 /test_results
 /docs/utopia_nav_cloud38_2026-10-03

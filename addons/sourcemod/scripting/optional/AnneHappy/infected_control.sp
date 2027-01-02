@@ -13,7 +13,7 @@
  *  5. 运行时时序：
  *     - 帧驱动 OnGameFrame → 队列维护 → 常规刷新尝试
  *     - 传送监督定时器 Timer_TeleportTick（1s）
- *     - Spawn 波控制：StartWave/Timer_CheckSpawnWindow/Timer_StartNewWave
+ *     - Spawn 波控制：StartWave/Timer_CheckSpawnWindow
  *  6. 选类与队列：稀缺度优先、死亡CD与双保险、上限闸门
  *  7. 刷点核心（NavArea主路）：距离/可视/卡壳/路径/分散度/Flow 评分与 First-Fit
  *  8. Nav 图与进度缓存：图模式直接按路径范围取候选，旧 Flow 桶仅用于扩展失败兜底
@@ -484,21 +484,6 @@ public any Native_GetNextSpawnTime(Handle plugin, int numParams)
     // -1：还没开始刷特（或未知）
     if (!gST.bLate)
         return view_as<any>(-1.0);
-
-    float now = GetGameTime();
-
-    // 如果在暂停且旧 hSpawn 暂停路径记录了恢复延迟，直接返回；
-    // 否则按 WaveDecider 冻结后的时钟继续估算（暂停期间 GetGameTime 不走）。
-    if (g_bPauseLib && IsInPause() && gST.unpauseDelay > 0.0)
-        return view_as<any>(gST.unpauseDelay);
-
-    // 如果“下一波定时器”存在，按 (间隔 - 已经过的时间) 粗略估算
-    if (gST.hSpawn != INVALID_HANDLE)
-    {
-        float rem = gCV.fSiInterval - (now - gST.lastWaveStartTime);
-        if (rem < 0.0) rem = 0.0;
-        return view_as<any>(rem);
-    }
 
     float rem = WaveDecider_GetReleaseEta();
     if (rem < 0.0)
@@ -1274,8 +1259,6 @@ public void OnUnpause()
     EventPressure_OnUnpause();
     AntiBait_OnUnpause();
     WaveDecider_OnUnpause();
-    float delay = (gST.unpauseDelay > 0.1) ? gST.unpauseDelay : 1.0;
-    UnpauseSpawnTimer(delay);
 }
 
 // =========================
@@ -1430,12 +1413,6 @@ static void RuntimeWatchdog(float now)
         SyncTeleportTimer(false);
     }
 
-    if (gST.hSpawn != INVALID_HANDLE && !IsValidHandle(gST.hSpawn))
-    {
-        gST.hSpawn = INVALID_HANDLE;
-        LogError("[IC][RECOVERY] Cleared stale next-wave timer handle (wave=%d)", gST.waveIndex);
-    }
-
     if (gST.siQueueCount < 0 || gST.siQueueCount > gCV.iSiLimit
         || SpawnQueue_Length() > gST.siQueueCount)
     {
@@ -1497,7 +1474,6 @@ public void OnGameFrame()
     float releaseEta = WaveDecider_GetReleaseEta();
     bool candidateWarm = elevatorRide
         || hasSpawnWork
-        || gST.hSpawn != INVALID_HANDLE
         || g_hFirstWaveTimer != INVALID_HANDLE
         || (releaseEta >= 0.0 && releaseEta <= NAV_CANDIDATE_WARMUP_LEAD);
     SpawnAccel_UpdateCandidateSnapshots(now, candidateWarm);
@@ -1632,5 +1608,4 @@ public void OnPause()
     EventPressure_OnPause();
     AntiBait_OnPause();
     WaveDecider_OnPause();
-    PauseSpawnTimer();
 }

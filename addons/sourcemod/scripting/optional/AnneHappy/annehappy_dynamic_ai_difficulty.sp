@@ -12,7 +12,7 @@
 
 native bool PM_IsStagedExecPending();
 
-#define PLUGIN_VERSION "2026.12.29.1"
+#define PLUGIN_VERSION "2027.01.02.1"
 #define TEAM_SURVIVOR 2
 #define AI_DIFFICULTY_LIBRARY "annehappy_dynamic_ai_difficulty"
 #define DEFAULT_CONFIG_PATH "configs/AnneHappy/dynamic_ai_difficulty.cfg"
@@ -83,6 +83,7 @@ bool g_bRoundStartSeen = false;
 bool g_bThresholdDbConnecting = false;
 bool g_bThresholdSchemaReady = false;
 bool g_bThresholdQueryInFlight = false;
+bool g_bThresholdRefreshPending = false;
 bool g_bDbThresholdReady = false;
 bool g_bConfigsExecuted = false;
 bool g_bDeferredConfigApply = false;
@@ -265,8 +266,7 @@ public void OnMapEnd()
     g_bDeferredConfigApply = false;
     g_bRoundStartSeen = false;
     StopDifficultyTimer();
-    // 数据库连接跨图复用，不在过图时断开。
-    g_bThresholdQueryInFlight = false;
+    // 数据库连接跨图复用，不在过图时断开；若有跨图在途查询，保留锁直至回调自然收尾。
 }
 
 public void LGO_OnMatchModeLoaded()
@@ -294,6 +294,7 @@ public void OnPluginEnd()
     }
     StopDifficultyTimer();
     RestoreControlledCvars(true);
+    g_bThresholdRefreshPending = false;
     StopThresholdDbReconnect();
     CloseThresholdDb();
     // SourceMod 不会在插件卸载时删除已创建的 ConVar。把状态位清零，
@@ -899,13 +900,17 @@ void RequestThresholdRefresh(bool force)
     if (!g_cvThresholdMode.BoolValue)
         return;
 
-    if (g_bThresholdQueryInFlight)
-        return;
-
     int now = GetTime();
     if (!force && g_iNextThresholdRefreshAt > now)
         return;
 
+    if (g_bThresholdDbConnecting || g_bThresholdQueryInFlight)
+    {
+        g_bThresholdRefreshPending = true;
+        return;
+    }
+
+    g_bThresholdRefreshPending = false;
     g_iNextThresholdRefreshAt = now + 300;
 
     if (g_hThresholdDb == null)
@@ -921,6 +926,16 @@ void RequestThresholdRefresh(bool force)
     }
 
     QueryThresholdRow();
+}
+
+void FinishThresholdQueryChain()
+{
+    g_bThresholdQueryInFlight = false;
+    if (g_bThresholdRefreshPending)
+    {
+        g_bThresholdRefreshPending = false;
+        RequestThresholdRefresh(true);
+    }
 }
 
 void ConnectThresholdDb()
@@ -1054,12 +1069,15 @@ public Action Timer_ThresholdDbKeepAlive(Handle timer, any data)
         return Plugin_Stop;
     }
 
-    g_hThresholdDb.Query(SQL_OnThresholdDbKeepAlive, "SELECT 1");
+    g_hThresholdDb.Query(SQL_OnThresholdDbKeepAlive, "SELECT 1", g_iThresholdDbGeneration);
     return Plugin_Continue;
 }
 
 public void SQL_OnThresholdDbKeepAlive(Database db, DBResultSet results, const char[] error, any data)
 {
+    if (data != g_iThresholdDbGeneration || g_hThresholdDb == null)
+        return;
+
     if (results == null)
     {
         LogError("[AnneHappyAI] threshold database keepalive failed: %s", error);
@@ -1119,22 +1137,29 @@ void CreateThresholdTable()
         table);
 
     g_bThresholdQueryInFlight = true;
-    g_hThresholdDb.Query(SQL_OnThresholdTableCreated, query);
+    g_hThresholdDb.Query(SQL_OnThresholdTableCreated, query, g_iThresholdDbGeneration);
 }
 
 public void SQL_OnThresholdTableCreated(Database db, DBResultSet results, const char[] error, any data)
 {
+    if (data != g_iThresholdDbGeneration || g_hThresholdDb == null)
+        return;
+
     g_bThresholdQueryInFlight = false;
 
     if (error[0] != '\0')
     {
         LogError("[AnneHappyAI] failed to create threshold table: %s", error);
         ScheduleThresholdDbReconnect(error);
+        if (!IsThresholdDbConnectionLostError(error))
+            FinishThresholdQueryChain();
         return;
     }
 
     g_bThresholdSchemaReady = true;
     CheckThresholdP95Column();
+    if (!g_bThresholdQueryInFlight)
+        FinishThresholdQueryChain();
 }
 
 void CheckThresholdP95Column()
@@ -1152,11 +1177,14 @@ void CheckThresholdP95Column()
         table);
 
     g_bThresholdQueryInFlight = true;
-    g_hThresholdDb.Query(SQL_OnThresholdP95ColumnChecked, query);
+    g_hThresholdDb.Query(SQL_OnThresholdP95ColumnChecked, query, g_iThresholdDbGeneration);
 }
 
 public void SQL_OnThresholdP95ColumnChecked(Database db, DBResultSet results, const char[] error, any data)
 {
+    if (data != g_iThresholdDbGeneration || g_hThresholdDb == null)
+        return;
+
     g_bThresholdQueryInFlight = false;
 
     if (error[0] != '\0')
@@ -1166,16 +1194,22 @@ public void SQL_OnThresholdP95ColumnChecked(Database db, DBResultSet results, co
         if (IsThresholdDbConnectionLostError(error))
             return;
         QueryThresholdRow();
+        if (!g_bThresholdQueryInFlight)
+            FinishThresholdQueryChain();
         return;
     }
 
     if (results != null && SQL_FetchRow(results) && SQL_FetchInt(results, 0) > 0)
     {
         QueryThresholdRow();
+        if (!g_bThresholdQueryInFlight)
+            FinishThresholdQueryChain();
         return;
     }
 
     AddThresholdP95Column();
+    if (!g_bThresholdQueryInFlight)
+        FinishThresholdQueryChain();
 }
 
 void AddThresholdP95Column()
@@ -1191,21 +1225,28 @@ void AddThresholdP95Column()
     FormatEx(query, sizeof(query), "ALTER TABLE `%s` ADD COLUMN `ppm_p95` float NOT NULL DEFAULT 77.57 AFTER `ppm_p90`", table);
 
     g_bThresholdQueryInFlight = true;
-    g_hThresholdDb.Query(SQL_OnThresholdP95ColumnAdded, query);
+    g_hThresholdDb.Query(SQL_OnThresholdP95ColumnAdded, query, g_iThresholdDbGeneration);
 }
 
 public void SQL_OnThresholdP95ColumnAdded(Database db, DBResultSet results, const char[] error, any data)
 {
+    if (data != g_iThresholdDbGeneration || g_hThresholdDb == null)
+        return;
+
     g_bThresholdQueryInFlight = false;
 
     if (error[0] != '\0')
     {
         LogError("[AnneHappyAI] failed to add threshold ppm_p95 column: %s", error);
         ScheduleThresholdDbReconnect(error);
+        if (!IsThresholdDbConnectionLostError(error))
+            FinishThresholdQueryChain();
         return;
     }
 
     QueryThresholdRow();
+    if (!g_bThresholdQueryInFlight)
+        FinishThresholdQueryChain();
 }
 
 void QueryThresholdRow()
@@ -1221,17 +1262,23 @@ void QueryThresholdRow()
     FormatEx(query, sizeof(query), "SELECT ppm_p60, ppm_p75, ppm_p90, ppm_p95, sample_count, updated_at, source FROM `%s` WHERE id = 1 LIMIT 1", table);
 
     g_bThresholdQueryInFlight = true;
-    g_hThresholdDb.Query(SQL_OnThresholdRowLoaded, query);
+    g_bThresholdRefreshPending = false;
+    g_hThresholdDb.Query(SQL_OnThresholdRowLoaded, query, g_iThresholdDbGeneration);
 }
 
 public void SQL_OnThresholdRowLoaded(Database db, DBResultSet results, const char[] error, any data)
 {
+    if (data != g_iThresholdDbGeneration || g_hThresholdDb == null)
+        return;
+
     g_bThresholdQueryInFlight = false;
 
     if (error[0] != '\0')
     {
         LogError("[AnneHappyAI] failed to load threshold row: %s", error);
         ScheduleThresholdDbReconnect(error);
+        if (!IsThresholdDbConnectionLostError(error))
+            FinishThresholdQueryChain();
         return;
     }
 
@@ -1239,6 +1286,7 @@ public void SQL_OnThresholdRowLoaded(Database db, DBResultSet results, const cha
     {
         if (g_cvDebug.BoolValue)
             LogMessage("[AnneHappyAI] threshold row not found, using cfg thresholds");
+        FinishThresholdQueryChain();
         return;
     }
 
@@ -1257,6 +1305,7 @@ public void SQL_OnThresholdRowLoaded(Database db, DBResultSet results, const cha
     {
         LogError("[AnneHappyAI] invalid threshold row: sample=%d updated=%d p60=%.2f p75=%.2f p90=%.2f p95=%.2f",
             sampleCount, updatedAt, ppmNormal, ppmHard, ppmExpert, ppmExtreme);
+        FinishThresholdQueryChain();
         return;
     }
 
@@ -1275,6 +1324,8 @@ public void SQL_OnThresholdRowLoaded(Database db, DBResultSet results, const cha
             g_sDbThresholdSource, g_iDbThresholdSampleCount, g_iDbThresholdUpdatedAt,
             g_fDbLevel2PPM, g_fDbLevel3PPM, g_fDbLevel4PPM, g_fDbLevel5PPM);
     }
+
+    FinishThresholdQueryChain();
 }
 
 void GetLevelName(int level, char[] buffer, int maxlen, int client = LANG_SERVER)

@@ -35,13 +35,10 @@ enum struct Queues
 enum struct State
 {
     Handle hCheck;
-    Handle hSpawn;
     Handle hTeleport;
 
     bool   bLate;
     bool   bPickRushMan;
-    bool   bShouldCheck;
-    bool   bPausedSpawnTimer;
     bool   waveEngaged;
     bool   breachWavePending;
     bool   breachWaveActive;
@@ -72,7 +69,6 @@ enum struct State
 
     float  lastWaveStartTime;
     float  lureStartTime;
-    float  unpauseDelay;
     float  lastWaveAvgFlow;
     float  spitterSpitTime[MAXPLAYERS+1];
     float  teleInvisibleSeconds[MAXPLAYERS+1];
@@ -92,11 +88,8 @@ enum struct State
     {
         StopTrackedTimer(this.hTeleport);
         StopTrackedTimer(this.hCheck);
-        StopTrackedTimer(this.hSpawn);
 
         this.bPickRushMan = false;
-        this.bShouldCheck = false;
-        this.bPausedSpawnTimer = false;
         this.waveEngaged  = false;
         this.breachWavePending = false;
         this.breachWaveActive = false;
@@ -110,7 +103,6 @@ enum struct State
         this.lureReleasedSpawnedCount = 0;
         this.lastWaveStartTime = 0.0;
         this.lureStartTime     = 0.0;
-        this.unpauseDelay      = 0.0;
         this.lastWaveAvgFlow   = 0.0;
         this.totalSI           = 0;
         this.spawnQueueSize    = 0;

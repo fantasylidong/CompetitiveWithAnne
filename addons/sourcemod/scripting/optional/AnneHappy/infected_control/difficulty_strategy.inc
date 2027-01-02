@@ -83,7 +83,7 @@ int DifficultyStrategy_GetCandidateBudget()
     return ClampInt(budget, 1, 24);
 }
 
-bool DifficultyStrategy_CanEvaluateWave()
+stock bool DifficultyStrategy_CanEvaluateWave()
 {
     return float(gST.lastSpawnSecs) >= DifficultyStrategy_GetWaveCheckDelay();
 }

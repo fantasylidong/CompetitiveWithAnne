@@ -67,7 +67,7 @@ public Plugin myinfo =
 	name = "Unsilent Jockey",
 	author = "Tabun, robex, Sir, A1m`",
 	description = "Makes jockeys emit sound constantly.",
-	version = "0.8",
+	version = "0.8.1",
 	url = "https://github.com/SirPlease/L4D2-Competitive-Rework"
 };
 
@@ -89,6 +89,13 @@ public void OnMapStart()
 	// Precache
 	for (int i = 0; i < sizeof(g_sJockeySound); i++) {
 		PrecacheSound(g_sJockeySound[i], true);
+	}
+}
+
+public void OnMapEnd()
+{
+	for (int i = 1; i <= MaxClients; i++) {
+		g_hJockeySoundTimer[i] = null;
 	}
 }
 
@@ -183,18 +190,23 @@ void JockeyRideEnd_NextFrame(any userid)
 
 Action delayedJockeySound(Handle timer, any client)
 {
-    // 目标无效/不再是活着的非幽灵猴子 -> 停止这个重复计时器
-    if (client < 1 || !IsClientInGame(client) || !IsPlayerAlive(client)
-        || GetClientTeam(client) != TEAM_INFECTED
-        || GetEntProp(client, Prop_Send, "m_zombieClass") != ZC_JOCKEY
-        || GetEntProp(client, Prop_Send, "m_isGhost"))
-    {
-        return Plugin_Stop; // 关键：停止重复
-    }
+	if (timer != g_hJockeySoundTimer[client]) {
+		return Plugin_Stop;
+	}
 
-    int rndPick = GetRandomInt(0, (sizeof(g_sJockeySound) - 1));
-    EmitSoundToAll(g_sJockeySound[rndPick], client, SNDCHAN_VOICE, SNDLEVEL_HELICOPTER);
-    return Plugin_Continue;
+	// 目标无效/不再是活着的非幽灵猴子 -> 停止这个重复计时器并清空句柄
+	if (!IsClientInGame(client) || !IsPlayerAlive(client)
+		|| GetClientTeam(client) != TEAM_INFECTED
+		|| GetEntProp(client, Prop_Send, "m_zombieClass") != ZC_JOCKEY
+		|| GetEntProp(client, Prop_Send, "m_isGhost"))
+	{
+		g_hJockeySoundTimer[client] = null;
+		return Plugin_Stop;
+	}
+
+	int rndPick = GetRandomInt(0, (sizeof(g_sJockeySound) - 1));
+	EmitSoundToAll(g_sJockeySound[rndPick], client, SNDCHAN_VOICE, SNDLEVEL_HELICOPTER);
+	return Plugin_Continue;
 }
 
 void ChangeJockeyTimerStatus(int client, bool bEnable)
@@ -205,6 +217,6 @@ void ChangeJockeyTimerStatus(int client, bool bEnable)
 	}
 
 	if (bEnable) {
-		g_hJockeySoundTimer[client] = CreateTimer(g_hJockeyVoiceInterval.FloatValue, delayedJockeySound, client, TIMER_REPEAT);
+		g_hJockeySoundTimer[client] = CreateTimer(g_hJockeyVoiceInterval.FloatValue, delayedJockeySound, client, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 	}
 }

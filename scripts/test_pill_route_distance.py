@@ -24,10 +24,16 @@ struct PFRoute {
     float fRouteLen=1000,fPathMax=2000;
     float fStart[3]={1,0,0}, fGoal[3]={2,0,0};
 };
+constexpr int NAV_SPAWN_ESCAPE_ROUTE = (1 << 17);
 std::map<std::pair<int,int>,float> distances;
 std::map<std::pair<int,int>,bool> walkable;
+std::map<int,int> spawnAttrs;
 int pathCalls=0;
 void L4D_GetNavAreaCenter(Address area,float point[3]) { point[0]=area; }
+int L4D_GetNavArea_SpawnAttributes(Address area) {
+    auto found=spawnAttrs.find(area);
+    return found==spawnAttrs.end() ? 0 : found->second;
+}
 float L4D2_NavAreaTravelDistance(const float from[3],const float to[3],bool ignore) {
     assert(ignore);
     auto found=distances.find({int(from[0]),int(to[0])});
@@ -59,8 +65,13 @@ int main() {
     assert(!PF_IsOnRoute(route,3,100)); // Nav distance alone cannot override survivor traversal
     walkable.clear(); walkable[{3,2}]=false;
     assert(!PF_IsOnRoute(route,3,100));
+    walkable.clear(); distances[{1,3}]=500; distances[{3,2}]=900; spawnAttrs[3]=NAV_SPAWN_ESCAPE_ROUTE;
+    assert(PF_IsOnRoute(route,3,100)); // escape-route areas bypass raw distance detour cap when walkable
+    distances[{3,2}]=-1;
+    assert(!PF_IsOnRoute(route,3,100)); // escape-route areas still require valid travel distances
+    spawnAttrs.clear(); distances[{1,3}]=400; distances[{3,2}]=600;
     assert(PF_IsOnRoute(route,2,100)); // the already-validated goal
-    puts("PASS: actual route distance, detour boundary, unreachable/NaN distances, survivor traversal");
+    puts("PASS: actual route distance, detour boundary, escape route, unreachable/NaN distances, survivor traversal");
 }
 '''
 with tempfile.TemporaryDirectory() as directory:
