@@ -135,6 +135,26 @@ stock bool AnneAI_IsWeaponModeAvailable(int weaponMode, bool isSinglePlayer = fa
 	return weaponMode <= 1 || isSinglePlayer || AnneAI_UsesLegacyWeaponRules();
 }
 
+#if defined _confogl_included
+// 单人模式（Alone / 1vHunters）：模式加载期间 ReadyUp 仍可能显示上一模式，优先用 Confogl 目录名，
+// 未加载 Confogl 模式时回退 l4d_ready_cfg_name。需在本文件之前 #include <confogl>。
+stock bool AnneAI_IsSinglePlayerMode()
+{
+	char mode[64];
+	if (GetFeatureStatus(FeatureType_Native, "LGO_GetConfigName") == FeatureStatus_Available)
+		LGO_GetConfigName(mode, sizeof(mode));
+	if (mode[0] != '\0')
+		return StrEqual(mode, "alone", false) || StrEqual(mode, "hunters", false);
+
+	ConVar ready = FindConVar("l4d_ready_cfg_name");
+	if (ready == null)
+		return false;
+	ready.GetString(mode, sizeof(mode));
+	return StrContains(mode, "Alone", false) != -1
+		|| StrContains(mode, "1vHunters", false) != -1;
+}
+#endif
+
 // 26-07 起自带动态难度；归档版本用各自的 dynamic_ai_difficulty_<版本>.cfg。
 stock bool AnneAI_IsDynamicDifficultyAvailable()
 {

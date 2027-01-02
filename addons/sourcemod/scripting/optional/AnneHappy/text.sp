@@ -7,9 +7,9 @@
 #include <sdkhooks>
 #include <left4dhooks>
 #include <SteamWorks>
-#include <anne_ai_version>
 #undef REQUIRE_PLUGIN
 #include <confogl>
+#include <anne_ai_version>
 #define IsValidClient(%1)		(1 <= %1 <= MaxClients && IsClientInGame(%1))
 #define LEGACY_WEPID_SMG_SILENCED	7
 #define LEGACY_WEPID_SMG_MP5		33
@@ -121,7 +121,7 @@ public void Cvar_InfectedLimit(ConVar convar, const char[] oldValue, const char[
 {
 	CommonLimit = GetConVarInt(g_hCvarInfectedLimit);
 	if (IsAnnePlusWeaponMode(Weapon) && CommonLimit < 10
-		&& IsManagedAnneWeaponMode() && !IsSinglePlayerAnneWeaponMode())
+		&& IsManagedAnneWeaponMode() && !AnneAI_IsSinglePlayerMode())
 	{
 		g_hCvarWeapon.IntValue = GetDefaultAnneWeaponForCurrentVersion();
 		CPrintToChatAll("%t", "Text_NotExceed10SpecialAnne");
@@ -481,25 +481,9 @@ Action Timer_ReplaceLegacyMp5(Handle timer)
 	return Plugin_Stop;
 }
 
-bool IsSinglePlayerAnneWeaponMode()
-{
-	char mode[64];
-	if (GetFeatureStatus(FeatureType_Native, "LGO_GetConfigName") == FeatureStatus_Available)
-		LGO_GetConfigName(mode, sizeof(mode));
-	if (mode[0] != '\0')
-		return StrEqual(mode, "alone", false) || StrEqual(mode, "hunters", false);
-
-	ConVar ready = FindConVar("l4d_ready_cfg_name");
-	if (ready == null)
-		return false;
-	ready.GetString(mode, sizeof(mode));
-	return StrContains(mode, "Alone", false) != -1
-		|| StrContains(mode, "1vHunters", false) != -1;
-}
-
 bool EnforceAnneWeapon()
 {
-	if (AnneAI_IsWeaponModeAvailable(Weapon, IsSinglePlayerAnneWeaponMode()))
+	if (AnneAI_IsWeaponModeAvailable(Weapon, AnneAI_IsSinglePlayerMode()))
 		return false;
 
 	if (!IsManagedAnneWeaponMode())
@@ -517,7 +501,7 @@ public void CvarWeapon(ConVar convar, const char[] oldValue, const char[] newVal
 
 	if (IsAnnePlusWeaponMode(Weapon))
 	{
-		if (CommonLimit < 10 && !IsSinglePlayerAnneWeaponMode())
+		if (CommonLimit < 10 && !AnneAI_IsSinglePlayerMode())
 		{
 			CPrintToChatAll("%t", "Text_CannotUseAnneHappyPlus");
 			g_hCvarWeapon.IntValue = GetDefaultAnneWeaponForCurrentVersion();

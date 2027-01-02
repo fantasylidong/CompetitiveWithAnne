@@ -5,9 +5,9 @@
 #include <builtinvotes>
 #include <left4dhooks>
 #include <colors>
-#include <anne_ai_version>
 #undef REQUIRE_PLUGIN
 #include <confogl>
+#include <anne_ai_version>
 #include <sourcebanspp>
 #include <l4dstats>
 
@@ -455,26 +455,9 @@ bool IsHiddenAnneWeaponVoteCommand(const char[] command)
 
 bool IsSinglePlayerAnneVoteMode()
 {
-	char mode[64];
-	if (GetFeatureStatus(FeatureType_Native, "LGO_GetConfigName") == FeatureStatus_Available)
-		LGO_GetConfigName(mode, sizeof(mode));
-	if (mode[0] != '\0')
-		return StrEqual(mode, "alone", false) || StrEqual(mode, "hunters", false);
-
-	if (StrEqual(g_sVoteFile, "configs/singleplayermode.txt", false)
-		|| StrEqual(g_sVoteFile, "configs/hunters.txt", false))
-	{
-		return true;
-	}
-
-	ConVar ready = FindConVar("l4d_ready_cfg_name");
-	if (ready == null)
-		return false;
-
-	char tags[64];
-	ready.GetString(tags, sizeof(tags));
-	return StrContains(tags, "Alone", false) != -1
-		|| StrContains(tags, "1vHunters", false) != -1;
+	return AnneAI_IsSinglePlayerMode()
+		|| StrEqual(g_sVoteFile, "configs/singleplayermode.txt", false)
+		|| StrEqual(g_sVoteFile, "configs/hunters.txt", false);
 }
 
 bool IsWeaponVoteAllowed(const char[] command)
