@@ -111,3 +111,4 @@ addons/sourcemod/scripting/anne_mission_cfg_rules.sp
 /docs/infected_control_refactor/test_results
 /test_results
 /docs/utopia_nav_cloud38_2026-10-03
+scripts/l4d2-docker.sh
